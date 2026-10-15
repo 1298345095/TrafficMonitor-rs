@@ -1,0 +1,10 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket-30-network-details\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.83s
+     Running tests\network_details.rs (E:/RIIR/TrafficMonitor-rs-notes/build-30\debug\deps\network_details-3dac4c9cae9f5e56.exe)
+
+running 2 tests
+test automatic_connection_change_discards_old_address_results ... ok
+test public_ip_response_is_validated_and_is_never_an_interface_address ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

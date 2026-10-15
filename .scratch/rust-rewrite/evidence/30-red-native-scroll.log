@@ -1,0 +1,8 @@
+Captured execution result (the PowerShell terminating error escaped stream redirection):
+Command: scripts/smoke-network-details.ps1 -Executable E:/RIIR/TrafficMonitor-rs-notes/build-30/before-scroll.exe
+Before-fix binary SHA256: 8b3c1e51aee136da1746ff9efc644223655d03e319961ed125387f82e217750d
+Exit code: 1
+Elapsed: 8.53 seconds
+Exception at scripts/smoke-network-details.ps1:97
+Live refresh lost edit scroll or copy selection
+The script's finally block exited its own test process before the fixed-binary run.
