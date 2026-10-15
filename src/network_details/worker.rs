@@ -1,6 +1,10 @@
 use super::{DetailsRequest, InterfaceDetails, query_interfaces};
 use crate::monitor::SamplingError;
-use std::{io, sync::mpsc::{self, Receiver, SyncSender}, thread};
+use std::{
+    io,
+    sync::mpsc::{self, Receiver, SyncSender},
+    thread,
+};
 
 pub type DetailsResult = (DetailsRequest, Result<Vec<InterfaceDetails>, SamplingError>);
 
@@ -16,16 +20,24 @@ impl DetailsWorker {
     pub fn start() -> io::Result<Self> {
         let (commands, receiver) = mpsc::sync_channel::<DetailsRequest>(1);
         let (output, results) = mpsc::channel();
-        thread::Builder::new().name("network-details".into()).spawn(move || {
-            while let Ok(request) = receiver.recv() {
-                let result = query_interfaces(&request.interface_ids);
-                if output.send((request, result)).is_err() { break; }
-            }
-        })?;
+        thread::Builder::new()
+            .name("network-details".into())
+            .spawn(move || {
+                while let Ok(request) = receiver.recv() {
+                    let result = query_interfaces(&request.interface_ids);
+                    if output.send((request, result)).is_err() {
+                        break;
+                    }
+                }
+            })?;
         Ok(Self { commands, results })
     }
     /// A full request slot never blocks the UI; a later timer retries the current choice.
-    pub fn request(&self, request: DetailsRequest) { let _ = self.commands.try_send(request); }
+    pub fn request(&self, request: DetailsRequest) {
+        let _ = self.commands.try_send(request);
+    }
     #[must_use]
-    pub fn poll(&self) -> Option<DetailsResult> { self.results.try_recv().ok() }
+    pub fn poll(&self) -> Option<DetailsResult> {
+        self.results.try_recv().ok()
+    }
 }

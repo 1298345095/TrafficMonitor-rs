@@ -1,0 +1,425 @@
+//! UI-thread owned details view; workers own no window handles.
+#![allow(
+    unsafe_code,
+    reason = "audited native window/control ownership boundary"
+)]
+#![deny(unsafe_op_in_unsafe_fn)]
+use std::{
+    cell::{Cell, RefCell},
+    time::{Duration, Instant},
+};
+use traffic_monitor_rs::{
+    monitor::{BaseSnapshot, SamplingError},
+    network_details::{
+        DetailsRequest, DetailsWorker, NetworkDetails, PUBLIC_IPV4_SOURCE, PUBLIC_IPV6_SOURCE,
+        PublicIpLookup,
+    },
+};
+use windows::{
+    Win32::{
+        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+        Graphics::Gdi::{COLOR_WINDOW, DEFAULT_GUI_FONT, GetStockObject, HBRUSH},
+        UI::WindowsAndMessaging::{
+            CREATESTRUCTW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow,
+            ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GWLP_USERDATA, GetWindowLongPtrW, HMENU,
+            IDC_ARROW, IsDialogMessageW, IsWindow, LoadCursorW, MSG, RegisterClassW, SW_HIDE,
+            SW_RESTORE, SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowTextW,
+            ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_NCCREATE,
+            WM_NCDESTROY, WM_SETFONT, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_MINIMIZEBOX,
+            WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+        },
+    },
+    core::{PCWSTR, w},
+};
+
+pub const OPEN_NETWORK_DETAILS: u16 = 40600;
+const LOOKUP_PUBLIC_IP: u16 = 40601;
+const CONTENT: u16 = 1700;
+const PUBLIC_STATUS: u16 = 1701;
+
+struct State {
+    model: RefCell<NetworkDetails>,
+    started: Instant,
+    visible: Cell<bool>,
+    content: Cell<HWND>,
+    public_status: Cell<HWND>,
+    worker: RefCell<Option<DetailsWorker>>,
+    requested: Cell<Option<Instant>>,
+    replied: Cell<Option<Instant>>,
+    public_lookup: RefCell<Option<(DetailsRequest, PublicIpLookup)>>,
+    public_context: RefCell<Option<DetailsRequest>>,
+    public_text: RefCell<String>,
+    diagnostics: RefCell<Vec<SamplingError>>,
+    last_error: RefCell<Option<SamplingError>>,
+}
+
+pub struct NetworkDetailsWindow {
+    hwnd: HWND,
+    state: Box<State>,
+}
+impl NetworkDetailsWindow {
+    pub fn create(parent: HWND) -> windows::core::Result<Self> {
+        let state = Box::new(State {
+            model: RefCell::new(NetworkDetails::default()),
+            started: Instant::now(),
+            visible: Cell::new(false),
+            content: Cell::new(HWND::default()),
+            public_status: Cell::new(HWND::default()),
+            worker: RefCell::new(None),
+            requested: Cell::new(None),
+            replied: Cell::new(None),
+            public_lookup: RefCell::new(None),
+            public_context: RefCell::new(None),
+            public_text: RefCell::new("公网 IP (IPv4 / IPv6)：点击按钮按需查询。".into()),
+            diagnostics: RefCell::new(Vec::new()),
+            last_error: RefCell::new(None),
+        });
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(window_proc),
+            lpszClassName: w!("TrafficMonitorRs.NetworkDetails.v1"),
+            hbrBackground: HBRUSH((COLOR_WINDOW.0 + 1) as usize as *mut _),
+            // SAFETY: shared system cursor is not owned by the window.
+            hCursor: unsafe { LoadCursorW(None, IDC_ARROW)? },
+            ..Default::default()
+        };
+        // SAFETY: this class is registered once for the desktop's retained details window.
+        if unsafe { RegisterClassW(&raw const class) } == 0 {
+            return Err(windows::core::Error::from_thread());
+        }
+        // SAFETY: boxed state address stays stable until this HWND has been destroyed.
+        let hwnd = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                class.lpszClassName,
+                w!("TrafficMonitor Rust — 网络详细信息"),
+                WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+                CW_USEDEFAULT,
+                CW_USEDEFAULT,
+                820,
+                760,
+                Some(parent),
+                None,
+                None,
+                Some((&raw const *state).cast()),
+            )?
+        };
+        let view = Self { hwnd, state };
+        view.state.content.set(child(
+            hwnd,
+            "EDIT",
+            "正在等待基础采集…",
+            CONTENT,
+            [15, 15, 775, 485],
+            (ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL) as u32 | WS_VSCROLL.0 | WS_BORDER.0,
+        )?);
+        child(
+            hwnd,
+            "BUTTON",
+            "查询公网 IPv4 / IPv6",
+            LOOKUP_PUBLIC_IP,
+            [15, 510, 230, 30],
+            0,
+        )?;
+        child(
+            hwnd,
+            "STATIC",
+            "使用系统路由查询；结果不代表所选接口的绑定出口。",
+            1702,
+            [260, 515, 530, 28],
+            0,
+        )?;
+        view.state.public_status.set(child(
+            hwnd,
+            "EDIT",
+            "",
+            PUBLIC_STATUS,
+            [15, 550, 775, 125],
+            (ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL) as u32 | WS_VSCROLL.0,
+        )?);
+        child(
+            hwnd,
+            "STATIC",
+            "关闭此窗口后基础采集继续运行。可选择文本并按 Ctrl+C 复制。",
+            1703,
+            [15, 685, 775, 25],
+            0,
+        )?;
+        view.state.render_public();
+        Ok(view)
+    }
+
+    pub fn show(&self) {
+        self.state.visible.set(true);
+        self.state.requested.set(None);
+        self.state.replied.set(Some(Instant::now()));
+        if self.state.worker.borrow().is_none() {
+            match DetailsWorker::start() {
+                Ok(worker) => {
+                    self.state.worker.replace(Some(worker));
+                }
+                Err(error) => self.state.report(SamplingError {
+                    message: format!("无法启动网络详细信息查询：{error}"),
+                    windows_error: error.raw_os_error(),
+                }),
+            }
+        }
+        self.state.tick();
+        // SAFETY: window remains owned and live on this UI thread.
+        unsafe {
+            let _ = ShowWindow(self.hwnd, SW_RESTORE);
+            let _ = SetForegroundWindow(self.hwnd);
+        }
+    }
+
+    pub fn update(&self, snapshot: &BaseSnapshot) {
+        let request = self
+            .state
+            .model
+            .borrow_mut()
+            .observe(snapshot, self.state.started.elapsed());
+        if self
+            .state
+            .public_context
+            .borrow()
+            .as_ref()
+            .is_some_and(|old| *old != request)
+        {
+            self.state.public_lookup.borrow_mut().take();
+            self.state.public_context.borrow_mut().take();
+            self.state
+                .public_text
+                .replace("网络选择或接口状态已变化；公网 IP 需重新查询。".into());
+            self.state.render_public();
+        }
+        if self.state.visible.get() {
+            self.state.tick();
+        }
+    }
+
+    pub fn diagnostics(&self) -> Vec<SamplingError> {
+        self.state.diagnostics.take()
+    }
+    pub fn navigate(&self, message: &MSG) -> bool {
+        // SAFETY: this modeless window and message are on the owning UI thread.
+        self.state.visible.get() && unsafe { IsDialogMessageW(self.hwnd, message).as_bool() }
+    }
+}
+impl Drop for NetworkDetailsWindow {
+    fn drop(&mut self) {
+        // SAFETY: destroy the owned HWND before releasing its boxed state.
+        unsafe {
+            if IsWindow(Some(self.hwnd)).as_bool() {
+                let _ = DestroyWindow(self.hwnd);
+            }
+        }
+    }
+}
+
+impl State {
+    fn tick(&self) {
+        let mut replies = Vec::new();
+        if let Some(worker) = self.worker.borrow().as_ref() {
+            while let Some(reply) = worker.poll() {
+                replies.push(reply);
+            }
+        }
+        for (request, result) in replies {
+            let error = result.as_ref().err().cloned();
+            if self.model.borrow_mut().complete(&request, result) {
+                self.replied.set(Some(Instant::now()));
+                if let Some(error) = error {
+                    self.report(error);
+                } else {
+                    self.last_error.borrow_mut().take();
+                }
+            }
+        }
+        if self
+            .replied
+            .get()
+            .is_some_and(|at| at.elapsed() > Duration::from_secs(5))
+        {
+            let error = SamplingError {
+                message: "网络详细信息查询已中断，等待恢复".into(),
+                windows_error: Some(1460),
+            };
+            let request = self.model.borrow().request();
+            self.model
+                .borrow_mut()
+                .complete(&request, Err(error.clone()));
+            self.report(error);
+        }
+        if self
+            .requested
+            .get()
+            .is_none_or(|at| at.elapsed() >= Duration::from_secs(1))
+        {
+            if let Some(worker) = self.worker.borrow().as_ref() {
+                worker.request(self.model.borrow().request());
+                self.requested.set(Some(Instant::now()));
+            }
+        }
+        let public = self
+            .public_lookup
+            .borrow()
+            .as_ref()
+            .and_then(|(request, lookup)| lookup.poll().map(|result| (request.clone(), result)));
+        if let Some((request, result)) = public {
+            self.public_lookup.borrow_mut().take();
+            if request == self.model.borrow().request() {
+                let texts: Vec<_> = result
+                    .into_iter()
+                    .map(|result| match result {
+                        Ok(ip) => ip.display_text(),
+                        Err(error) => {
+                            self.report(SamplingError::from(format!("公网 IP 查询失败：{error}")));
+                            format!("读取失败：{error}")
+                        }
+                    })
+                    .collect();
+                self.public_text.replace(format!(
+                    "公网 IP (IPv4)：{}\r\n公网 IP (IPv6)：{}",
+                    texts[0], texts[1]
+                ));
+                self.render_public();
+            }
+        }
+        set_text(self.content.get(), &self.model.borrow().display_text());
+    }
+    fn report(&self, error: SamplingError) {
+        if self.last_error.borrow().as_ref() != Some(&error) {
+            self.diagnostics.borrow_mut().push(error.clone());
+        }
+        self.last_error.replace(Some(error));
+    }
+    fn render_public(&self) {
+        set_text(
+            self.public_status.get(),
+            &format!(
+                "{}\r\n来源：{}\r\n来源：{}",
+                self.public_text.borrow(),
+                PUBLIC_IPV4_SOURCE,
+                PUBLIC_IPV6_SOURCE
+            ),
+        );
+    }
+    fn lookup(&self) {
+        if self.public_lookup.borrow().is_some() {
+            return;
+        }
+        let request = self.model.borrow().request();
+        self.public_context.replace(Some(request.clone()));
+        match PublicIpLookup::start() {
+            Ok(lookup) => {
+                self.public_lookup.replace(Some((request, lookup)));
+                self.public_text
+                    .replace("正在查询公网 IPv4 / IPv6…可继续使用其他窗口。".into());
+            }
+            Err(error) => {
+                self.public_text
+                    .replace(format!("公网 IP 查询无法启动：{error}"));
+                self.report(SamplingError {
+                    message: error.to_string(),
+                    windows_error: error.raw_os_error(),
+                });
+            }
+        }
+        self.render_public();
+    }
+    fn close(&self) {
+        self.visible.set(false);
+        self.worker.borrow_mut().take();
+        self.public_lookup.borrow_mut().take();
+        self.public_context.borrow_mut().take();
+        self.public_text
+            .replace("公网 IP (IPv4 / IPv6)：点击按钮按需查询。".into());
+        self.render_public();
+        self.requested.set(None);
+        self.replied.set(None);
+    }
+}
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(Some(0)).collect()
+}
+fn set_text(hwnd: HWND, text: &str) {
+    let text = wide(text);
+    // SAFETY: the live native control synchronously reads this owned UTF-16 buffer.
+    let _ = unsafe { SetWindowTextW(hwnd, PCWSTR(text.as_ptr())) };
+}
+fn child(
+    parent: HWND,
+    class: &str,
+    text: &str,
+    id: u16,
+    bounds: [i32; 4],
+    style: u32,
+) -> windows::core::Result<HWND> {
+    let class = wide(class);
+    let text = wide(text);
+    // SAFETY: native child copies text/class on creation; integer ID is private to this view.
+    let hwnd = unsafe {
+        CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            PCWSTR(class.as_ptr()),
+            PCWSTR(text.as_ptr()),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(style),
+            bounds[0],
+            bounds[1],
+            bounds[2],
+            bounds[3],
+            Some(parent),
+            Some(HMENU(usize::from(id) as *mut _)),
+            None,
+            None,
+        )?
+    };
+    // SAFETY: stock GUI font is shared and outlives these controls.
+    unsafe {
+        SendMessageW(
+            hwnd,
+            WM_SETFONT,
+            Some(WPARAM(GetStockObject(DEFAULT_GUI_FONT).0 as usize)),
+            Some(LPARAM(1)),
+        );
+    }
+    Ok(hwnd)
+}
+unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if message == WM_NCCREATE {
+        // SAFETY: WM_NCCREATE contains our stable boxed-state pointer.
+        let creation = unsafe { &*(lp.0 as *const CREATESTRUCTW) };
+        // SAFETY: userdata is reserved exclusively for this window's state.
+        unsafe {
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, creation.lpCreateParams as isize);
+        }
+    }
+    // SAFETY: userdata is null outside the retained box's lifetime.
+    let pointer = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const State;
+    if !pointer.is_null() {
+        // SAFETY: owner retains the box until after DestroyWindow completes.
+        let state = unsafe { &*pointer };
+        match message {
+            WM_COMMAND if wp.0 & 0xffff == usize::from(LOOKUP_PUBLIC_IP) => {
+                state.lookup();
+                return LRESULT(0);
+            }
+            WM_CLOSE => {
+                state.close();
+                // SAFETY: hide this owned modeless window; no collection worker is stopped.
+                unsafe {
+                    let _ = ShowWindow(hwnd, SW_HIDE);
+                }
+                return LRESULT(0);
+            }
+            WM_NCDESTROY => {
+                // SAFETY: clear pointer before the owner can drop the state.
+                unsafe {
+                    SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+                }
+            }
+            _ => {}
+        }
+    }
+    // SAFETY: unhandled messages are forwarded unchanged to Windows.
+    unsafe { DefWindowProcW(hwnd, message, wp, lp) }
+}

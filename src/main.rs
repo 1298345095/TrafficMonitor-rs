@@ -2,6 +2,7 @@
 
 mod desktop;
 mod help_window;
+mod network_details_window;
 
 fn main() {
     if let Err(error) = desktop::run() {
