@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "build_id": "0.1.0-d9559e9df919-1792056402006",
+  "role": "desktop",
+  "target": "x86_64-pc-windows-msvc",
+  "version": "0.1.0",
+  "declared_profile": "release",
+  "archive_rustc": "rustc 1.98.1 (48a229cea 2026-09-01)",
+  "pdb_guid": "{BF4608B1-83ED-4C7E-87DC-4143CEDB86F9}",
+  "pdb_age": 1,
+  "files": [
+    {
+      "name": "TrafficMonitor-rs.exe",
+      "sha256": "2F47FD1AFD0924DEE86150C8C008DBD16F635E98CB54DD8E65D9F96B6D3F6443"
+    },
+    {
+      "name": "TrafficMonitor_rs.pdb",
+      "sha256": "801E0C92630A958E7F77AE43FC5D2F50E1D0320C0A447512187E7DB324479E41"
+    }
+  ]
+}
