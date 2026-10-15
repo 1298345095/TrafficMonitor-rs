@@ -1,0 +1,12 @@
+   Compiling TrafficMonitor-rs v0.1.0 (E:\RIIR\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.90s
+     Running tests\network_cpu.rs (target\debug\deps\network_cpu-af886b20fbbc737a.exe)
+
+running 5 tests
+test all_connections_aggregate_only_connected_non_loopback_interfaces_and_rebaseline_topology ... ok
+test base_snapshot_uses_elapsed_time_and_kernel_includes_idle ... ok
+test failed_and_non_forward_samples_never_look_like_zero_or_reuse_a_stale_baseline ... ok
+test reset_gap_disconnect_and_selection_changes_require_a_new_baseline ... ok
+test real_windows_counters_deliver_cpu_and_network_without_service ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
