@@ -34,6 +34,9 @@ fn main() {
         // Native integration tests exercise layered child windows too. Windows requires the same
         // Windows 8+ compatibility declaration for those test executables as for the application.
         println!("cargo:rustc-link-arg-tests=/MANIFEST:EMBED");
-        println!("cargo:rustc-link-arg-tests=/MANIFESTINPUT:{}", manifest.display());
+        println!(
+            "cargo:rustc-link-arg-tests=/MANIFESTINPUT:{}",
+            manifest.display()
+        );
     }
 }

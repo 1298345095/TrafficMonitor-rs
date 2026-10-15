@@ -1,8 +1,8 @@
 {
-  "observed_utc": "2026-10-15T08:22:12.8184514Z",
+  "observed_utc": "2026-10-15T08:27:02.4761247Z",
   "executable": "C:\\Users\\ctrls\\.codex\\worktrees\\ticket-02-taskbar\\TrafficMonitor-rs\\target\\debug\\TrafficMonitor-rs.exe",
-  "binary_sha256": "3F6F25783E68A0B420887B636DE87FA155F07C1414E5C5207557DDCA694E0C5D",
-  "process_id": 3720,
+  "binary_sha256": "DDE8B2C414D7A28FDF62CBA174B32EC9FAA28164E4C3A2312515C01E6B7BF3A0",
+  "process_id": 16648,
   "elevated": false,
   "platform": "10.0.26200.0",
   "windows_build": "26200.9457",
@@ -38,7 +38,7 @@
     "bottom": 1600,
     "dpi": 144
   },
-  "desktop_details": "诊断设置（详细调试默认关闭）\r\n数据目录：C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\r\n本次日志：C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\logs\\desktop-1792052532185-3720-0.log\r\n每个日志最多 1 MiB，共保留 8 个文件。\r\n上次未记录正常退出（运行 1792052531572-37704-0）；原因未确定。\r\n任务栏：未附着：taskbar occupied by another visible child: hwnd=HWND(0x1e0bba), pid=37704, rect=RECT { left: 1379, top: 1027, right: 1462, bottom: 1067 }",
+  "desktop_details": "诊断设置（详细调试默认关闭）\r\n数据目录：C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\r\n本次日志：C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\logs\\desktop-1792052821917-16648-0.log\r\n每个日志最多 1 MiB，共保留 8 个文件。\r\n上次未记录正常退出（运行 1792052821404-804-0）；原因未确定。\r\n任务栏：未附着：taskbar occupied by another visible child: hwnd=HWND(0x680cc4), pid=40448, rect=RECT { left: 1379, top: 1027, right: 1462, bottom: 1067 }",
   "occupied_host_refused_without_resize": true,
   "task_buttons_after_exit": {
     "hwnd": 131334,
@@ -51,16 +51,16 @@
   },
   "exit_code": 0,
   "child_removed": true,
-  "log_path": "C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\logs\\desktop-1792052532185-3720-0.log",
+  "log_path": "C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\logs\\desktop-1792052821917-16648-0.log",
   "log_records": [
-    "timestamp_unix_ms=1792052532186 level=INFO version=0.1.0 build=0.1.0-b692585e01b9-1792052526601 run_id=1792052532185-3720-0 pid=3720 tid=19352 module=desktop operation=start event=start result=ok windows_error=none details=\"data_dir=C:\\\\Users\\\\ctrls\\\\AppData\\\\Local\\\\TrafficMonitor-rs\" truncated=false",
-    "timestamp_unix_ms=1792052532187 level=WARN version=0.1.0 build=0.1.0-b692585e01b9-1792052526601 run_id=1792052532185-3720-0 pid=3720 tid=19352 module=desktop operation=previous_exit event=previous_exit result=not_recorded windows_error=none details=\"previous_run=1792052531572-37704-0; 上次未记录正常退出\" truncated=false",
-    "timestamp_unix_ms=1792052532187 level=INFO version=0.1.0 build=0.1.0-b692585e01b9-1792052526601 run_id=1792052532185-3720-0 pid=3720 tid=19352 module=configuration operation=load event=load result=ok windows_error=none details=\"diagnostics setting loaded\" truncated=false",
-    "timestamp_unix_ms=1792052532187 level=INFO version=0.1.0 build=0.1.0-b692585e01b9-1792052526601 run_id=1792052532185-3720-0 pid=3720 tid=19352 module=desktop operation=environment event=environment result=ok windows_error=none details=\"Windows 10.0.26200 arch=x86_64\" truncated=false",
-    "timestamp_unix_ms=1792052532202 level=ERROR version=0.1.0 build=0.1.0-b692585e01b9-1792052526601 run_id=1792052532185-3720-0 pid=3720 tid=19352 module=taskbar operation=attach event=attach result=failed windows_error=none details=\"未附着：taskbar occupied by another visible child: hwnd=HWND(0x1e0bba), pid=37704, rect=RECT { left: 1379, top: 1027, right: 1462, bottom: 1067 }\" truncated=false",
-    "timestamp_unix_ms=1792052532202 level=INFO version=0.1.0 build=0.1.0-b692585e01b9-1792052526601 run_id=1792052532185-3720-0 pid=3720 tid=19352 module=desktop operation=tray_register event=tray_register result=ok windows_error=none details=\"notification icon registered\" truncated=false",
-    "timestamp_unix_ms=1792052532204 level=INFO version=0.1.0 build=0.1.0-b692585e01b9-1792052526601 run_id=1792052532185-3720-0 pid=3720 tid=19352 module=desktop operation=ready event=ready result=ok windows_error=none details=\"native window, settings and timer ready\" truncated=false",
-    "timestamp_unix_ms=1792052532841 level=INFO version=0.1.0 build=0.1.0-b692585e01b9-1792052526601 run_id=1792052532185-3720-0 pid=3720 tid=19352 module=desktop operation=exit_requested event=exit_requested result=ok windows_error=none details=\"user command\" truncated=false",
-    "timestamp_unix_ms=1792052532848 level=INFO version=0.1.0 build=0.1.0-b692585e01b9-1792052526601 run_id=1792052532185-3720-0 pid=3720 tid=19352 module=desktop operation=normal_exit event=normal_exit result=ok windows_error=none details=\"\" truncated=false"
+    "timestamp_unix_ms=1792052821932 level=INFO version=0.1.0 build=0.1.0-fc07ea6be60a-1792052618377 run_id=1792052821917-16648-0 pid=16648 tid=46064 module=desktop operation=start event=start result=ok windows_error=none details=\"data_dir=C:\\\\Users\\\\ctrls\\\\AppData\\\\Local\\\\TrafficMonitor-rs\" truncated=false",
+    "timestamp_unix_ms=1792052821932 level=WARN version=0.1.0 build=0.1.0-fc07ea6be60a-1792052618377 run_id=1792052821917-16648-0 pid=16648 tid=46064 module=desktop operation=previous_exit event=previous_exit result=not_recorded windows_error=none details=\"previous_run=1792052821404-804-0; 上次未记录正常退出\" truncated=false",
+    "timestamp_unix_ms=1792052821932 level=INFO version=0.1.0 build=0.1.0-fc07ea6be60a-1792052618377 run_id=1792052821917-16648-0 pid=16648 tid=46064 module=configuration operation=load event=load result=ok windows_error=none details=\"diagnostics setting loaded\" truncated=false",
+    "timestamp_unix_ms=1792052821932 level=INFO version=0.1.0 build=0.1.0-fc07ea6be60a-1792052618377 run_id=1792052821917-16648-0 pid=16648 tid=46064 module=desktop operation=environment event=environment result=ok windows_error=none details=\"Windows 10.0.26200 arch=x86_64\" truncated=false",
+    "timestamp_unix_ms=1792052821945 level=ERROR version=0.1.0 build=0.1.0-fc07ea6be60a-1792052618377 run_id=1792052821917-16648-0 pid=16648 tid=46064 module=taskbar operation=attach event=attach result=failed windows_error=none details=\"未附着：taskbar occupied by another visible child: hwnd=HWND(0x680cc4), pid=40448, rect=RECT { left: 1379, top: 1027, right: 1462, bottom: 1067 }\" truncated=false",
+    "timestamp_unix_ms=1792052821979 level=INFO version=0.1.0 build=0.1.0-fc07ea6be60a-1792052618377 run_id=1792052821917-16648-0 pid=16648 tid=46064 module=desktop operation=tray_register event=tray_register result=ok windows_error=none details=\"notification icon registered\" truncated=false",
+    "timestamp_unix_ms=1792052821980 level=INFO version=0.1.0 build=0.1.0-fc07ea6be60a-1792052618377 run_id=1792052821917-16648-0 pid=16648 tid=46064 module=desktop operation=ready event=ready result=ok windows_error=none details=\"native window, settings and timer ready\" truncated=false",
+    "timestamp_unix_ms=1792052822506 level=INFO version=0.1.0 build=0.1.0-fc07ea6be60a-1792052618377 run_id=1792052821917-16648-0 pid=16648 tid=46064 module=desktop operation=exit_requested event=exit_requested result=ok windows_error=none details=\"user command\" truncated=false",
+    "timestamp_unix_ms=1792052822512 level=INFO version=0.1.0 build=0.1.0-fc07ea6be60a-1792052618377 run_id=1792052821917-16648-0 pid=16648 tid=46064 module=desktop operation=normal_exit event=normal_exit result=ok windows_error=none details=\"\" truncated=false"
   ]
 }
