@@ -13,8 +13,7 @@ use windows::{
         System::{
             LibraryLoader::GetModuleHandleW,
             StationsAndDesktops::{
-                CloseDesktop, CreateDesktopW, DESKTOP_CONTROL_FLAGS, GetThreadDesktop, HDESK,
-                SetThreadDesktop,
+                CloseDesktop, CreateDesktopW, DESKTOP_CONTROL_FLAGS, HDESK, SetThreadDesktop,
             },
             Threading::GetCurrentThreadId,
         },
@@ -24,7 +23,6 @@ use windows::{
 };
 
 struct Host {
-    previous: HDESK,
     desktop: HDESK,
     root: HWND,
     buttons: HWND,
@@ -45,7 +43,6 @@ impl Host {
         // SAFETY: test threads have no windows before switching to their own desktop.
         // No SwitchDesktop call is made; the user's input desktop remains untouched.
         unsafe {
-            let previous = GetThreadDesktop(GetCurrentThreadId()).unwrap();
             let name: Vec<u16> = format!(
                 "TrafficMonitorRs.Test.{}.{}",
                 std::process::id(),
@@ -124,7 +121,6 @@ impl Host {
             )
             .unwrap();
             Self {
-                previous,
                 desktop,
                 root,
                 buttons,
@@ -144,12 +140,12 @@ impl Host {
 
 impl Drop for Host {
     fn drop(&mut self) {
-        // SAFETY: every fixture window is a descendant of root and is destroyed before switching back.
+        // SAFETY: every fixture-owned window is destroyed here. The one-test child process then
+        // exits; do not switch its thread back while native controls may retain helper windows.
         unsafe {
             if IsWindow(Some(self.root)).as_bool() {
                 DestroyWindow(self.root).unwrap();
             }
-            SetThreadDesktop(self.previous).unwrap();
         }
     }
 }

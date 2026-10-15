@@ -1,0 +1,56 @@
+# 04 基础网速与 CPU：实现与验证记录
+
+2026-10-15，在当前 Windows 11 / Intel Core i9-13900H（20 个逻辑处理器）环境验证。实现分支为 `codex/ticket-04-metrics`，从集成提交 `0cbd3c0` 创建，随后合并任务 06 日志和任务 47 版本/帮助。任务 04 尚未关闭：受控真实网卡传输的最后一项验收仍缺证据。
+
+## 实际行为
+
+- `BaseMonitor` 提供包含网络、CPU、内存、连接目录、请求选择、生效连接和实际采样间隔的统一快照。`NetworkSelection` 的自动 / 指定 / 全部语义可由后续历史与进程监控复用。
+- `SystemCounters` 用 `GetIfTable2` 读取真实 64 位收发字节计数器，用 `GetSystemTimes` 读取 CPU 时间，沿用 `GlobalMemoryStatusEx` 内存数据。普通权限，不依赖采集服务。Win32 表由局部 RAII 所有者调用 `FreeMibTable` 释放。
+- 自动模式优先使用通往 `8.8.8.8` 的 IPv4 最佳路由查询；只查询本地路由表，不向该地址发包。该路由不可用时按 LUID 排序选择已连接的非回环接口。指定模式使用当前系统会话的接口 LUID；持久化设置属于任务 05。
+- 全部模式累加已连接的非回环接口，排除 NDIS `FilterInterface` 行，避免把每一层过滤驱动重复当作连接。真实虚拟网卡仍可选择、也计入全部模式；虚拟与物理接口观察同一传输时不能把总和当作唯一应用负载字节数。
+- 目标采样周期 1 秒，UI 同时显示本次实际间隔；速率为计数差 / 单调时间差，以 KiB/s 显示（1 KiB = 1024 字节）。CPU 的 kernel 时间包含 idle，使用 `(kernel差 + user差 - idle差) / (kernel差 + user差)`。
+- 初次、选择变化、连接集合变化、重连、计数器回退、非正时间差、超过 5 秒的采样间隔，以及 suspend/resume 消息都会重建基线。失败是不可用，真实零流量是有效零值；不会把中断补成零或计算跨中断峰值。
+- 独立采样线程只在发布最新快照时持有单槽锁；UI 用 `try_lock` 读取，不等待 Windows 采集。超过 5 秒没有新快照会明确显示采样中断。
+- 原生组合框提供三种选择；生效连接可在只读文本框内横向查看。默认日志仅记录选择、生效连接、可用状态转换、关键错误和电源重建基线；Windows 错误码保留在结构化字段中。
+- `GetSystemTimes` 在多个处理器组上不能代表整机，因此运行时遇到多个组时明确显示“当前不支持多处理器组的整机 CPU 统计”，不把单组值冒充整机使用率。多组机器不是本次实机验证环境。
+
+## 公共边界验证
+
+最终检查在合并集成分支 `ce4cc57`（含任务 47 的 `ureq 3.1.3` 代理修复）后完成：`cargo fmt --check`、`cargo check --locked`、`cargo test --locked`（22 项通过）、`cargo clippy --locked --all-targets -- -D warnings` 和 `cargo build --locked` 全部通过。未清除继承代理环境来取得测试通过。原生 `smoke-metrics.ps1`、`smoke-desktop.ps1` 与 `smoke-updates.ps1` 全部通过；后者复核合并后的帮助窗口键盘消息分派。
+
+随后合并 `a8f90ba` 的任务 02，组合实现提交为 `a668de2`。保留任务栏从同一基础快照更新内存，网络与 CPU 控件仍在桌面窗口。组合检查的 `cargo fmt --check`、`cargo check --locked`、全部 27 项测试、strict clippy 和 build 通过，见 [测试输出](04-combined-tests.log)。原生 metrics、desktop、taskbar 三个脚本顺序通过；[任务栏报告](04-taskbar-combined.json) 显示桌面/任务栏内存同步从 62% 变成 63%，退出后任务按钮区域从缩短后的 right=2069 恢复原始 right=2193，子窗口移除；[第二实例报告](04-taskbar-combined.occupied.json) 验证已有预留时不重复占用。所有自有进程正常退出，随后进程检查没有遗留 `TrafficMonitor-rs`。
+
+首次组合测试暴露继承的代理测试夹具问题：[原始失败](04-combined-tests-original-failure.log) 中 `tests/update_proxy.rs:39` 返回 Windows 10035 / WouldBlock。监听 socket 是 nonblocking，Windows 接受的 socket 继承该模式；仅设置 read timeout 并不会切换成 blocking。经父代理授权，在唯一 accept 分支增加 `set_nonblocking(false)`，保留原有两秒读取超时。针对性 `cargo test --locked --test update_proxy` 三项一次通过，随后全套通过；没有修改生产代理策略。
+
+最终保存的指标和任务栏报告对应二进制 SHA-256 `D294B3AD7B16B2D6E199CEBDD841E89EC05D0424942E88FFEE54A62557C91F51`，UTC 09:11，实测构建来自上述组合提交。增量构建继承的嵌入版本字符串仍为 `052b13f`；因此用二进制哈希和此处的构建记录关联证据，不把旧字符串当作本次源码提交。
+
+`tests/network_cpu.rs` 沿已认可的基础监控边界验证，未断言私有方法或内部调用次数：
+
+1. 两秒内接收 8192 字节、发送 2048 字节，期望 4096 B/s 和 1024 B/s；CPU 总增量 400、idle 增量 300，期望 25%。初始版本先因公共接口缺失而失败，再实现通过。
+2. 计数器回退、长间隔、断开重连、指定连接切换、缺失连接、有效零值。先因选择接口缺失失败，再实现通过。
+3. 全部连接的独立算例：两接口分别接收 1000、2000 字节，发送 500、1000 字节，期望 3000/1500 B/s；回环不计入，集合变化重新采样。
+4. API 失败、相同时间戳、自动连接身份变化和显式 reset 均不复用旧基线。
+5. 直接使用真实 Windows 采集源，获得接口目录、有效网络速率和 0–100% CPU；首次接入前因采集源缺失失败，再实现通过。
+
+`scripts/smoke-metrics.ps1` 只操作它自己启动的进程和窗口。它检查非提权令牌，读取真实控件，选择自动 / 全部 / 现存断开接口 / 回环，发送原生组合框选择通知，观察不可用、采样中、有效零和有效速率；给自己的窗口发送 resume 通知后，观察采样中再恢复。窗口消息有 2 秒响应上限。脚本正常退出应用，检查同一运行中的结构化选择/不可用/恢复事件，并限制默认采样事件数量。新增日志断言先因缺少 `network_selection` 事件失败，接入 06 后通过。
+
+保存的 [原生 UI 报告](04-metrics-smoke.json) 包含 PID、二进制 SHA-256、每个阶段的控件读数、运行日志和 UTC 时间。[窗口图](04-metrics-desktop.png) 来自对自有窗口的 `PrintWindow`，已检查指标、连接选择、日志设置和构建信息未重叠。这是原生控件命令派发测试，不声称人工物理点击测试。
+
+## 受控传输、空闲与恢复的证据边界
+
+`examples/local_transfer_probe.rs` 在 `127.0.0.1` 随机端口启动并连接自有 TCP 端点，发送固定生成的 4,194,304 字节，接收端核实完全收到，然后重建基础监控基线并继续获得真实样本。记录见 [本地传输输出](04-local-transfer.txt)。未上传任何用户文件。
+
+Windows 返回的 loopback 接口字节计数在此实验前后保持 0；物理 WLAN 同时存在背景流量。因此本地端点成功传输、空闲回环的有效零值、真实 WLAN 的非零读数、reset 后恢复分别有证据，但不能把这些合并声称为“已测得受控物理网卡负载”。
+
+准备的一次 1 MiB Cloudflare 下载先被自动审批拒绝。用户随后明确批准一次 1 MiB 测试下载；重试该批准动作时，自动审批仍在执行前返回 `blocked by policy`，没有提供更具体原因。没有通过其他路径重试；该下载没有执行，文件、探针日志和下载证据文件均未产生。任务最后一项验收保持未勾选。
+
+实际机器休眠、物理断网/网卡启停没有执行。本票通过公共计数器边界与自有窗口的电源通知验证基线恢复逻辑；完整物理场景保留给任务 22 专项恢复检查，不把模拟通知写成真实休眠证明。
+
+## API 核对依据
+
+Context7 已解析 `/microsoft/windows-rs`，特定查询没有匹配材料，随后使用官方文档和本机固定 `windows = 0.62.2` 源码核对签名、结构布局、状态常量和 feature gates。没有更改工具配置或安装文档工具。
+
+- [GetIfTable2](https://learn.microsoft.com/en-us/windows/win32/api/netioapi/nf-netioapi-getiftable2)：表分配、行布局和释放契约。
+- [MIB_IF_ROW2](https://learn.microsoft.com/en-us/windows/win32/api/netioapi/ns-netioapi-mib_if_row2)：接口身份、操作状态、filter 标志及收发计数。
+- [GetSystemTimes](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getsystemtimes)：kernel 包含 idle，以及处理器组限制。
+- [GetBestInterface](https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getbestinterface)：IPv4 路由查询语义。
