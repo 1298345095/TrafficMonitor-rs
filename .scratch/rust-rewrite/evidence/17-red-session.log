@@ -1,0 +1,35 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket-17-history\TrafficMonitor-rs)
+error[E0609]: no field `interface_session_traffic` on type `BaseSnapshot`
+   --> tests\host_history.rs:100:22
+    |
+100 |     assert_eq!(first.interface_session_traffic[0].download_bytes,100);
+    |                      ^^^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available fields are: `measured_traffic`, `network`, `cpu_percent`, `memory`, `interfaces` ... and 3 others
+
+error[E0609]: no field `interface_session_traffic` on type `BaseSnapshot`
+   --> tests\host_history.rs:103:24
+    |
+103 |     assert_eq!(changed.interface_session_traffic[0].download_bytes,150);
+    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available fields are: `measured_traffic`, `network`, `cpu_percent`, `memory`, `interfaces` ... and 3 others
+
+error[E0609]: no field `interface_session_traffic` on type `BaseSnapshot`
+   --> tests\host_history.rs:109:24
+    |
+109 |     assert_eq!((latest.interface_session_traffic[0].download_bytes,latest.interface_session_traffic[0].upload_bytes),(160,33));
+    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available fields are: `measured_traffic`, `network`, `cpu_percent`, `memory`, `interfaces` ... and 3 others
+
+error[E0609]: no field `interface_session_traffic` on type `BaseSnapshot`
+   --> tests\host_history.rs:109:75
+    |
+109 |     assert_eq!((latest.interface_session_traffic[0].download_bytes,latest.interface_session_traffic[0].upload_bytes),(160,33));
+    |                                                                           ^^^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available fields are: `measured_traffic`, `network`, `cpu_percent`, `memory`, `interfaces` ... and 3 others
+
+For more information about this error, try `rustc --explain E0609`.
+error: could not compile `TrafficMonitor-rs` (test "host_history") due to 4 previous errors

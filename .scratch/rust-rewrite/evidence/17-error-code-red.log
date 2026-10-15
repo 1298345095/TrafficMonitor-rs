@@ -1,0 +1,20 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket-17-history\TrafficMonitor-rs)
+error[E0609]: no field `windows_error` on type `HistoryEvent`
+   --> tests\host_history.rs:287:22
+    |
+287 |     assert_eq!(event.windows_error, expected_load_code);
+    |                      ^^^^^^^^^^^^^ unknown field
+    |
+    = note: available fields are: `operation`, `error`
+
+error[E0609]: no field `windows_error` on type `HistoryEvent`
+   --> tests\host_history.rs:304:22
+    |
+304 |     assert_eq!(event.windows_error, expected_save_code);
+    |                      ^^^^^^^^^^^^^ unknown field
+    |
+    = note: available fields are: `operation`, `error`
+
+For more information about this error, try `rustc --explain E0609`.
+error: could not compile `TrafficMonitor-rs` (test "host_history") due to 2 previous errors
+warning: build failed, waiting for other jobs to finish...
