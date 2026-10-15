@@ -21,7 +21,7 @@
 
 `03-red-layout.log` 保留首次公开 reconcile tracer 的编译失败，`03-green-layout.log` 保留通过记录。其余 fixture 和全目标测试结果见 `03-tests.log`；strict Clippy 见 `03-clippy.log`。这些是原生窗口 fixture 行为证据，不是实际 Explorer 重启或用户显示缩放变更的证据。
 
-已合并集成 tip `a04a2c2` 的任务 04 网速/CPU/连接选择与电源恢复逻辑及 `cde3b369` 的后续证据。最终 child-only 修复后 fmt、all-target check、**33 个测试（含 11 个 taskbar native fixture）**、strict Clippy 和构建通过，输出见 `03-fmt.log` / `03-check.log` / `03-tests.log` / `03-clippy.log` / `03-build.log`。fixture 每个行为已在一次性独立子进程中执行；控件可能保留 native helper window，测试不再在进程退出前强制把该线程切回原 desktop，避免无意义的 ERROR_BUSY teardown 失败。未切换用户输入 desktop。
+已合并集成 tip `ee4663b`（含任务 04 网速/CPU/连接选择、电源恢复、受控 LAN 验证与后续证据）。最终 child-only 修复后 fmt、all-target check、**33 个测试（含 11 个 taskbar native fixture）**、strict Clippy 和构建通过，输出见 `03-fmt.log` / `03-check.log` / `03-tests.log` / `03-clippy.log` / `03-build.log`。fixture 每个行为已在一次性独立子进程中执行；控件可能保留 native helper window，测试不再在进程退出前强制把该线程切回原 desktop，避免无意义的 ERROR_BUSY teardown 失败。未切换用户输入 desktop。
 
 API 查询先通过 Context7 的官方 Win32 文档库，查询 TaskbarCreated、child destruction 和 DPI 消息；具体 Rust 调用由 pinned `windows = 0.62.2` 绑定及实际编译校验。Context7 返回的 DestroyWindow 文档明确父窗口销毁会销毁 child；DPI 文档区分 top-level 与 child 通知。
 
@@ -32,6 +32,8 @@ API 查询先通过 Context7 的官方 Win32 文档库，查询 TaskbarCreated�
 ## 已完成的非破坏实机检查
 
 [基线 JSON](03-live-baseline.json) / [截图](03-live-baseline.png)：Windows **26200.9457**、Explorer 已加载 **StartAllBack 3.9.27**、x64、DPI **144 / 150%**，Rust 普通权限。5 秒观察期间只有一个可读的 **124 px** 子窗口，桌面与任务栏同次真实内存值一致。实际 native 菜单、双击消息打开主界面、退出码 0、子窗口移除和按钮边界 **2193 → 2069 → 2193** 通过。没有声称物理鼠标点击。
+
+child-only 修复及最新集成后的 [最终基线 JSON](03-final-baseline.json) / [截图](03-final-baseline.png) 再次通过同一观察、菜单和清理检查，PID **11612** 正常退出，实际二进制 SHA256 **62498B2053429EBC947066C949B422B7C506D24098B5EC42A8C992E7433CA9F9**。该二进制是在提交 child-only 修改前从相同源文件构建，旧 build-script 仍在构建 ID 中记录当时 HEAD `4b38e2b`；不把这个旧 revision 字符串冒充最终提交，实际证据以二进制 hash、构建时间和保存的原始运行日志为准。任务 07 的构建身份修复尚未进入本分支。
 
 [占用 JSON](03-live-occupancy.json) / [稳定占用截图](03-live-occupancy.occupants-steady.png)：在同一实际任务栏创建 12 个测试自己的最小化顶层窗口，各自设置独立 AppUserModelID，任务按钮区域被挤满并缩短现有按钮文字；监控仍位于右侧保留区域、可读、唯一、未裁切或重叠。测试创建 3 个自己的通知图标，随后只销毁自己的这些窗口/图标，不改 shell 的图标显示策略或 StartAllBack 配置。现有 overflow 策略把这些通知图标隐藏，ReBar 右边界仍为 2193，**本次不能作为通知区域实际宽度变化的证据**。最终 native 菜单/打开/退出与当前空间恢复通过。
 
