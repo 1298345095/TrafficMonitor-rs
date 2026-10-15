@@ -4,6 +4,7 @@
 
 use crate::help_window::{HelpWindow, OPEN_HELP};
 use crate::history_window::{HistoryWindow, OPEN_HISTORY};
+use crate::network_details_window::{NetworkDetailsWindow, OPEN_NETWORK_DETAILS};
 use crate::notification_window::{NotificationWindow, OPEN_NOTIFICATIONS};
 use std::{
     cell::{Cell, RefCell},
@@ -97,6 +98,7 @@ struct WindowState {
     history: RefCell<Option<HistoryWindow>>,
     history_error: RefCell<Option<String>>,
     help: RefCell<Option<HelpWindow>>,
+    network_details: RefCell<Option<NetworkDetailsWindow>>,
     run_log: Rc<RefCell<RunLog>>,
     debug_checkbox: Cell<HWND>,
     memory_label: Cell<HWND>,
@@ -507,6 +509,19 @@ impl WindowState {
             return;
         };
         self.record_metric_changes(&snapshot);
+        if let Some(details) = self.network_details.borrow().as_ref() {
+            details.update(&snapshot);
+            for error in details.diagnostics() {
+                self.record_event(Event {
+                    level: Level::Warning,
+                    module: "network_details",
+                    operation: "read",
+                    result: "unavailable",
+                    windows_error: error.windows_error,
+                    details: &error.message,
+                });
+            }
+        }
         self.memory_reading.set(snapshot.memory);
         self.refresh_notifications(hwnd);
         let texts = [
@@ -801,6 +816,12 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         AppendMenuW(
             popup.0,
             MF_STRING,
+            usize::from(OPEN_NETWORK_DETAILS),
+            w!("网络详细信息"),
+        )?;
+        AppendMenuW(
+            popup.0,
+            MF_STRING,
             usize::from(OPEN_HISTORY),
             w!("历史流量"),
         )?;
@@ -821,6 +842,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         history: RefCell::new(None),
         history_error: RefCell::new(None),
         help: RefCell::new(None),
+        network_details: RefCell::new(None),
         run_log: Rc::clone(run_log),
         debug_checkbox: Cell::new(HWND::default()),
         memory_label: Cell::new(HWND::default()),
@@ -901,6 +923,9 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         window.0,
         data.root().to_path_buf(),
     )?));
+    state
+        .network_details
+        .replace(Some(NetworkDetailsWindow::create(window.0)?));
     state
         .history
         .replace(Some(HistoryWindow::create(window.0)?));
@@ -1038,11 +1063,17 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         if result == 0 {
             break;
         }
-        if !state
-            .notifications
+        let details_navigation = state
+            .network_details
             .borrow()
             .as_ref()
-            .is_some_and(|window| window.navigate(&message))
+            .is_some_and(|details| details.navigate(&message));
+        if !details_navigation
+            && !state
+                .notifications
+                .borrow()
+                .as_ref()
+                .is_some_and(|window| window.navigate(&message))
             && !state
                 .history
                 .borrow()
@@ -1306,6 +1337,19 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     OPEN_HELP => {
                         if let Some(help) = state.help.borrow().as_ref() {
                             help.show();
+                        }
+                    }
+                    OPEN_NETWORK_DETAILS => {
+                        if let Some(details) = state.network_details.borrow().as_ref() {
+                            details.show();
+                            state.record_event(Event {
+                                level: Level::Info,
+                                module: "network_details",
+                                operation: "open",
+                                result: "ok",
+                                windows_error: None,
+                                details: "current base network selection",
+                            });
                         }
                     }
                     OPEN_HISTORY => {

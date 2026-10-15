@@ -3,6 +3,7 @@
 mod desktop;
 mod help_window;
 mod history_window;
+mod network_details_window;
 mod notification_window;
 
 fn main() {

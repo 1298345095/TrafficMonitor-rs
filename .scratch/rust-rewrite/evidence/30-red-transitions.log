@@ -1,0 +1,22 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket-30-network-details\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.23s
+     Running tests\network_details.rs (E:/RIIR/TrafficMonitor-rs-notes/build-30\debug\deps\network_details-3dac4c9cae9f5e56.exe)
+
+running 1 test
+test disconnected_removed_and_failed_details_never_show_previous_addresses ... FAILED
+
+failures:
+
+---- disconnected_removed_and_failed_details_never_show_previous_addresses stdout ----
+
+thread 'disconnected_removed_and_failed_details_never_show_previous_addresses' (8264) panicked at tests\network_details.rs:28:5:
+assertion failed: details.display_text().contains("自程序启动以来已接收：512 字节")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    disconnected_removed_and_failed_details_never_show_previous_addresses
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--test network_details`
