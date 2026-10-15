@@ -12,11 +12,12 @@
 
 **Progress:** resolved
 
-**执行状态：** 2026-10-15 六项验收完成；已合最新集成 `fc92b2b` 并通过 fmt/check/全 tests/严格 Clippy，等待独立 merger 复核合入。Status 保留分流标签；验收与 OS 可见性限制详见 [45 证据](../evidence/45-notifications.md)。
+**执行状态：** 2026-10-15 六项验收完成；候选基于 `fc92b2b`，独立规范/需求审查均无发现，以 `238aa0f` 合入集成后 fmt/check/61 个 tests/严格 Clippy 全部通过。Status 保留分流标签；验收与 OS 可见性限制详见 [45 证据](../evidence/45-notifications.md)。
 
 ## Comments
 
 - 2026-10-15：任务 17 已合入并独立验收；认领到独立分支 `codex/ticket-45-notifications`，由 GPT-6.1 Sol 实现；使用已有历史和有效内存采样，不建立另一套累计。
+- 2026-10-15：独立双轴审查通过后以 `238aa0f` 合入；集成格式/编译/61 个测试/严格 Clippy 通过，新增原生测试使用不可见私有 desktop 和临时 store。本次未再发送通知；保留此前单条通知的 Shell 回调证据及可见性限制。
 
 ## 验收条件
 
@@ -29,5 +30,5 @@
 
 ## Answer
 
-原生菜单提供提醒设置，沿用固定 Lite 的开关/阈值/MB、GB、% 语义，独立保存并向后续 16 提供 `NotificationSettings` / `NotificationEngine::apply_settings` 导入应用边界。仅使用现有今日历史总量和有效物理内存，不另建累计；持续超限仅一次、真实恢复才重置、不可用保留状态、日期仅重置流量，关闭立即停止。规则与真实设置窗的私有桌面测试通过；一次预约的独立临时托盘通知提交成功并收到 Shell 展示/超时回调，随后移除 icon；未改日常设置。证据及 OS 可见性限制见 [45 验收](../evidence/45-notifications.md)。交付前合最新集成并由独立 merger 复核。
+原生菜单提供提醒设置，沿用固定 Lite 的开关/阈值/MB、GB、% 语义，独立保存并向后续 16 提供 `NotificationSettings` / `NotificationEngine::apply_settings` 导入应用边界。仅使用现有今日历史总量和有效物理内存，不另建累计；持续超限仅一次、真实恢复才重置、不可用保留状态、日期仅重置流量，关闭立即停止。规则与真实设置窗的私有桌面测试通过；一次预约的独立临时托盘通知提交成功并收到 Shell 展示/超时回调，随后移除 icon；未改日常设置。独立审查与集成检查通过，证据及 OS 可见性限制见 [45 验收](../evidence/45-notifications.md)。
 
