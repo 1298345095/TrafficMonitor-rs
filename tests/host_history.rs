@@ -1,0 +1,203 @@
+use std::{
+    fs,
+    path::PathBuf,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+use traffic_monitor_rs::{
+    history::{HistoryRecorder, LocalDate},
+    monitor::{
+        BaseMonitor, CounterSample, CpuCounters, InterfaceCounters, MemoryReading, NetworkSelection,
+    },
+};
+
+fn root() -> PathBuf {
+    let path = std::env::temp_dir().join(format!(
+        "tm-history-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir_all(&path).unwrap();
+    path
+}
+fn sample(second: u64, download: u64, upload: u64) -> CounterSample {
+    CounterSample {
+        elapsed: Duration::from_secs(second),
+        interfaces: Ok(vec![InterfaceCounters {
+            id: 1,
+            name: "fixture".into(),
+            connected: true,
+            loopback: false,
+            download_bytes: download,
+            upload_bytes: upload,
+        }]),
+        automatic_interface: Some(1),
+        cpu: Ok(CpuCounters {
+            idle: 0,
+            kernel: second,
+            user: second,
+        }),
+        memory: MemoryReading::Unavailable { error_code: 0 },
+    }
+}
+
+#[test]
+fn measured_intervals_survive_restart_without_recounting_reads_or_baselines() {
+    let root = root();
+    let day = LocalDate::new(2026, 10, 15).unwrap();
+    let mut history = HistoryRecorder::open(&root).unwrap();
+    let mut monitor = BaseMonitor::new(NetworkSelection::Automatic);
+    history
+        .observe(&monitor.observe(sample(0, 5000, 8000)), day)
+        .unwrap();
+    let measured = monitor.observe(sample(1, 5100, 8020));
+    history.observe(&measured, day).unwrap();
+    history.observe(&measured, day).unwrap();
+    history
+        .observe(&monitor.observe(sample(2, 5400, 8070)), day)
+        .unwrap();
+    assert_eq!(
+        (
+            history.rows()[0].download_bytes,
+            history.rows()[0].upload_bytes,
+            history.rows()[0].total_bytes()
+        ),
+        (400, 70, 470)
+    );
+    drop(history);
+    let history = HistoryRecorder::open(&root).unwrap();
+    assert_eq!(
+        (
+            history.rows()[0].download_bytes,
+            history.rows()[0].upload_bytes
+        ),
+        (400, 70)
+    );
+    drop(history);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn reset_selection_resume_and_gaps_only_record_new_valid_intervals() {
+    let root = root();
+    let day = LocalDate::new(2026, 10, 15).unwrap();
+    let mut history = HistoryRecorder::open(&root).unwrap();
+    let mut monitor = BaseMonitor::new(NetworkSelection::Automatic);
+    for (second, download, upload) in [
+        (0, 100, 50),
+        (1, 200, 70),
+        (2, 3, 2),
+        (3, 13, 7),
+        (20, 9000, 8000),
+        (21, 9020, 8009),
+    ] {
+        history
+            .observe(&monitor.observe(sample(second, download, upload)), day)
+            .unwrap();
+    }
+    monitor.select(NetworkSelection::All);
+    history
+        .observe(&monitor.observe(sample(22, 9900, 8999)), day)
+        .unwrap();
+    history
+        .observe(&monitor.observe(sample(23, 9930, 9010)), day)
+        .unwrap();
+    monitor.reset();
+    history
+        .observe(&monitor.observe(sample(24, 99999, 99999)), day)
+        .unwrap();
+    history
+        .observe(&monitor.observe(sample(25, 100039, 100012)), day)
+        .unwrap();
+    assert_eq!(
+        (
+            history.rows()[0].download_bytes,
+            history.rows()[0].upload_bytes
+        ),
+        (200, 58)
+    );
+    drop(history);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn local_midnight_and_clock_date_changes_use_the_observed_interval_end() {
+    let root = root();
+    let before = LocalDate::new(2026, 10, 15).unwrap();
+    let after = LocalDate::new(2026, 10, 16).unwrap();
+    let mut history = HistoryRecorder::open(&root).unwrap();
+    let mut monitor = BaseMonitor::new(NetworkSelection::Automatic);
+    history
+        .observe(&monitor.observe(sample(0, 1000, 1000)), before)
+        .unwrap();
+    history
+        .observe(&monitor.observe(sample(1, 1100, 1020)), before)
+        .unwrap();
+    history
+        .observe(&monitor.observe(sample(2, 1300, 1050)), after)
+        .unwrap();
+    history
+        .observe(&monitor.observe(sample(3, 1307, 1052)), before)
+        .unwrap();
+    let rows = history.rows();
+    assert_eq!(
+        (rows[0].date, rows[0].download_bytes, rows[0].upload_bytes),
+        (after, 200, 30)
+    );
+    assert_eq!(
+        (rows[1].date, rows[1].download_bytes, rows[1].upload_bytes),
+        (before, 107, 22)
+    );
+    drop(history);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn unreadable_history_is_not_replaced_and_failed_save_is_retryable_once() {
+    let root = root();
+    let path = root.join("host-traffic.json");
+    fs::write(&path, b"damaged-history").unwrap();
+    let error = HistoryRecorder::open(&root).err().unwrap();
+    assert!(error.to_string().contains("host-traffic.json"));
+    assert_eq!(fs::read(&path).unwrap(), b"damaged-history");
+    fs::remove_file(&path).unwrap();
+    let mut history = HistoryRecorder::open(&root).unwrap();
+    fs::create_dir(&path).unwrap();
+    let day = LocalDate::new(2026, 10, 15).unwrap();
+    let mut monitor = BaseMonitor::new(NetworkSelection::Automatic);
+    monitor.observe(sample(0, 0, 0));
+    let measured = monitor.observe(sample(1, 100, 50));
+    assert!(history.observe(&measured, day).is_err());
+    fs::remove_dir(&path).unwrap();
+    history.observe(&measured, day).unwrap();
+    drop(history);
+    let history = HistoryRecorder::open(&root).unwrap();
+    assert_eq!(history.rows()[0].total_bytes(), 150);
+    drop(history);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn interface_session_bytes_survive_selection_changes_but_skip_resets_and_gaps() {
+    let mut monitor = BaseMonitor::new(NetworkSelection::Interface(999));
+    monitor.observe(sample(0, 1000, 500));
+    let first = monitor.observe(sample(1, 1100, 520));
+    assert_eq!(first.interface_session_traffic[0].download_bytes, 100);
+    monitor.select(NetworkSelection::All);
+    let changed = monitor.observe(sample(2, 1150, 530));
+    assert_eq!(changed.interface_session_traffic[0].download_bytes, 150);
+    assert!(changed.measured_traffic.is_none());
+    monitor.reset();
+    monitor.observe(sample(3, 9999, 9999));
+    monitor.observe(sample(20, 20000, 20000));
+    let latest = monitor.observe(sample(21, 20010, 20003));
+    assert_eq!(
+        (
+            latest.interface_session_traffic[0].download_bytes,
+            latest.interface_session_traffic[0].upload_bytes
+        ),
+        (160, 33)
+    );
+}

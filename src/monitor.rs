@@ -1,6 +1,7 @@
 //! Ordinary-permission network, CPU and physical memory snapshots.
 #![allow(unsafe_code, reason = "audited Win32 memory query boundary")]
 
+use std::collections::BTreeMap;
 use std::mem::size_of;
 use std::time::Duration;
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
@@ -94,6 +95,9 @@ pub struct NetworkRate {
 
 #[derive(Clone, Debug)]
 pub struct BaseSnapshot {
+    pub interface_session_traffic: Vec<InterfaceSessionTraffic>,
+    /// Exact bytes from one validated interval, never reconstructed from display rates.
+    pub measured_traffic: Option<MeasuredTraffic>,
     pub network: Reading<NetworkRate>,
     pub cpu_percent: Reading<f64>,
     pub memory: MemoryReading,
@@ -101,6 +105,20 @@ pub struct BaseSnapshot {
     pub selection: NetworkSelection,
     pub effective_interfaces: Vec<u64>,
     pub interval: Option<Duration>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct MeasuredTraffic {
+    pub sequence: u64,
+    pub download_bytes: u64,
+    pub upload_bytes: u64,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct InterfaceSessionTraffic {
+    pub id: u64,
+    pub download_bytes: u64,
+    pub upload_bytes: u64,
 }
 
 impl BaseSnapshot {
@@ -151,6 +169,9 @@ impl BaseSnapshot {
 }
 
 pub struct BaseMonitor {
+    interface_previous: Option<(Duration, Vec<InterfaceCounters>)>,
+    interface_totals: BTreeMap<u64, InterfaceSessionTraffic>,
+    sequence: u64,
     selection: NetworkSelection,
     previous: Option<CounterSample>,
 }
@@ -159,6 +180,9 @@ impl BaseMonitor {
     #[must_use]
     pub const fn new(selection: NetworkSelection) -> Self {
         Self {
+            interface_previous: None,
+            interface_totals: BTreeMap::new(),
+            sequence: 0,
             selection,
             previous: None,
         }
@@ -167,13 +191,62 @@ impl BaseMonitor {
     pub fn select(&mut self, selection: NetworkSelection) {
         if self.selection != selection {
             self.selection = selection;
-            self.reset();
+            self.previous = None;
         }
     }
 
     /// Discard counters across suspend/resume or a known collection interruption.
     pub fn reset(&mut self) {
         self.previous = None;
+        self.interface_previous = None;
+    }
+
+    fn observe_interface_traffic(
+        &mut self,
+        current: &CounterSample,
+    ) -> Vec<InterfaceSessionTraffic> {
+        let Ok(interfaces) = &current.interfaces else {
+            self.interface_previous = None;
+            return Vec::new();
+        };
+        for interface in interfaces {
+            let total =
+                self.interface_totals
+                    .entry(interface.id)
+                    .or_insert(InterfaceSessionTraffic {
+                        id: interface.id,
+                        download_bytes: 0,
+                        upload_bytes: 0,
+                    });
+            if let Some((elapsed, old_interfaces)) = &self.interface_previous {
+                if current
+                    .elapsed
+                    .checked_sub(*elapsed)
+                    .is_some_and(|duration| {
+                        !duration.is_zero() && duration <= Duration::from_secs(5)
+                    })
+                {
+                    if let Some(old) = old_interfaces
+                        .iter()
+                        .find(|old| old.id == interface.id && old.connected && interface.connected)
+                    {
+                        if let Some((download, upload)) = interface
+                            .download_bytes
+                            .checked_sub(old.download_bytes)
+                            .zip(interface.upload_bytes.checked_sub(old.upload_bytes))
+                        {
+                            total.download_bytes = total.download_bytes.saturating_add(download);
+                            total.upload_bytes = total.upload_bytes.saturating_add(upload);
+                        }
+                    }
+                }
+            }
+        }
+        self.interface_previous = Some((current.elapsed, interfaces.clone()));
+        interfaces
+            .iter()
+            .filter_map(|interface| self.interface_totals.get(&interface.id).copied())
+            .collect()
     }
 
     fn includes(&self, interface: &InterfaceCounters, automatic: Option<u64>) -> bool {
@@ -187,6 +260,9 @@ impl BaseMonitor {
 
     #[must_use]
     pub fn observe(&mut self, current: CounterSample) -> BaseSnapshot {
+        let interface_session_traffic = self.observe_interface_traffic(&current);
+        self.sequence += 1;
+        let mut measured_traffic = None;
         let interfaces = current.interfaces.clone().unwrap_or_default();
         let selected: Vec<_> = interfaces
             .iter()
@@ -227,6 +303,11 @@ impl BaseMonitor {
                             reason = "rates are approximate floating point display values"
                         )]
                         if let Some((received, sent)) = delta {
+                            measured_traffic = Some(MeasuredTraffic {
+                                sequence: self.sequence,
+                                download_bytes: received,
+                                upload_bytes: sent,
+                            });
                             network = Reading::Available(NetworkRate {
                                 download_bytes_per_second: received as f64 / interval.as_secs_f64(),
                                 upload_bytes_per_second: sent as f64 / interval.as_secs_f64(),
@@ -254,6 +335,7 @@ impl BaseMonitor {
             }
         }
         if selected.is_empty() {
+            measured_traffic = None;
             network = Reading::Unavailable("没有已连接的所选网卡".into());
         }
         if let Err(error) = &current.interfaces {
@@ -263,6 +345,8 @@ impl BaseMonitor {
             cpu_percent = Reading::Unavailable(error.clone());
         }
         let snapshot = BaseSnapshot {
+            interface_session_traffic,
+            measured_traffic,
             network,
             cpu_percent,
             memory: current.memory,
