@@ -1,0 +1,17 @@
+{
+  "merge_commit": "5338444300b6d52cc112c5c8c3c86ca638ec3fe4",
+  "candidate_commit": "0cbf1de32e156b981a0f77fe97d0a85938446e7e",
+  "built_from_clean_merge": true,
+  "build_id": "0.1.0-5338444300b6-1792057849153",
+  "executable": "E:/RIIR/TrafficMonitor-rs-notes/build-integration/debug/TrafficMonitor-rs.exe",
+  "binary_sha256": "067CE59721A8DAFF02F90F8B9D39C089CBA8CC28B5C9014AFDA2FE9F7FE83157",
+  "archive": "E:\\RIIR\\TrafficMonitor-rs-notes\\integration-03-symbols\\0.1.0-5338444300b6-1792057849153\\desktop",
+  "taskbar_live_test_performed": true,
+  "taskbar_baseline_report": "03-integration-baseline.json",
+  "explorer_recovery_test_performed": false,
+  "display_settings_changed": false,
+  "test_passed": 38,
+  "test_ignored": 1,
+  "taskbar_native_fixture_passed": 11,
+  "recorded_utc": "2026-10-15T09:51:45.2426157Z"
+}

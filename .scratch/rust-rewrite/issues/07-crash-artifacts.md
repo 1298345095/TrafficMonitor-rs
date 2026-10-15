@@ -36,3 +36,7 @@
 - [完整验证记录](../evidence/07-verification.md)包含普通权限真实 panic/native/失败探针、TDD red/green、保留数量及不覆盖、符号匹配/拒绝错配和 UI smoke；fmt/check/严格 clippy/全部测试通过。原始 dump 和符号保存在仓库外，路径与哈希已记录。
 - 支持边界见 [崩溃材料文档](../../../docs/crash-artifacts.md)：直接 abort、fail-fast、严重损坏和强制结束不保证材料；未完成退出不冒充已确认崩溃。没有 WinDbg 符号化栈检查的额外声明。
 
+## Answer
+
+2026-10-15 独立 merger 复核全部验收后，以 `0487d4260857c17efe98f7ed519a935cf302eb85` no-ff 合入 `codex/rust-rewrite`；Progress 保持 resolved。审查覆盖 CONTEXT/XSTATE 所有权、单槽超时与 worker 同步、panic/native 分类、明确转储结果和 EXE/PDB 精确配对。集成分支重新通过 fmt、check、严格 Clippy、32 项测试（另 1 个由父测试启动的 ignored probe），并通过本次 release 故障探针和无需 clean 的 BUILD_ID 回归（包括 packed ref 转 loose ref）。证据及本次精确归档见 [独立集成验收](../evidence/07-integration-verification.md)。
+

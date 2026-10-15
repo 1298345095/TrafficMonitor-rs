@@ -1,0 +1,16 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket-03-recovery\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.97s
+     Running tests\taskbar_display.rs (target\debug\deps\taskbar_display-0826c5d5da85c84f.exe)
+
+running 8 tests
+test another_visible_taskbar_occupant_prevents_a_competing_reservation ... ok
+test cleanup_does_not_restore_a_reservation_after_its_child_was_destroyed ... ok
+test live_memory_is_a_child_inside_the_taskbar_reserved_region ... ok
+test normal_detach_removes_its_child_and_restores_the_original_task_button_area ... ok
+test layout_changes_keep_one_visible_region_without_repeated_width_loss ... ok
+test rebuilt_taskbar_recovers_latest_contents_and_mouse_actions_once ... ok
+test taskbar_mouse_actions_reach_the_existing_desktop_controller ... ok
+test updated_memory_and_unavailability_replace_content_without_another_reservation ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.59s
+

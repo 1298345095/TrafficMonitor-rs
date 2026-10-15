@@ -1,0 +1,9 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket-03-recovery\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.83s
+     Running tests\taskbar_display.rs (target\debug\deps\taskbar_display-0826c5d5da85c84f.exe)
+
+running 1 test
+test layout_changes_keep_one_visible_region_without_repeated_width_loss ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.20s
+
