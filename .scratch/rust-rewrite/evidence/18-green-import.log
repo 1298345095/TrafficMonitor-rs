@@ -1,0 +1,9 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket-18-history-import\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.67s
+     Running tests\host_history_import.rs (E:/RIIR/TrafficMonitor-rs-notes/build-18\debug\deps\host_history_import-674b4ae58633aed3.exe)
+
+running 1 test
+test original_kib_dates_and_unknown_totals_survive_import_repeat_and_restart ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

@@ -13,6 +13,9 @@ use std::{
 };
 use windows::Win32::System::SystemInformation::GetLocalTime;
 
+mod legacy;
+pub use legacy::{LegacyHistoryImport, LegacyImportResult};
+
 pub const HISTORY_FILE: &str = "host-traffic.json";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -52,7 +55,8 @@ impl LocalDate {
         }
     }
 
-    fn parse(text: &str) -> Option<Self> {
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
         if text.len() != 10 || text.as_bytes()[4] != b'-' || text.as_bytes()[7] != b'-' {
             return None;
         }
@@ -61,6 +65,19 @@ impl LocalDate {
             text.get(5..7)?.parse().ok()?,
             text.get(8..)?.parse().ok()?,
         )
+    }
+
+    #[must_use]
+    pub const fn year(self) -> u16 {
+        self.year
+    }
+    #[must_use]
+    pub const fn month(self) -> u16 {
+        self.month
+    }
+    #[must_use]
+    pub const fn day(self) -> u16 {
+        self.day
     }
 }
 
@@ -75,17 +92,25 @@ pub struct DailyTraffic {
     pub date: LocalDate,
     pub upload_bytes: u64,
     pub download_bytes: u64,
+    /// Old total-only records do not identify an upload/download split.
+    pub unknown_direction_bytes: u64,
 }
 impl DailyTraffic {
     #[must_use]
     pub const fn total_bytes(&self) -> u64 {
-        self.upload_bytes + self.download_bytes
+        self.upload_bytes + self.download_bytes + self.unknown_direction_bytes
+    }
+
+    #[must_use]
+    pub const fn directional_complete(&self) -> bool {
+        self.unknown_direction_bytes == 0
     }
 }
 
 pub struct HistoryRecorder {
     path: PathBuf,
     days: BTreeMap<LocalDate, DailyTraffic>,
+    imported: Option<LegacyHistoryImport>,
     last_sequence: u64,
     dirty: bool,
 }
@@ -96,14 +121,15 @@ impl HistoryRecorder {
     /// Returns the path and read/format error; callers should retain and display it.
     pub fn open(root: &Path) -> io::Result<Self> {
         let path = root.join(HISTORY_FILE);
-        let days = match fs::read(&path) {
+        let (days, imported) = match fs::read(&path) {
             Ok(bytes) => decode(&bytes).map_err(|error| at_path(&path, error))?,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => BTreeMap::new(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => (BTreeMap::new(), None),
             Err(error) => return Err(at_path(&path, error)),
         };
         Ok(Self {
             path,
             days,
+            imported,
             last_sequence: 0,
             dirty: false,
         })
@@ -128,6 +154,12 @@ impl HistoryRecorder {
                     .ok_or_else(|| invalid("download byte total overflow"))?;
                 upload_bytes
                     .checked_add(download_bytes)
+                    .and_then(|total| {
+                        self.imported
+                            .as_ref()
+                            .and_then(|imported| imported.rows.get(&date))
+                            .map_or(Some(total), |day| total.checked_add(day.total_bytes()))
+                    })
                     .ok_or_else(|| invalid("combined byte total overflow"))?;
                 self.days.insert(
                     date,
@@ -135,6 +167,7 @@ impl HistoryRecorder {
                         date,
                         upload_bytes,
                         download_bytes,
+                        unknown_direction_bytes: 0,
                     },
                 );
                 self.last_sequence = interval.sequence;
@@ -145,8 +178,22 @@ impl HistoryRecorder {
     }
 
     #[must_use]
+    #[allow(
+        clippy::missing_panics_doc,
+        reason = "all contributions and native updates validate combined totals before mutation"
+    )]
     pub fn rows(&self) -> Vec<DailyTraffic> {
-        self.days.values().rev().cloned().collect()
+        merged_days(&self.days, self.imported.as_ref())
+            .expect("validated history totals")
+            .into_values()
+            .rev()
+            .collect()
+    }
+
+    /// Persisted provenance and range of the current legacy contribution.
+    #[must_use]
+    pub fn import_summary(&self) -> Option<String> {
+        self.imported.as_ref().map(LegacyHistoryImport::summary)
     }
 
     /// Retries pending data without adding another measured interval.
@@ -157,7 +204,7 @@ impl HistoryRecorder {
             return Ok(());
         }
         let rows: Vec<_> = self.days.values().map(|day| json!({"date":day.date.to_string(), "upload_bytes":day.upload_bytes, "download_bytes":day.download_bytes})).collect();
-        let bytes = serde_json::to_vec_pretty(&json!({"version":1,"unit":"bytes","date_semantics":"interval-end-local-date","native_days":rows})).map_err(io::Error::other)?;
+        let bytes = serde_json::to_vec_pretty(&json!({"version":1,"unit":"bytes","date_semantics":"interval-end-local-date","native_days":rows,"legacy_import":self.imported.as_ref().map(LegacyHistoryImport::encode)})).map_err(io::Error::other)?;
         let temporary = self
             .path
             .with_extension(format!("json.{}.tmp", std::process::id()));
@@ -198,7 +245,9 @@ impl std::error::Error for HistoryFileError {
     }
 }
 
-pub(crate) fn windows_error(error: &io::Error) -> Option<i32> {
+/// Extracts the original filesystem error through a path-specific history error.
+#[must_use]
+pub fn windows_error(error: &io::Error) -> Option<i32> {
     error.raw_os_error().or_else(|| {
         error
             .get_ref()?
@@ -217,7 +266,8 @@ fn at_path(path: &Path, error: io::Error) -> io::Error {
         },
     )
 }
-fn decode(bytes: &[u8]) -> io::Result<BTreeMap<LocalDate, DailyTraffic>> {
+type HistoryDays = BTreeMap<LocalDate, DailyTraffic>;
+fn decode(bytes: &[u8]) -> io::Result<(HistoryDays, Option<LegacyHistoryImport>)> {
     let value: Value =
         serde_json::from_slice(bytes).map_err(|error| invalid(&error.to_string()))?;
     if value["version"] != 1
@@ -253,6 +303,7 @@ fn decode(bytes: &[u8]) -> io::Result<BTreeMap<LocalDate, DailyTraffic>> {
                     date,
                     upload_bytes,
                     download_bytes,
+                    unknown_direction_bytes: 0,
                 },
             )
             .is_some()
@@ -260,5 +311,93 @@ fn decode(bytes: &[u8]) -> io::Result<BTreeMap<LocalDate, DailyTraffic>> {
             return Err(invalid("duplicate local date"));
         }
     }
+    let imported = if value["legacy_import"].is_null() {
+        None
+    } else {
+        Some(LegacyHistoryImport::decode(&value["legacy_import"])?)
+    };
+    merged_days(&days, imported.as_ref())?;
+    Ok((days, imported))
+}
+
+fn add_day(days: &mut HistoryDays, row: &DailyTraffic) -> io::Result<()> {
+    let previous = days.get(&row.date);
+    let upload_bytes = previous
+        .map_or(0, |day| day.upload_bytes)
+        .checked_add(row.upload_bytes)
+        .ok_or_else(|| invalid("upload byte total overflow"))?;
+    let download_bytes = previous
+        .map_or(0, |day| day.download_bytes)
+        .checked_add(row.download_bytes)
+        .ok_or_else(|| invalid("download byte total overflow"))?;
+    let unknown_direction_bytes = previous
+        .map_or(0, |day| day.unknown_direction_bytes)
+        .checked_add(row.unknown_direction_bytes)
+        .ok_or_else(|| invalid("unknown-direction byte total overflow"))?;
+    upload_bytes
+        .checked_add(download_bytes)
+        .and_then(|total| total.checked_add(unknown_direction_bytes))
+        .ok_or_else(|| invalid("combined byte total overflow"))?;
+    days.insert(
+        row.date,
+        DailyTraffic {
+            date: row.date,
+            upload_bytes,
+            download_bytes,
+            unknown_direction_bytes,
+        },
+    );
+    Ok(())
+}
+
+fn merged_days(
+    native: &HistoryDays,
+    imported: Option<&LegacyHistoryImport>,
+) -> io::Result<HistoryDays> {
+    let mut days = native.clone();
+    if let Some(imported) = imported {
+        for row in imported.rows() {
+            add_day(&mut days, &row)?;
+        }
+    }
     Ok(days)
+}
+
+impl HistoryRecorder {
+    /// Replaces the single legacy snapshot, retaining all native intervals. Identical
+    /// dated contributions (including copies at other paths) are already imported.
+    /// The sampling worker owns this recorder and serializes imports with observations.
+    /// # Errors
+    /// Validation or persistence failure leaves both the previous contribution and receipt intact.
+    pub fn import_legacy(
+        &mut self,
+        import: &LegacyHistoryImport,
+    ) -> io::Result<LegacyImportResult> {
+        if self
+            .imported
+            .as_ref()
+            .is_some_and(|previous| previous.rows == import.rows)
+        {
+            return Ok(LegacyImportResult {
+                changed: false,
+                summary: format!("已导入相同数据；未重复累计。{}", import.summary()),
+            });
+        }
+        merged_days(&self.days, Some(import)).map_err(|error| at_path(&self.path, error))?;
+        let previous = self.imported.replace(import.clone());
+        let was_dirty = self.dirty;
+        self.dirty = true;
+        if let Err(error) = self.save() {
+            self.imported = previous;
+            self.dirty = was_dirty;
+            return Err(error);
+        }
+        Ok(LegacyImportResult {
+            changed: true,
+            summary: format!(
+                "导入成功；已替换先前原版快照，新版累计已保留。{}",
+                import.summary()
+            ),
+        })
+    }
 }
