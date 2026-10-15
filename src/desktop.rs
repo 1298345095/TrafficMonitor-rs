@@ -9,6 +9,7 @@ use std::{
 };
 use traffic_monitor_rs::{
     monitor::MemoryReading,
+    taskbar::{TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TaskbarDisplay},
     user_data::{RunLog, UserData},
 };
 use windows::{
@@ -78,6 +79,8 @@ struct WindowState {
     popup: HMENU,
     icon: HICON,
     taskbar_created: u32,
+    taskbar: RefCell<Option<TaskbarDisplay>>,
+    taskbar_result: RefCell<String>,
 }
 
 impl WindowState {
@@ -87,6 +90,12 @@ impl WindowState {
 
     fn refresh_memory(&self, hwnd: HWND) {
         self.memory_reading.set(MemoryReading::sample());
+        if let Some(taskbar) = self.taskbar.borrow().as_ref() {
+            if let Err(error) = taskbar.update(self.memory_reading.get()) {
+                self.taskbar_result
+                    .replace(format!("update failed: {error}"));
+            }
+        }
         let text = wide(&self.memory_reading.get().display_text());
         // SAFETY: the child HWND is created on this thread; text lives through the call.
         if let Err(error) =
@@ -191,6 +200,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         popup: popup.0,
         icon,
         taskbar_created,
+        taskbar: RefCell::new(None),
+        taskbar_result: RefCell::new(String::new()),
     });
     let class = WNDCLASSW {
         lpfnWndProc: Some(window_proc),
@@ -223,14 +234,30 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         )?
     });
     state.add_tray(window.0)?;
+    match TaskbarDisplay::attach(window.0, state.memory_reading.get()) {
+        Ok(taskbar) => {
+            state
+                .taskbar_result
+                .replace(format!("attached: {:?}", taskbar.status()?));
+            state.taskbar.replace(Some(taskbar));
+        }
+        Err(error) => {
+            state.taskbar_result.replace(format!("未附着：{error}"));
+        }
+    }
     // SAFETY: window is live, timer ID is private to this window, and no callback is supplied.
     if unsafe { SetTimer(Some(window.0), SAMPLE_TIMER, 1000, None) } == 0 {
         return Err(windows::core::Error::from_thread().into());
     }
     let details = wide(&format!(
-        "关闭窗口后仍在托盘运行；从托盘可打开或退出。\r\n数据目录：{}\r\n本次日志：{}",
+        "关闭窗口后仍在托盘运行；从任务栏或托盘可打开或退出。\r\n数据目录：{}\r\n本次日志：{}\r\n任务栏：{}",
         data.root().display(),
-        run_log.path().display()
+        run_log.path().display(),
+        if state.taskbar.borrow().is_some() {
+            "已附着".to_owned()
+        } else {
+            state.taskbar_result.borrow().clone()
+        }
     ));
     // SAFETY: child creation uses a live parent and copies the UTF-16 text synchronously.
     unsafe {
@@ -285,11 +312,11 @@ fn restore(hwnd: HWND) {
     }
 }
 
-fn show_popup(hwnd: HWND, popup: HMENU) {
-    let mut point = windows::Win32::Foundation::POINT::default();
+fn show_popup(hwnd: HWND, popup: HMENU, position: Option<windows::Win32::Foundation::POINT>) {
+    let mut point = position.unwrap_or_default();
     // SAFETY: all handles belong to this UI thread. No state borrow crosses the modal menu loop.
     unsafe {
-        if GetCursorPos(&raw mut point).is_err() {
+        if position.is_none() && GetCursorPos(&raw mut point).is_err() {
             return;
         }
         let _ = SetForegroundWindow(hwnd);
@@ -324,6 +351,23 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
             return LRESULT(0);
         }
         match message {
+            TASKBAR_OPEN_MESSAGE => {
+                restore(hwnd);
+                return LRESULT(0);
+            }
+            TASKBAR_MENU_MESSAGE => {
+                let position = if lp.0 == -1 {
+                    None
+                } else {
+                    let packed = lp.0.to_le_bytes();
+                    Some(windows::Win32::Foundation::POINT {
+                        x: i32::from(i16::from_le_bytes([packed[0], packed[1]])),
+                        y: i32::from(i16::from_le_bytes([packed[2], packed[3]])),
+                    })
+                };
+                show_popup(hwnd, state.popup, position);
+                return LRESULT(0);
+            }
             WM_CREATE => {
                 // SAFETY: parent is being created; Win32 copies the strings. Child ID is a small integer.
                 let label = unsafe {
@@ -380,7 +424,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 if event == NIN_SELECT || event == (NIN_SELECT | NINF_KEY) {
                     restore(hwnd);
                 } else if event == WM_CONTEXTMENU {
-                    show_popup(hwnd, state.popup);
+                    show_popup(hwnd, state.popup, None);
                 }
                 return LRESULT(0);
             }
@@ -398,6 +442,12 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 return LRESULT(0);
             }
             WM_DESTROY => {
+                let taskbar = state.taskbar.borrow_mut().take();
+                if let Some(taskbar) = taskbar {
+                    state
+                        .taskbar_result
+                        .replace(format!("detach: {:?}", taskbar.detach()));
+                }
                 state.remove_tray(hwnd);
                 // SAFETY: this window owns the timer; this callback is on the loop's thread.
                 unsafe {

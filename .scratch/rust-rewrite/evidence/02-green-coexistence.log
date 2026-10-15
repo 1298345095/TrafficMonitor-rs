@@ -1,0 +1,12 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket-02-taskbar\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.69s
+     Running tests\taskbar_display.rs (target\debug\deps\taskbar_display-de5f5f90e105ba52.exe)
+
+running 4 tests
+test live_memory_is_a_child_inside_the_taskbar_reserved_region ... ok
+test another_visible_taskbar_occupant_prevents_a_competing_reservation ... ok
+test taskbar_mouse_actions_reach_the_existing_desktop_controller ... ok
+test updated_memory_and_unavailability_replace_content_without_another_reservation ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.71s
+

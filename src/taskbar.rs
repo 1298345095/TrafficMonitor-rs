@@ -1,0 +1,512 @@
+//! Owns one native child view and its one-time `StartAllBack` task-button reservation.
+//! Continuous layout reconciliation and Explorer recovery are a separate work item.
+#![allow(unsafe_code, reason = "audited UI-thread Win32 taskbar boundary")]
+#![deny(unsafe_op_in_unsafe_fn)]
+
+use crate::monitor::MemoryReading;
+use windows::{
+    Win32::{
+        Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM},
+        Graphics::Gdi::{
+            BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, COLOR_BTNFACE, COLOR_BTNTEXT,
+            CreateFontW, DEFAULT_CHARSET, DT_CENTER, DT_SINGLELINE, DT_VCENTER, DeleteObject,
+            DrawTextW, EndPaint, FillRect, GetDC, GetSysColor, GetSysColorBrush,
+            GetTextExtentPoint32W, HFONT, InvalidateRect, OUT_DEFAULT_PRECIS, PAINTSTRUCT,
+            ReleaseDC, ScreenToClient, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+        },
+        System::LibraryLoader::GetModuleHandleW,
+        UI::{
+            HiDpi::{
+                DPI_AWARENESS_CONTEXT, GetDpiForWindow, GetWindowDpiAwarenessContext,
+                SetThreadDpiAwarenessContext,
+            },
+            WindowsAndMessaging::{
+                CREATESTRUCTW, CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DestroyWindow,
+                FindWindowExW, FindWindowW, GW_CHILD, GW_HWNDNEXT, GWLP_USERDATA, GetClientRect,
+                GetParent, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
+                GetWindowThreadProcessId, IsChild, IsWindow, IsWindowVisible, PostMessageW,
+                RegisterClassW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowLongPtrW,
+                SetWindowPos, SetWindowTextW, ShowWindow, WM_APP, WM_CONTEXTMENU, WM_LBUTTONDBLCLK,
+                WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WNDCLASSW, WS_CHILD, WS_EX_NOACTIVATE,
+            },
+        },
+    },
+    core::{PCWSTR, w},
+};
+
+const CLASS: PCWSTR = w!("TrafficMonitorRs.Taskbar.v1");
+/// Posted to the desktop controller with native `WM_CONTEXTMENU` screen coordinates in `lParam`.
+pub const TASKBAR_MENU_MESSAGE: u32 = WM_APP + 2;
+/// Posted to the desktop controller when the taskbar display is double-clicked.
+pub const TASKBAR_OPEN_MESSAGE: u32 = WM_APP + 3;
+
+/// Actual native window state, in screen coordinates, for attachment diagnostics.
+#[derive(Debug)]
+pub struct AttachmentStatus {
+    pub window: HWND,
+    pub parent: HWND,
+    pub view: RECT,
+    pub dpi: u32,
+    pub is_child: bool,
+    pub text: String,
+}
+
+/// Whether cleanup could still identify and restore this view's exact reservation.
+#[derive(Debug, PartialEq, Eq)]
+pub enum DetachOutcome {
+    Restored,
+    LayoutChanged,
+}
+
+struct Font(HFONT);
+
+impl Drop for Font {
+    fn drop(&mut self) {
+        // SAFETY: the owned font is no longer selected into a DC or used by a window.
+        let _ = unsafe { DeleteObject(self.0.into()) };
+    }
+}
+
+struct DpiContext(DPI_AWARENESS_CONTEXT);
+
+impl DpiContext {
+    fn enter(context: DPI_AWARENESS_CONTEXT) -> Result<Self, String> {
+        // SAFETY: changes only this calling thread and returns its previous context for restoration.
+        let previous = unsafe { SetThreadDpiAwarenessContext(context) };
+        if previous.0.is_null() {
+            return Err(failure(
+                "match taskbar DPI",
+                windows::core::Error::from_thread(),
+            ));
+        }
+        Ok(Self(previous))
+    }
+}
+
+impl Drop for DpiContext {
+    fn drop(&mut self) {
+        // SAFETY: restores only the current UI thread's saved awareness context.
+        unsafe { SetThreadDpiAwarenessContext(self.0) };
+    }
+}
+
+struct ViewState {
+    controller: HWND,
+    font: Font,
+}
+
+/// This UI-thread-owned view never owns Explorer or its windows.
+pub struct TaskbarDisplay {
+    window: HWND,
+    state: Box<ViewState>,
+    root: HWND,
+    parent: HWND,
+    buttons: HWND,
+    host_pid: u32,
+    parent_rect: RECT,
+    original_buttons: RECT,
+    reserved_buttons: RECT,
+    reservation_active: bool,
+    dpi_context: DPI_AWARENESS_CONTEXT,
+}
+
+impl TaskbarDisplay {
+    /// Attach once to the current classic taskbar. Failures leave the desktop UI usable.
+    ///
+    /// # Errors
+    /// Returns the failed operation when discovery, allocation, or geometry verification fails.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "keep attachment allocation, reservation, and verification in lifetime order"
+    )]
+    pub fn attach(controller: HWND, reading: MemoryReading) -> Result<Self, String> {
+        // SAFETY: discovery reads system-owned window metadata; it never retains foreign pointers.
+        let (root, parent, buttons) = unsafe {
+            let root =
+                FindWindowW(w!("Shell_TrayWnd"), None).map_err(|e| failure("find taskbar", e))?;
+            let parent = FindWindowExW(Some(root), None, w!("ReBarWindow32"), None)
+                .or_else(|_| FindWindowExW(Some(root), None, w!("WorkerW"), None))
+                .map_err(|e| failure("find classic taskbar parent", e))?;
+            let buttons = FindWindowExW(Some(parent), None, w!("MSTaskSwWClass"), None)
+                .or_else(|_| FindWindowExW(Some(parent), None, w!("MSTaskListWClass"), None))
+                .map_err(|e| failure("find task buttons", e))?;
+            (root, parent, buttons)
+        };
+        let host_pid = pid(root);
+        if host_pid == 0 || pid(parent) != host_pid || pid(buttons) != host_pid {
+            return Err("taskbar hierarchy belongs to different processes".into());
+        }
+        // SAFETY: enumerate direct children only. A visible sibling is a competing toolbar or
+        // monitor; do not treat its already-reduced task-button width as an unreserved baseline.
+        unsafe {
+            let mut child = GetWindow(parent, GW_CHILD).ok();
+            while let Some(window) = child {
+                if window != buttons && IsWindowVisible(window).as_bool() {
+                    return Err(format!(
+                        "taskbar occupied by another visible child: hwnd={window:?}, pid={}, rect={:?}",
+                        pid(window),
+                        rect(window)?
+                    ));
+                }
+                child = GetWindow(window, GW_HWNDNEXT).ok();
+            }
+        }
+        // SAFETY: matching the parent's DPI context affects only this thread until guard drop.
+        let dpi_context = unsafe { GetWindowDpiAwarenessContext(parent) };
+        let _dpi_context = DpiContext::enter(dpi_context)?;
+        let parent_rect = rect(parent)?;
+        let original_buttons = rect(buttons)?;
+        if original_buttons.left < parent_rect.left
+            || original_buttons.right > parent_rect.right
+            || original_buttons.top < parent_rect.top
+            || original_buttons.bottom > parent_rect.bottom
+            || original_buttons.right <= original_buttons.left
+            || original_buttons.bottom <= original_buttons.top
+        {
+            return Err("task buttons have unsupported or empty geometry".into());
+        }
+        // SAFETY: DPI query reads a live discovered window. GDI creates a separately owned font.
+        let dpi = unsafe { GetDpiForWindow(parent) };
+        let height = i32::try_from(dpi / 8).map_err(|e| failure("font DPI", e))?;
+        let font = Font(unsafe {
+            CreateFontW(
+                -height.max(1),
+                0,
+                0,
+                0,
+                400,
+                0,
+                0,
+                0,
+                DEFAULT_CHARSET,
+                OUT_DEFAULT_PRECIS,
+                CLIP_DEFAULT_PRECIS,
+                CLEARTYPE_QUALITY,
+                0,
+                w!("Segoe UI"),
+            )
+        });
+        if font.0.is_invalid() {
+            return Err(failure(
+                "create taskbar font",
+                windows::core::Error::from_thread(),
+            ));
+        }
+        let width = measure(parent, font.0, dpi)?;
+        if original_buttons.right - original_buttons.left <= width {
+            return Err("taskbar has insufficient space for the monitor".into());
+        }
+        // SAFETY: the module handle remains valid for the lifetime of the registered class.
+        let instance = HINSTANCE(
+            unsafe { GetModuleHandleW(None) }
+                .map_err(|e| failure("module", e))?
+                .0,
+        );
+        let class = WNDCLASSW {
+            style: CS_DBLCLKS,
+            lpfnWndProc: Some(view_proc),
+            hInstance: instance,
+            lpszClassName: CLASS,
+            ..Default::default()
+        };
+        // SAFETY: registration stores static class/callback values. Reusing our class is expected.
+        if unsafe { RegisterClassW(&raw const class) } == 0 {
+            let error = windows::core::Error::from_thread();
+            if error.code() != windows::Win32::Foundation::ERROR_CLASS_ALREADY_EXISTS.to_hresult() {
+                return Err(failure("register taskbar class", error));
+            }
+        }
+        let state = Box::new(ViewState { controller, font });
+        let text = wide(&memory_text(reading));
+        let view_rect = RECT {
+            left: original_buttons.right - width,
+            ..original_buttons
+        };
+        let origin = client_origin(parent, view_rect.left, view_rect.top)?;
+        // SAFETY: state is stable until after destruction; parent is discovered and text is copied.
+        let window = unsafe {
+            CreateWindowExW(
+                WS_EX_NOACTIVATE,
+                CLASS,
+                PCWSTR(text.as_ptr()),
+                WS_CHILD,
+                origin.x,
+                origin.y,
+                width,
+                view_rect.bottom - view_rect.top,
+                Some(parent),
+                None,
+                Some(instance),
+                Some((&raw const *state).cast()),
+            )
+        }
+        .map_err(|e| failure("create taskbar child", e))?;
+        let reserved_buttons = RECT {
+            right: view_rect.left,
+            ..original_buttons
+        };
+        let display = Self {
+            window,
+            state,
+            root,
+            parent,
+            buttons,
+            host_pid,
+            parent_rect,
+            original_buttons,
+            reserved_buttons,
+            reservation_active: true,
+            dpi_context,
+        };
+        set_rect(buttons, parent, reserved_buttons)?;
+        // SAFETY: showing our own child does not activate or reposition Explorer.
+        let _ = unsafe { ShowWindow(window, SW_SHOWNOACTIVATE) };
+        let status = display.status()?;
+        if !status.is_child || status.view != view_rect || rect(buttons)? != reserved_buttons {
+            return Err(format!("taskbar attachment geometry mismatch: {status:?}"));
+        }
+        Ok(display)
+    }
+
+    /// Replace the displayed snapshot without sampling again or changing the reserved space.
+    ///
+    /// # Errors
+    /// Returns an error when the owned child is gone or Win32 cannot update its content.
+    pub fn update(&self, reading: MemoryReading) -> Result<(), String> {
+        if !self.owns_window() {
+            return Err("taskbar child no longer exists".into());
+        }
+        let text = wide(&memory_text(reading));
+        // SAFETY: only this owner's child is updated; the text buffer lasts through the call.
+        unsafe {
+            SetWindowTextW(self.window, PCWSTR(text.as_ptr()))
+                .map_err(|e| failure("update taskbar text", e))?;
+            InvalidateRect(Some(self.window), None, false)
+                .ok()
+                .map_err(|e| failure("invalidate taskbar", e))?;
+        }
+        Ok(())
+    }
+
+    /// Read actual parentage, text and geometry, rather than treating a successful API call as attachment.
+    ///
+    /// # Errors
+    /// Returns an error when the owned child has been destroyed or its geometry cannot be read.
+    pub fn status(&self) -> Result<AttachmentStatus, String> {
+        if !self.owns_window() {
+            return Err("taskbar child no longer exists".into());
+        }
+        let _dpi_context = DpiContext::enter(self.dpi_context)?;
+        let mut text = [0_u16; 128];
+        // SAFETY: our own window remains associated with this state; outputs are stack-owned buffers.
+        let (length, parent, dpi, is_child) = unsafe {
+            (
+                GetWindowTextW(self.window, &mut text),
+                GetParent(self.window).map_err(|e| failure("read parent", e))?,
+                GetDpiForWindow(self.window),
+                IsChild(self.parent, self.window).as_bool(),
+            )
+        };
+        Ok(AttachmentStatus {
+            window: self.window,
+            parent,
+            view: rect(self.window)?,
+            dpi,
+            is_child,
+            text: String::from_utf16_lossy(&text[..usize::try_from(length).unwrap_or(0)]),
+        })
+    }
+
+    fn owns_window(&self) -> bool {
+        // SAFETY: metadata reads do not dereference a possibly stale foreign handle. The unique state
+        // address distinguishes our child from a recycled HWND before any mutation or destruction.
+        unsafe {
+            IsWindow(Some(self.window)).as_bool()
+                && GetWindowLongPtrW(self.window, GWLP_USERDATA)
+                    == (&raw const *self.state) as isize
+        }
+    }
+
+    /// Destroy the owned view and restore its reservation only while the original host still owns it.
+    ///
+    /// # Errors
+    /// Returns a Win32 operation error if destroying the view or restoring its space fails.
+    pub fn detach(mut self) -> Result<DetachOutcome, String> {
+        self.cleanup()
+    }
+
+    fn cleanup(&mut self) -> Result<DetachOutcome, String> {
+        let _dpi_context = DpiContext::enter(self.dpi_context)?;
+        if self.owns_window() {
+            // SAFETY: only the child carrying this owner's state pointer is destroyed.
+            unsafe { DestroyWindow(self.window) }
+                .map_err(|e| failure("destroy taskbar child", e))?;
+        }
+        if !self.reservation_active {
+            return Ok(DetachOutcome::LayoutChanged);
+        }
+        // SAFETY: identity/ancestry reads do not dereference any foreign pointer.
+        let same_host = unsafe {
+            GetParent(self.parent).ok() == Some(self.root)
+                && GetParent(self.buttons).ok() == Some(self.parent)
+        };
+        if same_host
+            && pid(self.root) == self.host_pid
+            && pid(self.parent) == self.host_pid
+            && pid(self.buttons) == self.host_pid
+            && rect(self.parent).ok() == Some(self.parent_rect)
+            && rect(self.buttons).ok() == Some(self.reserved_buttons)
+        {
+            set_rect(self.buttons, self.parent, self.original_buttons)?;
+            self.reservation_active = false;
+            return Ok(DetachOutcome::Restored);
+        }
+        self.reservation_active = false;
+        Ok(DetachOutcome::LayoutChanged)
+    }
+}
+
+impl Drop for TaskbarDisplay {
+    fn drop(&mut self) {
+        let _ = self.cleanup();
+    }
+}
+
+fn memory_text(reading: MemoryReading) -> String {
+    match reading {
+        MemoryReading::Available {
+            used_bytes,
+            total_bytes,
+        } if total_bytes > 0 => format!("内存 {}%", used_bytes.saturating_mul(100) / total_bytes),
+        _ => "内存 不可用".into(),
+    }
+}
+
+fn failure(operation: &str, error: impl std::fmt::Display) -> String {
+    format!("{operation}: {error}")
+}
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(Some(0)).collect()
+}
+fn pid(window: HWND) -> u32 {
+    let mut value = 0;
+    // SAFETY: outputs only the process ID; no foreign process memory is read.
+    unsafe {
+        GetWindowThreadProcessId(window, Some(&raw mut value));
+    }
+    value
+}
+fn rect(window: HWND) -> Result<RECT, String> {
+    let mut value = RECT::default();
+    // SAFETY: Win32 validates the handle and writes to a valid output buffer.
+    unsafe { GetWindowRect(window, &raw mut value) }.map_err(|e| failure("window rectangle", e))?;
+    Ok(value)
+}
+fn client_origin(parent: HWND, x: i32, y: i32) -> Result<POINT, String> {
+    let mut point = POINT { x, y };
+    // SAFETY: input/output point is valid and converted from screen to parent client coordinates.
+    unsafe { ScreenToClient(parent, &raw mut point) }
+        .ok()
+        .map_err(|e| failure("parent coordinates", e))?;
+    Ok(point)
+}
+fn set_rect(window: HWND, parent: HWND, value: RECT) -> Result<(), String> {
+    let origin = client_origin(parent, value.left, value.top)?;
+    // SAFETY: the caller validated the hierarchy; no foreign state pointers are passed or retained.
+    unsafe {
+        SetWindowPos(
+            window,
+            None,
+            origin.x,
+            origin.y,
+            value.right - value.left,
+            value.bottom - value.top,
+            SWP_NOACTIVATE | SWP_NOZORDER,
+        )
+    }
+    .map_err(|e| failure("set task-button reservation", e))
+}
+fn measure(parent: HWND, font: HFONT, dpi: u32) -> Result<i32, String> {
+    // SAFETY: DC belongs to the live parent; selection is restored before releasing it.
+    unsafe {
+        let dc = GetDC(Some(parent));
+        if dc.is_invalid() {
+            return Err("get taskbar measurement DC failed".into());
+        }
+        let previous = SelectObject(dc, font.into());
+        let mut maximum = 0;
+        let mut success = true;
+        for text in ["内存 100%", "内存 不可用"] {
+            let mut size = SIZE::default();
+            success &=
+                GetTextExtentPoint32W(dc, &text.encode_utf16().collect::<Vec<_>>(), &raw mut size)
+                    .as_bool();
+            maximum = maximum.max(size.cx);
+        }
+        SelectObject(dc, previous);
+        ReleaseDC(Some(parent), dc);
+        if !success {
+            return Err("measure taskbar content failed".into());
+        }
+        Ok(maximum + i32::try_from(dpi / 6).map_err(|e| failure("text padding", e))?)
+    }
+}
+
+unsafe extern "system" fn view_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if message == WM_NCCREATE {
+        // SAFETY: Windows supplies CREATESTRUCTW with the stable boxed state passed at creation.
+        let creation = unsafe { &*(lp.0 as *const CREATESTRUCTW) };
+        unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, creation.lpCreateParams as isize) };
+    }
+    // SAFETY: this pointer is only populated while its Box owner remains alive.
+    let pointer = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const ViewState;
+    if !pointer.is_null() {
+        // SAFETY: immutable state contains only the controller handle and owned font.
+        let state = unsafe { &*pointer };
+        match message {
+            WM_CONTEXTMENU | WM_LBUTTONDBLCLK => {
+                let action = if message == WM_CONTEXTMENU {
+                    TASKBAR_MENU_MESSAGE
+                } else {
+                    TASKBAR_OPEN_MESSAGE
+                };
+                // SAFETY: posting an action carries no borrowed pointer and lets the controller own
+                // its modal menu and exit lifetime. The child never starts a nested menu loop.
+                let _ = unsafe { PostMessageW(Some(state.controller), action, WPARAM(0), lp) };
+                return LRESULT(0);
+            }
+            WM_PAINT => {
+                // SAFETY: paint buffers and UTF-16 text are local, font selection is restored, and
+                // BeginPaint/EndPaint are paired. There are no retained borrows across a modal loop.
+                unsafe {
+                    let mut paint = PAINTSTRUCT::default();
+                    let dc = BeginPaint(hwnd, &raw mut paint);
+                    let mut client = RECT::default();
+                    let _ = GetClientRect(hwnd, &raw mut client);
+                    FillRect(dc, &raw const client, GetSysColorBrush(COLOR_BTNFACE));
+                    SetBkMode(dc, TRANSPARENT);
+                    SetTextColor(dc, COLORREF(GetSysColor(COLOR_BTNTEXT)));
+                    let previous = SelectObject(dc, state.font.0.into());
+                    let mut text = [0_u16; 128];
+                    let count = usize::try_from(GetWindowTextW(hwnd, &mut text)).unwrap_or(0);
+                    DrawTextW(
+                        dc,
+                        &mut text[..count],
+                        &raw mut client,
+                        DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                    );
+                    SelectObject(dc, previous);
+                    let _ = EndPaint(hwnd, &raw const paint);
+                }
+                return LRESULT(0);
+            }
+            WM_NCDESTROY => {
+                // SAFETY: clear ownership identity before the HWND can be recycled.
+                unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0) };
+            }
+            _ => {}
+        }
+    }
+    // SAFETY: forwards OS-supplied message arguments unchanged; child destruction never posts quit.
+    unsafe { DefWindowProcW(hwnd, message, wp, lp) }
+}
