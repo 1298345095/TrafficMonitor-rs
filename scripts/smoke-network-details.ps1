@@ -86,7 +86,17 @@ try {
         $null = [NetworkDetailsSmoke]::SendOwn($window, $process.Id, 273, (1200 -bor (1 -shl 16)), $combo)
         Start-Sleep -Milliseconds 1400
         $text = Observe "selection-$choice"
-        if ($choice -eq 1 -and ($text -split '\[LUID ').Count -lt 3) { throw 'All must identify multiple interfaces' }
+        if ($choice -eq 1) {
+            if (($text -split '\[LUID ').Count -lt 3) { throw 'All must identify multiple interfaces' }
+            $null = [NetworkDetailsSmoke]::SendOwn($content, $process.Id, 177, 5, [IntPtr]15)
+            $null = [NetworkDetailsSmoke]::SendOwn($content, $process.Id, 182, 0, [IntPtr]30)
+            $first = [NetworkDetailsSmoke]::SendOwn($content, $process.Id, 206, 0, [IntPtr]::Zero)
+            Start-Sleep -Milliseconds 1400
+            $after = [NetworkDetailsSmoke]::SendOwn($content, $process.Id, 206, 0, [IntPtr]::Zero)
+            $selection = [NetworkDetailsSmoke]::SendOwn($content, $process.Id, 176, 0, [IntPtr]::Zero)
+            if ($first -lt 1 -or $after -ne $first -or $selection -ne ((15 -shl 16) -bor 5)) { throw 'Live refresh lost edit scroll or copy selection' }
+            $observations.Add([ordered]@{phase='live-scroll-and-selection'; first_visible_line=$after; selection_start=5; selection_end=15})
+        }
         if ($choice -eq $disconnected -and $text -notmatch '连接状态：未连接') { throw 'Disconnected status missing' }
     }
     Add-Type -AssemblyName System.Drawing.Common

@@ -15,6 +15,7 @@ use traffic_monitor_rs::{
         PublicIpLookup,
     },
 };
+use windows::Win32::UI::Controls::{EM_GETFIRSTVISIBLELINE, EM_GETSEL, EM_LINESCROLL, EM_SETSEL};
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, WPARAM},
@@ -51,6 +52,8 @@ struct State {
     public_text: RefCell<String>,
     diagnostics: RefCell<Vec<SamplingError>>,
     last_error: RefCell<Option<SamplingError>>,
+    rendered: RefCell<String>,
+    reset_display: Cell<bool>,
 }
 
 pub struct NetworkDetailsWindow {
@@ -73,6 +76,8 @@ impl NetworkDetailsWindow {
             public_text: RefCell::new("公网 IP (IPv4 / IPv6)：点击按钮按需查询。".into()),
             diagnostics: RefCell::new(Vec::new()),
             last_error: RefCell::new(None),
+            rendered: RefCell::new(String::new()),
+            reset_display: Cell::new(true),
         });
         let class = WNDCLASSW {
             lpfnWndProc: Some(window_proc),
@@ -172,11 +177,15 @@ impl NetworkDetailsWindow {
     }
 
     pub fn update(&self, snapshot: &BaseSnapshot) {
+        let previous = self.state.model.borrow().request();
         let request = self
             .state
             .model
             .borrow_mut()
             .observe(snapshot, self.state.started.elapsed());
+        if previous != request {
+            self.state.reset_display.set(true);
+        }
         if self
             .state
             .public_context
@@ -284,7 +293,48 @@ impl State {
                 self.render_public();
             }
         }
-        set_text(self.content.get(), &self.model.borrow().display_text());
+        self.render_content();
+    }
+    fn render_content(&self) {
+        let text = self.model.borrow().display_text();
+        if *self.rendered.borrow() == text {
+            return;
+        }
+        let hwnd = self.content.get();
+        let (mut start, mut end) = (0_u32, 0_u32);
+        let mut first = 0;
+        if !self.reset_display.replace(false) {
+            // SAFETY: this live edit control synchronously writes two distinct selection outputs.
+            unsafe {
+                SendMessageW(
+                    hwnd,
+                    EM_GETSEL,
+                    Some(WPARAM((&raw mut start) as usize)),
+                    Some(LPARAM((&raw mut end) as isize)),
+                );
+                first = SendMessageW(hwnd, EM_GETFIRSTVISIBLELINE, None, None).0;
+            }
+        }
+        set_text(hwnd, &text);
+        // SAFETY: edit messages take numeric positions; Windows clamps them to the new text length.
+        unsafe {
+            SendMessageW(
+                hwnd,
+                EM_SETSEL,
+                Some(WPARAM(start as usize)),
+                Some(LPARAM(
+                    isize::try_from(end).expect("edit positions fit the Windows x64 target"),
+                )),
+            );
+            let current = SendMessageW(hwnd, EM_GETFIRSTVISIBLELINE, None, None).0;
+            SendMessageW(
+                hwnd,
+                EM_LINESCROLL,
+                Some(WPARAM(0)),
+                Some(LPARAM(first - current)),
+            );
+        }
+        self.rendered.replace(text);
     }
     fn report(&self, error: SamplingError) {
         if self.last_error.borrow().as_ref() != Some(&error) {
