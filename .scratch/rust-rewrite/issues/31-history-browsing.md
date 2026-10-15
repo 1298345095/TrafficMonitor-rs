@@ -10,9 +10,9 @@
 
 **依据：** [已确认规格](../spec.md)、[领域术语](../../../GLOSSARY.md)及规格引用的现行 ADR。ADR 0004 已被 ADR 0007 替代。
 
-**Progress:** in-progress
+**Progress:** resolved
 
-**执行状态：** 2026-10-15 用户已授权按 implement-spec 开始实施；本票等待其阻塞任务完成后进入执行前沿。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
+**执行状态：** 2026-10-15 已完成实现、独立双轴审查及集成验收。Status 保留分流标签，Progress 记录已完成状态。
 
 ## Comments
 
@@ -29,9 +29,11 @@
 
 ## Answer
 
-2026-10-15：实现与工作树验证完成，保留 `Progress: in-progress` 待本轮独立合并审查。见[实现与验证记录](../evidence/31-history-browser-verification.md)。
+2026-10-15：实现、独立合并审查及最终集成验证完成，置为 `Progress: resolved`。见[实现与验证记录](../evidence/31-history-browser-verification.md)。
 
 历史入口保留，增加日/周/月/季/年列表、日期范围汇总、原生月历及单日/月合计、列头排序和 B/KiB/MiB/GiB 单位。所有查询读取 17/18 的统一日数据；旧总量方向未知时不伪造上下行。用户目录保存视图、分组、排序、单位、周首日。
 
 后台查询与每页 366 项列表通过 100,000 日样本验证；新采样继续记录且保持当前页。private desktop 原生测试覆盖切换、范围错误、导入样本、跨年空月、排序、最小 resize、设置保存及真实 Windows 写失败代码。合入集成 `f4d69d4` 后 82 项测试通过、1 既有 probe ignored，fmt/check/严格 Clippy/diff 检查通过。未启动真实用户桌面程序，原数据未修改。
+
+最终候选 `4b3e3a5` 的 Standards / Spec 独立审查均为 0 项实质发现；合入含 08 与 03 退出修复的 `f21b5ca` 后，代码集成提交为 `8bfcdbc`，全目标测试 86 项通过、1 项既有 probe ignored、0 失败，fmt/check/严格 Clippy/diff 检查均通过。此次仅运行自动测试及其 private desktop fixture，没有启动实际桌面程序或进行系统环境操作。本轮至此暂停，不认领新功能。
 

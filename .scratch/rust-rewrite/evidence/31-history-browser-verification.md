@@ -38,3 +38,18 @@
 - 同版本 `cargo check --all-targets`、`cargo clippy --all-targets -- -D warnings`、`cargo fmt --all -- --check`、`git diff --check` 全部通过。
 
 本票原生交互验证为 private desktop 的真实控件消息与尺寸验证；未将其写成用户输入桌面的人工作用体验或 7 天试用。独立合并审查由集成流程完成。
+
+## 独立审查与最终集成验收
+
+2026-10-15，固定审查候选 `4b3e3a5eb59d8adc178af3d79a397049b19fa403`，与 `f4d69d4` 的差异分别完成 Standards / Spec 审查，两轴均为 0 项实质发现。复核覆盖日期首尾、跨年及闰日、分组和排序、未知方向传播、保存失败保留原文件，以及查询代号、后台线程与窗口释放顺序。
+
+候选通过无冲突合并进入根目录集成分支；合并前为 `f21b5ca9bfd477de44a0b72fc32413970339a1f5`，已含 08 服务面板 Refresh 修复及 03 退出修复，合并提交为 `8bfcdbc5d58aaacc5332dcf1548fffddd2138739`。保留全部既有模块，`tests/desktop_exit.rs` 直接编译桌面实现的测试也通过，不需要增加重复模块声明。
+
+在该代码集成提交上，使用命令局部 `CARGO_TARGET_DIR=E:/RIIR/TrafficMonitor-rs-notes/build-integration` 完成：
+
+- `cargo fmt --all -- --check`、`git diff --check` 通过。
+- `cargo check --all-targets` 通过；日志 `E:/RIIR/TrafficMonitor-rs-notes/31-integration-check.log`。
+- `cargo test --all-targets`：86 项通过、1 项既有 `crash_probe` ignored、0 失败；日志 `E:/RIIR/TrafficMonitor-rs-notes/31-integration-tests.log`。其中 5 项历史浏览接口测试和历史窗口 private desktop 测试全部通过，后者约 0.77 秒并包含 100,000 日分页、新采样及保存失败验证。
+- `cargo clippy --all-targets -- -D warnings` 通过；日志 `E:/RIIR/TrafficMonitor-rs-notes/31-integration-clippy.log`。
+
+此轮验收只执行自动测试及其隔离 fixture；没有启动实际用户桌面程序、安装服务、发起 UAC、重启 Explorer、改变 DPI 或请求外网。真实桌面交互与 7 天试用的边界保持原记录，不以此次测试替代。任务 31 置为 `resolved`；按照用户要求，本轮完成后暂停，不认领新任务。
