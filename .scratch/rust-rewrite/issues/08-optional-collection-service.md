@@ -17,7 +17,7 @@
 ## Comments
 
 - 2026-10-15：任务 01、06 已合入并通过集成验证；认领到独立分支 `codex/ticket-08-service`，由 GPT-6 Astra 实现。
-- 2026-10-16：已实现独立 Rust 服务二进制、显式原生管理面板、SCM 固定位置注册/启停/卸载、机器日志、本机有界命名管道及真实连接身份验证。普通权限 native smoke 和 9 项真实管道/日志测试通过。未触发 UAC、未安装服务；实际安装成功、真实 UAC 取消、LocalSystem 执行及卸载仍待管理员验证，不能标为 resolved。验证步骤见 [服务安装验证](../../../docs/testing/service-installation.md)。
+- 2026-10-15：已实现独立 Rust 服务二进制、显式原生管理面板、SCM 固定位置注册/启停/卸载、机器日志、本机有界命名管道及真实连接身份验证。普通权限 native smoke 和 9 项真实管道/日志测试通过。未触发 UAC、未安装服务；实际安装成功、真实 UAC 取消、LocalSystem 执行及卸载仍待管理员验证，不能标为 resolved。验证步骤见 [服务安装验证](../../../docs/testing/service-installation.md)，已执行的证据见 [08 verification](../evidence/08-verification.md)。
 
 ## 验收条件
 

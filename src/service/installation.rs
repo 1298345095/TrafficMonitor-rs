@@ -368,9 +368,12 @@ fn install() -> io::Result<()> {
         .write(true)
         .create_new(true)
         .open(&location.executable)?;
-    std::io::copy(&mut source, &mut destination)?;
-    destination.sync_all()?;
+    let copied = std::io::copy(&mut source, &mut destination).and_then(|_| destination.sync_all());
     drop(destination);
+    if let Err(error) = copied {
+        let _ = std::fs::remove_file(&location.executable);
+        return Err(error);
+    }
     let command = wide(&location.command_line());
     // SAFETY: fixed, quoted binary path; LocalSystem default; service cannot interact with desktop.
     let service = ServiceHandle(
@@ -391,7 +394,10 @@ fn install() -> io::Result<()> {
                 None,
             )
         }
-        .map_err(win)?,
+        .map_err(|error| {
+            let _ = std::fs::remove_file(&location.executable);
+            win(error)
+        })?,
     );
     let configured = configure(&service);
     if configured.is_err() {
