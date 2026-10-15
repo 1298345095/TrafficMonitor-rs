@@ -1,0 +1,23 @@
+{
+  "binary_sha256": "E8E714A634542DCF89F440DEEDE7088C8B0FBF19B253CD92F57D400F358264BE",
+  "platform": "10.0.26200.0",
+  "process_id": 18772,
+  "elevated": false,
+  "exit_code": 0,
+  "memory_before": "内存：19502 MiB / 65150 MiB (29%)",
+  "memory_after_touching_512_mib": "内存：20039 MiB / 65150 MiB (30%)",
+  "shell_icon_registered": true,
+  "close_hides_to_tray": true,
+  "tray_activation_restores": true,
+  "tray_exit_command_terminates": true,
+  "native_tray_menu_shown": true,
+  "shell_icon_removed": true,
+  "run_id": "1792041588331-18772-0",
+  "log_path": "C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\logs\\desktop-1792041588331-18772-0.log",
+  "log_records": [
+    "timestamp_unix_ms=1792041588332 level=INFO version=0.1.0 run_id=1792041588331-18772-0 pid=18772 module=desktop event=start data_dir=\"C:\\\\Users\\\\ctrls\\\\AppData\\\\Local\\\\TrafficMonitor-rs\"",
+    "timestamp_unix_ms=1792041590780 level=INFO version=0.1.0 run_id=1792041588331-18772-0 pid=18772 module=desktop event=normal_exit result=ok"
+  ],
+  "physical_tray_click_tested": false,
+  "observed_utc": "2026-10-15T05:19:50.8108391Z"
+}
