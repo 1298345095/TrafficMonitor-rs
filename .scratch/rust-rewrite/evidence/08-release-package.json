@@ -1,0 +1,77 @@
+{
+  "package": "E:\\RIIR\\TrafficMonitor-rs-notes\\service-validation-08-0.1.0-25d6918505dd-1792058334041",
+  "zip": "E:\\RIIR\\TrafficMonitor-rs-notes\\service-validation-08-0.1.0-25d6918505dd-1792058334041.zip",
+  "zip_sha256": "73E63961290BFB367D05C38724D4B32C3640AD9CD10319550C2632E7F079114F",
+  "source": {
+    "build_id": "0.1.0-25d6918505dd-1792058334041",
+    "source_commit": "25d6918505ddf60704ccd3f6c4151ee8c67770a4",
+    "source_tree": "bef4c4c72d70836da9f5dd43b9d89cce2ffd6e26",
+    "source_status": "clean",
+    "integration_commit": "d1d3688100438c4c958516dff3f54c1044ec4eda",
+    "profile": "release",
+    "target": "x86_64-pc-windows-msvc",
+    "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)"
+  },
+  "files": [
+    {
+      "path": "PACKAGE.json",
+      "bytes": 2866,
+      "sha256": "4429321005A78124F0120DF7F28E9D807B4436289BE038D5E525FABAD877F9E5"
+    },
+    {
+      "path": "README.md",
+      "bytes": 5618,
+      "sha256": "BD2E7F6298799E792D0674BA9E913C81B9DD8E73F94320658163EC709DBF42AB"
+    },
+    {
+      "path": "symbols\\desktop-exe-codeview.txt",
+      "bytes": 4956,
+      "sha256": "B84CFEF9D788F8EA7185A3F305ED3829627CAB85454A6DDC25D8799735DFA65C"
+    },
+    {
+      "path": "symbols\\desktop-pdb-summary.txt",
+      "bytes": 494,
+      "sha256": "545F956E799381BD14EDD62D445FB9A61AFD8152B780C2970D94EEA09BD66E5B"
+    },
+    {
+      "path": "symbols\\desktop.json",
+      "bytes": 620,
+      "sha256": "A2876DB7EB65ACFAADDA359CD2764B293D1A250CA4A6B387AB51D2F81A172F21"
+    },
+    {
+      "path": "symbols\\service-exe-codeview.txt",
+      "bytes": 4763,
+      "sha256": "E9B393B1230B8F1FD518428F37F0AC8B93F6C2F0EA1EA4096BDDB5C540053CD8"
+    },
+    {
+      "path": "symbols\\service-pdb-summary.txt",
+      "bytes": 494,
+      "sha256": "3F43161CA51B10315AEB0ACF3B2D888FD56DE3E5A5331E15DEE60C0DBE4B2F12"
+    },
+    {
+      "path": "symbols\\service.json",
+      "bytes": 632,
+      "sha256": "90D62660D56F0B47FFDF38D31245113C099517964AC4CB9E4D7242BED8F85C24"
+    },
+    {
+      "path": "traffic_monitor_service.pdb",
+      "bytes": 17944576,
+      "sha256": "202EEFD112966A9C4B988664539DA7AAE18B5092F6F3FBDF7D21F6A8011292E3"
+    },
+    {
+      "path": "traffic-monitor-service.exe",
+      "bytes": 701440,
+      "sha256": "30895BE443E7C43273801CAFC7593DE6932309923FA74E93C381A0666E134038"
+    },
+    {
+      "path": "TrafficMonitor_rs.pdb",
+      "bytes": 31510528,
+      "sha256": "F9A0B3F0BDAF30C9F9976E90DE41AC0E9BFF8FA374148B0601F363C238B1FA44"
+    },
+    {
+      "path": "TrafficMonitor-rs.exe",
+      "bytes": 2917888,
+      "sha256": "A2AA7467F6D89CF173ADCB2EDD001C73AF90AC63FF37D26361CC7110ADA739D5"
+    }
+  ]
+}

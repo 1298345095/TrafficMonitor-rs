@@ -52,6 +52,7 @@ impl Default for LogLimits {
 }
 
 pub struct RunLog {
+    role: &'static str,
     file: Option<File>,
     path: PathBuf,
     run_id: String,
@@ -76,6 +77,18 @@ impl RunLog {
     /// # Errors
     /// Returns an error for an invalid budget or inaccessible files.
     pub fn start_with_limits(data: &UserData, limits: LogLimits) -> io::Result<Self> {
+        Self::start_at(data.root(), "desktop", limits)
+    }
+
+    /// Starts independent machine diagnostics without opening desktop user data.
+    /// # Errors
+    /// Returns an error if the installation's diagnostic directory is inaccessible.
+    pub fn start_service(machine_root: &Path) -> io::Result<Self> {
+        fs::create_dir_all(machine_root.join("logs"))?;
+        Self::start_at(machine_root, "service", LogLimits::default())
+    }
+
+    fn start_at(root: &Path, role: &'static str, limits: LogLimits) -> io::Result<Self> {
         static SEQUENCE: AtomicU64 = AtomicU64::new(0);
         if limits.max_bytes < 4096 || limits.max_files == 0 {
             return Err(io::Error::new(
@@ -89,15 +102,12 @@ impl RunLog {
             std::process::id(),
             SEQUENCE.fetch_add(1, Ordering::Relaxed)
         );
-        let path = data
-            .root()
-            .join("logs")
-            .join(format!("desktop-{run_id}.log"));
+        let path = root.join("logs").join(format!("{role}-{run_id}.log"));
         let file = OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&path)?;
-        let settings_path = data.root().join("diagnostics.conf");
+        let settings_path = root.join("diagnostics.conf");
         let settings = fs::read_to_string(&settings_path).and_then(|text| match text.trim() {
             "debug=true" => Ok(true),
             "debug=false" => Ok(false),
@@ -106,7 +116,7 @@ impl RunLog {
                 "invalid diagnostics setting",
             )),
         });
-        let marker_path = data.root().join("last-desktop-run");
+        let marker_path = root.join(format!("last-{role}-run"));
         let previous_unfinished_run = match fs::read_to_string(&marker_path) {
             Ok(marker) => marker
                 .strip_prefix("running ")
@@ -115,6 +125,7 @@ impl RunLog {
             Err(error) => return Err(error),
         };
         let mut run = Self {
+            role,
             file: Some(file),
             path,
             run_id,
@@ -129,17 +140,17 @@ impl RunLog {
         run.retain_files()?;
         run.record(Event {
             level: Level::Info,
-            module: "desktop",
+            module: role,
             operation: "start",
             result: "ok",
             windows_error: None,
-            details: &format!("data_dir={}", data.root().display()),
+            details: &format!("data_dir={}", root.display()),
         })?;
         fs::write(&run.marker_path, format!("running {}\n", run.run_id))?;
         if let Some(previous) = run.previous_unfinished_run.clone() {
             run.record(Event {
                 level: Level::Warning,
-                module: "desktop",
+                module: role,
                 operation: "previous_exit",
                 result: "not_recorded",
                 windows_error: None,
@@ -172,7 +183,7 @@ impl RunLog {
     pub fn normal_exit(&mut self) -> io::Result<()> {
         self.record(Event {
             level: Level::Info,
-            module: "desktop",
+            module: self.role,
             operation: "normal_exit",
             result: "ok",
             windows_error: None,
@@ -299,9 +310,10 @@ impl RunLog {
     fn rotate(&mut self) -> io::Result<()> {
         self.file.take();
         self.segment += 1;
-        let archive = self
-            .path
-            .with_file_name(format!("desktop-{}.{:06}.log", self.run_id, self.segment));
+        let archive = self.path.with_file_name(format!(
+            "{}-{}.{:06}.log",
+            self.role, self.run_id, self.segment
+        ));
         if let Err(error) = fs::rename(&self.path, archive) {
             self.file = Some(OpenOptions::new().append(true).open(&self.path)?);
             return Err(error);
@@ -322,7 +334,7 @@ impl RunLog {
             .filter_map(Result::ok)
             .filter(|entry| {
                 entry.file_name().to_str().is_some_and(|name| {
-                    name.starts_with("desktop-")
+                    name.starts_with(&format!("{}-", self.role))
                         && Path::new(name)
                             .extension()
                             .is_some_and(|ext| ext.eq_ignore_ascii_case("log"))

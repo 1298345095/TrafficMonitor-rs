@@ -1,0 +1,14 @@
+{
+  "source_commit": "25d6918505ddf60704ccd3f6c4151ee8c67770a4",
+  "build_id": "0.1.0-25d6918505dd-1792058334041",
+  "scope": "release probe process using service-role crash config and machine log API; not an SCM run",
+  "normal_exit": 0,
+  "panic_exit": 101,
+  "normal_log": "E:\\RIIR\\TrafficMonitor-rs-notes\\service-diagnostics-08-0.1.0-25d6918505dd-1792058334041-verified\\normal\\logs\\service-1792058536786-38192-0.log",
+  "panic_event": "E:\\RIIR\\TrafficMonitor-rs-notes\\service-diagnostics-08-0.1.0-25d6918505dd-1792058334041-verified\\panic\\crashes\\service-1792058536864-19084-0-19084-000000\\event.txt",
+  "dump": "E:\\RIIR\\TrafficMonitor-rs-notes\\service-diagnostics-08-0.1.0-25d6918505dd-1792058334041-verified\\panic\\crashes\\dumps\\service-1792058536864-19084-0-19084-000000.dmp",
+  "dump_signature": "MDMP",
+  "dump_sha256": "1B314314E149D6E818282D9DF94F65E9C11BCA47B151FAB3B98D7B0412D20979",
+  "event_text": "schema=1\nevent_id=service-1792058536864-19084-0-19084-000000\nkind=rust_panic\ntimestamp_unix_ms=1792058536868\nrole=service\nrun_id=1792058536864-19084-0\nbuild_id=0.1.0-25d6918505dd-1792058334041\nversion=0.1.0\npid=19084\ntid=12060\nexecutable=\"E:\\\\RIIR\\\\TrafficMonitor-rs-notes\\\\build-08\\\\release\\\\examples\\\\crash_probe.exe\"\nlog_path=\"E:\\\\RIIR\\\\TrafficMonitor-rs-notes\\\\service-diagnostics-08-0.1.0-25d6918505dd-1792058334041-verified\\\\panic\\\\logs\\\\service-1792058536864-19084-0.log\"\ndump_path=\"E:\\\\RIIR\\\\TrafficMonitor-rs-notes\\\\service-diagnostics-08-0.1.0-25d6918505dd-1792058334041-verified\\\\panic\\\\crashes\\\\dumps\\\\service-1792058536864-19084-0-19084-000000.dmp\"\ndump_flags=MiniDumpNormal\nskipped_busy=0\ndump_context=process_snapshot_not_panic_stack\npanic_message=\"ticket08 controlled service-role panic\"\npanic_file=\"examples\\\\crash_probe.rs\"\npanic_line=62\ndump_status=attempting\ndump_status=written\nskipped_busy_total_at_completion=0\n",
+  "observed_utc": "2026-10-15T10:02:17.0143892Z"
+}

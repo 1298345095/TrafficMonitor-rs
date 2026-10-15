@@ -1,0 +1,14 @@
+{
+  "observed_utc": "2026-10-15T09:13:29.7677820Z",
+  "binary_sha256": "21256433233C89BFB53DEA7A44D77E04A74ABACEDD10C899B29DD9C05D794906",
+  "pid": 42792,
+  "elevated": false,
+  "missing_state": "未安装。基础监控可正常使用；安装需管理员授权。",
+  "start_failure": "服务操作失败：指定的服务未安装。 (os error 1060)；基础监控继续运行。",
+  "memory": "内存：40665 MiB / 65150 MiB (62%)",
+  "paths": "服务程序：C:\\Program Files\\TrafficMonitor-rs\\traffic-monitor-service.exe\r\n机器日志：C:\\ProgramData\\TrafficMonitor-rs\\logs\r\n此服务仅为进程监控使用；Lite 基础功能不依赖它。",
+  "before": "Missing",
+  "after": "Missing",
+  "uac_invoked": false,
+  "exit_code": 0
+}

@@ -959,6 +959,12 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             w!("打开主界面"),
         )?;
         AppendMenuW(popup.0, MF_STRING, usize::from(EXIT_COMMAND), w!("退出"))?;
+        AppendMenuW(
+            popup.0,
+            MF_STRING,
+            usize::from(crate::service_panel::OPEN),
+            w!("可选采集服务…"),
+        )?;
         AppendMenuW(popup.0, MF_STRING, usize::from(OPEN_HELP), w!("帮助与版本"))?;
         AppendMenuW(
             popup.0,
@@ -1576,6 +1582,13 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     }
                     DEBUG_CONTROL => state.toggle_debug(hwnd),
                     LOGS_CONTROL => state.open_logs(hwnd),
+                    crate::service_panel::OPEN => {
+                        if let Err(error) =
+                            crate::service_panel::show(hwnd, Rc::clone(&state.run_log))
+                        {
+                            show_error(&format!("无法打开服务设置：{error}"));
+                        }
+                    }
                     CRASHES_CONTROL => state.show_crash_details(hwnd),
                     EXIT_COMMAND => {
                         state.record_event(Event {
