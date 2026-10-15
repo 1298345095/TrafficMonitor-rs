@@ -2,6 +2,7 @@
 #![allow(unsafe_code, reason = "audited native Win32 UI resource owner")]
 #![deny(unsafe_op_in_unsafe_fn)]
 
+use crate::help_window::{HelpWindow, OPEN_HELP};
 use std::{
     cell::{Cell, RefCell},
     error::Error,
@@ -71,6 +72,7 @@ impl Drop for DesktopWindow {
 }
 
 struct WindowState {
+    help: RefCell<Option<HelpWindow>>,
     memory_label: Cell<HWND>,
     memory_reading: Cell<MemoryReading>,
     tray_present: Cell<bool>,
@@ -177,6 +179,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             w!("打开主界面"),
         )?;
         AppendMenuW(popup.0, MF_STRING, usize::from(EXIT_COMMAND), w!("退出"))?;
+        AppendMenuW(popup.0, MF_STRING, usize::from(OPEN_HELP), w!("帮助与版本"))?;
     }
     // SAFETY: registration copies the stable message string.
     let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
@@ -184,6 +187,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         return Err(windows::core::Error::from_thread().into());
     }
     let state = Box::new(WindowState {
+        help: RefCell::new(None),
         memory_label: Cell::new(HWND::default()),
         memory_reading: Cell::new(MemoryReading::Unavailable { error_code: 0 }),
         tray_present: Cell::new(false),
@@ -223,6 +227,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         )?
     });
     state.add_tray(window.0)?;
+    state.help.replace(Some(HelpWindow::create(
+        window.0,
+        data.root().to_path_buf(),
+    )?));
     // SAFETY: window is live, timer ID is private to this window, and no callback is supplied.
     if unsafe { SetTimer(Some(window.0), SAMPLE_TIMER, 1000, None) } == 0 {
         return Err(windows::core::Error::from_thread().into());
@@ -259,6 +267,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         }
         if result == 0 {
             break;
+        }
+        if state
+            .help
+            .borrow()
+            .as_ref()
+            .is_some_and(|help| help.navigate(&message))
+        {
+            continue;
         }
         // SAFETY: GetMessageW supplied a valid message for this thread.
         unsafe {
@@ -356,6 +372,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
             }
             WM_TIMER if wp.0 == SAMPLE_TIMER => {
                 state.refresh_memory(hwnd);
+                if let Some(help) = state.help.borrow().as_ref() {
+                    let _ = help.poll();
+                }
                 return LRESULT(0);
             }
             WM_CLOSE => {
@@ -387,6 +406,11 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
             WM_COMMAND => {
                 match u16::try_from(wp.0 & 0xffff).expect("command ID is masked to 16 bits") {
                     OPEN_COMMAND => restore(hwnd),
+                    OPEN_HELP => {
+                        if let Some(help) = state.help.borrow().as_ref() {
+                            help.show();
+                        }
+                    }
                     EXIT_COMMAND => {
                         // SAFETY: this command destroys only its own top-level window.
                         if let Err(error) = unsafe { DestroyWindow(hwnd) } {
