@@ -18,6 +18,12 @@
 
 最终检查在合并集成分支 `ce4cc57`（含任务 47 的 `ureq 3.1.3` 代理修复）后完成：`cargo fmt --check`、`cargo check --locked`、`cargo test --locked`（22 项通过）、`cargo clippy --locked --all-targets -- -D warnings` 和 `cargo build --locked` 全部通过。未清除继承代理环境来取得测试通过。原生 `smoke-metrics.ps1`、`smoke-desktop.ps1` 与 `smoke-updates.ps1` 全部通过；后者复核合并后的帮助窗口键盘消息分派。
 
+随后合并 `a8f90ba` 的任务 02，组合实现提交为 `a668de2`。保留任务栏从同一基础快照更新内存，网络与 CPU 控件仍在桌面窗口。组合检查的 `cargo fmt --check`、`cargo check --locked`、全部 27 项测试、strict clippy 和 build 通过，见 [测试输出](04-combined-tests.log)。原生 metrics、desktop、taskbar 三个脚本顺序通过；[任务栏报告](04-taskbar-combined.json) 显示桌面/任务栏内存同步从 62% 变成 63%，退出后任务按钮区域从缩短后的 right=2069 恢复原始 right=2193，子窗口移除；[第二实例报告](04-taskbar-combined.occupied.json) 验证已有预留时不重复占用。所有自有进程正常退出，随后进程检查没有遗留 `TrafficMonitor-rs`。
+
+首次组合测试暴露继承的代理测试夹具问题：[原始失败](04-combined-tests-original-failure.log) 中 `tests/update_proxy.rs:39` 返回 Windows 10035 / WouldBlock。监听 socket 是 nonblocking，Windows 接受的 socket 继承该模式；仅设置 read timeout 并不会切换成 blocking。经父代理授权，在唯一 accept 分支增加 `set_nonblocking(false)`，保留原有两秒读取超时。针对性 `cargo test --locked --test update_proxy` 三项一次通过，随后全套通过；没有修改生产代理策略。
+
+最终保存的指标和任务栏报告对应二进制 SHA-256 `D294B3AD7B16B2D6E199CEBDD841E89EC05D0424942E88FFEE54A62557C91F51`，UTC 09:11，实测构建来自上述组合提交。增量构建继承的嵌入版本字符串仍为 `052b13f`；因此用二进制哈希和此处的构建记录关联证据，不把旧字符串当作本次源码提交。
+
 `tests/network_cpu.rs` 沿已认可的基础监控边界验证，未断言私有方法或内部调用次数：
 
 1. 两秒内接收 8192 字节、发送 2048 字节，期望 4096 B/s 和 1024 B/s；CPU 总增量 400、idle 增量 300，期望 25%。初始版本先因公共接口缺失而失败，再实现通过。
