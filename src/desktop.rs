@@ -656,10 +656,16 @@ impl WindowState {
             let data = self.tray_data(hwnd);
             // SAFETY: updates only this window's registered icon with an owned UTF-16 tooltip.
             if !unsafe { Shell_NotifyIconW(NIM_MODIFY, &raw const data) }.as_bool() {
-                self.failure(
-                    "tray tooltip",
-                    "Shell_NotifyIconW(NIM_MODIFY) returned false",
-                );
+                // Explorer can disappear before TaskbarCreated arrives. Keep the failed update
+                // in diagnostics, but do not turn a recoverable shell outage into an exit error.
+                self.record_event(Event {
+                    level: Level::Error,
+                    module: "desktop",
+                    operation: "tray_tooltip",
+                    result: "failed",
+                    windows_error: None,
+                    details: "Shell_NotifyIconW(NIM_MODIFY) returned false",
+                });
             }
         }
     }
@@ -723,7 +729,12 @@ impl WindowState {
 )]
 pub fn run() -> Result<(), Box<dyn Error>> {
     let data = UserData::open()?;
-    let run_log = Rc::new(RefCell::new(RunLog::start(&data)?));
+    run_with_data(&data)
+}
+
+/// Runs the desktop with an explicit independent data root.
+pub fn run_with_data(data: &UserData) -> Result<(), Box<dyn Error>> {
+    let run_log = Rc::new(RefCell::new(RunLog::start(data)?));
     {
         let mut log = run_log.borrow_mut();
         let result = crashes::install(CrashConfig::new(
@@ -751,7 +762,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             ),
         })?;
     }
-    let result = run_desktop(&data, &run_log);
+    let result = run_desktop(data, &run_log);
     if let Err(error) = &result {
         let windows_error = error
             .downcast_ref::<windows::core::Error>()
