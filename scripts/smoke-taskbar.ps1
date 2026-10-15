@@ -2,11 +2,105 @@ param(
     [string]$Executable = "$PSScriptRoot/../target/debug/TrafficMonitor-rs.exe",
     [string]$Report = "$PSScriptRoot/../target/taskbar-smoke.json",
     [switch]$ExpectOccupied,
-    [ValidateRange(0, 600)][int]$RecoveryWatchSeconds = 0
+    [ValidateRange(0, 600)][int]$RecoveryWatchSeconds = 0,
+    [switch]$ExerciseOccupancy
 )
 $ErrorActionPreference = 'Stop'
 
 Add-Type -AssemblyName System.Drawing
+if ($ExerciseOccupancy) {
+    Add-Type -AssemblyName System.Windows.Forms
+    $fixtureReferences = @(
+        [Windows.Forms.Form].Assembly.Location, [Drawing.SystemIcons].Assembly.Location,
+        [Drawing.Point].Assembly.Location, [ComponentModel.Component].Assembly.Location,
+        "$PSHOME/ref/System.Threading.Thread.dll", "$PSHOME/ref/System.Threading.dll",
+        "$PSHOME/ref/System.Collections.dll", "$PSHOME/ref/System.Runtime.InteropServices.dll"
+    )
+    Add-Type -ReferencedAssemblies $fixtureReferences -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Threading;
+using System.Windows.Forms;
+using System.Runtime.InteropServices;
+public sealed class TaskbarOccupancyFixture : IDisposable {
+    [StructLayout(LayoutKind.Sequential)] private struct Key { public Guid Format; public uint Id; }
+    [StructLayout(LayoutKind.Explicit, Size=24)] private struct Value {
+        [FieldOffset(0)] public ushort Type;
+        [FieldOffset(8)] public IntPtr Text;
+    }
+    [ComImport, Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IPropertyStore {
+        [PreserveSig] int GetCount(out uint count);
+        [PreserveSig] int GetAt(uint index, out Key key);
+        [PreserveSig] int GetValue(ref Key key, out Value value);
+        [PreserveSig] int SetValue(ref Key key, ref Value value);
+        [PreserveSig] int Commit();
+    }
+    [DllImport("shell32.dll")] private static extern int SHGetPropertyStoreForWindow(IntPtr window, ref Guid id, [MarshalAs(UnmanagedType.Interface)] out IPropertyStore store);
+    [DllImport("propsys.dll", CharSet=CharSet.Unicode)] private static extern int PSGetPropertyKeyFromName(string name, out Key key);
+    private static void SetWindowAppId(IntPtr window, string id) {
+        Key key; Marshal.ThrowExceptionForHR(PSGetPropertyKeyFromName("System.AppUserModel.ID", out key));
+        Guid iid = typeof(IPropertyStore).GUID; IPropertyStore store;
+        Marshal.ThrowExceptionForHR(SHGetPropertyStoreForWindow(window, ref iid, out store));
+        var value = new Value { Type = (ushort)(id == null ? 0 : 31), Text = id == null ? IntPtr.Zero : Marshal.StringToCoTaskMemUni(id) };
+        try { Marshal.ThrowExceptionForHR(store.SetValue(ref key, ref value)); }
+        finally { if (value.Text != IntPtr.Zero) Marshal.FreeCoTaskMem(value.Text); Marshal.ReleaseComObject(store); }
+    }
+    private readonly Thread worker;
+    private readonly ManualResetEventSlim ready = new ManualResetEventSlim(false);
+    private readonly List<Form> forms = new List<Form>();
+    private readonly List<NotifyIcon> icons = new List<NotifyIcon>();
+    private Form controller;
+    private Exception failure;
+    public long[] Windows { get; private set; }
+    public TaskbarOccupancyFixture() {
+        worker = new Thread(() => {
+            try {
+                controller = new Form();
+                var ignored = controller.Handle;
+                for (int i = 0; i < 12; i++) {
+                    var form = new QuietForm { Text = "TM occupancy " + (i + 1), Width = 240, Height = 100,
+                        ShowInTaskbar = true, WindowState = FormWindowState.Minimized };
+                    forms.Add(form);
+                    SetWindowAppId(form.Handle, "TrafficMonitorRs.Test.Occupancy." + i);
+                    form.Show();
+                }
+                for (int i = 0; i < 3; i++) {
+                    var icon = new NotifyIcon { Icon = SystemIcons.Information,
+                        Text = "TrafficMonitor test occupancy " + (i + 1), Visible = true };
+                    icons.Add(icon);
+                }
+                Windows = forms.ConvertAll(form => form.Handle.ToInt64()).ToArray();
+                ready.Set();
+                Application.Run();
+            } catch (Exception error) { failure = error; ready.Set(); }
+            finally {
+                foreach (var icon in icons) icon.Dispose();
+                foreach (var form in forms) {
+                    if (!form.IsDisposed && form.IsHandleCreated) SetWindowAppId(form.Handle, null);
+                    form.Dispose();
+                }
+                if (controller != null) controller.Dispose();
+            }
+        });
+        worker.SetApartmentState(ApartmentState.STA);
+        worker.IsBackground = true; worker.Start();
+        if (!ready.Wait(10000)) throw new Exception("Occupancy fixture startup timed out");
+        if (failure != null) throw failure;
+    }
+    private sealed class QuietForm : Form { protected override bool ShowWithoutActivation { get { return true; } } }
+    public void Dispose() {
+        if (controller != null && !controller.IsDisposed) controller.BeginInvoke((Action)(() => {
+            foreach (var form in forms) if (!form.IsDisposed && form.IsHandleCreated) SetWindowAppId(form.Handle, null);
+            Application.ExitThread();
+        }));
+        if (!worker.Join(10000)) throw new Exception("Occupancy fixture cleanup timed out");
+        ready.Dispose();
+    }
+}
+'@
+}
 Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
@@ -117,6 +211,7 @@ $oldDpi = [TaskbarSmokeNative]::SetThreadDpiAwarenessContext([IntPtr](-4))
 $appProcess = $null
 $record = $null
 $events = $null
+$occupancy = $null
 try {
     $root = [TaskbarSmokeNative]::FindWindow('Shell_TrayWnd', [NullString]::Value)
     $parent = [TaskbarSmokeNative]::FindWindowEx($root, [IntPtr]::Zero, 'ReBarWindow32', [NullString]::Value)
@@ -184,8 +279,31 @@ try {
             $pendingAt = $null
             $lastLayout = ''
             $absent = $false
+            $occupancyPhase = 0
+            $invalidSince = $null
+            $occupancySteadyAt = $null
             Write-Output "RECOVERY_WATCH_READY pid=$($appProcess.Id) seconds=$RecoveryWatchSeconds"
             while ($watch.Elapsed.TotalSeconds -lt $RecoveryWatchSeconds) {
+                if ($ExerciseOccupancy -and $occupancyPhase -eq 0 -and $watch.Elapsed.TotalSeconds -ge 1) {
+                    $occupancy = [TaskbarOccupancyFixture]::new()
+                    $events.Add([ordered]@{ event = 'test_occupants_created'; utc = [DateTime]::UtcNow.ToString('o'); elapsed_ms = $watch.ElapsedMilliseconds; windows = $occupancy.Windows; minimized_taskbar_windows = 12; notification_icons = 3; notification_visibility_policy_changed = $false })
+                    $occupancyPhase = 1
+                    $occupancySteadyAt = $watch.ElapsedMilliseconds + 2000
+                    $lastLayout = ''
+                }
+                if ($ExerciseOccupancy -and $occupancyPhase -eq 1 -and $null -ne $occupancySteadyAt -and $watch.ElapsedMilliseconds -ge $occupancySteadyAt) {
+                    $steadyRoot = [TaskbarSmokeNative]::FindWindow('Shell_TrayWnd', [NullString]::Value)
+                    $steadyScreenshot = [IO.Path]::ChangeExtension([IO.Path]::GetFullPath($Report), '.occupants-steady.png')
+                    Save-TaskbarScreenshot $steadyRoot $steadyScreenshot
+                    $events.Add([ordered]@{ event = 'test_occupants_steady'; utc = [DateTime]::UtcNow.ToString('o'); elapsed_ms = $watch.ElapsedMilliseconds; screenshot = $steadyScreenshot })
+                    $occupancySteadyAt = $null
+                }
+                if ($ExerciseOccupancy -and $occupancyPhase -eq 1 -and $watch.Elapsed.TotalSeconds -ge $RecoveryWatchSeconds - 2) {
+                    $occupancy.Dispose(); $occupancy = $null
+                    $events.Add([ordered]@{ event = 'test_occupants_removed'; utc = [DateTime]::UtcNow.ToString('o'); elapsed_ms = $watch.ElapsedMilliseconds })
+                    $occupancyPhase = 2
+                    $lastLayout = ''
+                }
                 if ($appProcess.HasExited) { throw 'Application exited during recovery observation' }
                 $observedRoot = [TaskbarSmokeNative]::FindWindow('Shell_TrayWnd', [NullString]::Value)
                 if ($observedRoot -eq [IntPtr]::Zero) {
@@ -208,12 +326,25 @@ try {
                 $observedView = [TaskbarSmokeNative]::FindOwned($appProcess.Id, 'TrafficMonitorRs.Taskbar.v1', $observedRoot)
                 if ($observedParent -eq [IntPtr]::Zero -or $observedButtons -eq [IntPtr]::Zero -or $observedView -eq [IntPtr]::Zero) {
                     if ($null -ne $pendingAt -and $watch.ElapsedMilliseconds - $pendingAt -gt 5000) { throw 'Taskbar recovery exceeded 5 seconds from first observed root' }
+                    if ($null -eq $invalidSince) { $invalidSince = $watch.ElapsedMilliseconds }
+                    if ($null -eq $pendingAt -and $watch.ElapsedMilliseconds - $invalidSince -gt 1000) { throw 'Existing taskbar lost its visible monitor for more than 1 second' }
                     Start-Sleep -Milliseconds 25
                     continue
                 }
-                $actualView = Get-Geometry $observedView
-                $actualParent = Get-Geometry $observedParent
-                $actualButtons = Get-Geometry $observedButtons
+                try {
+                    $actualView = Get-Geometry $observedView
+                    $actualParent = Get-Geometry $observedParent
+                    $actualButtons = Get-Geometry $observedButtons
+                } catch {
+                    # Destruction can race enumeration. Preserve the observation and rediscover;
+                    # the same finite recovery/layout deadline still applies on the next pass.
+                    $events.Add([ordered]@{ event = 'window_query_raced_destruction'; utc = [DateTime]::UtcNow.ToString('o'); elapsed_ms = $watch.ElapsedMilliseconds; reason = $_.Exception.Message })
+                    if ($null -ne $pendingAt -and $watch.ElapsedMilliseconds - $pendingAt -gt 5000) { throw 'Taskbar recovery window queries exceeded 5 seconds' }
+                    if ($null -eq $invalidSince) { $invalidSince = $watch.ElapsedMilliseconds }
+                    if ($null -eq $pendingAt -and $watch.ElapsedMilliseconds - $invalidSince -gt 1000) { throw 'Existing taskbar window queries failed for more than 1 second' }
+                    Start-Sleep -Milliseconds 25
+                    continue
+                }
                 $count = [TaskbarSmokeNative]::CountOwned($appProcess.Id, 'TrafficMonitorRs.Taskbar.v1', $observedRoot)
                 $valid = $count -eq 1 -and [TaskbarSmokeNative]::IsWindowVisible($observedView) -and
                     [TaskbarSmokeNative]::GetParent($observedView) -eq $observedParent -and
@@ -222,6 +353,7 @@ try {
                     $actualButtons.right -eq $actualView.left
                 if ($count -gt 1) { throw 'Duplicate taskbar views detected' }
                 if ($valid) {
+                    $invalidSince = $null
                     if ($null -ne $pendingAt) {
                         $recoveryMs = $watch.ElapsedMilliseconds - $pendingAt
                         if ($recoveryMs -gt 5000) { throw "Taskbar recovery exceeded deadline: $recoveryMs ms" }
@@ -231,6 +363,10 @@ try {
                     $layout = "$($actualParent | ConvertTo-Json -Compress):$($actualView | ConvertTo-Json -Compress):$($actualButtons | ConvertTo-Json -Compress)"
                     if ($layout -ne $lastLayout) {
                         $events.Add([ordered]@{ event = 'visible_layout'; utc = [DateTime]::UtcNow.ToString('o'); elapsed_ms = $watch.ElapsedMilliseconds; parent = $actualParent; view = $actualView; task_buttons = $actualButtons; text = [TaskbarSmokeNative]::Text($observedView) })
+                        if ($ExerciseOccupancy) {
+                            $phaseScreenshot = [IO.Path]::ChangeExtension([IO.Path]::GetFullPath($Report), ".phase-$occupancyPhase.png")
+                            Save-TaskbarScreenshot $observedRoot $phaseScreenshot
+                        }
                         $lastLayout = $layout
                     }
                     $root = $observedRoot; $parent = $observedParent; $buttons = $observedButtons; $view = $observedView
@@ -240,6 +376,9 @@ try {
                     $before.right = $actualView.right
                 } elseif ($null -ne $pendingAt -and $watch.ElapsedMilliseconds - $pendingAt -gt 5000) {
                     throw 'Rebuilt taskbar child remained clipped or overlapped beyond the deadline'
+                } else {
+                    if ($null -eq $invalidSince) { $invalidSince = $watch.ElapsedMilliseconds }
+                    if ($null -eq $pendingAt -and $watch.ElapsedMilliseconds - $invalidSince -gt 1000) { throw 'Existing taskbar monitor remained clipped or overlapped for more than 1 second' }
                 }
                 Start-Sleep -Milliseconds 25
             }
@@ -299,6 +438,7 @@ try {
     }
     throw
 } finally {
+    if ($null -ne $occupancy) { $occupancy.Dispose() }
     if ($null -ne $appProcess) {
         if (-not $appProcess.HasExited) {
             $controller = [TaskbarSmokeNative]::FindOwned($appProcess.Id, 'TrafficMonitorRs.Desktop.v1', [IntPtr]::Zero)

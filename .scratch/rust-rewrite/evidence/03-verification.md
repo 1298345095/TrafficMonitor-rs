@@ -28,4 +28,12 @@ API 查询先通过 Context7 的官方 Win32 文档库，查询 TaskbarCreated�
 
 `scripts/smoke-taskbar.ps1 -RecoveryWatchSeconds <秒>` 新增观察阶段。脚本仅启动/正常退出它自己创建的 Rust PID；观察 root HWND/PID 的变化、以 nominal 25 ms 周期发现新 root、确认唯一可见且未裁切/重叠的子窗口、记录恢复毫秒数与每次布局/DPI/文字，最后测试实际 native 菜单、打开主界面及正常退出。脚本不重启 Explorer、不改变显示设置、不发送 synthetic TaskbarCreated；实际 shell/设置操作必须另行协调。轮询记录是 first-observed root 的时间，不冒充精确的系统创建时刻，25 ms 是请求的轮询间隔而非操作系统调度上限。
 
-截至本记录，尚未运行本分支的实机应用，尚未重启真实 Explorer、调整真实任务栏占用/通知区域或用户显示缩放。任务 03 保持 **in-progress**；实际 Windows 26200.9457 / StartAllBack 3.9.27 下重复恢复、5 秒时限、占用与 DPI 变化验收仍待协调后的记录，不能用 fixture 或 synthetic broadcast 替代。
+## 已完成的非破坏实机检查
+
+[基线 JSON](03-live-baseline.json) / [截图](03-live-baseline.png)：Windows **26200.9457**、Explorer 已加载 **StartAllBack 3.9.27**、x64、DPI **144 / 150%**，Rust 普通权限。5 秒观察期间只有一个可读的 **124 px** 子窗口，桌面与任务栏同次真实内存值一致。实际 native 菜单、双击消息打开主界面、退出码 0、子窗口移除和按钮边界 **2193 → 2069 → 2193** 通过。没有声称物理鼠标点击。
+
+[占用 JSON](03-live-occupancy.json) / [稳定占用截图](03-live-occupancy.occupants-steady.png)：在同一实际任务栏创建 12 个测试自己的最小化顶层窗口，各自设置独立 AppUserModelID，任务按钮区域被挤满并缩短现有按钮文字；监控仍位于右侧保留区域、可读、唯一、未裁切或重叠。测试创建 3 个自己的通知图标，随后只销毁自己的这些窗口/图标，不改 shell 的图标显示策略或 StartAllBack 配置。现有 overflow 策略把这些通知图标隐藏，ReBar 右边界仍为 2193，**本次不能作为通知区域实际宽度变化的证据**。最终 native 菜单/打开/退出与当前空间恢复通过。
+
+占用 fixture 的首次 AppID 版本发现 WinForms `Application.ExitThread` 会先 dispose Form，再进入 finally；finally 读取已 disposed Handle 导致 helper PowerShell 异常。已把窗口属性清理移到 ExitThread 之前并跳过 disposed Handle；最后一次完整 12 秒占用检查通过。那次 helper 异常遗留的本次 Rust PID **46924** 仅通过其自有控制器正常 Exit；其运行日志确认 `detach Ok(Restored)` 和 `normal_exit`，没有终止其他进程。该错误发生于测试 helper，不冒充应用崩溃。
+
+任务 03 保持 **in-progress**；尚未重启真实 Explorer、改变真实显示 DPI 或实际改变通知区域宽度。重复 Explorer 重建、从新 root 建立起 5 秒时限及 DPI/通知区域变化验收仍待协调后的记录，不能用 fixture 或 synthetic broadcast 替代。
