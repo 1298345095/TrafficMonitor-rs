@@ -1,0 +1,236 @@
+#![allow(unsafe_code, reason = "native fixture on a private invisible desktop")]
+
+#[allow(
+    dead_code,
+    reason = "production entry point and error dialog are not used by this runner"
+)]
+#[path = "../src/desktop.rs"]
+mod desktop;
+#[path = "../src/help_window.rs"]
+mod help_window;
+#[path = "../src/history_window.rs"]
+mod history_window;
+#[path = "../src/network_details_window.rs"]
+mod network_details_window;
+#[path = "../src/notification_window.rs"]
+mod notification_window;
+#[path = "../src/settings_controls.rs"]
+mod settings_controls;
+
+use std::{
+    fs,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    thread,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+use traffic_monitor_rs::user_data::UserData;
+use windows::{
+    Win32::{
+        Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM},
+        System::{
+            LibraryLoader::GetModuleHandleW,
+            StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, HDESK, SetThreadDesktop},
+            Threading::GetCurrentThreadId,
+        },
+        UI::WindowsAndMessaging::*,
+    },
+    core::{PCWSTR, w},
+};
+
+static REJECT_NOTIFICATION: AtomicBool = AtomicBool::new(false);
+
+unsafe extern "system" fn fixture_proc(
+    hwnd: HWND,
+    message: u32,
+    wp: WPARAM,
+    lp: LPARAM,
+) -> LRESULT {
+    if message == WM_COPYDATA {
+        return LRESULT(isize::from(!REJECT_NOTIFICATION.load(Ordering::SeqCst)));
+    }
+    // SAFETY: forwards unchanged OS-supplied arguments.
+    unsafe { DefWindowProcW(hwnd, message, wp, lp) }
+}
+
+fn wait_until(mut condition: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !condition() {
+        assert!(
+            Instant::now() < deadline,
+            "private desktop fixture timed out"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn log_text(directory: &std::path::Path) -> String {
+    fs::read_dir(directory)
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|entry| {
+            entry
+                .path()
+                .extension()
+                .is_some_and(|extension| extension == "log")
+        })
+        .map(|entry| fs::read_to_string(entry.path()).unwrap())
+        .collect()
+}
+
+#[test]
+fn menu_exit_succeeds_after_notification_icon_recovers() {
+    run_exit_scenario(false);
+}
+
+#[test]
+fn menu_exit_reports_failure_when_the_normal_exit_marker_cannot_be_written() {
+    run_exit_scenario(true);
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "keep native desktop, shell and UI lifetimes together"
+)]
+fn run_exit_scenario(fail_exit_marker: bool) {
+    if std::env::var_os("TM_EXIT_CHILD").is_none() {
+        let current = thread::current();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                current.name().unwrap(),
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env("TM_EXIT_CHILD", "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+    let root = std::env::temp_dir().join(format!(
+        "tm-desktop-exit-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let data = UserData::open_at(&root).unwrap();
+    let (ready_tx, ready_rx) = mpsc::channel();
+    let shell = thread::spawn(move || {
+        // SAFETY: fresh fixture thread has no windows; the input desktop is never switched.
+        unsafe {
+            let name: Vec<_> = format!("TrafficMonitor.Exit.Test.{}", std::process::id())
+                .encode_utf16()
+                .chain(Some(0))
+                .collect();
+            let desktop = CreateDesktopW(
+                PCWSTR(name.as_ptr()),
+                None,
+                None,
+                DESKTOP_CONTROL_FLAGS(0),
+                0x01ff,
+                None,
+            )
+            .unwrap();
+            SetThreadDesktop(desktop).unwrap();
+            let instance = HINSTANCE(GetModuleHandleW(None).unwrap().0);
+            let class = WNDCLASSW {
+                lpfnWndProc: Some(fixture_proc),
+                hInstance: instance,
+                lpszClassName: w!("Shell_TrayWnd"),
+                ..Default::default()
+            };
+            assert_ne!(RegisterClassW(&raw const class), 0);
+            let hwnd = CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                w!("Shell_TrayWnd"),
+                w!("fixture"),
+                WS_POPUP,
+                0,
+                0,
+                1000,
+                60,
+                None,
+                None,
+                Some(instance),
+                None,
+            )
+            .unwrap();
+            ready_tx
+                .send((desktop.0 as usize, GetCurrentThreadId()))
+                .unwrap();
+            let mut message = MSG::default();
+            while GetMessageW(&raw mut message, None, 0, 0).as_bool() {
+                DispatchMessageW(&raw const message);
+            }
+            DestroyWindow(hwnd).unwrap();
+        }
+    });
+    let (desktop_handle, shell_thread) = ready_rx.recv().unwrap();
+    // SAFETY: this fresh child test thread owns no windows and joins the private desktop only.
+    unsafe { SetThreadDesktop(HDESK(desktop_handle as *mut _)).unwrap() };
+    let log_root = root.join("logs");
+    let driver = thread::spawn(move || {
+        // SAFETY: the driver creates no windows and joins the private desktop to locate its own UI.
+        unsafe { SetThreadDesktop(HDESK(desktop_handle as *mut _)).unwrap() };
+        wait_until(|| log_text(&log_root).contains("operation=ready "));
+        // SAFETY: the desktop is private; this exact class is the runner's controller window.
+        let hwnd = unsafe { FindWindowW(w!("TrafficMonitorRs.Desktop.v1"), None).unwrap() };
+        REJECT_NOTIFICATION.store(true, Ordering::SeqCst);
+        wait_until(|| log_text(&log_root).contains("Shell_NotifyIconW(NIM_MODIFY) returned false"));
+        REJECT_NOTIFICATION.store(false, Ordering::SeqCst);
+        // SAFETY: sends the real shell reconstruction notification to the private runner.
+        unsafe {
+            let created = RegisterWindowMessageW(w!("TaskbarCreated"));
+            SendMessageW(hwnd, created, None, None);
+        }
+        wait_until(|| log_text(&log_root).contains("operation=tray_recovery "));
+        if fail_exit_marker {
+            let marker = log_root.parent().unwrap().join("last-desktop-run");
+            fs::remove_file(&marker).unwrap();
+            fs::create_dir(marker).unwrap();
+        }
+        // SAFETY: this menu command destroys only the runner's private controller.
+        unsafe { SendMessageW(hwnd, WM_COMMAND, Some(WPARAM(40002)), None) };
+    });
+    let result = desktop::run_with_data(&data);
+    driver.join().unwrap();
+    // SAFETY: the thread ID belongs to the live fixture; this stops only its message loop.
+    unsafe { PostThreadMessageW(shell_thread, WM_QUIT, WPARAM(0), LPARAM(0)).unwrap() };
+    shell.join().unwrap();
+    let log = log_text(&root.join("logs"));
+    if fail_exit_marker {
+        assert!(
+            result
+                .as_ref()
+                .err()
+                .is_some_and(|error| error.downcast_ref::<std::io::Error>().is_some()),
+            "failed exit persistence must remain an error: {result:?}\n{log}"
+        );
+        assert!(root.join("last-desktop-run").is_dir());
+    } else {
+        assert!(
+            result.is_ok(),
+            "Menu Exit after recovery returned {result:?}\n{log}"
+        );
+        assert!(
+            fs::read_to_string(root.join("last-desktop-run"))
+                .unwrap()
+                .starts_with("normal ")
+        );
+    }
+    assert!(log.contains("operation=tray_tooltip "), "{log}");
+    assert!(log.contains("operation=tray_recovery "), "{log}");
+    assert!(log.contains("operation=exit_requested "), "{log}");
+    assert!(log.contains("operation=normal_exit "), "{log}");
+    fs::remove_dir_all(root).unwrap();
+}

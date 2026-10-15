@@ -1,0 +1,12 @@
+{
+  "trial": 1,
+  "action": "user-authorized Explorer restart",
+  "before_pid": 14144,
+  "before_path": "C:\\Windows\\Explorer.EXE",
+  "before_window": 65864,
+  "requested_utc": "2026-10-15T10:11:21.9817099Z",
+  "after_pid": 29000,
+  "after_window": 133278,
+  "explicit_launch": false,
+  "shell_observed_utc": "2026-10-15T10:11:25.0262834Z"
+}
