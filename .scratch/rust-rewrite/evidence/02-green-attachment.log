@@ -1,0 +1,22 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket-02-taskbar\TrafficMonitor-rs)
+warning: unused `BOOL` that must be used
+   --> src\taskbar.rs:134:18
+    |
+134 |         unsafe { ShowWindow(window, SW_SHOWNOACTIVATE) };
+    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(unused_must_use)]` (part of `#[warn(unused)]`) on by default
+help: use `let _ = ...` to ignore the resulting value
+    |
+134 |         unsafe { let _ = ShowWindow(window, SW_SHOWNOACTIVATE); };
+    |                  +++++++                                      +
+
+warning: `TrafficMonitor-rs` (lib) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.89s
+     Running tests\taskbar_display.rs (target\debug\deps\taskbar_display-de5f5f90e105ba52.exe)
+
+running 1 test
+test live_memory_is_a_child_inside_the_taskbar_reserved_region ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.82s
+
