@@ -1,6 +1,6 @@
 # 04 基础网速与 CPU：实现与验证记录
 
-2026-10-15，在当前 Windows 11 / Intel Core i9-13900H（20 个逻辑处理器）环境验证。实现分支为 `codex/ticket-04-metrics`，从集成提交 `0cbd3c0` 创建，随后合并任务 06 日志和任务 47 版本/帮助。任务 04 尚未关闭：受控真实网卡传输的最后一项验收仍缺证据。
+2026-10-15，在当前 Windows 11 / Intel Core i9-13900H（20 个逻辑处理器）环境验证。实现分支为 `codex/ticket-04-metrics`，从集成提交 `0cbd3c0` 创建，随后合并任务 06 日志和任务 47 版本/帮助。任务 04 的六项验收现已通过；早期受控网卡传输证据缺口及其后限定 LAN 验证、独立复核过程保留如下。
 
 ## 实际行为
 
@@ -16,7 +16,7 @@
 
 ## 公共边界验证
 
-最终合并后的独立验证见 [04 集成验证](04-integrated.md)。任务 04 仍未完成受控真实网卡传输验收。
+实现合并后的独立验证见 [04 集成验证](04-integrated.md)。该次集成仍保留受控真实网卡传输缺口，随后追加限定 LAN 证据并完成下方最终验收复核。
 
 最终检查在合并集成分支 `ce4cc57`（含任务 47 的 `ureq 3.1.3` 代理修复）后完成：`cargo fmt --check`、`cargo check --locked`、`cargo test --locked`（22 项通过）、`cargo clippy --locked --all-targets -- -D warnings` 和 `cargo build --locked` 全部通过。未清除继承代理环境来取得测试通过。原生 `smoke-metrics.ps1`、`smoke-desktop.ps1` 与 `smoke-updates.ps1` 全部通过；后者复核合并后的帮助窗口键盘消息分派。
 
@@ -59,6 +59,18 @@ Windows 返回的 loopback 接口字节计数在此实验前后保持 0；物理
 reset 样本明确为 Sampling，随后两个约 1.002 秒区间恢复 Available，CPU 也恢复有效。自有 probe 与 ping 均正常退出，没有重跑。此证据证明限定的局域网传输成功，并给出同步的物理接口观察值及预期口径；暂不改变任务状态，留待按最后一项验收的实际措辞审查，而非宣称净流量精确归因。
 
 这里的背景阶段仅表示 probe 没有发送测试流量，不是物理网络静默。空闲的真实零值证据来自此前原生 UI 选择 loopback 的 [指标报告](04-metrics-smoke.json)；公开边界的零增量、按真实间隔计算差值和断续恢复由 `tests/network_cpu.rs` 验证。恢复同时有本次真实 WLAN reset 后两次有效样本，以及此前原生窗口 resume 通知的 Sampling → Available 记录。应将这些具体场景合并按票据原文评估，不把背景非零误写成空闲零值，也不增加“必须逐包隔离计数”的验收要求。
+
+## 最终验收复核
+
+2026-10-15，独立合并评审读取最终追加提交 `84fa67e4bebab4c8ff671da6013f8df75f01c237` 的代码、ping 输出、逐样本记录与已有测试/原生报告，未重新运行发包示例。追加内容合并为 `923f8d2fa9d47965f62d43f56bac6b954904aab2`。
+
+- 受控传输：唯一一批四个 1024 字节 LAN echo 成功通过已核实的物理 WLAN 到默认网关；同步记录固定 LUID 的真实计数、间隔及速率。复算窗口为 4.0339872 秒、接收增量 1,455,397 字节、发送增量 851,677 字节，与记录相符。每向 IPv4/ICMP 预期 4208 字节，背景流量明显更大，不能分离四包贡献；原条件要求说明观察值与预期，现有证据没有把总计数等同测试载荷，也没有声称与其他工具完全一致。
+- 空闲：已保存原生 loopback 的有效零值，加上公开边界的零增量测试，支持真实零与采样中/不可用的区分。LAN 的背景阶段并非物理网络静默，不拿非零背景当作零流量证明。
+- 恢复：本次真实 WLAN reset 后先 Sampling，再连续两个 Available；公开差值、计数回退、断续与选择变化测试以及原生 resume 通知提供互补验证。实际机器休眠和物理网卡切换仍属于任务 22。
+
+据此，任务最后一项“通过受控网络传输、空闲及恢复场景说明观察值和预期；不声称不同统计口径下与其他工具完全一致”通过，六项均勾选，Progress 置 resolved。此前外部下载始终未执行；本次 LAN 动作不是该下载的重试，也没有随后再发一批数据。
+
+集成后 `cargo fmt --check`、`cargo check --locked --example gateway_probe`、`cargo clippy --locked --all-targets -- -D warnings`、`cargo rustc --locked --example gateway_probe -- -C debuginfo=0` 与 `cargo test --locked --test network_cpu`（5 项）全部通过。编译只生成示例二进制，没有执行它。日志见同目录 `04-gateway-integrated-*.log`。
 
 ## API 核对依据
 
