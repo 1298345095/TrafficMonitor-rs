@@ -1,0 +1,269 @@
+{
+  "observed_utc": "2026-10-15T10:10:40.8894042Z",
+  "executable": "E:\\RIIR\\TrafficMonitor-rs-notes\\integration-03-symbols\\0.1.0-5338444300b6-1792057849153\\desktop\\TrafficMonitor-rs.exe",
+  "binary_sha256": "067CE59721A8DAFF02F90F8B9D39C089CBA8CC28B5C9014AFDA2FE9F7FE83157",
+  "process_id": 34148,
+  "elevated": false,
+  "platform": "10.0.26200.0",
+  "windows_build": "26200.9457",
+  "process_architecture": "X64",
+  "startallback": "3.9.27",
+  "loaded_startallback": "C:\\Users\\ctrls\\AppData\\Local\\StartAllBack\\StartAllBackX64.dll",
+  "loaded_startallback_version": "3.9.27",
+  "scale_percent": 150,
+  "taskbar": {
+    "hwnd": 65786,
+    "pid": 14144,
+    "left": 0,
+    "top": 1540,
+    "right": 2560,
+    "bottom": 1600,
+    "dpi": 144
+  },
+  "parent": {
+    "hwnd": 65848,
+    "pid": 14144,
+    "left": 72,
+    "top": 1540,
+    "right": 2193,
+    "bottom": 1600,
+    "dpi": 144
+  },
+  "task_buttons_before": {
+    "hwnd": 131334,
+    "pid": 14144,
+    "left": 74,
+    "top": 1540,
+    "right": 2193,
+    "bottom": 1600,
+    "dpi": 144
+  },
+  "desktop_details": "诊断设置（详细调试默认关闭）\r\n数据目录：C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\r\n本次日志：C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\logs\\desktop-1792059040349-34148-0.log\r\n每个日志最多 1 MiB，共保留 8 个文件。\r\n关闭窗口后仍在运行；从任务栏或托盘可打开或退出。\r\n任务栏：已附着",
+  "occupied_instance_evidence": "E:\\RIIR\\TrafficMonitor-rs-notes\\03-real-explorer-01.occupied.json",
+  "recovery_observations": [
+    {
+      "event": "visible_layout",
+      "utc": "2026-10-15T10:10:44.9039015Z",
+      "elapsed_ms": 10,
+      "parent": {
+        "hwnd": 65848,
+        "pid": 14144,
+        "left": 72,
+        "top": 1540,
+        "right": 2193,
+        "bottom": 1600,
+        "dpi": 144
+      },
+      "view": {
+        "hwnd": 14879552,
+        "pid": 34148,
+        "left": 2069,
+        "top": 1540,
+        "right": 2193,
+        "bottom": 1600,
+        "dpi": 144
+      },
+      "task_buttons": {
+        "hwnd": 131334,
+        "pid": 14144,
+        "left": 74,
+        "top": 1540,
+        "right": 2069,
+        "bottom": 1600,
+        "dpi": 144
+      },
+      "text": "内存 58%"
+    },
+    {
+      "event": "taskbar_absent",
+      "utc": "2026-10-15T10:11:22.0152894Z",
+      "elapsed_ms": 37121
+    },
+    {
+      "event": "root_first_observed",
+      "utc": "2026-10-15T10:11:22.4108827Z",
+      "elapsed_ms": 37516,
+      "previous_host": "65786:14144",
+      "current_host": "131894:29000"
+    },
+    {
+      "event": "visible_recovered",
+      "utc": "2026-10-15T10:11:22.7218639Z",
+      "elapsed_ms": 37828,
+      "recovery_ms": 311,
+      "taskbar": {
+        "hwnd": 131894,
+        "pid": 29000,
+        "left": 0,
+        "top": 1540,
+        "right": 2560,
+        "bottom": 1600,
+        "dpi": 144
+      },
+      "parent": {
+        "hwnd": 131964,
+        "pid": 29000,
+        "left": 72,
+        "top": 1540,
+        "right": 2430,
+        "bottom": 1600,
+        "dpi": 144
+      },
+      "view": {
+        "hwnd": 5442746,
+        "pid": 34148,
+        "left": 2306,
+        "top": 1540,
+        "right": 2430,
+        "bottom": 1600,
+        "dpi": 144
+      },
+      "text": "内存 61%",
+      "child_count": 1
+    },
+    {
+      "event": "visible_layout",
+      "utc": "2026-10-15T10:11:22.8209271Z",
+      "elapsed_ms": 37927,
+      "parent": {
+        "hwnd": 131964,
+        "pid": 29000,
+        "left": 72,
+        "top": 1540,
+        "right": 2430,
+        "bottom": 1600,
+        "dpi": 144
+      },
+      "view": {
+        "hwnd": 5442746,
+        "pid": 34148,
+        "left": 2306,
+        "top": 1540,
+        "right": 2430,
+        "bottom": 1600,
+        "dpi": 144
+      },
+      "task_buttons": {
+        "hwnd": 131966,
+        "pid": 29000,
+        "left": 74,
+        "top": 1540,
+        "right": 2306,
+        "bottom": 1600,
+        "dpi": 144
+      },
+      "text": "内存 61%"
+    },
+    {
+      "event": "visible_layout",
+      "utc": "2026-10-15T10:11:23.7655458Z",
+      "elapsed_ms": 38871,
+      "parent": {
+        "hwnd": 131964,
+        "pid": 29000,
+        "left": 72,
+        "top": 1540,
+        "right": 2229,
+        "bottom": 1600,
+        "dpi": 144
+      },
+      "view": {
+        "hwnd": 5442746,
+        "pid": 34148,
+        "left": 2105,
+        "top": 1540,
+        "right": 2229,
+        "bottom": 1600,
+        "dpi": 144
+      },
+      "task_buttons": {
+        "hwnd": 131966,
+        "pid": 29000,
+        "left": 74,
+        "top": 1540,
+        "right": 2105,
+        "bottom": 1600,
+        "dpi": 144
+      },
+      "text": "内存 61%"
+    },
+    {
+      "event": "visible_layout",
+      "utc": "2026-10-15T10:11:28.7242190Z",
+      "elapsed_ms": 43830,
+      "parent": {
+        "hwnd": 131964,
+        "pid": 29000,
+        "left": 72,
+        "top": 1540,
+        "right": 2193,
+        "bottom": 1600,
+        "dpi": 144
+      },
+      "view": {
+        "hwnd": 5442746,
+        "pid": 34148,
+        "left": 2069,
+        "top": 1540,
+        "right": 2193,
+        "bottom": 1600,
+        "dpi": 144
+      },
+      "task_buttons": {
+        "hwnd": 131966,
+        "pid": 29000,
+        "left": 74,
+        "top": 1540,
+        "right": 2069,
+        "bottom": 1600,
+        "dpi": 144
+      },
+      "text": "内存 62%"
+    }
+  ],
+  "root_observation_poll_ms": 25,
+  "explorer_restart_performed_by_script": false,
+  "display_settings_changed_by_script": false,
+  "visible_dark_text_pixels": 226,
+  "view": {
+    "hwnd": 5442746,
+    "pid": 34148,
+    "left": 2069,
+    "top": 1540,
+    "right": 2193,
+    "bottom": 1600,
+    "dpi": 144
+  },
+  "task_buttons_during": {
+    "hwnd": 131966,
+    "pid": 29000,
+    "left": 74,
+    "top": 1540,
+    "right": 2069,
+    "bottom": 1600,
+    "dpi": 144
+  },
+  "samples": [
+    {
+      "at": "2026-10-15T10:10:41.5574189Z",
+      "desktop": "内存：38292 MiB / 65150 MiB (58%)",
+      "taskbar": "内存 58%"
+    },
+    {
+      "at": "2026-10-15T10:10:42.6742718Z",
+      "desktop": "内存：38288 MiB / 65150 MiB (58%)",
+      "taskbar": "内存 58%"
+    },
+    {
+      "at": "2026-10-15T10:10:43.7775611Z",
+      "desktop": "内存：38337 MiB / 65150 MiB (58%)",
+      "taskbar": "内存 58%"
+    }
+  ],
+  "double_click_dispatch_opens_desktop": true,
+  "native_context_menu_shown": true,
+  "physical_mouse_click_tested": false,
+  "screenshot": "E:\\RIIR\\TrafficMonitor-rs-notes\\03-real-explorer-01.png",
+  "result": "failed",
+  "failure": "Menu Exit did not terminate successfully"
+}

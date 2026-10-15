@@ -12,6 +12,8 @@ mod help_window;
 mod history_window;
 #[path = "../src/network_details_window.rs"]
 mod network_details_window;
+#[path = "../src/notification_window.rs"]
+mod notification_window;
 #[path = "../src/settings_controls.rs"]
 mod settings_controls;
 

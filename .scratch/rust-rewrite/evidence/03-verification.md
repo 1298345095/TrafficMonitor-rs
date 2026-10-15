@@ -52,3 +52,17 @@ child-only 修复及最新集成后的 [最终基线 JSON](03-final-baseline.jso
 在任务 30 明确释放实机任务栏时段后，使用上述精确归档 EXE 执行 `scripts/smoke-taskbar.ps1 -RecoveryWatchSeconds 5`，不加 `-ExerciseOccupancy`。普通权限 PID **3460** 在同一 Windows **26200.9457** / StartAllBack **3.9.27** / **150%** 环境通过唯一 **124 px** child、同次内存读数、native 菜单、双击消息打开主窗口和正常退出检查；按钮区域 **2193 → 2069 → 2193** 精确恢复，日志记录 `detach Ok(Restored)` 和 `normal_exit`。见[基线 JSON](03-integration-baseline.json)、[截图](03-integration-baseline.png)和 `03-integration-baseline.log`。此时 07 崩溃处理安装亦为 `ok`。测试结束后已释放实机时段。
 
 本次没有重启 Explorer、改变显示设置或运行网络测试；观察仅有 `visible_layout`，没有实际 root 重建事件，不计作恢复验收。真实恢复观察待协调后使用 `scripts/smoke-taskbar.ps1 -Executable <精确归档 EXE> -Report <独立 JSON 路径> -RecoveryWatchSeconds 180`，不加 `-ExerciseOccupancy`。等待 `RECOVERY_WATCH_READY` 后再协调人工/已授权系统操作；仅有 `result=passed` 不表示已验证 Explorer 恢复，还必须检查实际 `root_first_observed` → `visible_recovered` 事件及逐次恢复时长。计时仍是 first-observed root，不能改称精确创建时刻。任务 03 继续 **in-progress**。
+
+## 首次真实 Explorer 恢复与退出回归修复
+
+使用前述精确归档 EXE `0.1.0-5338444300b6-1792057849153`（SHA-256 `067CE59721A8DAFF02F90F8B9D39C089CBA8CC28B5C9014AFDA2FE9F7FE83157`），在用户授权的三次重启额度内实际只执行了第一次。见[系统操作记录](03-real-explorer-01-action.json)、[完整观察 JSON](03-real-explorer-01.json)、[实际日志](03-real-explorer-01-desktop.log)和[截图](03-real-explorer-01.png)。新 root 首次被观察到后 **311 ms** 恢复唯一可见 child，内容和菜单入口恢复；最后 Menu Exit 验证失败，因此这次整体结果为 failed。按失败停止约定，后两次未执行。
+
+实际日志第 15–23 行记录 Explorer 消失期间的 `tray_tooltip` 更新失败，第 26 行托盘重新注册成功，第 29–30 行记录退出请求和 `detach Ok(Restored)`，第 31 行却将此前的 tooltip 错误作为最终 `run failed`。`scripts/smoke-taskbar.ps1` 的失败条件同时覆盖退出超时和非零退出码，仅凭该条消息不能推断进程挂死。根因是 tooltip 调用 `failure` 永久保存旧错误；即使 shell 已恢复，该错误仍使桌面 runner 返回 Err，并进入主入口的错误对话框/失败退出路径。未发现独立脚本错误，本次未修改 smoke 脚本。
+
+`tests/desktop_exit.rs` 沿公开 `desktop::run_with_data(&UserData)`、真实 Win32 消息和公开诊断日志验证：在一次性子进程的私有不可见 desktop 上运行真实窗口、计时器、`Shell_NotifyIconW` 与菜单 Exit。该 desktop 的 `Shell_TrayWnd` fixture 在系统边界短暂拒绝真实通知请求，再恢复接收，随后发送 shell 重建通知；未访问用户任务栏或切换输入 desktop。显式数据根入口仅把原 `run()` 的已知文件夹选择与 runner 分开，生产入口仍使用同一用户目录。
+
+确定性反馈命令：`cargo test --test desktop_exit -- --nocapture`，target 位于 `E:/RIIR/TrafficMonitor-rs-notes/build-fix03`。修复前 [red](03-exit-red.log) 在约 0.58 秒重现 `Menu Exit after recovery returned Err("tray tooltip: Shell_NotifyIconW(NIM_MODIFY) returned false")`，同时保留 `tray_recovery ok` 与 `exit_requested ok`。修复只把 tooltip 更新失败写入 ERROR 事件，不再把可恢复的 shell 更新错误写入永久退出失败槽；其他失败路径未清除。修复后 [green](03-exit-green.log) 验证故障日志仍存在、托盘恢复后 Menu Exit 返回成功并写入正常退出标记；另一个反例把真实 `last-desktop-run` 文件替换成目录，确认退出持久化错误仍返回 `io::Error`。
+
+候选已无冲突合入当前集成 `2ea202e`（含任务 45）。在该源状态上 `cargo fmt --check`、`cargo check --all-targets`、`cargo clippy --all-targets -- -D warnings`、`cargo test`（**63 passed / 0 failed / 1 ignored**）及 `cargo build` 全部通过，见 `03-exit-{fmt,check,clippy,tests,build}.log`。ignored 仍为仅供子进程运行的 crash probe。
+
+本轮没有再次重启真实 Explorer。**03 仍为 in-progress**：修复后的真实重建后退出、重复恢复、DPI 和通知区宽度变化仍待后续授权时段验证；私有 desktop 测试不替代这些实机验收。按用户要求本轮收尾后暂停。

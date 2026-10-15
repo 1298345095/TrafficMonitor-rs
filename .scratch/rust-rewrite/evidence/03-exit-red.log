@@ -1,0 +1,56 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\fix-03-tray-exit\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.10s
+     Running tests\desktop_exit.rs (E:/RIIR/TrafficMonitor-rs-notes/build-fix03\debug\deps\desktop_exit-bb4780bd47ae3272.exe)
+
+running 1 test
+
+thread 'menu_exit_succeeds_after_notification_icon_recovers' (36024) panicked at tests\desktop_exit.rs:67:9:
+
+running 1 test
+test menu_exit_succeeds_after_notification_icon_recovers ... FAILED
+
+failures:
+
+failures:
+    menu_exit_succeeds_after_notification_icon_recovers
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.52s
+
+
+
+thread 'menu_exit_succeeds_after_notification_icon_recovers' (18736) panicked at tests\desktop_exit.rs:119:5:
+Menu Exit after recovery returned Err("tray tooltip: Shell_NotifyIconW(NIM_MODIFY) returned false")
+timestamp_unix_ms=1792065821739 level=INFO version=0.1.0 build=0.1.0-fc92b2bb29cc-1792065818703 run_id=1792065821739-42672-0 pid=42672 tid=18736 module=desktop operation=start event=start result=ok windows_error=none details="data_dir=C:\\Users\\ctrls\\AppData\\Local\\Temp\\tm-desktop-exit-42672-1792065821733842600" truncated=false
+timestamp_unix_ms=1792065821740 level=INFO version=0.1.0 build=0.1.0-fc92b2bb29cc-1792065818703 run_id=1792065821739-42672-0 pid=42672 tid=18736 module=configuration operation=load event=load result=default windows_error=none details="detailed logging disabled by default" truncated=false
+timestamp_unix_ms=1792065821741 level=INFO version=0.1.0 build=0.1.0-fc92b2bb29cc-1792065818703 run_id=1792065821739-42672-0 pid=42672 tid=18736 module=crashes operation=install event=install result=ok windows_error=none details="panic/native handlers ready; artifacts=logs/crashes; retention=16 events" truncated=false
+timestamp_unix_ms=1792065821741 level=INFO version=0.1.0 build=0.1.0-fc92b2bb29cc-1792065818703 run_id=1792065821739-42672-0 pid=42672 tid=18736 module=settings operation=load_display event=load_display result=defaults windows_error=none details="C:\\Users\\ctrls\\AppData\\Local\\Temp\\tm-desktop-exit-42672-1792065821733842600\\display-settings.json" truncated=false
+timestamp_unix_ms=1792065821741 level=INFO version=0.1.0 build=0.1.0-fc92b2bb29cc-1792065818703 run_id=1792065821739-42672-0 pid=42672 tid=18736 module=desktop operation=environment event=environment result=ok windows_error=none details="Windows 10.0.26200 arch=x86_64" truncated=false
+timestamp_unix_ms=1792065821768 level=INFO version=0.1.0 build=0.1.0-fc92b2bb29cc-1792065818703 run_id=1792065821739-42672-0 pid=42672 tid=18736 module=host_history operation=load event=load result=ok windows_error=none details="native history ready" truncated=false
+timestamp_unix_ms=1792065821768 level=INFO version=0.1.0 build=0.1.0-fc92b2bb29cc-1792065818703 run_id=1792065821739-42672-0 pid=42672 tid=18736 module=base_monitor operation=network_selection event=network_selection result=applied windows_error=none details="当前选择：自动；生效：WLAN" truncated=false
+timestamp_unix_ms=1792065821768 level=INFO version=0.1.0 build=0.1.0-fc92b2bb29cc-1792065818703 run_id=1792065821739-42672-0 pid=42672 tid=18736 module=base_monitor operation=network_sample event=network_sample result=available windows_error=none details="有效区间采样已建立" truncated=false
+timestamp_unix_ms=1792065821768 level=INFO version=0.1.0 build=0.1.0-fc92b2bb29cc-1792065818703 run_id=1792065821739-42672-0 pid=42672 tid=18736 module=base_monitor operation=cpu_sample event=cpu_sample result=available windows_error=none details="有效区间采样已建立" truncated=false
+timestamp_unix_ms=1792065821775 level=ERROR version=0.1.0 build=0.1.0-fc92b2bb29cc-1792065818703 run_id=1792065821739-42672-0 pid=42672 tid=18736 module=taskbar operation=attach event=attach result=failed windows_error=none details="未附着：find classic taskbar parent root=HWND(0x1530bc2) pid=42672: 操作成功完成。 (0x00000000)" truncated=false
+timestamp_unix_ms=1792065821801 level=INFO version=0.1.0 build=0.1.0-fc92b2bb29cc-1792065818703 run_id=1792065821739-42672-0 pid=42672 tid=18736 module=desktop operation=tray_register event=tray_register result=ok windows_error=none details="notification icon registered" truncated=false
+timestamp_unix_ms=1792065821809 level=INFO version=0.1.0 build=0.1.0-fc92b2bb29cc-1792065818703 run_id=1792065821739-42672-0 pid=42672 tid=18736 module=desktop operation=ready event=ready result=ok windows_error=none details="native window, settings and timer ready" truncated=false
+timestamp_unix_ms=1792065821809 level=INFO version=0.1.0 build=0.1.0-fc92b2bb29cc-1792065818703 run_id=1792065821739-42672-0 pid=42672 tid=18736 module=updates operation=check_release event=check_release result=source_unconfigured windows_error=none details="来源尚未配置：本项目尚无已确认的 Rust 发布地址。请只填写本项目维护者提供的发布清单地址。" truncated=false
+timestamp_unix_ms=1792065822049 level=WARN version=0.1.0 build=0.1.0-fc92b2bb29cc-1792065818703 run_id=1792065821739-42672-0 pid=42672 tid=18736 module=taskbar operation=reconcile event=reconcile result=pending windows_error=none details="reconcile failed: find classic taskbar parent root=HWND(0x1530bc2) pid=42672: 操作成功完成。 (0x00000000)" truncated=false
+timestamp_unix_ms=1792065822051 level=ERROR version=0.1.0 build=0.1.0-fc92b2bb29cc-1792065818703 run_id=1792065821739-42672-0 pid=42672 tid=18736 module=desktop operation=tray_tooltip event=tray_tooltip result=failed windows_error=none details="Shell_NotifyIconW(NIM_MODIFY) returned false" truncated=false
+timestamp_unix_ms=1792065822061 level=INFO version=0.1.0 build=0.1.0-fc92b2bb29cc-1792065818703 run_id=1792065821739-42672-0 pid=42672 tid=18736 module=desktop operation=taskbar_created event=taskbar_created result=observed windows_error=none details="shell announced a new taskbar" truncated=false
+timestamp_unix_ms=1792065822061 level=WARN version=0.1.0 build=0.1.0-fc92b2bb29cc-1792065818703 run_id=1792065821739-42672-0 pid=42672 tid=18736 module=taskbar operation=reconcile event=reconcile result=pending windows_error=none details="reconcile failed: find classic taskbar parent root=HWND(0x1530bc2) pid=42672: 句柄无效。 (0x80070006)" truncated=false
+test menu_exit_succeeds_after_notification_icon_recovers ... FAILED
+timestamp_unix_ms=1792065822062 level=INFO version=0.1.0 build=0.1.0-fc92b2bb29cc-1792065818703 run_id=1792065821739-42672-0 pid=42672 tid=18736 module=desktop operation=tray_recovery event=tray_recovery result=ok windows_error=none details="notification icon registered after shell reconstruction" truncated=false
+
+failures:
+
+failures:
+    menu_exit_succeeds_after_notification_icon_recovers
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.58s
+
+timestamp_unix_ms=1792065822062 level=INFO version=0.1.0 build=0.1.0-fc92b2bb29cc-1792065818703 run_id=1792065821739-42672-0 pid=42672 tid=18736 module=desktop operation=exit_requested event=exit_requested result=ok windows_error=none details="user command" truncated=false
+timestamp_unix_ms=1792065822070 level=ERROR version=0.1.0 build=0.1.0-fc92b2bb29cc-1792065818703 run_id=1792065821739-42672-0 pid=42672 tid=18736 module=desktop operation=run event=run result=failed windows_error=none details="tray tooltip: Shell_NotifyIconW(NIM_MODIFY) returned false" truncated=false
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `--test desktop_exit`
