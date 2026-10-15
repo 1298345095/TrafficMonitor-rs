@@ -116,6 +116,27 @@ pub struct BrowserResult {
     pub rows: Vec<BrowserRow>,
     pub summary: TrafficSummary,
 }
+impl BrowserResult {
+    fn sort(&mut self, query: &BrowserQuery) {
+        self.rows.sort_by(|left, right| {
+            let order = match query.sort {
+                SortColumn::Date => left.label.cmp(&right.label),
+                SortColumn::Upload => left.traffic.upload_bytes.cmp(&right.traffic.upload_bytes),
+                SortColumn::Download => left
+                    .traffic
+                    .download_bytes
+                    .cmp(&right.traffic.download_bytes),
+                SortColumn::Total => left.traffic.total_bytes.cmp(&right.traffic.total_bytes),
+            }
+            .then_with(|| left.label.cmp(&right.label));
+            if query.descending {
+                order.reverse()
+            } else {
+                order
+            }
+        });
+    }
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CalendarDay {
     pub date: LocalDate,
@@ -126,6 +147,24 @@ pub struct CalendarMonth {
     pub days: Vec<CalendarDay>,
     pub first_weekday: u16,
     pub summary: TrafficSummary,
+}
+impl CalendarMonth {
+    #[must_use]
+    pub fn into_result(self, query: &BrowserQuery) -> BrowserResult {
+        let mut result = BrowserResult {
+            rows: self
+                .days
+                .into_iter()
+                .map(|day| BrowserRow {
+                    label: day.date.to_string(),
+                    traffic: day.traffic.unwrap_or_default(),
+                })
+                .collect(),
+            summary: self.summary,
+        };
+        result.sort(query);
+        result
+    }
 }
 
 pub struct HistoryBrowser {
@@ -165,28 +204,13 @@ impl HistoryBrowser {
                 .add(day);
             summary.add(day);
         }
-        let mut rows: Vec<_> = groups
+        let rows: Vec<_> = groups
             .into_iter()
             .map(|(label, traffic)| BrowserRow { label, traffic })
             .collect();
-        rows.sort_by(|left, right| {
-            let order = match query.sort {
-                SortColumn::Date => left.label.cmp(&right.label),
-                SortColumn::Upload => left.traffic.upload_bytes.cmp(&right.traffic.upload_bytes),
-                SortColumn::Download => left
-                    .traffic
-                    .download_bytes
-                    .cmp(&right.traffic.download_bytes),
-                SortColumn::Total => left.traffic.total_bytes.cmp(&right.traffic.total_bytes),
-            }
-            .then_with(|| left.label.cmp(&right.label));
-            if query.descending {
-                order.reverse()
-            } else {
-                order
-            }
-        });
-        Ok(BrowserResult { rows, summary })
+        let mut result = BrowserResult { rows, summary };
+        result.sort(query);
+        Ok(result)
     }
     /// # Errors
     /// Rejects invalid years or months.

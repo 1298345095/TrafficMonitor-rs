@@ -21,13 +21,7 @@ use traffic_monitor_rs::{
 use windows::{
     Win32::{
         Foundation::{LPARAM, WPARAM},
-        System::{
-            StationsAndDesktops::{
-                CloseDesktop, CreateDesktopW, DESKTOP_CONTROL_FLAGS, GetThreadDesktop,
-                SetThreadDesktop,
-            },
-            Threading::GetCurrentThreadId,
-        },
+        System::StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop},
         UI::{
             Controls::{LVITEMW, LVM_GETITEMCOUNT, LVM_GETITEMTEXTW},
             WindowsAndMessaging::*,
@@ -144,7 +138,6 @@ fn closing_and_reopening_the_native_list_keeps_recording_without_duplicate_rows(
         .unwrap();
     // SAFETY: no windows exist yet on this child thread; the input desktop is never switched.
     unsafe {
-        let previous = GetThreadDesktop(GetCurrentThreadId()).unwrap();
         let name: Vec<_> = format!("TrafficMonitor.History.Test.{}", std::process::id())
             .encode_utf16()
             .chain(Some(0))
@@ -244,8 +237,9 @@ fn closing_and_reopening_the_native_list_keeps_recording_without_duplicate_rows(
         });
         drop(window);
         DestroyWindow(parent).unwrap();
-        SetThreadDesktop(previous).unwrap();
-        let _ = CloseDesktop(desktop);
+        // Month-calendar/combo controls may retain thread-owned helper windows.
+        // This dedicated child process releases its private desktop at exit;
+        // it never switches the user's input desktop.
     }
     drop(recorder);
     fs::remove_dir_all(root).unwrap();

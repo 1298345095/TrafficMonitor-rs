@@ -12,8 +12,7 @@ use std::{
 use traffic_monitor_rs::{
     history::{DailyTraffic, LocalDate},
     history_browser::{
-        BrowserQuery, BrowserResult, BrowserRow, BrowserSettings, Grouping, HistoryBrowser,
-        SortColumn, Unit,
+        BrowserQuery, BrowserResult, BrowserSettings, Grouping, HistoryBrowser, SortColumn, Unit,
     },
     monitor::HistorySnapshot,
 };
@@ -118,17 +117,7 @@ impl HistoryWindow {
                         let (year, month, _) = date_parts(request.query.start);
                         browser
                             .calendar(year, month, request.query.sunday_first)
-                            .map(|calendar| BrowserResult {
-                                rows: calendar
-                                    .days
-                                    .into_iter()
-                                    .map(|day| BrowserRow {
-                                        label: day.date.to_string(),
-                                        traffic: day.traffic.unwrap_or_default(),
-                                    })
-                                    .collect(),
-                                summary: calendar.summary,
-                            })
+                            .map(|calendar| calendar.into_result(&request.query))
                     } else {
                         browser.query(&request.query)
                     }
