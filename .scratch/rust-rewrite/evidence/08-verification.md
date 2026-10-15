@@ -1,6 +1,6 @@
 # Ticket 08 verification
 
-2026-10-15. Branch `codex/ticket-08-service`; initial base `1ff32b0`, merged integration through `a8f90ba` in `9ced42a`. This records implemented work and ordinary-token validation; it does not assert successful SCM installation.
+2026-10-15. Branch `codex/ticket-08-service`; initial base `1ff32b0`, merged integration through `a8f90ba` in `9ced42a`, then through ticket 04 integration `a04a2c2` in `f9fc063`. Format, all-target checks, warnings-as-errors Clippy and all tests passed again after that second merge. This records implemented work and ordinary-token validation; it does not assert successful SCM installation.
 
 ## Passed
 
@@ -15,6 +15,8 @@
 ## Reviewable validation package
 
 `target/service-validation-08.zip` contains the two debug product executables, their PDBs, exact administrator validation steps, and `SHA256.json`. The expanded package is `target/service-validation-08/`. The source instructions are [service-installation.md](../../../docs/testing/service-installation.md).
+
+The review package is frozen before the ticket 04 integration merge; its identity is the file hashes below, rather than a claim that it is the final combined distribution. ZIP SHA-256: `B5E3A075C554BCC6CA146C72575F0D67E99B28664BC5B8132C94BAB02DCC0D14`. A final combined package will use ticket 07's corrected build/symbol identity convention after that work is integrated.
 
 Package service executable SHA-256: `0F5748F27AD37361D6F7D7C8F82D15123D919EA02E82CFBB76D7540C7AAD5E5A`.
 
