@@ -1,0 +1,64 @@
+{
+  "elevated": false,
+  "executable": "C:\\Users\\ctrls\\.codex\\worktrees\\ticket-07-crashes\\TrafficMonitor-rs\\target\\release\\examples\\crash_probe.exe",
+  "executable_sha256": "C9C9634C3F44CDF3FBE1BC92A8D2FEC3A0553BE91E518BBCD3D15E5AFDE936A1",
+  "runs": [
+    {
+      "mode": "normal",
+      "pid": 35008,
+      "exit": 0,
+      "artifacts": 0
+    },
+    {
+      "mode": "panic",
+      "pid": 17356,
+      "exit": 101,
+      "record": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket07-probes-provenance\\panic\\desktop-probe-17356-17356-000000\\event.txt",
+      "event": "desktop-probe-17356-17356-000000",
+      "run": "probe-17356",
+      "build": "0.1.0-d9559e9df919-1792056402006",
+      "dump_status": "written",
+      "failure": null
+    },
+    {
+      "mode": "native",
+      "pid": 47732,
+      "exit": -532545535,
+      "record": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket07-probes-provenance\\native\\desktop-probe-47732-47732-000000\\event.txt",
+      "event": "desktop-probe-47732-47732-000000",
+      "run": "probe-47732",
+      "build": "0.1.0-d9559e9df919-1792056402006",
+      "dump_status": "written",
+      "failure": null
+    },
+    {
+      "mode": "dump-failure",
+      "pid": 44544,
+      "exit": 101,
+      "record": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket07-probes-provenance\\dump-failure\\desktop-probe-44544-44544-000000\\event.txt",
+      "event": "desktop-probe-44544-44544-000000",
+      "run": "probe-44544",
+      "build": "0.1.0-d9559e9df919-1792056402006",
+      "dump_status": "failed",
+      "failure": "os_error=Some(3) message=系统找不到指定的路径。 (os error 3)"
+    }
+  ],
+  "preserved_hashes": [
+    {
+      "Path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket07-probes-provenance\\panic\\desktop-probe-17356-17356-000000\\event.txt",
+      "Hash": "DDE7A08B3E6E342575D4F8CEAAB49246C75542EA10F9952F09C1804FD69D1CB9"
+    },
+    {
+      "Path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket07-probes-provenance\\panic\\dumps\\desktop-probe-17356-17356-000000.dmp",
+      "Hash": "00AF8165746255E5B55CC2FFB0B299AD4852EC9AF54A2FC876A77F0A663AB10C"
+    },
+    {
+      "Path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket07-probes-provenance\\native\\desktop-probe-47732-47732-000000\\event.txt",
+      "Hash": "77E960C10A96F2A355CC9E15855BBBD9201B6164EEBE2DB107C35EE59C066874"
+    },
+    {
+      "Path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket07-probes-provenance\\native\\dumps\\desktop-probe-47732-47732-000000.dmp",
+      "Hash": "5E453C1ECB3E309AF9D570D4AFA787549A50CEA9C29E17AF97A751AF2754B95F"
+    }
+  ]
+}

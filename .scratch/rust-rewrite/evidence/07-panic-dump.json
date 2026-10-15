@@ -1,0 +1,24 @@
+{
+  "dump": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket07-probes-provenance\\panic\\dumps\\desktop-probe-17356-17356-000000.dmp",
+  "sha256": "00af8165746255e5b55cc2ffb0b299ad4852ec9af54a2fc876a77f0a663ab10c",
+  "stream_types": [
+    0,
+    3,
+    4,
+    5,
+    7,
+    13,
+    15,
+    21,
+    22,
+    24
+  ],
+  "module_count": 27,
+  "main_module": {
+    "name": "C:\\Users\\ctrls\\.codex\\worktrees\\ticket-07-crashes\\TrafficMonitor-rs\\target\\release\\examples\\crash_probe.exe",
+    "pdb_guid": "{3336C305-F80E-4266-BF3F-74DEC7E7C5D2}",
+    "pdb_age": 4
+  },
+  "thread_count": 5
+}
+

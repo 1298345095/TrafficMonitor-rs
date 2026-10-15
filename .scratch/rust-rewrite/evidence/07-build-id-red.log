@@ -1,0 +1,8 @@
+warning: in the working copy of '.gitignore', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'Cargo.toml', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'docs/help.txt', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'docs/project.txt', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'examples/probe.rs', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'src/main.rs', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'tests/fixture.rs', CRLF will be replaced by LF the next time Git touches it
+Observed terminating error from the original build.rs in a linked worktree: Embedded build ID stale: 0.1.0-0068b31b03d7-1792056006308; actual HEAD=052c84866b92

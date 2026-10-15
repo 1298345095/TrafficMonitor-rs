@@ -1,0 +1,7 @@
+{
+  "executable": "C:\\Users\\ctrls\\.codex\\worktrees\\ticket-07-crashes\\TrafficMonitor-rs\\target\\release\\TrafficMonitor-rs.exe",
+  "pid": 9864,
+  "exit": 0,
+  "main_text": "内存：41111 MiB / 65150 MiB (63%)\n\n上传 / 下载：采样中…\nCPU：采样中…\n采样中…\n采样目标：1 秒；本次间隔：等待下一次采样；1 KiB = 1024 字节\n诊断设置（详细调试默认关闭）\r\n数据目录：C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\r\n本次日志：C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\logs\\desktop-1792056420763-9864-0.log\r\n每个日志最多 1 MiB，共保留 8 个文件。\r\n关闭窗口后仍在运行；从任务栏或托盘可打开或退出。\r\n任务栏：已附着\n详细调试日志\n打开日志目录\n运行与崩溃材料\n构建：0.1.0-d9559e9df919-1792056402006",
+  "diagnostic_dialog": "确定\n本次运行：1792056420763-9864-0\r\n构建：0.1.0-d9559e9df919-1792056402006\r\n本次日志：C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\logs\\desktop-1792056420763-9864-0.log\r\n异常材料：C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\logs\\crashes\r\n\r\n最多保留 16 次事件及对应转储。每个 event.txt 记录转储路径和结果，以最后一条 dump_status 为准。\r\nwritten：已写入；failed：失败；incomplete：未完成。\r\nRust panic 包含来源；原生异常包含故障线程上下文。强制终止、fail-fast、严重损坏不保证捕获。"
+}
