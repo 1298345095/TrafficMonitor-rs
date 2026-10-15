@@ -125,7 +125,7 @@ impl WindowState {
                 } else {
                     "ok"
                 },
-                windows_error: None,
+                windows_error: event.windows_error,
                 details: event.error.as_deref().unwrap_or("native history ready"),
             });
         }

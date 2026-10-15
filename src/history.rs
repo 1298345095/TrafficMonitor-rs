@@ -97,9 +97,9 @@ impl HistoryRecorder {
     pub fn open(root: &Path) -> io::Result<Self> {
         let path = root.join(HISTORY_FILE);
         let days = match fs::read(&path) {
-            Ok(bytes) => decode(&bytes).map_err(|error| at_path(&path, &error))?,
+            Ok(bytes) => decode(&bytes).map_err(|error| at_path(&path, error))?,
             Err(error) if error.kind() == io::ErrorKind::NotFound => BTreeMap::new(),
-            Err(error) => return Err(at_path(&path, &error)),
+            Err(error) => return Err(at_path(&path, error)),
         };
         Ok(Self {
             path,
@@ -170,7 +170,7 @@ impl HistoryRecorder {
         })();
         if let Err(error) = result {
             let _ = fs::remove_file(&temporary);
-            return Err(at_path(&self.path, &error));
+            return Err(at_path(&self.path, error));
         }
         self.dirty = false;
         Ok(())
@@ -180,8 +180,42 @@ impl HistoryRecorder {
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
-fn at_path(path: &Path, error: &io::Error) -> io::Error {
-    io::Error::new(error.kind(), format!("{}: {error}", path.display()))
+#[derive(Debug)]
+struct HistoryFileError {
+    path: PathBuf,
+    source: io::Error,
+}
+
+impl fmt::Display for HistoryFileError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.path.display(), self.source)
+    }
+}
+
+impl std::error::Error for HistoryFileError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.source)
+    }
+}
+
+pub(crate) fn windows_error(error: &io::Error) -> Option<i32> {
+    error.raw_os_error().or_else(|| {
+        error
+            .get_ref()?
+            .downcast_ref::<HistoryFileError>()?
+            .source
+            .raw_os_error()
+    })
+}
+
+fn at_path(path: &Path, error: io::Error) -> io::Error {
+    io::Error::new(
+        error.kind(),
+        HistoryFileError {
+            path: path.to_owned(),
+            source: error,
+        },
+    )
 }
 fn decode(bytes: &[u8]) -> io::Result<BTreeMap<LocalDate, DailyTraffic>> {
     let value: Value =
