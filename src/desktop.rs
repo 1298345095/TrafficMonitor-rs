@@ -3,6 +3,9 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 use crate::help_window::{HelpWindow, OPEN_HELP};
+use crate::history_import_window::{
+    HistoryImportWindow, OPEN_HISTORY_IMPORT, PREVIEW_HISTORY_IMPORT,
+};
 use crate::history_window::{HistoryWindow, OPEN_HISTORY};
 use crate::network_details_window::{NetworkDetailsWindow, OPEN_NETWORK_DETAILS};
 use crate::notification_window::{NotificationWindow, OPEN_NOTIFICATIONS};
@@ -97,6 +100,7 @@ impl Drop for DesktopWindow {
 
 struct WindowState {
     notifications: RefCell<Option<NotificationWindow>>,
+    history_import: RefCell<Option<HistoryImportWindow>>,
     display_settings: RefCell<DisplaySettings>,
     settings_store: SettingsStore,
     settings_controls: RefCell<Option<SettingsControls>>,
@@ -283,6 +287,14 @@ impl WindowState {
         self.reconcile_taskbar(hwnd);
     }
     fn refresh_history(&self) {
+        if let Some(result) = self.monitor.take_import_result() {
+            if let Some(window) = self.history_import.borrow().as_ref() {
+                window.set_result(&result.map_or_else(
+                    |error| format!("导入失败；此前导入与新版累计已保留。{error}"),
+                    |result| result.summary,
+                ));
+            }
+        }
         for event in self.monitor.history_events() {
             self.record_event(Event {
                 level: if event.error.is_some() {
@@ -298,7 +310,7 @@ impl WindowState {
                     "ok"
                 },
                 windows_error: event.windows_error,
-                details: event.error.as_deref().unwrap_or("native history ready"),
+                details: event.error.as_deref().unwrap_or(&event.details),
             });
         }
         if let Some(snapshot) = self.monitor.history_snapshot() {
@@ -966,6 +978,12 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             usize::from(OPEN_NOTIFICATIONS),
             w!("流量与内存提醒"),
         )?;
+        AppendMenuW(
+            popup.0,
+            MF_STRING,
+            usize::from(OPEN_HISTORY_IMPORT),
+            w!("导入原版历史流量…"),
+        )?;
     }
     // SAFETY: registration copies the stable message string.
     let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
@@ -974,6 +992,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     }
     let state = Box::new(WindowState {
         notifications: RefCell::new(None),
+        history_import: RefCell::new(None),
         display_settings: RefCell::new(display_settings),
         settings_store,
         settings_controls: RefCell::new(None),
@@ -1072,6 +1091,9 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         window.0,
         data.root().to_path_buf(),
     )?));
+    state
+        .history_import
+        .replace(Some(HistoryImportWindow::create(window.0)?));
     state.record_event(Event {
         level: Level::Info,
         module: "desktop",
@@ -1218,6 +1240,11 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
                 .borrow()
                 .as_ref()
                 .is_some_and(|history| history.navigate(&message))
+            && !state
+                .history_import
+                .borrow()
+                .as_ref()
+                .is_some_and(|window| window.navigate(&message))
             && !state
                 .help
                 .borrow()
@@ -1514,6 +1541,37 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     OPEN_NOTIFICATIONS => {
                         if let Some(window) = state.notifications.borrow().as_ref() {
                             window.show();
+                        }
+                    }
+                    OPEN_HISTORY_IMPORT => {
+                        if let Some(window) = state.history_import.borrow().as_ref() {
+                            window.show();
+                        }
+                    }
+                    PREVIEW_HISTORY_IMPORT => {
+                        if let Some(window) = state.history_import.borrow().as_ref() {
+                            match window.confirmed_snapshot() {
+                                Ok(Some(import)) => {
+                                    state.monitor.import_history(import);
+                                    window.set_result(
+                                        "正在导入；完成后显示持久化结果。后台原生采样继续。",
+                                    );
+                                }
+                                Ok(None) => window.set_result("已取消；尚未提交导入。"),
+                                Err(error) => {
+                                    window.set_result(&format!(
+                                        "读取来源失败；没有提交导入。{error}"
+                                    ));
+                                    state.record_event(Event {
+                                        level: Level::Error,
+                                        module: "host_history",
+                                        operation: "import_preview",
+                                        result: "failed",
+                                        windows_error: error.windows_error,
+                                        details: &error.message,
+                                    });
+                                }
+                            }
                         }
                     }
                     DEBUG_CONTROL => state.toggle_debug(hwnd),

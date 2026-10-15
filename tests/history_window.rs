@@ -175,6 +175,49 @@ fn closing_and_reopening_the_native_list_keeps_recording_without_duplicate_rows(
             "150"
         );
         assert_eq!(recorder.rows()[0].download_bytes, 150);
+        let source = root.join("history_traffic.dat");
+        fs::write(&source, b"lines: \"1\"\n2026/10/14 3\n").unwrap();
+        recorder
+            .import_legacy(
+                &traffic_monitor_rs::history::LegacyHistoryImport::read(&source).unwrap(),
+            )
+            .unwrap();
+        window.refresh(&state(&recorder)).unwrap();
+        assert_eq!(SendMessageW(list, LVM_GETITEMCOUNT, None, None).0, 2);
+        let mut unknown = [0u16; 64];
+        let item = LVITEMW {
+            iSubItem: 2,
+            pszText: PWSTR(unknown.as_mut_ptr()),
+            cchTextMax: 64,
+            ..Default::default()
+        };
+        let count = SendMessageW(
+            list,
+            LVM_GETITEMTEXTW,
+            Some(WPARAM(1)),
+            Some(LPARAM((&raw const item) as isize)),
+        )
+        .0;
+        assert!(
+            String::from_utf16_lossy(&unknown[..usize::try_from(count).unwrap()]).contains("未知")
+        );
+        let item = LVITEMW {
+            iSubItem: 3,
+            pszText: PWSTR(unknown.as_mut_ptr()),
+            cchTextMax: 64,
+            ..Default::default()
+        };
+        let count = SendMessageW(
+            list,
+            LVM_GETITEMTEXTW,
+            Some(WPARAM(1)),
+            Some(LPARAM((&raw const item) as isize)),
+        )
+        .0;
+        assert_eq!(
+            String::from_utf16_lossy(&unknown[..usize::try_from(count).unwrap()]),
+            "3072"
+        );
         let _ = window.navigate(&MSG {
             message: WM_COMMAND,
             wParam: WPARAM(usize::from(history_window::OPEN_HISTORY)),

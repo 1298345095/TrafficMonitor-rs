@@ -92,7 +92,7 @@ impl HistoryWindow {
                 WINDOW_EX_STYLE::default(),
                 w!("STATIC"),
                 w!(
-                    "本地日期；上传 / 下载按当前所选连接累计。单位：字节（B）。\n有效区间归入结束时的本地日期；中断期间不补造数据。关闭此窗仍继续记录。"
+                    "本地日期；单位：字节（B）。旧总量方向未知时，上传/下载仅列已知部分，合计包括未知。\n有效区间归入结束时的本地日期；中断期间不补造数据。关闭此窗仍继续记录。"
                 ),
                 WS_CHILD | WS_VISIBLE,
                 16,
@@ -189,8 +189,16 @@ impl HistoryWindow {
             for (index, day) in snapshot.rows.iter().enumerate() {
                 for (column, text) in [
                     day.date.to_string(),
-                    day.upload_bytes.to_string(),
-                    day.download_bytes.to_string(),
+                    if day.directional_complete() {
+                        day.upload_bytes.to_string()
+                    } else {
+                        format!("已知 {}（含未知拆分）", day.upload_bytes)
+                    },
+                    if day.directional_complete() {
+                        day.download_bytes.to_string()
+                    } else {
+                        format!("已知 {}（含未知拆分）", day.download_bytes)
+                    },
                     day.total_bytes().to_string(),
                 ]
                 .iter()

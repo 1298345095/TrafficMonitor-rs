@@ -1,0 +1,10 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket-18-history-import\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.97s
+     Running tests\host_history_import.rs (E:/RIIR/TrafficMonitor-rs-notes/build-18\debug\deps\host_history_import-674b4ae58633aed3.exe)
+
+running 3 tests
+test original_kib_dates_and_unknown_totals_survive_import_repeat_and_restart ... ok
+test malformed_or_missing_sources_report_the_source_and_leave_the_store_unchanged ... ok
+test replacing_a_snapshot_preserves_native_traffic_and_failed_import_is_not_committed ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
