@@ -1,0 +1,28 @@
+warning: unused `BOOL` that must be used
+   --> src\taskbar.rs:134:18
+    |
+134 |         unsafe { ShowWindow(window, SW_SHOWNOACTIVATE) };
+    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(unused_must_use)]` (part of `#[warn(unused)]`) on by default
+help: use `let _ = ...` to ignore the resulting value
+    |
+134 |         unsafe { let _ = ShowWindow(window, SW_SHOWNOACTIVATE); };
+    |                  +++++++                                      +
+
+warning: `TrafficMonitor-rs` (lib) generated 1 warning
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket-02-taskbar\TrafficMonitor-rs)
+error[E0599]: no method named `update` found for struct `TaskbarDisplay` in the current scope
+  --> tests\taskbar_display.rs:91:13
+   |
+91 |     display.update(MemoryReading::Available { used_bytes: 63, total_bytes: 100 }).unwrap();
+   |             ^^^^^^ method not found in `TaskbarDisplay`
+
+error[E0599]: no method named `update` found for struct `TaskbarDisplay` in the current scope
+  --> tests\taskbar_display.rs:93:13
+   |
+93 |     display.update(MemoryReading::Unavailable { error_code: 5 }).unwrap();
+   |             ^^^^^^ method not found in `TaskbarDisplay`
+
+For more information about this error, try `rustc --explain E0599`.
+error: could not compile `TrafficMonitor-rs` (test "taskbar_display") due to 2 previous errors

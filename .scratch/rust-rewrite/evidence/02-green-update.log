@@ -1,0 +1,8 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.03s
+     Running tests\taskbar_display.rs (target\debug\deps\taskbar_display-de5f5f90e105ba52.exe)
+
+running 1 test
+test updated_memory_and_unavailability_replace_content_without_another_reservation ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.15s
+

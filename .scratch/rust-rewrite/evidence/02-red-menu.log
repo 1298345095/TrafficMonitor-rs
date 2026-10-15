@@ -1,0 +1,11 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket-02-taskbar\TrafficMonitor-rs)
+error[E0432]: unresolved imports `traffic_monitor_rs::taskbar::TASKBAR_MENU_MESSAGE`, `traffic_monitor_rs::taskbar::TASKBAR_OPEN_MESSAGE`
+ --> tests\taskbar_display.rs:4:76
+  |
+4 | use traffic_monitor_rs::{monitor::MemoryReading, taskbar::{TaskbarDisplay, TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE}};
+  |                                                                            ^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^^ no `TASKBAR_OPEN_MESSAGE` in `taskbar`
+  |                                                                            |
+  |                                                                            no `TASKBAR_MENU_MESSAGE` in `taskbar`
+
+For more information about this error, try `rustc --explain E0432`.
+error: could not compile `TrafficMonitor-rs` (test "taskbar_display") due to 1 previous error
