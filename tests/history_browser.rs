@@ -14,11 +14,13 @@ fn list_and_calendar_can_sort_by_total_without_changing_the_summary() {
             date: date(2026, 1, 2),
             upload_bytes: 10,
             download_bytes: 20,
+            unknown_direction_bytes: 0,
         },
         DailyTraffic {
             date: date(2026, 1, 3),
             upload_bytes: 50,
             download_bytes: 100,
+            unknown_direction_bytes: 0,
         },
     ]);
     let mut query = BrowserQuery::range(date(2026, 1, 1), date(2026, 1, 31));
@@ -68,16 +70,19 @@ fn weekly_quarterly_and_yearly_groups_share_exact_totals_and_keep_calendar_years
             date: date(2025, 12, 31),
             upload_bytes: 5,
             download_bytes: 15,
+            unknown_direction_bytes: 0,
         },
         DailyTraffic {
             date: date(2026, 1, 1),
             upload_bytes: 30,
             download_bytes: 50,
+            unknown_direction_bytes: 0,
         },
         DailyTraffic {
             date: date(2026, 4, 1),
             upload_bytes: 100,
             download_bytes: 200,
+            unknown_direction_bytes: 0,
         },
     ]);
     let mut query = BrowserQuery::range(date(2025, 12, 31), date(2026, 4, 1));
@@ -109,16 +114,19 @@ fn an_inclusive_cross_year_range_uses_the_same_totals_in_daily_monthly_and_calen
             date: date(2025, 12, 31),
             upload_bytes: 100,
             download_bytes: 200,
+            unknown_direction_bytes: 0,
         },
         DailyTraffic {
             date: date(2026, 1, 2),
             upload_bytes: 30,
             download_bytes: 70,
+            unknown_direction_bytes: 0,
         },
         DailyTraffic {
             date: date(2026, 1, 3),
             upload_bytes: 800,
             download_bytes: 900,
+            unknown_direction_bytes: 0,
         },
     ];
     let browser = HistoryBrowser::new(rows);

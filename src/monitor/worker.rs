@@ -1,5 +1,7 @@
 use super::{BaseMonitor, BaseSnapshot, NetworkSelection, Reading, SystemCounters};
-use crate::history::{DailyTraffic, HistoryRecorder, LocalDate};
+use crate::history::{
+    DailyTraffic, HistoryRecorder, LegacyHistoryImport, LegacyImportResult, LocalDate,
+};
 use std::{
     io,
     path::PathBuf,
@@ -15,6 +17,7 @@ enum Command {
     Select(NetworkSelection),
     RefreshInterval(Duration),
     Reset,
+    Import(LegacyHistoryImport),
     Stop,
 }
 
@@ -30,6 +33,7 @@ pub struct HistoryEvent {
     pub error: Option<String>,
     /// Native filesystem error; format and validation failures have no Windows code.
     pub windows_error: Option<i32>,
+    pub details: String,
 }
 
 /// A single-slot snapshot mailbox. Windows queries never run while holding its lock.
@@ -38,6 +42,7 @@ pub struct MonitorWorker {
     latest: Arc<Mutex<Option<(Instant, BaseSnapshot)>>>,
     history: Arc<Mutex<Option<HistorySnapshot>>>,
     history_events: Receiver<HistoryEvent>,
+    import_result: Arc<Mutex<Option<Result<LegacyImportResult, String>>>>,
     thread: Option<thread::JoinHandle<()>>,
 }
 
@@ -60,6 +65,8 @@ impl MonitorWorker {
         let (commands, receiver) = mpsc::channel();
         let (history_sender, history_events) = mpsc::channel();
         let history = Arc::new(Mutex::new(None));
+        let import_result = Arc::new(Mutex::new(None));
+        let import_output = Arc::clone(&import_result);
         let history_output = Arc::clone(&history);
         let latest = Arc::new(Mutex::new(None));
         let output = Arc::clone(&latest);
@@ -73,13 +80,14 @@ impl MonitorWorker {
                     let result = HistoryRecorder::open(root);
                     let windows_error = result.as_ref().err().and_then(crate::history::windows_error);
                     let error = result.as_ref().err().map(ToString::to_string);
+                    let imported = result.as_ref().ok().and_then(HistoryRecorder::import_summary).unwrap_or_default();
                     let state = HistorySnapshot {
                         rows: result.as_ref().map_or_else(|_| Vec::new(), HistoryRecorder::rows),
-                        status: error.as_ref().map_or_else(|| format!("历史已读取：{}", root.join(crate::history::HISTORY_FILE).display()), |error| format!("读取历史失败；为保留原文件，已停止历史写入。请检查文件后重启：{error}")),
+                        status: error.as_ref().map_or_else(|| format!("历史已读取：{}\n{imported}", root.join(crate::history::HISTORY_FILE).display()), |error| format!("读取历史失败；为保留原文件，已停止历史写入。请检查文件后重启：{error}")),
                         error: error.clone(),
                     };
                     if let Ok(mut slot) = history_output.lock() { *slot = Some(state); }
-                    let _ = history_sender.send(HistoryEvent { operation: "load", error, windows_error });
+                    let _ = history_sender.send(HistoryEvent { operation: "load", error, windows_error, details:root.join(crate::history::HISTORY_FILE).display().to_string() });
                     result.ok()
                 });
                 let mut previous_error = None;
@@ -91,13 +99,13 @@ impl MonitorWorker {
                         let windows_error = save_error.as_ref().and_then(crate::history::windows_error);
                         let error = save_error.map(|error| error.to_string());
                         if error != previous_error {
-                            let _ = history_sender.send(HistoryEvent { operation: "save", error: error.clone(), windows_error });
+                            let _ = history_sender.send(HistoryEvent { operation: "save", error: error.clone(), windows_error, details: "native traffic saved".into() });
                             previous_error.clone_from(&error);
                         }
                         if let Ok(mut slot) = history_output.lock() {
                             *slot = Some(HistorySnapshot {
                                 rows: recorder.rows(),
-                                status: error.as_ref().map_or_else(|| format!("历史记录正常；有效采样自动保存。文件：{}", root.as_ref().expect("recorder has root").join(crate::history::HISTORY_FILE).display()), |error| format!("保存失败；新增流量暂存在内存，下次采样重试。请检查目录权限和可用空间：{error}")),
+                                status: error.as_ref().map_or_else(|| format!("历史记录正常；有效采样自动保存。文件：{}\n{}", root.as_ref().expect("recorder has root").join(crate::history::HISTORY_FILE).display(), recorder.import_summary().unwrap_or_default()), |error| format!("保存失败；新增流量暂存在内存，下次采样重试。请检查目录权限和可用空间：{error}")),
                                 error,
                             });
                         }
@@ -109,6 +117,14 @@ impl MonitorWorker {
                         Ok(Command::Select(selection)) => monitor.select(selection),
                         Ok(Command::RefreshInterval(interval)) => refresh_interval = interval,
                         Ok(Command::Reset) => monitor.reset(),
+                        Ok(Command::Import(import)) => {
+                            let result = recorder.as_mut().map_or_else(|| Err(io::Error::other("历史存储不可用；请先修复读取错误并重启")), |recorder| recorder.import_legacy(&import));
+                            let windows_error = result.as_ref().err().and_then(crate::history::windows_error);
+                            let error = result.as_ref().err().map(ToString::to_string);
+                            let details = result.as_ref().map_or_else(|_| import.summary(), |result| result.summary.clone());
+                            let _ = history_sender.send(HistoryEvent { operation:"import", error, windows_error, details });
+                            if let Ok(mut slot) = import_output.lock() { *slot = Some(result.map_err(|error| error.to_string())); }
+                        }
                         Err(RecvTimeoutError::Timeout) => {}
                         Ok(Command::Stop) | Err(RecvTimeoutError::Disconnected) => break,
                     }
@@ -119,6 +135,7 @@ impl MonitorWorker {
             latest,
             history,
             history_events,
+            import_result,
             thread: Some(thread),
         })
     }
@@ -141,6 +158,16 @@ impl MonitorWorker {
             .send(Command::RefreshInterval(interval))
             .map_err(|_| "基础采样线程已停止。".into())
     }
+    /// Queues the confirmed snapshot on the history owner; never opens a second writer.
+    pub fn import_history(&self, import: LegacyHistoryImport) {
+        let _ = self.commands.send(Command::Import(import));
+    }
+
+    #[must_use]
+    pub fn take_import_result(&self) -> Option<Result<LegacyImportResult, String>> {
+        self.import_result.try_lock().ok()?.take()
+    }
+
     #[must_use]
     pub fn history_snapshot(&self) -> Option<HistorySnapshot> {
         self.history.try_lock().ok()?.clone()

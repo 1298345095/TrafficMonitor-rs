@@ -1,0 +1,16 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket-18-history-import\TrafficMonitor-rs)
+error[E0599]: no method named `import_history` found for struct `MonitorWorker` in the current scope
+  --> tests\host_history_import.rs:83:12
+   |
+83 |     worker.import_history(LegacyHistoryImport::read(&source).unwrap());
+   |            ^^^^^^^^^^^^^^ method not found in `MonitorWorker`
+
+error[E0599]: no method named `take_import_result` found for struct `MonitorWorker` in the current scope
+  --> tests\host_history_import.rs:86:38
+   |
+86 |         if let Some(result) = worker.take_import_result() { break result.unwrap(); }
+   |                                      ^^^^^^^^^^^^^^^^^^ method not found in `MonitorWorker`
+
+For more information about this error, try `rustc --explain E0599`.
+error: could not compile `TrafficMonitor-rs` (test "host_history_import") due to 2 previous errors
+warning: build failed, waiting for other jobs to finish...

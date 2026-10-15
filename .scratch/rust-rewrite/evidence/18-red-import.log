@@ -1,0 +1,98 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.14
+   Compiling windows-link v0.2.1
+   Compiling cfg-if v1.0.5
+   Compiling zeroize v1.9.1
+   Compiling crc32fast v1.5.2
+   Compiling untrusted v0.9.0
+   Compiling itoa v1.0.18
+   Compiling httparse v1.10.1
+   Compiling log v0.4.34
+   Compiling rustls v0.23.46
+   Compiling adler2 v2.0.1
+   Compiling simd-adler32 v0.3.10
+   Compiling serde_core v1.0.229
+   Compiling bytes v1.12.1
+   Compiling subtle v2.6.1
+   Compiling once_cell v1.21.4
+   Compiling windows-result v0.4.1
+   Compiling windows-strings v0.5.1
+   Compiling rustls-pki-types v1.15.1
+   Compiling getrandom v0.2.17
+   Compiling miniz_oxide v0.9.1
+   Compiling windows-threading v0.2.1
+   Compiling serde_json v1.0.145
+   Compiling base64 v0.22.1
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket-18-history-import\TrafficMonitor-rs)
+   Compiling utf-8 v0.7.6
+   Compiling memchr v2.8.3
+   Compiling ryu v1.0.23
+   Compiling percent-encoding v2.3.2
+   Compiling semver v1.0.27
+   Compiling cc v1.8.0
+   Compiling webpki-roots v1.0.9
+   Compiling http v1.5.0
+   Compiling flate2 v1.1.10
+   Compiling syn v2.0.119
+   Compiling ureq-proto v0.5.3
+   Compiling ring v0.17.14
+   Compiling windows-implement v0.60.2
+   Compiling windows-interface v0.59.3
+   Compiling windows-core v0.62.2
+   Compiling windows-numerics v0.3.1
+   Compiling windows-future v0.3.2
+   Compiling windows-collections v0.3.2
+   Compiling windows v0.62.2
+   Compiling rustls-webpki v0.103.15
+   Compiling ureq v3.1.3
+error[E0432]: unresolved import `traffic_monitor_rs::history::LegacyHistoryImport`
+ --> tests\host_history_import.rs:2:52
+  |
+2 | use traffic_monitor_rs::history::{HistoryRecorder, LegacyHistoryImport};
+  |                                                    ^^^^^^^^^^^^^^^^^^^ no `LegacyHistoryImport` in `history`
+
+error[E0599]: no method named `import_legacy` found for struct `HistoryRecorder` in the current scope
+  --> tests\host_history_import.rs:19:22
+   |
+19 |     assert!(recorder.import_legacy(&import).unwrap().changed);
+   |                      ^^^^^^^^^^^^^ method not found in `HistoryRecorder`
+
+error[E0609]: no field `unknown_direction_bytes` on type `DailyTraffic`
+  --> tests\host_history_import.rs:22:71
+   |
+22 |     assert_eq!((rows[1].upload_bytes, rows[1].download_bytes, rows[1].unknown_direction_bytes), (0,0,3072));
+   |                                                                       ^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+   |
+   = note: available fields are: `date`, `upload_bytes`, `download_bytes`
+
+error[E0599]: no method named `directional_complete` found for struct `DailyTraffic` in the current scope
+  --> tests\host_history_import.rs:23:22
+   |
+23 |     assert!(!rows[1].directional_complete());
+   |                      ^^^^^^^^^^^^^^^^^^^^ method not found in `DailyTraffic`
+
+error[E0599]: no method named `import_legacy` found for struct `HistoryRecorder` in the current scope
+  --> tests\host_history_import.rs:24:23
+   |
+24 |     assert!(!recorder.import_legacy(&import).unwrap().changed);
+   |                       ^^^^^^^^^^^^^ method not found in `HistoryRecorder`
+
+error[E0599]: no method named `import_legacy` found for struct `HistoryRecorder` in the current scope
+  --> tests\host_history_import.rs:26:23
+   |
+26 |     assert!(!recorder.import_legacy(&LegacyHistoryImport::read(&copied).unwrap()).unwrap().changed);
+   |                       ^^^^^^^^^^^^^ method not found in `HistoryRecorder`
+
+error[E0599]: no method named `import_legacy` found for struct `HistoryRecorder` in the current scope
+  --> tests\host_history_import.rs:30:23
+   |
+30 |     assert!(!recorder.import_legacy(&import).unwrap().changed);
+   |                       ^^^^^^^^^^^^^ method not found in `HistoryRecorder`
+
+Some errors have detailed explanations: E0432, E0599, E0609.
+For more information about an error, try `rustc --explain E0432`.
+error: could not compile `TrafficMonitor-rs` (test "host_history_import") due to 7 previous errors
+warning: build failed, waiting for other jobs to finish...
