@@ -1,0 +1,10 @@
+{
+  "fixture": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket07-integration-build-id\\worktree",
+  "initial": "0.1.0-3a4d14dc3dcb-1792057581249",
+  "branch_ref_changed": "0.1.0-2bf8100b4979-1792057583975",
+  "unchanged": "0.1.0-2bf8100b4979-1792057583975",
+  "example_changed": "0.1.0-2bf8100b4979-1792057585114",
+  "embedded_document_changed": "0.1.0-2bf8100b4979-1792057586131",
+  "worktree_head_file_unchanged": true,
+  "cleaned_between_builds": false
+}
