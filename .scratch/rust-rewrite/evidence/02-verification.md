@@ -42,6 +42,12 @@ pwsh -NoProfile -File scripts/smoke-taskbar.ps1 -Report .scratch/rust-rewrite/ev
 
 交付前已合并最新集成提交 `ce4cc57`（包含任务 47 的代理排除修复）；上述格式、检查、**22 个测试**、Clippy 零警告及构建全部通过。任务 02 的 5 个 native 行为测试包含在其中。实机 JSON 对应的二进制 SHA-256 单独保留，不用之后仅更新依赖或验证记录的构建冒充那次实际运行。
 
+## 合并后独立验证
+
+Merger 审阅任务 02 的原生资源、回调及空间恢复实现后，将最终工作提交 `5849e804` 以 `--no-ff` 合并为 `4f765bf9e5ca`。在集成目录重新执行格式、全目标 check、**22 个测试**、Clippy 零警告及构建，全部通过；命令输出保存在 `02-integrated-*.log`。
+
+随后运行集成目录构建产物的同一烟测：[实机 JSON](02-integrated-taskbar.json)、[截图](02-integrated-taskbar.png)、[第二实例拒绝占用](02-integrated-taskbar.occupied.json)。普通权限、Windows `26200.9457`、StartAllBack `3.9.27`、150% 缩放均再次核实；124 px 子窗口内存显示与桌面同步变化 **48% → 47% → 45%**。原生菜单出现、双击消息打开桌面、退出码 0、子窗口销毁及按钮右边界 **2193 → 2069 → 2193** 全部通过。截图中的文字清晰可读。仅对这次创建的两个 Rust PID 发送消息，两个进程均正常退出；没有操作原版或重启 Explorer。任务 03 的持续布局及重建恢复仍未验收。
+
 ## API 依据
 
 先查询 Context7 的 Windows Rust 文档，再核对本机 pinned `windows = 0.62.2` 的实际绑定。Layered child 查询无匹配时读取 Microsoft 原始文档：[Window Features / Layered Windows](https://learn.microsoft.com/en-us/windows/win32/winmsg/window-features#layered-windows)、[SetLayeredWindowAttributes](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setlayeredwindowattributes)。测试 manifest 的 linker 配置依据 Context7 返回的 [Cargo build-script outputs](https://doc.rust-lang.org/cargo/reference/build-scripts.html)。
