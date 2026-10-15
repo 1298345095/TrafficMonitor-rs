@@ -147,6 +147,16 @@ impl MonitorWorker {
         let _ = self.commands.send(Command::Reset);
     }
 
+    /// Queues the confirmed snapshot on the history owner; never opens a second writer.
+    pub fn import_history(&self, import: LegacyHistoryImport) {
+        let _ = self.commands.send(Command::Import(import));
+    }
+
+    #[must_use]
+    pub fn take_import_result(&self) -> Option<Result<LegacyImportResult, String>> {
+        self.import_result.try_lock().ok()?.take()
+    }
+
     /// Change the actual sampler cadence. Display settings validate 250–3000 ms.
     /// # Errors
     /// Rejects intervals outside the supported range without altering collection.
@@ -158,16 +168,6 @@ impl MonitorWorker {
             .send(Command::RefreshInterval(interval))
             .map_err(|_| "基础采样线程已停止。".into())
     }
-    /// Queues the confirmed snapshot on the history owner; never opens a second writer.
-    pub fn import_history(&self, import: LegacyHistoryImport) {
-        let _ = self.commands.send(Command::Import(import));
-    }
-
-    #[must_use]
-    pub fn take_import_result(&self) -> Option<Result<LegacyImportResult, String>> {
-        self.import_result.try_lock().ok()?.take()
-    }
-
     #[must_use]
     pub fn history_snapshot(&self) -> Option<HistorySnapshot> {
         self.history.try_lock().ok()?.clone()

@@ -17,4 +17,3 @@ test replacing_a_snapshot_preserves_native_traffic_and_failed_import_is_not_comm
 test active_worker_serializes_import_with_sampling_and_reports_the_persisted_result ... ok
 
 test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.32s
-

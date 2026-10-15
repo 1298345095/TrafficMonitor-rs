@@ -8,4 +8,3 @@ test malformed_or_missing_sources_report_the_source_and_leave_the_store_unchange
 test replacing_a_snapshot_preserves_native_traffic_and_failed_import_is_not_committed ... ok
 
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
-

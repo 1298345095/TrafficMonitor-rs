@@ -1,5 +1,5 @@
 //! Desktop-owned daily traffic. Intervals belong to their observation's local date.
-//! Native history stays separate from future imported contributions.
+//! Native observations stay separate from confirmed legacy contributions.
 #![allow(unsafe_code, reason = "audited local calendar query")]
 
 use crate::monitor::BaseSnapshot;
@@ -116,7 +116,7 @@ pub struct HistoryRecorder {
 }
 
 impl HistoryRecorder {
-    /// Loads only this application's native history. Invalid data is never overwritten.
+    /// Loads native history and the confirmed import receipt. Invalid data is never overwritten.
     /// # Errors
     /// Returns the path and read/format error; callers should retain and display it.
     pub fn open(root: &Path) -> io::Result<Self> {

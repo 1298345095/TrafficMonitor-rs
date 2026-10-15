@@ -1,0 +1,139 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket-45-notifications\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.89s
+     Running unittests src\lib.rs (E:/RIIR/TrafficMonitor-rs-notes/build-45\debug\deps\traffic_monitor_rs-88864c5f22166b1e.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\main.rs (E:/RIIR/TrafficMonitor-rs-notes/build-45\debug\deps\TrafficMonitor_rs-b9f1c4fc8365d668.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\basic_monitor.rs (E:/RIIR/TrafficMonitor-rs-notes/build-45\debug\deps\basic_monitor-2afefe393f0a0ee0.exe)
+
+running 2 tests
+test memory_display_has_units_and_does_not_disguise_failure_as_zero ... ok
+test ordinary_user_can_read_real_physical_memory ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\crash_artifacts.rs (E:/RIIR/TrafficMonitor-rs-notes/build-45\debug\deps\crash_artifacts-5b9eaf7cbdaf88db.exe)
+
+running 6 tests
+test crash_probe ... ignored, only launched in a disposable child by the artifact tests
+test dump_destination_failure_is_recorded_without_claiming_success ... ok
+test native_exception_artifact_preserves_fault_code_and_thread ... ok
+test panic_artifact_identifies_run_build_and_successful_dump ... ok
+test healthy_startup_marks_interrupted_and_missing_dumps_explicitly ... ok
+test subsequent_runs_preserve_artifacts_and_retention_removes_whole_old_events ... ok
+
+test result: ok. 5 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.67s
+
+     Running tests\diagnostics.rs (E:/RIIR/TrafficMonitor-rs-notes/build-45\debug\deps\diagnostics-0087ddd188035da2.exe)
+
+running 5 tests
+test callers_record_correlated_failure_and_orderly_exit ... ok
+test failed_settings_save_keeps_debug_off_and_records_native_error ... ok
+test detailed_logging_is_opt_in_persistent_and_never_hides_failures ... ok
+test missing_exit_is_reported_without_claiming_a_crash_and_survives_rotation ... ok
+test rotation_bounds_each_file_and_retention_across_runs ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests\history_window.rs (E:/RIIR/TrafficMonitor-rs-notes/build-45\debug\deps\history_window-4cd24979faf46698.exe)
+
+running 1 test
+test closing_and_reopening_the_native_list_keeps_recording_without_duplicate_rows ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+
+     Running tests\host_history.rs (E:/RIIR/TrafficMonitor-rs-notes/build-45\debug\deps\host_history-93f04b6177754b1f.exe)
+
+running 8 tests
+test interface_session_bytes_survive_selection_changes_but_skip_resets_and_gaps ... ok
+test unreadable_history_is_not_replaced_and_failed_save_is_retryable_once ... ok
+test worker_exposes_actionable_load_failure_for_ui_and_diagnostics ... ok
+test local_midnight_and_clock_date_changes_use_the_observed_interval_end ... ok
+test measured_intervals_survive_restart_without_recounting_reads_or_baselines ... ok
+test reset_selection_resume_and_gaps_only_record_new_valid_intervals ... ok
+test worker_history_events_preserve_real_windows_file_error_codes_and_paths ... ok
+test desktop_sampling_worker_persists_history_without_any_display_polling ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.30s
+
+     Running tests\network_cpu.rs (E:/RIIR/TrafficMonitor-rs-notes/build-45\debug\deps\network_cpu-435553803ea6ae60.exe)
+
+running 5 tests
+test all_connections_aggregate_only_connected_non_loopback_interfaces_and_rebaseline_topology ... ok
+test reset_gap_disconnect_and_selection_changes_require_a_new_baseline ... ok
+test failed_and_non_forward_samples_never_look_like_zero_or_reuse_a_stale_baseline ... ok
+test base_snapshot_uses_elapsed_time_and_kernel_includes_idle ... ok
+test real_windows_counters_deliver_cpu_and_network_without_service ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests\notification_window.rs (E:/RIIR/TrafficMonitor-rs-notes/build-45\debug\deps\notification_window-75a016a4e8a19f63.exe)
+
+running 1 test
+test saved_controls_apply_immediately_and_closing_keeps_the_reminder_state ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+     Running tests\notifications.rs (E:/RIIR/TrafficMonitor-rs-notes/build-45\debug\deps\notifications-19847f5daecc6dc5.exe)
+
+running 4 tests
+test sustained_excess_notifies_once_and_real_recovery_rearms ... ok
+test daily_traffic_uses_binary_units_and_rearms_only_for_a_new_date_or_real_recovery ... ok
+test disabling_stops_reminders_and_unchanged_settings_do_not_repeat_them ... ok
+test saved_and_imported_preferences_survive_restart_and_invalid_values_preserve_the_file ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\taskbar_display.rs (E:/RIIR/TrafficMonitor-rs-notes/build-45\debug\deps\taskbar_display-6be1ca49dc7ea304.exe)
+
+running 11 tests
+test taskbar_mouse_actions_reach_the_existing_desktop_controller ... ok
+test cleanup_does_not_restore_a_reservation_after_its_child_was_destroyed ... ok
+test destroyed_view_reuses_the_existing_strip_and_latest_snapshot ... ok
+test another_visible_taskbar_occupant_prevents_a_competing_reservation ... ok
+test reparented_owned_child_is_destroyed_without_restoring_its_previous_host ... ok
+test normal_detach_removes_its_child_and_restores_the_original_task_button_area ... ok
+test layout_changes_keep_one_visible_region_without_repeated_width_loss ... ok
+test repeated_taskbar_reconstruction_recovers_latest_contents_and_mouse_actions_once ... ok
+test updated_memory_and_unavailability_replace_content_without_another_reservation ... ok
+test live_memory_is_a_child_inside_the_taskbar_reserved_region ... ok
+test stale_generation_cleanup_leaves_a_rebuilt_hosts_buttons_untouched ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.68s
+
+     Running tests\update_proxy.rs (E:/RIIR/TrafficMonitor-rs-notes/build-45\debug\deps\update_proxy-acbf0e2a31dca477.exe)
+
+running 3 tests
+test proxy_environment_child ... ok
+test nonexcluded_release_still_uses_configured_proxy ... ok
+test explicit_no_proxy_reaches_configured_loopback_release_directly ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests\updates.rs (E:/RIIR/TrafficMonitor-rs-notes/build-45\debug\deps\updates-f673686d203f5615.exe)
+
+running 6 tests
+test saved_disabled_startup_check_does_not_contact_configured_source ... ok
+test build_metadata_does_not_make_the_same_version_an_update ... ok
+test configured_rust_release_reports_new_version_numerically ... ok
+test release_precedence_handles_current_newer_and_prerelease_versions ... ok
+test pending_network_check_never_blocks_poll_or_drop ... ok
+test missing_source_is_distinct_from_unreachable_or_invalid_release ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.13s
+
+     Running tests\user_data.rs (E:/RIIR/TrafficMonitor-rs-notes/build-45\debug\deps\user_data-2504d17c3096c2e1.exe)
+
+running 1 test
+test desktop_uses_independent_local_user_data_and_records_one_run ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
