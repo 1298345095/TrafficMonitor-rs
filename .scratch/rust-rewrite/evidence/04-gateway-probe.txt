@@ -1,0 +1,30 @@
+interface=WLAN luid=19985273102270464 gateway=192.168.1.1 requests=4 payload_each=1024 timeout_ms=1000 ttl=1 dont_fragment=true
+phase=background-start monotonic=3.1719ms raw=Ok(Some(InterfaceCounters { id: 19985273102270464, name: "WLAN", connected: true, loopback: false, download_bytes: 1980923359, upload_bytes: 853550198 }))
+interval=None network=Sampling cpu=Sampling effective=[19985273102270464]
+phase=background-before monotonic=1.0081402s raw=Ok(Some(InterfaceCounters { id: 19985273102270464, name: "WLAN", connected: true, loopback: false, download_bytes: 1981171515, upload_bytes: 854323657 }))
+interval=Some(1.0049683s) network=Available(NetworkRate { download_bytes_per_second: 246929.1817463297, upload_bytes_per_second: 769635.2213298668 }) cpu=Available(14.898595943837753) effective=[19985273102270464]
+phase=background-before monotonic=2.0106036s raw=Ok(Some(InterfaceCounters { id: 19985273102270464, name: "WLAN", connected: true, loopback: false, download_bytes: 1981238277, upload_bytes: 854349286 }))
+interval=Some(1.0024634s) network=Available(NetworkRate { download_bytes_per_second: 66597.94262812987, upload_bytes_per_second: 25566.020664694595 }) cpu=Available(13.536776212832551) effective=[19985273102270464]
+phase=background-before monotonic=3.0130313s raw=Ok(Some(InterfaceCounters { id: 19985273102270464, name: "WLAN", connected: true, loopback: false, download_bytes: 1981523066, upload_bytes: 855038944 }))
+interval=Some(1.0024277s) network=Available(NetworkRate { download_bytes_per_second: 284099.2921484512, upload_bytes_per_second: 687987.7720857076 }) cpu=Available(16.923076923076923) effective=[19985273102270464]
+phase=echo-window monotonic=4.0373185s raw=Ok(Some(InterfaceCounters { id: 19985273102270464, name: "WLAN", connected: true, loopback: false, download_bytes: 1982051730, upload_bytes: 855676077 }))
+interval=Some(1.0242872s) network=Available(NetworkRate { download_bytes_per_second: 516128.6795344118, upload_bytes_per_second: 622025.7365317071 }) cpu=Available(27.119938884644768) effective=[19985273102270464]
+phase=echo-window monotonic=5.0407357s raw=Ok(Some(InterfaceCounters { id: 19985273102270464, name: "WLAN", connected: true, loopback: false, download_bytes: 1982107752, upload_bytes: 855844715 }))
+interval=Some(1.0034172s) network=Available(NetworkRate { download_bytes_per_second: 55831.2135769648, upload_bytes_per_second: 168063.69274913767 }) cpu=Available(27.265685515104572) effective=[19985273102270464]
+phase=echo-window monotonic=6.0438847s raw=Ok(Some(InterfaceCounters { id: 19985273102270464, name: "WLAN", connected: true, loopback: false, download_bytes: 1982702339, upload_bytes: 855866294 }))
+interval=Some(1.003149s) network=Available(NetworkRate { download_bytes_per_second: 592720.5230728436, upload_bytes_per_second: 21511.261038988225 }) cpu=Available(30.15625) effective=[19985273102270464]
+phase=echo-window monotonic=7.0470185s raw=Ok(Some(InterfaceCounters { id: 19985273102270464, name: "WLAN", connected: true, loopback: false, download_bytes: 1982978463, upload_bytes: 855890621 }))
+interval=Some(1.0031338s) network=Available(NetworkRate { download_bytes_per_second: 275261.38586896384, upload_bytes_per_second: 24251.00220927657 }) cpu=Available(23.4375) effective=[19985273102270464]
+ping_exit=exit code: 0 elapsed=4.0351283s output=target/gateway-ping-output.bin
+phase=background-after monotonic=8.0503466s raw=Ok(Some(InterfaceCounters { id: 19985273102270464, name: "WLAN", connected: true, loopback: false, download_bytes: 1983032348, upload_bytes: 855898285 }))
+interval=Some(1.0033281s) network=Available(NetworkRate { download_bytes_per_second: 53706.260195443545, upload_bytes_per_second: 7638.578048397129 }) cpu=Available(22.092115534738486) effective=[19985273102270464]
+phase=background-after monotonic=9.0526319s raw=Ok(Some(InterfaceCounters { id: 19985273102270464, name: "WLAN", connected: true, loopback: false, download_bytes: 1983083521, upload_bytes: 855907179 }))
+interval=Some(1.0022853s) network=Available(NetworkRate { download_bytes_per_second: 51056.320989642365, upload_bytes_per_second: 8873.720885660001 }) cpu=Available(20.496894409937887) effective=[19985273102270464]
+phase=background-after monotonic=10.0551885s raw=Ok(Some(InterfaceCounters { id: 19985273102270464, name: "WLAN", connected: true, loopback: false, download_bytes: 1983336222, upload_bytes: 856143150 }))
+interval=Some(1.0025566s) network=Available(NetworkRate { download_bytes_per_second: 252056.59211659475, upload_bytes_per_second: 235369.25496276224 }) cpu=Available(20.440251572327043) effective=[19985273102270464]
+phase=reset monotonic=10.0568361s raw=Ok(Some(InterfaceCounters { id: 19985273102270464, name: "WLAN", connected: true, loopback: false, download_bytes: 1983336222, upload_bytes: 856143150 }))
+interval=None network=Sampling cpu=Sampling effective=[19985273102270464]
+phase=recovery monotonic=11.0590991s raw=Ok(Some(InterfaceCounters { id: 19985273102270464, name: "WLAN", connected: true, loopback: false, download_bytes: 1983360393, upload_bytes: 856151057 }))
+interval=Some(1.002263s) network=Available(NetworkRate { download_bytes_per_second: 24116.424531285702, upload_bytes_per_second: 7889.14686065434 }) cpu=Available(22.249388753056234) effective=[19985273102270464]
+phase=recovery monotonic=12.0613417s raw=Ok(Some(InterfaceCounters { id: 19985273102270464, name: "WLAN", connected: true, loopback: false, download_bytes: 1983392226, upload_bytes: 856841037 }))
+interval=Some(1.0022426s) network=Available(NetworkRate { download_bytes_per_second: 31761.77105223825, upload_bytes_per_second: 688436.1131725991 }) cpu=Available(17.346123101518785) effective=[19985273102270464]
