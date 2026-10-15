@@ -94,6 +94,10 @@ impl TrafficSummary {
             .map(|value| value + u128::from(day.download_bytes));
         self.total_bytes += u128::from(day.total_bytes());
         self.recorded_days += 1;
+        if !day.directional_complete() {
+            self.upload_bytes = None;
+            self.download_bytes = None;
+        }
     }
     #[must_use]
     pub fn text(&self, unit: Unit) -> String {
@@ -241,12 +245,7 @@ impl HistoryBrowser {
 }
 
 fn parts(date: LocalDate) -> (u16, u16, u16) {
-    let text = date.to_string();
-    (
-        text[..4].parse().expect("valid year"),
-        text[5..7].parse().expect("valid month"),
-        text[8..].parse().expect("valid day"),
-    )
+    (date.year(), date.month(), date.day())
 }
 fn weekday(date: LocalDate) -> u16 {
     let (year, month, day) = parts(date);
@@ -266,18 +265,12 @@ fn weekday(date: LocalDate) -> u16 {
 }
 fn week(date: LocalDate, sunday_first: bool) -> u16 {
     let (year, month, day) = parts(date);
-    let ordinal = (1..month)
-        .map(|month| {
-            (1..=31)
-                .filter(|day| LocalDate::new(year, month, *day).is_some())
-                .count()
-        })
-        .sum::<usize>()
-        + usize::from(day)
-        - 1;
+    let before_month = [0_u16, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+    let leap = u16::from(month > 2 && LocalDate::new(year, 2, 29).is_some());
+    let ordinal = before_month[usize::from(month - 1)] + leap + day - 1;
     let first = weekday(LocalDate::new(year, 1, 1).expect("valid year"));
     let offset = if sunday_first { first } else { (first + 6) % 7 };
-    u16::try_from((ordinal + usize::from(offset)) / 7 + 1).expect("week <=54")
+    (ordinal + offset) / 7 + 1
 }
 
 /// User preferences only; traffic remains solely in `HistoryRecorder`.

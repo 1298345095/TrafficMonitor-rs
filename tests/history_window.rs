@@ -23,7 +23,10 @@ use windows::{
         Foundation::{LPARAM, WPARAM},
         System::StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop},
         UI::{
-            Controls::{LVITEMW, LVM_GETITEMCOUNT, LVM_GETITEMTEXTW},
+            Controls::{
+                LVITEMW, LVM_GETITEMCOUNT, LVM_GETITEMTEXTW, LVN_COLUMNCLICK, MCM_SETCURSEL,
+                MCN_SELCHANGE, NMHDR, NMLISTVIEW, NMSELCHANGE,
+            },
             WindowsAndMessaging::*,
         },
     },
@@ -63,8 +66,8 @@ unsafe fn wait_for_cell(
         // SAFETY: test pumps only this private desktop's UI thread.
         unsafe {
             while PeekMessageW(&raw mut message, None, 0, 0, PM_REMOVE).as_bool() {
-                let _ = TranslateMessage(&message);
-                DispatchMessageW(&message);
+                let _ = TranslateMessage(&raw const message);
+                DispatchMessageW(&raw const message);
             }
             let mut text = [0u16; 128];
             let item = LVITEMW {
@@ -229,6 +232,204 @@ fn closing_and_reopening_the_native_list_keeps_recording_without_duplicate_rows(
             String::from_utf16_lossy(&status[..usize::try_from(length).unwrap()])
                 .contains("起始日期晚于结束日期"),
             "invalid range remains visible while monitoring refreshes"
+        );
+        SendMessageW(hwnd, WM_COMMAND, Some(WPARAM(40801)), None);
+        let source = root.join("history_traffic.dat");
+        fs::write(&source, b"lines: \"1\"\n2026/10/14 3\n").unwrap();
+        recorder
+            .import_legacy(
+                &traffic_monitor_rs::history::LegacyHistoryImport::read(&source).unwrap(),
+            )
+            .unwrap();
+        window.refresh(&state(&recorder)).unwrap();
+        wait_for_cell(hwnd, 1, 1, "未知");
+        wait_for_cell(hwnd, 1, 3, "3072 B");
+        let calendar = GetDlgItem(Some(hwnd), 1905).unwrap();
+        let october = windows::Win32::Foundation::SYSTEMTIME {
+            wYear: 2026,
+            wMonth: 10,
+            wDay: 15,
+            ..Default::default()
+        };
+        SendMessageW(
+            calendar,
+            MCM_SETCURSEL,
+            None,
+            Some(LPARAM((&raw const october) as isize)),
+        );
+        let view = GetDlgItem(Some(hwnd), 1900).unwrap();
+        SendMessageW(view, CB_SETCURSEL, Some(WPARAM(1)), None);
+        SendMessageW(
+            hwnd,
+            WM_COMMAND,
+            Some(WPARAM(0x076c | ((CBN_SELCHANGE as usize) << 16))),
+            None,
+        );
+        wait_for_cell(hwnd, 16, 3, "150 B");
+        wait_for_cell(hwnd, 17, 3, "3072 B");
+        assert_eq!(SendMessageW(list, LVM_GETITEMCOUNT, None, None).0, 31);
+        let mut summary = [0u16; 512];
+        let length = GetWindowTextW(GetDlgItem(Some(hwnd), 1906).unwrap(), &mut summary);
+        assert!(
+            String::from_utf16_lossy(&summary[..usize::try_from(length).unwrap()])
+                .contains("合计 3222 B")
+        );
+        let december = windows::Win32::Foundation::SYSTEMTIME {
+            wYear: 2025,
+            wMonth: 12,
+            wDay: 31,
+            ..Default::default()
+        };
+        SendMessageW(
+            calendar,
+            MCM_SETCURSEL,
+            None,
+            Some(LPARAM((&raw const december) as isize)),
+        );
+        let selection = NMSELCHANGE {
+            nmhdr: NMHDR {
+                hwndFrom: calendar,
+                idFrom: 1905,
+                code: MCN_SELCHANGE,
+            },
+            stSelStart: december,
+            stSelEnd: december,
+        };
+        SendMessageW(
+            hwnd,
+            WM_NOTIFY,
+            Some(WPARAM(1905)),
+            Some(LPARAM((&raw const selection) as isize)),
+        );
+        wait_for_cell(hwnd, 0, 0, "2025-12-31");
+        wait_for_cell(hwnd, 0, 3, "无记录");
+        MoveWindow(hwnd, 0, 0, 760, 600, true).unwrap();
+        let mut selected_bounds = windows::Win32::Foundation::RECT::default();
+        let mut paging_bounds = windows::Win32::Foundation::RECT::default();
+        GetWindowRect(
+            GetDlgItem(Some(hwnd), 1909).unwrap(),
+            &raw mut selected_bounds,
+        )
+        .unwrap();
+        GetWindowRect(
+            GetDlgItem(Some(hwnd), 40802).unwrap(),
+            &raw mut paging_bounds,
+        )
+        .unwrap();
+        assert!(
+            selected_bounds.bottom < paging_bounds.top,
+            "calendar details remain above the paging controls at minimum size"
+        );
+        // Restore list mode and sort by total using the native header notification.
+        SendMessageW(view, CB_SETCURSEL, Some(WPARAM(0)), None);
+        SendMessageW(
+            hwnd,
+            WM_COMMAND,
+            Some(WPARAM(0x076c | ((CBN_SELCHANGE as usize) << 16))),
+            None,
+        );
+        let header = NMLISTVIEW {
+            hdr: NMHDR {
+                hwndFrom: list,
+                idFrom: 1600,
+                code: LVN_COLUMNCLICK,
+            },
+            iSubItem: 3,
+            ..Default::default()
+        };
+        SendMessageW(
+            hwnd,
+            WM_NOTIFY,
+            Some(WPARAM(1600)),
+            Some(LPARAM((&raw const header) as isize)),
+        );
+        wait_for_cell(hwnd, 0, 3, "3072 B");
+        MoveWindow(hwnd, 0, 0, 760, 600, true).unwrap();
+        let mut bounds = windows::Win32::Foundation::RECT::default();
+        GetClientRect(list, &raw mut bounds).unwrap();
+        assert!(bounds.right >= 600 && bounds.bottom >= 200);
+        let saved = traffic_monitor_rs::history_browser::BrowserSettings::load(&root).unwrap();
+        assert!(!saved.calendar);
+        assert_eq!(
+            saved.sort,
+            traffic_monitor_rs::history_browser::SortColumn::Total
+        );
+        assert_eq!(
+            recorder
+                .rows()
+                .iter()
+                .map(traffic_monitor_rs::history::DailyTraffic::total_bytes)
+                .sum::<u64>(),
+            3222
+        );
+        let mut rows = Vec::new();
+        'years: for year in 1700..=2100 {
+            for month in 1..=12 {
+                for day in 1..=31 {
+                    if let Some(date) = LocalDate::new(year, month, day) {
+                        rows.push(traffic_monitor_rs::history::DailyTraffic {
+                            date,
+                            upload_bytes: 0,
+                            download_bytes: u64::try_from(rows.len() + 1).unwrap(),
+                            unknown_direction_bytes: 0,
+                        });
+                        if rows.len() == 100_000 {
+                            break 'years;
+                        }
+                    }
+                }
+            }
+        }
+        let mut long = HistorySnapshot {
+            rows,
+            status: "long fixture saved".into(),
+            error: None,
+        };
+        let began = std::time::Instant::now();
+        window.refresh(&long).unwrap();
+        assert!(
+            began.elapsed() < Duration::from_secs(1),
+            "long query is queued without waiting for grouping/sorting"
+        );
+        recorder
+            .observe(&monitor.observe(sample(3, 1250)), date)
+            .unwrap();
+        assert_eq!(
+            recorder.rows()[0].download_bytes,
+            250,
+            "sampling keeps recording while history query is pending"
+        );
+        wait_for_cell(hwnd, 0, 3, "100000 B");
+        assert_eq!(SendMessageW(list, LVM_GETITEMCOUNT, None, None).0, 366);
+        SendMessageW(hwnd, WM_COMMAND, Some(WPARAM(40803)), None);
+        wait_for_cell(hwnd, 0, 3, "99634 B");
+        for row in &mut long.rows {
+            row.download_bytes += 7;
+        }
+        window.refresh(&long).unwrap();
+        wait_for_cell(hwnd, 0, 3, "99641 B");
+        let mut page = [0u16; 128];
+        let length = GetWindowTextW(GetDlgItem(Some(hwnd), 1907).unwrap(), &mut page);
+        assert!(
+            String::from_utf16_lossy(&page[..usize::try_from(length).unwrap()])
+                .contains("第 2 / 274 页"),
+            "new traffic keeps the browsed page"
+        );
+        fs::remove_file(root.join("history-view.json")).unwrap();
+        fs::create_dir(root.join("history-view.json")).unwrap();
+        SendMessageW(
+            hwnd,
+            WM_COMMAND,
+            Some(WPARAM(0x076e | ((CBN_SELCHANGE as usize) << 16))),
+            None,
+        );
+        let failures = window.diagnostics();
+        assert!(
+            failures
+                .iter()
+                .any(|failure| failure.message.contains("history-view.json")
+                    && failure.windows_error.is_some()),
+            "view save failure retains the actual Windows error code"
         );
         let _ = window.navigate(&MSG {
             message: WM_COMMAND,

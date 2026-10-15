@@ -20,7 +20,27 @@ use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, RECT, SYSTEMTIME, WPARAM},
         Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
-        UI::{Controls::*, WindowsAndMessaging::*},
+        UI::{
+            Controls::{
+                ICC_DATE_CLASSES, ICC_LISTVIEW_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx,
+                LVCF_TEXT, LVCF_WIDTH, LVCOLUMNW, LVIF_TEXT, LVITEMW, LVM_DELETEALLITEMS,
+                LVM_INSERTCOLUMNW, LVM_INSERTITEMW, LVM_SETCOLUMNWIDTH, LVM_SETITEMTEXTW,
+                LVN_COLUMNCLICK, LVS_REPORT, LVS_SINGLESEL, MCM_GETCURSEL, MCM_SETFIRSTDAYOFWEEK,
+                MCN_SELCHANGE, MCN_SELECT, MCS_NOTODAYCIRCLE, NMHDR, NMLISTVIEW,
+            },
+            WindowsAndMessaging::{
+                CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST,
+                CREATESTRUCTW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow,
+                ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GWLP_USERDATA,
+                GetClientRect, GetDlgItem, GetWindowLongPtrW, GetWindowTextW, HMENU, IDC_ARROW,
+                IsDialogMessageW, IsWindow, LoadCursorW, MINMAXINFO, MSG, MoveWindow,
+                RegisterClassW, SW_HIDE, SW_RESTORE, SW_SHOW, SendMessageW, SetForegroundWindow,
+                SetTimer, SetWindowLongPtrW, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE,
+                WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_GETMINMAXINFO, WM_NCCREATE, WM_NCDESTROY,
+                WM_NOTIFY, WM_SETREDRAW, WM_SIZE, WM_TIMER, WNDCLASSW, WS_BORDER, WS_CHILD,
+                WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+            },
+        },
     },
     core::{PCWSTR, PWSTR, w},
 };
@@ -55,13 +75,18 @@ struct Reply {
     generation: u64,
     result: Result<BrowserResult, String>,
 }
+#[derive(Clone)]
+pub struct BrowserDiagnostic {
+    pub message: String,
+    pub windows_error: Option<i32>,
+}
 struct State {
     hwnd: Cell<HWND>,
     root: Option<PathBuf>,
     settings: RefCell<BrowserSettings>,
     settings_error: RefCell<Option<String>>,
     query_error: RefCell<Option<String>>,
-    diagnostics: RefCell<Vec<String>>,
+    diagnostics: RefCell<Vec<BrowserDiagnostic>>,
     rows: RefCell<Arc<Vec<DailyTraffic>>>,
     result: RefCell<Option<BrowserResult>>,
     status: RefCell<String>,
@@ -82,6 +107,10 @@ impl HistoryWindow {
     pub fn create_with_root(parent: HWND, root: PathBuf) -> windows::core::Result<Self> {
         Self::create_inner(parent, Some(root))
     }
+    #[allow(
+        clippy::too_many_lines,
+        reason = "keep native window and worker ownership construction together"
+    )]
     fn create_inner(parent: HWND, root: Option<PathBuf>) -> windows::core::Result<Self> {
         let controls = INITCOMMONCONTROLSEX {
             dwSize: u32::try_from(size_of::<INITCOMMONCONTROLSEX>()).expect("control size"),
@@ -134,10 +163,7 @@ impl HistoryWindow {
                 }
             })
             .map_err(|error| {
-                windows::core::Error::new(
-                    windows::core::HRESULT(0x80004005_u32 as i32),
-                    error.to_string(),
-                )
+                windows::core::Error::new(windows::Win32::Foundation::E_FAIL, error.to_string())
             })?;
         let (settings, error) = root
             .as_ref()
@@ -147,10 +173,13 @@ impl HistoryWindow {
                     Ok(settings) => (settings, None),
                     Err(error) => (
                         BrowserSettings::default(),
-                        Some(format!(
-                            "读取历史视图设置失败（{}）：{error}",
-                            root.join("history-view.json").display()
-                        )),
+                        Some(BrowserDiagnostic {
+                            windows_error: error.raw_os_error(),
+                            message: format!(
+                                "读取历史视图设置失败（{}）：{error}",
+                                root.join("history-view.json").display()
+                            ),
+                        }),
                     ),
                 },
             );
@@ -159,7 +188,7 @@ impl HistoryWindow {
             root,
             settings: RefCell::new(settings),
             diagnostics: RefCell::new(error.iter().cloned().collect()),
-            settings_error: RefCell::new(error),
+            settings_error: RefCell::new(error.map(|error| error.message)),
             query_error: RefCell::new(None),
             rows: RefCell::new(Arc::new(Vec::new())),
             result: RefCell::new(None),
@@ -191,6 +220,10 @@ impl HistoryWindow {
         result.initialize()?;
         Ok(result)
     }
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one declarative native control construction sequence"
+    )]
     fn initialize(&self) -> windows::core::Result<()> {
         let hwnd = self.hwnd;
         child(
@@ -339,6 +372,10 @@ impl HistoryWindow {
         }
         Ok(())
     }
+    #[allow(
+        clippy::unnecessary_wraps,
+        reason = "retain the existing desktop refresh contract; query failures are asynchronous"
+    )]
     pub fn refresh(&self, snapshot: &HistorySnapshot) -> windows::core::Result<()> {
         self.state.status.replace(snapshot.status.clone());
         self.state.render_status();
@@ -349,7 +386,7 @@ impl HistoryWindow {
         self.state.poll();
         Ok(())
     }
-    pub fn diagnostics(&self) -> Vec<String> {
+    pub fn diagnostics(&self) -> Vec<BrowserDiagnostic> {
         self.state.diagnostics.take()
     }
     pub fn show(&self) {
@@ -488,7 +525,7 @@ impl State {
                     self.render();
                 }
             }
-            VIEW | GROUP | UNIT | WEEK_START if notification == CBN_SELCHANGE as u16 => {
+            VIEW | GROUP | UNIT | WEEK_START if u32::from(notification) == CBN_SELCHANGE => {
                 {
                     let mut settings = self.settings.borrow_mut();
                     match id {
@@ -511,7 +548,7 @@ impl State {
                             }
                         }
                         WEEK_START => {
-                            settings.sunday_first = combo(self.hwnd.get(), WEEK_START) == 0
+                            settings.sunday_first = combo(self.hwnd.get(), WEEK_START) == 0;
                         }
                         _ => {}
                     }
@@ -530,16 +567,25 @@ impl State {
                 Ok(()) => {
                     self.settings_error.borrow_mut().take();
                 }
-                Err(error) => self.report(format!(
-                    "保存历史视图设置失败（{}）：{error}",
-                    root.join("history-view.json").display()
-                )),
+                Err(error) => self.report_with_code(
+                    format!(
+                        "保存历史视图设置失败（{}）：{error}",
+                        root.join("history-view.json").display()
+                    ),
+                    error.raw_os_error(),
+                ),
             }
         }
     }
     fn report(&self, message: String) {
+        self.report_with_code(message, None);
+    }
+    fn report_with_code(&self, message: String, windows_error: Option<i32>) {
         self.settings_error.replace(Some(message.clone()));
-        self.diagnostics.borrow_mut().push(message);
+        self.diagnostics.borrow_mut().push(BrowserDiagnostic {
+            message,
+            windows_error,
+        });
         self.render_status();
     }
     fn render_status(&self) {
@@ -550,7 +596,8 @@ impl State {
             self.status.borrow().clone()
         };
         if let Some(error) = self.query_error.borrow().as_ref() {
-            text.push_str(&format!("\r\n{error}"));
+            text.push_str("\r\n");
+            text.push_str(error);
         }
         set_text(control(self.hwnd.get(), STATUS), &text);
     }
@@ -575,8 +622,16 @@ impl State {
             {
                 let cells = [
                     row.label.clone(),
-                    settings.unit.format(row.traffic.upload_bytes),
-                    settings.unit.format(row.traffic.download_bytes),
+                    if row.traffic.recorded_days == 0 {
+                        "无记录".into()
+                    } else {
+                        settings.unit.format(row.traffic.upload_bytes)
+                    },
+                    if row.traffic.recorded_days == 0 {
+                        "无记录".into()
+                    } else {
+                        settings.unit.format(row.traffic.download_bytes)
+                    },
                     if row.traffic.recorded_days == 0 {
                         "无记录".into()
                     } else {
@@ -629,23 +684,31 @@ impl State {
             ),
         );
         if settings.calendar {
-            let selected = self.selected_date().to_string();
-            let row = result.rows.iter().find(|row| row.label == selected);
-            set_text(
-                control(hwnd, SELECTED),
-                &format!(
-                    "{selected}\r\n{}",
-                    row.map_or_else(
-                        || "无记录".into(),
-                        |row| if row.traffic.recorded_days == 0 {
-                            "无记录".into()
-                        } else {
-                            row.traffic.text(settings.unit)
-                        }
-                    )
-                ),
-            );
+            self.render_selected(result, settings.unit);
         }
+    }
+    fn render_selected(&self, result: &BrowserResult, unit: Unit) {
+        let selected = self.selected_date().to_string();
+        let row = result.rows.iter().find(|row| row.label == selected);
+        set_text(
+            control(self.hwnd.get(), SELECTED),
+            &format!(
+                "{selected}\r\n{}",
+                row.map_or_else(
+                    || "无记录".into(),
+                    |row| if row.traffic.recorded_days == 0 {
+                        "无记录".into()
+                    } else {
+                        format!(
+                            "上传 {}\r\n下载 {}\r\n合计 {}",
+                            unit.format(row.traffic.upload_bytes),
+                            unit.format(row.traffic.download_bytes),
+                            unit.format(Some(row.traffic.total_bytes))
+                        )
+                    }
+                )
+            ),
+        );
     }
     fn apply_week_start(&self) {
         /* SAFETY: month calendar uses documented 0=Monday,6=Sunday. */
@@ -688,8 +751,31 @@ impl State {
                 let _ = ShowWindow(control(hwnd, id), if show { SW_SHOW } else { SW_HIDE });
             }
         }
-        let left = if calendar { 282 } else { 16 };
+        let mut calendar_bounds = RECT::default();
+        // SAFETY: month calendar writes its required native extent into this initialized RECT.
+        unsafe {
+            SendMessageW(
+                control(hwnd, CALENDAR),
+                windows::Win32::UI::Controls::MCM_GETMINREQRECT,
+                None,
+                Some(LPARAM((&raw mut calendar_bounds) as isize)),
+            );
+        }
+        let calendar_width = calendar_bounds.right.max(250);
+        let calendar_height = calendar_bounds.bottom.max(170);
+        let selected_top = 154 + calendar_height;
+        let left = if calendar { calendar_width + 32 } else { 16 };
         for (id, bounds) in [
+            (CALENDAR, [16, 146, calendar_width, calendar_height]),
+            (
+                SELECTED,
+                [
+                    16,
+                    selected_top,
+                    calendar_width,
+                    (height - 144 - selected_top).max(24),
+                ],
+            ),
             (LIST, [left, 146, width - left - 16, height - 292]),
             (PREVIOUS, [16, height - 136, 95, 28]),
             (NEXT, [121, height - 136, 95, 28]),
@@ -724,21 +810,10 @@ impl State {
     }
 }
 fn date_parts(date: LocalDate) -> (u16, u16, u16) {
-    let text = date.to_string();
-    (
-        text[..4].parse().expect("year"),
-        text[5..7].parse().expect("month"),
-        text[8..].parse().expect("day"),
-    )
+    (date.year(), date.month(), date.day())
 }
 fn parse_date(text: &str) -> Option<LocalDate> {
-    let mut parts = text.trim().split('-');
-    let date = LocalDate::new(
-        parts.next()?.parse().ok()?,
-        parts.next()?.parse().ok()?,
-        parts.next()?.parse().ok()?,
-    )?;
-    parts.next().is_none().then_some(date)
+    LocalDate::parse(text.trim())
 }
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(Some(0)).collect()
@@ -816,7 +891,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 return LRESULT(0);
             }
             WM_COMMAND => {
-                state.command((wp.0 & 0xffff) as u16, ((wp.0 >> 16) & 0xffff) as u16);
+                state.command(
+                    u16::try_from(wp.0 & 0xffff).expect("low word"),
+                    u16::try_from((wp.0 >> 16) & 0xffff).expect("high word"),
+                );
                 return LRESULT(0);
             }
             WM_TIMER if wp.0 == QUERY_TIMER => {

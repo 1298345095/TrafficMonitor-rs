@@ -249,14 +249,14 @@ impl WindowState {
                 if let Err(error) = history.refresh(&snapshot) {
                     self.windows_failure("refresh history", &error);
                 }
-                for message in history.diagnostics() {
+                for diagnostic in history.diagnostics() {
                     self.record_event(Event {
                         level: Level::Warning,
                         module: "history_browser",
                         operation: "view",
                         result: "failed",
-                        windows_error: None,
-                        details: &message,
+                        windows_error: diagnostic.windows_error,
+                        details: &diagnostic.message,
                     });
                 }
             }

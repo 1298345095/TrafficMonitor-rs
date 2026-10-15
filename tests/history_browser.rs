@@ -8,6 +8,48 @@ fn date(year: u16, month: u16, day: u16) -> LocalDate {
 }
 
 #[test]
+fn imported_total_only_days_keep_their_total_and_never_invent_upload_or_download() {
+    let root =
+        std::env::temp_dir().join(format!("tm-history-browser-import-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let source = root.join("history_traffic.dat");
+    std::fs::write(&source, b"lines: \"2\"\n2025/12/31 3\n2026/01/02 5\n").unwrap();
+    let import = traffic_monitor_rs::history::LegacyHistoryImport::read(&source).unwrap();
+    let mut recorder = traffic_monitor_rs::history::HistoryRecorder::open(&root).unwrap();
+    recorder.import_legacy(&import).unwrap();
+    let browser = HistoryBrowser::new(recorder.rows());
+    let mut query = BrowserQuery::range(date(2025, 12, 31), date(2026, 1, 2));
+    for grouping in [
+        Grouping::Day,
+        Grouping::Week,
+        Grouping::Month,
+        Grouping::Quarter,
+        Grouping::Year,
+    ] {
+        query.grouping = grouping;
+        let result = browser.query(&query).unwrap();
+        assert_eq!(result.summary.total_bytes, 8192);
+        assert_eq!(result.summary.upload_bytes, None);
+        assert_eq!(result.summary.download_bytes, None);
+        assert!(
+            result
+                .rows
+                .iter()
+                .all(|row| row.traffic.upload_bytes.is_none())
+        );
+    }
+    let january = browser.calendar(2026, 1, false).unwrap();
+    assert_eq!(january.summary.total_bytes, 5120);
+    assert_eq!(january.summary.upload_bytes, None);
+    assert_eq!(
+        january.days[1].traffic.as_ref().unwrap().download_bytes,
+        None
+    );
+    assert_eq!(recorder.rows()[0].total_bytes(), 5120);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn list_and_calendar_can_sort_by_total_without_changing_the_summary() {
     let browser = HistoryBrowser::new(vec![
         DailyTraffic {
