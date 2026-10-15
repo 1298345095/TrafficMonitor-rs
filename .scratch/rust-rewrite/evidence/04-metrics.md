@@ -16,6 +16,8 @@
 
 ## 公共边界验证
 
+最终检查在合并集成分支 `ce4cc57`（含任务 47 的 `ureq 3.1.3` 代理修复）后完成：`cargo fmt --check`、`cargo check --locked`、`cargo test --locked`（22 项通过）、`cargo clippy --locked --all-targets -- -D warnings` 和 `cargo build --locked` 全部通过。未清除继承代理环境来取得测试通过。原生 `smoke-metrics.ps1`、`smoke-desktop.ps1` 与 `smoke-updates.ps1` 全部通过；后者复核合并后的帮助窗口键盘消息分派。
+
 `tests/network_cpu.rs` 沿已认可的基础监控边界验证，未断言私有方法或内部调用次数：
 
 1. 两秒内接收 8192 字节、发送 2048 字节，期望 4096 B/s 和 1024 B/s；CPU 总增量 400、idle 增量 300，期望 25%。初始版本先因公共接口缺失而失败，再实现通过。
