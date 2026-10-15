@@ -1,0 +1,3 @@
+Taskbar smoke passed: C:\Users\ctrls\.codex\worktrees\ticket-03-recovery\TrafficMonitor-rs\.scratch\rust-rewrite\evidence\03-live-baseline.occupied.json
+RECOVERY_WATCH_READY pid=18984 seconds=5
+Taskbar smoke passed: .scratch/rust-rewrite/evidence/03-live-baseline.json
