@@ -6,7 +6,9 @@ $ErrorActionPreference = 'Stop'
 $null = New-Item -ItemType Directory -Path $OutputDirectory -Force
 $output = (Resolve-Path -LiteralPath $OutputDirectory).Path
 $config = Join-Path $env:LOCALAPPDATA 'TrafficMonitor-rs/display-settings.json'
-$previous = if (Test-Path -LiteralPath $config) { [IO.File]::ReadAllBytes($config) } else { $null }
+$originalConfigExisted = Test-Path -LiteralPath $config
+$previous = $null
+if ($originalConfigExisted) { $previous = [IO.File]::ReadAllBytes($config) }
 Add-Type -AssemblyName System.Drawing.Common
 Add-Type -TypeDefinition @'
 using System;
@@ -47,6 +49,7 @@ public static class SettingsSmoke {
 }
 '@
 $process = $null
+$report = $null
 $previousDpi = [SettingsSmoke]::SetThreadDpiAwarenessContext([IntPtr](-4))
 $temporary = $null
 $observations = [Collections.Generic.List[object]]::new()
@@ -144,7 +147,7 @@ try {
         if (-not ($events -match [regex]::Escape($expected))) { throw "Missing event:$expected" }
     }
     if (-not ($events -match 'operation=save_display .*result=failed windows_error=(?!none)\S+')) { throw 'Save OS error not structured' }
-    [ordered]@{binary_sha256=(Get-FileHash -LiteralPath $Executable -Algorithm SHA256).Hash; ordinary_permissions=$true; observations=$observations; settings_events=$events; log_paths=$logs; observed_utc=[DateTime]::UtcNow.ToString('o')} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $output 'report.json') -Encoding UTF8
+    $report = [ordered]@{binary_sha256=(Get-FileHash -LiteralPath $Executable -Algorithm SHA256).Hash; ordinary_permissions=$true; observations=$observations; settings_events=$events; log_paths=$logs; observed_utc=[DateTime]::UtcNow.ToString('o')}
 } finally {
     if ($process) {
         if (-not $process.HasExited) {
@@ -154,6 +157,17 @@ try {
         $process.Dispose()
     }
     if ($temporary -and (Test-Path -LiteralPath $temporary)) { Remove-Item -LiteralPath $temporary }
-    if ($null -ne $previous) { [IO.File]::WriteAllBytes($config,$previous) } elseif (Test-Path -LiteralPath $config) { Remove-Item -LiteralPath $config }
+    if ($originalConfigExisted) {
+        [IO.File]::WriteAllBytes($config,$previous)
+        if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($config)) -ne [Convert]::ToBase64String($previous)) { throw 'Original settings were not restored byte for byte' }
+    } else {
+        if (Test-Path -LiteralPath $config) { Remove-Item -LiteralPath $config }
+        if (Test-Path -LiteralPath $config) { throw 'Own smoke settings were not removed' }
+    }
     $null = [SettingsSmoke]::SetThreadDpiAwarenessContext($previousDpi)
+}
+if ($report) {
+    $report.original_config_existed = $originalConfigExisted
+    $report.original_config_restored = $true
+    $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $output 'report.json') -Encoding UTF8
 }
