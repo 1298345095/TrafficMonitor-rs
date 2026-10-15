@@ -40,6 +40,8 @@ pwsh -NoProfile -File scripts/smoke-taskbar.ps1 -Report .scratch/rust-rewrite/ev
 
 最终自动检查输出为 `02-check.log`、`02-all-tests.log`、`02-clippy.log`、`02-build.log`。烟测保存本次运行日志内容，避免依赖之后可能被正常轮转删除的 AppData 日志。
 
+交付前已合并最新集成提交 `ce4cc57`（包含任务 47 的代理排除修复）；上述格式、检查、**22 个测试**、Clippy 零警告及构建全部通过。任务 02 的 5 个 native 行为测试包含在其中。实机 JSON 对应的二进制 SHA-256 单独保留，不用之后仅更新依赖或验证记录的构建冒充那次实际运行。
+
 ## API 依据
 
 先查询 Context7 的 Windows Rust 文档，再核对本机 pinned `windows = 0.62.2` 的实际绑定。Layered child 查询无匹配时读取 Microsoft 原始文档：[Window Features / Layered Windows](https://learn.microsoft.com/en-us/windows/win32/winmsg/window-features#layered-windows)、[SetLayeredWindowAttributes](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setlayeredwindowattributes)。测试 manifest 的 linker 配置依据 Context7 返回的 [Cargo build-script outputs](https://doc.rust-lang.org/cargo/reference/build-scripts.html)。
