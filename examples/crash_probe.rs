@@ -7,7 +7,7 @@
 use std::{fs, path::PathBuf};
 use traffic_monitor_rs::{
     crashes::{CrashConfig, install},
-    diagnostics::BUILD_ID,
+    diagnostics::{BUILD_ID, RunLog},
 };
 use windows::Win32::System::Diagnostics::Debug::{
     RaiseException, SEM_NOGPFAULTERRORBOX, SetErrorMode,
@@ -16,7 +16,7 @@ use windows::Win32::System::Diagnostics::Debug::{
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let mode = args.next().ok_or(
-        "usage: crash_probe <normal|panic|native|dump-failure|caught|build-info> [diagnostic-root]",
+        "usage: crash_probe <normal|panic|native|dump-failure|caught|build-info|service-normal|service-panic> [diagnostic-root]",
     )?;
     if mode == "build-info" {
         println!("{BUILD_ID}");
@@ -26,12 +26,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         args.next()
             .ok_or("an explicit disposable diagnostics root is required")?,
     );
-    let run_id = format!("probe-{}", std::process::id());
+    let mut service_log = if mode.starts_with("service-") {
+        Some(RunLog::start_service(&root)?)
+    } else {
+        None
+    };
+    let run_id = service_log.as_ref().map_or_else(
+        || format!("probe-{}", std::process::id()),
+        |log| log.run_id().to_owned(),
+    );
     install(CrashConfig::new(
-        root.clone(),
-        "desktop",
+        if service_log.is_some() {
+            root.join("crashes")
+        } else {
+            root.clone()
+        },
+        if service_log.is_some() {
+            "service"
+        } else {
+            "desktop"
+        },
         &run_id,
-        root.join("probe.log"),
+        service_log
+            .as_ref()
+            .map_or_else(|| root.join("probe.log"), |log| log.path().to_owned()),
     ))?;
     println!(
         "pid={} run_id={run_id} build_id={BUILD_ID} root={}",
@@ -41,6 +59,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     match mode.as_str() {
         "normal" => (),
         "panic" => panic!("ticket07 controlled panic"),
+        "service-panic" => panic!("ticket08 controlled service-role panic"),
+        "service-normal" => {
+            if let Some(log) = service_log.as_mut() {
+                log.normal_exit()?;
+            }
+        }
         "dump-failure" => {
             fs::remove_dir(root.join("dumps"))?;
             fs::write(root.join("dumps"), "controlled dump destination failure")?;

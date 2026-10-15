@@ -133,6 +133,34 @@ fn panic_artifact_identifies_run_build_and_successful_dump() {
     fs::remove_dir_all(root).unwrap();
 }
 
+#[test]
+fn service_panic_links_machine_log_and_dump_without_desktop_user_data() {
+    let root = std::env::temp_dir().join(format!("tm-service-crash-test-{}", std::process::id()));
+    fs::create_dir_all(&root).unwrap();
+    let result = probe("service-panic", &root);
+    assert!(!result.status.success());
+    let crash_root = root.join("crashes");
+    let events = bundles(&crash_root);
+    assert_eq!(events.len(), 1);
+    let record = fs::read_to_string(events[0].join("event.txt")).unwrap();
+    assert!(record.contains("role=service\n"), "{record}");
+    assert!(record.contains("dump_status=written\n"), "{record}");
+    let run_id = record
+        .lines()
+        .find_map(|line| line.strip_prefix("run_id="))
+        .unwrap();
+    let log_path = root.join("logs").join(format!("service-{run_id}.log"));
+    let log = fs::read_to_string(&log_path).unwrap();
+    assert!(log.contains("module=service operation=start"));
+    assert!(record.contains(&format!("log_path={log_path:?}")));
+    assert_eq!(
+        &fs::read(dump_path(&crash_root, &events[0])).unwrap()[..4],
+        b"MDMP"
+    );
+    assert!(!root.join("settings.json").exists());
+    fs::remove_dir_all(root).unwrap();
+}
+
 fn bundles(root: &std::path::Path) -> Vec<PathBuf> {
     fs::read_dir(root)
         .unwrap()
@@ -174,6 +202,17 @@ fn crash_probe() {
         return;
     };
     let root = PathBuf::from(std::env::var_os("CRASH_PROBE_ROOT").unwrap());
+    if mode == "service-panic" {
+        let log = traffic_monitor_rs::diagnostics::RunLog::start_service(&root).unwrap();
+        install(CrashConfig::new(
+            root.join("crashes"),
+            "service",
+            log.run_id(),
+            log.path().to_owned(),
+        ))
+        .unwrap();
+        panic!("ticket08 controlled service-role panic");
+    }
     let mut config = CrashConfig::new(
         root.clone(),
         "desktop",

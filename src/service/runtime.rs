@@ -1,5 +1,8 @@
 use super::{PIPE_NAME, PipeServer, ServiceLocation, installation::NAME, win};
-use crate::diagnostics::{Event, Level, RunLog};
+use crate::{
+    crashes::{self, CrashConfig},
+    diagnostics::{Event, Level, RunLog},
+};
 use std::{
     io,
     sync::atomic::{AtomicBool, Ordering},
@@ -91,6 +94,21 @@ fn run() {
         let log = log
             .as_mut()
             .map_err(|error| io::Error::other(error.to_string()))?;
+        let location = ServiceLocation::resolve()?;
+        crashes::install(CrashConfig::new(
+            location.diagnostics.join("crashes"),
+            "service",
+            log.run_id(),
+            log.path().to_owned(),
+        ))?;
+        log.record(Event {
+            level: Level::Info,
+            module: "service",
+            operation: "crash_handlers",
+            result: "ready",
+            windows_error: None,
+            details: "machine crash directory; retention 16 events",
+        })?;
         let mut pipe = PipeServer::bind(PIPE_NAME)?;
         report(handle, SERVICE_RUNNING, 0)?;
         log.record(Event {
