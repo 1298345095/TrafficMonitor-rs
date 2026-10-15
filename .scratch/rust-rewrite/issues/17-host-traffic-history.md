@@ -14,6 +14,8 @@
 
 **执行状态：** 2026-10-15 六项验收完成，已合并集成分支 `0487d42` 后通过完整检查；Status 保留分流标签，Progress 记录实施与验收结果。详见 [17 证据](../evidence/17-host-history.md)。
 
+**独立集成验收：** 最终候选 `446f431` 已含 03/07 集成和真实 Windows 错误码补正，并以 `1ab3c38` 合入集成分支。47 项测试、fmt/check/严格 Clippy 通过，详见 [独立验收](../evidence/17-integration-verification.md)。
+
 ## Comments
 
 - 2026-10-15：任务 04 已合入并完成验收；认领到独立分支 `codex/ticket-17-history`，由 GPT-6.1 Sol 实现。
