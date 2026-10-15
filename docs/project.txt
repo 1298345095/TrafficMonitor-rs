@@ -1,0 +1,14 @@
+TrafficMonitor-rs 项目说明
+
+这是 TrafficMonitor 的独立 Rust 重写，目标为 Windows 10/11 x64。桌面界面采用原生 Win32，基础监控以普通权限运行。需要权限的进程监控由独立 Rust 采集服务提供；具体交付进度以实际实现和验收记录为准。
+
+本地项目来源：TrafficMonitor-rs 源码仓库。
+项目规格：.scratch/rust-rewrite/spec.md
+领域术语：GLOSSARY.md
+架构决策：docs/adr/
+本页来源：docs/project.txt，随当前构建内嵌。
+使用帮助：docs/help.txt，随当前构建内嵌。
+
+仓库没有配置已确认的远程项目地址或 Rust 发布来源，因此此入口提供随程序携带的本项目说明，不猜测 GitHub 地址。原版 TrafficMonitor 是功能参考，其版本和发布包并非本 Rust 项目的更新。
+
+当前程序版本和构建标识位于窗口顶部；日志与问题报告应使用同一构建标识。此页面可离线查看。

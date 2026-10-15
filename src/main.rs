@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod desktop;
+mod help_window;
 
 fn main() {
     if let Err(error) = desktop::run() {
