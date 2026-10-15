@@ -1,0 +1,11 @@
+   Compiling windows v0.62.2
+   Compiling TrafficMonitor-rs v0.1.0 (E:\RIIR\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.76s
+     Running tests\update_proxy.rs (target\debug\deps\update_proxy-56286994b32825b6.exe)
+
+running 3 tests
+test proxy_environment_child ... ok
+test nonexcluded_release_still_uses_configured_proxy ... ok
+test explicit_no_proxy_reaches_configured_loopback_release_directly ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s

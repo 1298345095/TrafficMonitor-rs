@@ -12,7 +12,7 @@ use std::{
 use traffic_monitor_rs::{
     crashes::{self, CrashConfig},
     diagnostics::{BUILD_ID, Event, Level},
-    monitor::MemoryReading,
+    monitor::{BaseSnapshot, MemoryReading, MonitorWorker, NetworkSelection, Reading},
     taskbar::{TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TaskbarDisplay},
     updates::UpdateStatus,
     user_data::{RunLog, UserData},
@@ -32,17 +32,19 @@ use windows::{
                 Shell_NotifyIconW, ShellExecuteW,
             },
             WindowsAndMessaging::{
-                AppendMenuW, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CREATESTRUCTW,
+                AppendMenuW, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CB_ADDSTRING, CB_GETCURSEL,
+                CB_RESETCONTENT, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST, CREATESTRUCTW,
                 CW_USEDEFAULT, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
-                DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetCursorPos, GetMessageW,
-                GetWindowLongPtrW, HICON, HMENU, IDC_ARROW, IDI_APPLICATION, IsWindow, KillTimer,
-                LoadCursorW, LoadIconW, MB_ICONERROR, MB_OK, MF_STRING, MSG, MessageBoxW,
-                PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SW_HIDE,
-                SW_RESTORE, SW_SHOWNORMAL, SendMessageW, SetForegroundWindow, SetTimer,
-                SetWindowLongPtrW, SetWindowTextW, ShowWindow, TPM_RIGHTBUTTON, TrackPopupMenu,
-                TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CLOSE, WM_COMMAND,
-                WM_CONTEXTMENU, WM_CREATE, WM_DESTROY, WM_NCCREATE, WM_NCDESTROY, WM_NULL,
-                WM_TIMER, WNDCLASSW, WS_CHILD, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+                DestroyWindow, DispatchMessageW, ES_AUTOHSCROLL, ES_READONLY, GWLP_USERDATA,
+                GetCursorPos, GetMessageW, GetWindowLongPtrW, HICON, HMENU, IDC_ARROW,
+                IDI_APPLICATION, IsDialogMessageW, IsWindow, KillTimer, LoadCursorW, LoadIconW,
+                MB_ICONERROR, MB_OK, MF_STRING, MSG, MessageBoxW, PostMessageW, PostQuitMessage,
+                RegisterClassW, RegisterWindowMessageW, SW_HIDE, SW_RESTORE, SW_SHOWNORMAL,
+                SendMessageW, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowTextW,
+                ShowWindow, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WINDOW_EX_STYLE,
+                WINDOW_STYLE, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CREATE, WM_DESTROY,
+                WM_NCCREATE, WM_NCDESTROY, WM_NULL, WM_POWERBROADCAST, WM_TIMER, WNDCLASSW,
+                WS_CHILD, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
             },
         },
     },
@@ -60,6 +62,7 @@ const DEBUG_CONTROL: u16 = 1003;
 const LOGS_CONTROL: u16 = 1004;
 const CRASHES_CONTROL: u16 = 1300;
 const SAMPLE_TIMER: usize = 1;
+const CONNECTION_CHOICE: u16 = 1200;
 
 struct PopupMenu(HMENU);
 
@@ -89,6 +92,11 @@ struct WindowState {
     debug_checkbox: Cell<HWND>,
     memory_label: Cell<HWND>,
     memory_reading: Cell<MemoryReading>,
+    monitor: MonitorWorker,
+    snapshot: RefCell<Option<BaseSnapshot>>,
+    connection_choice: Cell<HWND>,
+    connection_items: RefCell<Vec<(NetworkSelection, String)>>,
+    metric_labels: Cell<[HWND; 4]>,
     tray_present: Cell<bool>,
     failure: RefCell<Option<String>>,
     popup: HMENU,
@@ -149,6 +157,68 @@ impl WindowState {
             self.failure
                 .replace(Some(format!("write diagnostic: {error}")));
         }
+    }
+
+    fn record_metric_transition<T>(
+        &self,
+        operation: &str,
+        previous: Option<&Reading<T>>,
+        current: &Reading<T>,
+    ) {
+        let unchanged = match (previous, current) {
+            (Some(Reading::Sampling), Reading::Sampling)
+            | (Some(Reading::Available(_)), Reading::Available(_)) => true,
+            (Some(Reading::Unavailable(old)), Reading::Unavailable(new)) => old == new,
+            _ => false,
+        };
+        if unchanged {
+            return;
+        }
+        let (level, result, windows_error, details) = match current {
+            Reading::Sampling => (Level::Info, "sampling", None, "建立新的计数器基线"),
+            Reading::Available(_) => (Level::Info, "available", None, "有效区间采样已建立"),
+            Reading::Unavailable(error) => (
+                Level::Warning,
+                "unavailable",
+                error.windows_error,
+                error.message.as_str(),
+            ),
+        };
+        self.record_event(Event {
+            level,
+            module: "base_monitor",
+            operation,
+            result,
+            windows_error,
+            details,
+        });
+    }
+
+    fn record_metric_changes(&self, current: &BaseSnapshot) {
+        let previous = self.snapshot.borrow();
+        if previous.as_ref().is_none_or(|old| {
+            old.selection != current.selection
+                || old.effective_interfaces != current.effective_interfaces
+        }) {
+            self.record_event(Event {
+                level: Level::Info,
+                module: "base_monitor",
+                operation: "network_selection",
+                result: "applied",
+                windows_error: None,
+                details: &current.selection_text(),
+            });
+        }
+        self.record_metric_transition(
+            "network_sample",
+            previous.as_ref().map(|s| &s.network),
+            &current.network,
+        );
+        self.record_metric_transition(
+            "cpu_sample",
+            previous.as_ref().map(|s| &s.cpu_percent),
+            &current.cpu_percent,
+        );
     }
 
     fn toggle_debug(&self, hwnd: HWND) {
@@ -239,8 +309,92 @@ impl WindowState {
         }
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "keep one snapshot refresh and its native control updates together"
+    )]
     fn refresh_memory(&self, hwnd: HWND) {
-        self.memory_reading.set(MemoryReading::sample());
+        let Some(snapshot) = self.monitor.snapshot() else {
+            return;
+        };
+        self.record_metric_changes(&snapshot);
+        self.memory_reading.set(snapshot.memory);
+        let texts = [
+            snapshot.network_text(),
+            snapshot.cpu_text(),
+            snapshot.selection_text(),
+            format!(
+                "采样目标：1 秒；本次间隔：{}；1 KiB = 1024 字节",
+                snapshot.interval.map_or_else(
+                    || "等待下一次采样".into(),
+                    |d| format!("{:.2} 秒", d.as_secs_f64())
+                )
+            ),
+        ];
+        let selection_unchanged = self
+            .snapshot
+            .borrow()
+            .as_ref()
+            .is_some_and(|previous| previous.selection_text() == texts[2]);
+        for (index, (label, text)) in self.metric_labels.get().into_iter().zip(texts).enumerate() {
+            if index == 2 && selection_unchanged {
+                continue;
+            }
+            let text = wide(&text);
+            // SAFETY: labels belong to this window and the UTF-16 buffer lives through the call.
+            let _ = unsafe { SetWindowTextW(label, PCWSTR(text.as_ptr())) };
+        }
+        let mut items = vec![
+            (
+                NetworkSelection::Automatic,
+                "自动选择（优先 IPv4 外网路由）".into(),
+            ),
+            (
+                NetworkSelection::All,
+                "全部连接（不含回环，可含虚拟网卡）".into(),
+            ),
+        ];
+        items.extend(snapshot.interfaces.iter().map(|i| {
+            (
+                NetworkSelection::Interface(i.id),
+                format!("{}{}", i.name, if i.connected { "" } else { "（未连接）" }),
+            )
+        }));
+        if let NetworkSelection::Interface(id) = snapshot.selection {
+            if !items
+                .iter()
+                .any(|(selection, _)| *selection == snapshot.selection)
+            {
+                items.push((snapshot.selection, format!("已移除连接 ({id})")));
+            }
+        }
+        if *self.connection_items.borrow() != items {
+            // SAFETY: combo is this thread's live child; SendMessage copies each string synchronously.
+            unsafe {
+                SendMessageW(self.connection_choice.get(), CB_RESETCONTENT, None, None);
+                for (_, name) in &items {
+                    let name = wide(name);
+                    SendMessageW(
+                        self.connection_choice.get(),
+                        CB_ADDSTRING,
+                        None,
+                        Some(LPARAM(name.as_ptr() as isize)),
+                    );
+                }
+                let selected = items
+                    .iter()
+                    .position(|(selection, _)| *selection == snapshot.selection)
+                    .unwrap_or(0);
+                SendMessageW(
+                    self.connection_choice.get(),
+                    CB_SETCURSEL,
+                    Some(WPARAM(selected)),
+                    None,
+                );
+            }
+            self.connection_items.replace(items);
+        }
+        self.snapshot.replace(Some(snapshot));
         if let Some(taskbar) = self.taskbar.borrow().as_ref() {
             if let Err(error) = taskbar.update(self.memory_reading.get()) {
                 let detail = format!("update failed: {error}");
@@ -296,8 +450,16 @@ impl WindowState {
             ..Default::default()
         };
         let tip = wide(&format!(
-            "TrafficMonitor Rust\n{}",
-            self.memory_reading.get().display_text()
+            "TrafficMonitor Rust\n{}\n{}\n{}",
+            self.snapshot
+                .borrow()
+                .as_ref()
+                .map_or_else(|| "网速：采样中…".into(), BaseSnapshot::network_text),
+            self.snapshot
+                .borrow()
+                .as_ref()
+                .map_or_else(|| "CPU：采样中…".into(), BaseSnapshot::cpu_text),
+            self.memory_reading.get().display_text(),
         ));
         for (destination, source) in data.szTip.iter_mut().take(127).zip(tip) {
             *destination = source;
@@ -454,6 +616,11 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         debug_checkbox: Cell::new(HWND::default()),
         memory_label: Cell::new(HWND::default()),
         memory_reading: Cell::new(MemoryReading::Unavailable { error_code: 0 }),
+        monitor: MonitorWorker::start()?,
+        snapshot: RefCell::new(None),
+        connection_choice: Cell::new(HWND::default()),
+        connection_items: RefCell::new(Vec::new()),
+        metric_labels: Cell::new([HWND::default(); 4]),
         tray_present: Cell::new(false),
         failure: RefCell::new(None),
         popup: popup.0,
@@ -533,7 +700,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         details: "notification icon registered",
     });
     // SAFETY: window is live, timer ID is private to this window, and no callback is supplied.
-    if unsafe { SetTimer(Some(window.0), SAMPLE_TIMER, 1000, None) } == 0 {
+    if unsafe { SetTimer(Some(window.0), SAMPLE_TIMER, 250, None) } == 0 {
         return Err(windows::core::Error::from_thread().into());
     }
     let details = wide(&format!(
@@ -658,8 +825,10 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         {
             // SAFETY: GetMessageW supplied a valid message for this thread.
             unsafe {
-                let _ = TranslateMessage(&raw const message);
-                DispatchMessageW(&raw const message);
+                if !IsDialogMessageW(window.0, &raw const message).as_bool() {
+                    let _ = TranslateMessage(&raw const message);
+                    DispatchMessageW(&raw const message);
+                }
             }
         }
         state.poll_updates();
@@ -672,6 +841,51 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn create_metric_controls(hwnd: HWND, state: &WindowState) -> windows::core::Result<()> {
+    // SAFETY: all controls are children owned by the current UI thread; creation copies strings.
+    unsafe {
+        state.connection_choice.set(CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            w!("COMBOBOX"),
+            PCWSTR::null(),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | WINDOW_STYLE(CBS_DROPDOWNLIST as u32),
+            20,
+            60,
+            620,
+            220,
+            Some(hwnd),
+            Some(HMENU(usize::from(CONNECTION_CHOICE) as *mut _)),
+            None,
+            None,
+        )?);
+        let mut labels = [HWND::default(); 4];
+        for (index, label) in labels.iter_mut().enumerate() {
+            *label = CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                if index == 2 { w!("EDIT") } else { w!("STATIC") },
+                w!("采样中…"),
+                WS_CHILD
+                    | WS_VISIBLE
+                    | if index == 2 {
+                        WS_TABSTOP | WINDOW_STYLE((ES_READONLY | ES_AUTOHSCROLL) as u32)
+                    } else {
+                        WINDOW_STYLE::default()
+                    },
+                20,
+                100 + i32::try_from(index).expect("four labels") * 30,
+                620,
+                28,
+                Some(hwnd),
+                Some(HMENU((1201 + index) as *mut _)),
+                None,
+                None,
+            )?;
+        }
+        state.metric_labels.set(labels);
+    }
+    Ok(())
 }
 
 fn restore(hwnd: HWND) {
@@ -767,6 +981,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 match label {
                     Ok(label) => {
                         state.memory_label.set(label);
+                        if let Err(error) = create_metric_controls(hwnd, state) {
+                            state.failure("create metric controls", error);
+                            return LRESULT(-1);
+                        }
                         state.refresh_memory(hwnd);
                         return LRESULT(0);
                     }
@@ -779,6 +997,21 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
             WM_TIMER if wp.0 == SAMPLE_TIMER => {
                 state.refresh_memory(hwnd);
                 return LRESULT(0);
+            }
+            WM_POWERBROADCAST => {
+                // PBT_APMSUSPEND / PBT_APMRESUMESUSPEND / PBT_APMRESUMEAUTOMATIC.
+                if matches!(wp.0, 4 | 7 | 18) {
+                    state.monitor.reset();
+                    state.record_event(Event {
+                        level: Level::Info,
+                        module: "base_monitor",
+                        operation: "power_rebaseline",
+                        result: "requested",
+                        windows_error: None,
+                        details: &format!("power_event={}", wp.0),
+                    });
+                }
+                return LRESULT(1);
             }
             WM_CLOSE => {
                 // SAFETY: hiding keeps the window and its tray callback alive; no ownership transfer.
@@ -807,6 +1040,21 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 return LRESULT(0);
             }
             WM_COMMAND => {
+                if wp.0 & 0xffff == usize::from(CONNECTION_CHOICE)
+                    && (wp.0 >> 16) & 0xffff == CBN_SELCHANGE as usize
+                {
+                    // SAFETY: retrieving the current index from this live native combo.
+                    let index = unsafe {
+                        SendMessageW(state.connection_choice.get(), CB_GETCURSEL, None, None)
+                    }
+                    .0;
+                    if let Ok(index) = usize::try_from(index) {
+                        if let Some((selection, _)) = state.connection_items.borrow().get(index) {
+                            state.monitor.select(*selection);
+                        }
+                    }
+                    return LRESULT(0);
+                }
                 match u16::try_from(wp.0 & 0xffff).expect("command ID is masked to 16 bits") {
                     OPEN_COMMAND => restore(hwnd),
                     OPEN_HELP => {

@@ -1,0 +1,33 @@
+{
+  "run_logs": [
+    "C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\logs\\desktop-1792055853503-36976-0.log",
+    "C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\logs\\desktop-1792055854238-20304-0.log",
+    "C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\logs\\desktop-1792055855962-41836-0.log"
+  ],
+  "update_events": [
+    "timestamp_unix_ms=1792055853559 level=INFO version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055853503-36976-0 pid=36976 tid=29812 module=updates operation=check_release event=check_release result=source_unconfigured windows_error=none details=\"来源尚未配置：本项目尚无已确认的 Rust 发布地址。请只填写本项目维护者提供的发布清单地址。\" truncated=false",
+    "timestamp_unix_ms=1792055853822 level=INFO version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055853503-36976-0 pid=36976 tid=29812 module=updates operation=check_release event=check_release result=new_version windows_error=none details=\"有新版本：0.10.0。请通过已确认的项目发布渠道获取；本程序不会自动下载或安装。\" truncated=false",
+    "timestamp_unix_ms=1792055853950 level=INFO version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055853503-36976-0 pid=36976 tid=29812 module=updates operation=check_release event=check_release result=latest windows_error=none details=\"当前已是最新版本（相对于已配置来源）。\" truncated=false",
+    "timestamp_unix_ms=1792055854068 level=WARN version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055853503-36976-0 pid=36976 tid=29812 module=updates operation=check_release event=check_release result=unavailable windows_error=none details=\"无法检查：来源没有可用发布版本。基础监控继续运行，可稍后重试。\" truncated=false",
+    "timestamp_unix_ms=1792055856024 level=INFO version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055855962-41836-0 pid=41836 tid=15716 module=updates operation=check_release event=check_release result=latest windows_error=none details=\"当前已是最新版本（相对于已配置来源）。\" truncated=false",
+    "timestamp_unix_ms=1792055858277 level=WARN version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055855962-41836-0 pid=41836 tid=15716 module=updates operation=check_release event=check_release result=unavailable windows_error=none details=\"无法检查：io: Connection refused。基础监控继续运行，可稍后重试。\" truncated=false"
+  ],
+  "source_unconfigured": "来源尚未配置：本项目尚无已确认的 Rust 发布地址。请只填写本项目维护者提供的发布清单地址。",
+  "screenshot": "E:\\RIIR\\TrafficMonitor-rs\\target\\ticket04-merge-evidence\\updates.png",
+  "build_display": "TrafficMonitor-rs 0.1.0\r\n构建：0.1.0-a04a2c23a438-1792055782858",
+  "help": "TrafficMonitor Rust 使用帮助\r\n\r\n此程序显示基础网络和系统资源监控。关闭主窗口后仍在托盘运行；双击或选择托盘菜单可重新打开。需要停止程序时，在托盘菜单中选择“退出”。普通权限基础监控不依赖采集服务。\r\n\r\n“帮助与版本”显示当前 Rust 版本及构建标识。报告问题时，请附上此构建标识以及主界面中显示的本次运行日志。用户数据独立保存在当前用户的 LocalAppData/TrafficMonitor-rs 中。\r\n\r\n版本检查\r\n“启动时检查”默认开启，保存后从下次启动生效；关闭它不会妨碍手动检查。“保存设置”保存发布来源和启动开关；“立即检查”使用已保存的来源。检查期间可继续监控、关闭此窗口或退出程序。\r\n\r\n当前没有已确认的 Rust 项目发布服务器，来源默认留空。空来源会明确显示“来源尚未配置”，不会请求原版 TrafficMonitor 发布信息。请仅在维护者提供真实来源后填写。可以清空来源并保存，以停止对该地址的检查。\r\n\r\n发布来源应为返回 UTF-8 JSON 清单的地址，包含 project 为 TrafficMonitor-rs 及 version 为语义化版本。例如清单内容：{\"project\":\"TrafficMonitor-rs\",\"version\":\"0.2.0\"}。这里只展示格式，不代表已有该版本或服务器。来源不匹配、无可用版本、响应无效或网络失败均显示“无法检查”。比较忽略构建元数据，遵循语义化版本的预发布顺序。\r\n\r\n检查只读取小型版本清单，不下载、安装或替换程序。发布网站地址须由项目维护者确认；不要使用原版的更新地址作为本项目来源。\r\n",
+  "project": "TrafficMonitor-rs 项目说明\r\n\r\n这是 TrafficMonitor 的独立 Rust 重写，目标为 Windows 10/11 x64。桌面界面采用原生 Win32，基础监控以普通权限运行。需要权限的进程监控由独立 Rust 采集服务提供；具体交付进度以实际实现和验收记录为准。\r\n\r\n本地项目来源：TrafficMonitor-rs 源码仓库。\r\n项目规格：.scratch/rust-rewrite/spec.md\r\n领域术语：GLOSSARY.md\r\n架构决策：docs/adr/\r\n本页来源：docs/project.txt，随当前构建内嵌。\r\n使用帮助：docs/help.txt，随当前构建内嵌。\r\n\r\n仓库没有配置已确认的远程项目地址或 Rust 发布来源，因此此入口提供随程序携带的本项目说明，不猜测 GitHub 地址。原版 TrafficMonitor 是功能参考，其版本和发布包并非本 Rust 项目的更新。\r\n\r\n当前程序版本和构建标识位于窗口顶部；日志与问题报告应使用同一构建标识。此页面可离线查看。\r\n",
+  "new_version": "有新版本：0.10.0。请通过已确认的项目发布渠道获取；本程序不会自动下载或安装。",
+  "latest": "当前已是最新版本（相对于已配置来源）。",
+  "no_release": "无法检查：来源没有可用发布版本。基础监控继续运行，可稍后重试。",
+  "disabled": "启动检查已关闭。可随时手动检查。",
+  "saved_source_restored": true,
+  "enabled_startup_check": "当前已是最新版本（相对于已配置来源）。",
+  "network_failure": "无法检查：io: Connection refused。基础监控继续运行，可稍后重试。",
+  "monitor_during_check": "内存：39854 MiB / 65150 MiB (61%)",
+  "exit_during_check_ms": 59,
+  "binary_sha256": "A4993CF9F5696F14BCA70E28458B691D6D1EAAD6323D6DECD11273CFE2E928BB",
+  "observed_utc": "2026-10-15T09:17:39.5827744Z",
+  "physical_clicks_tested": false,
+  "production_release_feed_tested": false
+}
