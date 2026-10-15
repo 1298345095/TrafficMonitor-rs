@@ -38,7 +38,7 @@ impl LocalDate {
             1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
             _ => return None,
         };
-        (year > 0 && day > 0 && day <= maximum).then_some(Self { year, month, day })
+        (year > 0 && year <= 9999 && day > 0 && day <= maximum).then_some(Self { year, month, day })
     }
 
     #[must_use]
@@ -97,9 +97,9 @@ impl HistoryRecorder {
     pub fn open(root: &Path) -> io::Result<Self> {
         let path = root.join(HISTORY_FILE);
         let days = match fs::read(&path) {
-            Ok(bytes) => decode(&bytes).map_err(|error| at_path(&path, error))?,
+            Ok(bytes) => decode(&bytes).map_err(|error| at_path(&path, &error))?,
             Err(error) if error.kind() == io::ErrorKind::NotFound => BTreeMap::new(),
-            Err(error) => return Err(at_path(&path, error)),
+            Err(error) => return Err(at_path(&path, &error)),
         };
         Ok(Self {
             path,
@@ -170,7 +170,7 @@ impl HistoryRecorder {
         })();
         if let Err(error) = result {
             let _ = fs::remove_file(&temporary);
-            return Err(at_path(&self.path, error));
+            return Err(at_path(&self.path, &error));
         }
         self.dirty = false;
         Ok(())
@@ -180,7 +180,7 @@ impl HistoryRecorder {
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
-fn at_path(path: &Path, error: io::Error) -> io::Error {
+fn at_path(path: &Path, error: &io::Error) -> io::Error {
     io::Error::new(error.kind(), format!("{}: {error}", path.display()))
 }
 fn decode(bytes: &[u8]) -> io::Result<BTreeMap<LocalDate, DailyTraffic>> {

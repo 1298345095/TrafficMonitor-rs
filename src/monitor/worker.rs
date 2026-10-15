@@ -1,9 +1,11 @@
 use super::{BaseMonitor, BaseSnapshot, NetworkSelection, Reading, SystemCounters};
+use crate::history::{DailyTraffic, HistoryRecorder, LocalDate};
 use std::{
     io,
+    path::PathBuf,
     sync::{
         Arc, Mutex,
-        mpsc::{self, RecvTimeoutError, Sender},
+        mpsc::{self, Receiver, RecvTimeoutError, Sender},
     },
     thread,
     time::{Duration, Instant},
@@ -12,40 +14,105 @@ use std::{
 enum Command {
     Select(NetworkSelection),
     Reset,
+    Stop,
+}
+
+#[derive(Clone, Debug)]
+pub struct HistorySnapshot {
+    pub rows: Vec<DailyTraffic>,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+pub struct HistoryEvent {
+    pub operation: &'static str,
+    pub error: Option<String>,
 }
 
 /// A single-slot snapshot mailbox. Windows queries never run while holding its lock.
 pub struct MonitorWorker {
     commands: Sender<Command>,
     latest: Arc<Mutex<Option<(Instant, BaseSnapshot)>>>,
+    history: Arc<Mutex<Option<HistorySnapshot>>>,
+    history_events: Receiver<HistoryEvent>,
+    thread: Option<thread::JoinHandle<()>>,
 }
 
 impl MonitorWorker {
     /// # Errors
     /// Returns the OS error if the sampling thread cannot be started.
     pub fn start() -> io::Result<Self> {
+        Self::start_inner(None)
+    }
+
+    /// Starts desktop-owned history alongside sampling, independent of all windows.
+    /// # Errors
+    /// Returns an OS error if the sampling thread cannot be started. History I/O
+    /// failures are reported in `history_snapshot` and `history_events`.
+    pub fn start_with_history(root: PathBuf) -> io::Result<Self> {
+        Self::start_inner(Some(root))
+    }
+
+    fn start_inner(root: Option<PathBuf>) -> io::Result<Self> {
         let (commands, receiver) = mpsc::channel();
+        let (history_sender, history_events) = mpsc::channel();
+        let history = Arc::new(Mutex::new(None));
+        let history_output = Arc::clone(&history);
         let latest = Arc::new(Mutex::new(None));
         let output = Arc::clone(&latest);
-        thread::Builder::new()
+        let thread = thread::Builder::new()
             .name("base-monitor".into())
             .spawn(move || {
                 let mut source = SystemCounters::new();
                 let mut monitor = BaseMonitor::new(NetworkSelection::Automatic);
+                let mut recorder = root.as_ref().and_then(|root| {
+                    let result = HistoryRecorder::open(root);
+                    let error = result.as_ref().err().map(ToString::to_string);
+                    let state = HistorySnapshot {
+                        rows: result.as_ref().map_or_else(|_| Vec::new(), HistoryRecorder::rows),
+                        status: error.as_ref().map_or_else(|| format!("历史已读取：{}", root.join(crate::history::HISTORY_FILE).display()), |error| format!("读取历史失败；为保留原文件，已停止历史写入。请检查文件后重启：{error}")),
+                        error: error.clone(),
+                    };
+                    if let Ok(mut slot) = history_output.lock() { *slot = Some(state); }
+                    let _ = history_sender.send(HistoryEvent { operation: "load", error });
+                    result.ok()
+                });
+                let mut previous_error = None;
                 loop {
                     let snapshot = monitor.observe(source.sample());
+                    let observed_at = Instant::now();
+                    if let Some(recorder) = recorder.as_mut() {
+                        let error = recorder.observe(&snapshot, LocalDate::now()).err().map(|error| error.to_string());
+                        if error != previous_error {
+                            let _ = history_sender.send(HistoryEvent { operation: "save", error: error.clone() });
+                            previous_error.clone_from(&error);
+                        }
+                        if let Ok(mut slot) = history_output.lock() {
+                            *slot = Some(HistorySnapshot {
+                                rows: recorder.rows(),
+                                status: error.as_ref().map_or_else(|| format!("历史记录正常；有效采样自动保存。文件：{}", root.as_ref().expect("recorder has root").join(crate::history::HISTORY_FILE).display()), |error| format!("保存失败；新增流量暂存在内存，下次采样重试。请检查目录权限和可用空间：{error}")),
+                                error,
+                            });
+                        }
+                    }
                     if let Ok(mut slot) = output.lock() {
-                        *slot = Some((Instant::now(), snapshot));
+                        *slot = Some((observed_at, snapshot));
                     }
                     match receiver.recv_timeout(Duration::from_secs(1)) {
                         Ok(Command::Select(selection)) => monitor.select(selection),
                         Ok(Command::Reset) => monitor.reset(),
                         Err(RecvTimeoutError::Timeout) => {}
-                        Err(RecvTimeoutError::Disconnected) => break,
+                        Ok(Command::Stop) | Err(RecvTimeoutError::Disconnected) => break,
                     }
                 }
             })?;
-        Ok(Self { commands, latest })
+        Ok(Self {
+            commands,
+            latest,
+            history,
+            history_events,
+            thread: Some(thread),
+        })
     }
 
     pub fn select(&self, selection: NetworkSelection) {
@@ -53,6 +120,16 @@ impl MonitorWorker {
     }
     pub fn reset(&self) {
         let _ = self.commands.send(Command::Reset);
+    }
+
+    #[must_use]
+    pub fn history_snapshot(&self) -> Option<HistorySnapshot> {
+        self.history.try_lock().ok()?.clone()
+    }
+
+    #[must_use]
+    pub fn history_events(&self) -> Vec<HistoryEvent> {
+        self.history_events.try_iter().collect()
     }
 
     /// A busy mailbox never stalls the UI; old data is explicitly unavailable.
@@ -67,5 +144,14 @@ impl MonitorWorker {
             snapshot.memory = super::MemoryReading::Unavailable { error_code: 1460 };
         }
         Some(snapshot)
+    }
+}
+
+impl Drop for MonitorWorker {
+    fn drop(&mut self) {
+        let _ = self.commands.send(Command::Stop);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
     }
 }
