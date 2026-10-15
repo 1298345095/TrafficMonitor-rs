@@ -94,7 +94,12 @@ try {
     if (-not [DesktopSmokeNative]::IsWindowVisible($appWindow)) { throw 'Desktop window is not visible' }
     if ([DesktopSmokeNative]::IsElevated($appProcess.Handle)) { throw 'Smoke requires an ordinary-permission process' }
     $memoryLabel = [DesktopSmokeNative]::GetDlgItem($appWindow, 1001)
-    $memoryBefore = [DesktopSmokeNative]::Text($memoryLabel)
+    $sampleDeadline = [DateTime]::UtcNow.AddSeconds(5)
+    do {
+        $memoryBefore = [DesktopSmokeNative]::Text($memoryLabel)
+        if ($memoryBefore -match 'MiB.*%') { break }
+        Start-Sleep -Milliseconds 100
+    } while ([DateTime]::UtcNow -lt $sampleDeadline)
     if ($memoryBefore -notmatch 'MiB.*%') { throw "Memory label lacks a real reading: $memoryBefore" }
     [DesktopSmokeNative]::HoldMemory()
     Start-Sleep -Milliseconds 2200
@@ -130,9 +135,9 @@ try {
     if ($appProcess.ExitCode -ne 0) { throw "Desktop failed with exit code $($appProcess.ExitCode)" }
     if ([DesktopSmokeNative]::TrayRect($appWindow, [ref]$trayRect) -eq 0) { throw 'Notification icon was not removed on exit' }
     $logLines = Get-Content -LiteralPath $logPath -Encoding UTF8
-    if ($logLines.Count -ne 2 -or $logLines[0] -notmatch 'event=start' -or $logLines[1] -notmatch 'event=normal_exit') { throw 'Startup and normal exit records missing' }
+    if ($logLines[0] -notmatch 'event=start' -or $logLines[-1] -notmatch 'event=normal_exit') { throw 'Startup and normal exit records missing' }
     $startRun = [regex]::Match($logLines[0], 'run_id=(\S+)').Groups[1].Value
-    $exitRun = [regex]::Match($logLines[1], 'run_id=(\S+)').Groups[1].Value
+    $exitRun = [regex]::Match($logLines[-1], 'run_id=(\S+)').Groups[1].Value
     if (-not $startRun -or $startRun -ne $exitRun) { throw 'Run IDs do not correlate startup and exit' }
     $expectedData = Join-Path $env:LOCALAPPDATA 'TrafficMonitor-rs'
     if (-not $logPath.StartsWith((Join-Path $expectedData 'logs'), [StringComparison]::OrdinalIgnoreCase)) { throw 'Log escaped independent user data directory' }

@@ -6,8 +6,10 @@ use std::{
     cell::{Cell, RefCell},
     error::Error,
     mem::size_of,
+    rc::Rc,
 };
 use traffic_monitor_rs::{
+    diagnostics::{BUILD_ID, Event, Level},
     monitor::{BaseSnapshot, MemoryReading, MonitorWorker, NetworkSelection},
     user_data::{RunLog, UserData},
 };
@@ -15,27 +17,30 @@ use windows::{
     Win32::{
         Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM},
         Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
-        System::LibraryLoader::GetModuleHandleW,
+        System::{
+            LibraryLoader::GetModuleHandleW,
+            SystemInformation::{GetVersionExW, OSVERSIONINFOW},
+        },
         UI::{
             Shell::{
                 NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY,
                 NIM_SETVERSION, NIN_SELECT, NINF_KEY, NOTIFYICON_VERSION_4, NOTIFYICONDATAW,
-                Shell_NotifyIconW,
+                Shell_NotifyIconW, ShellExecuteW,
             },
             WindowsAndMessaging::{
-                AppendMenuW, CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL,
-                CBN_SELCHANGE, CBS_DROPDOWNLIST, CREATESTRUCTW, CW_USEDEFAULT, CreatePopupMenu,
-                CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW,
-                ES_AUTOHSCROLL, ES_READONLY, GWLP_USERDATA, GetCursorPos, GetMessageW,
-                GetWindowLongPtrW, HICON, HMENU, IDC_ARROW, IDI_APPLICATION, IsDialogMessageW,
-                IsWindow, KillTimer, LoadCursorW, LoadIconW, MB_ICONERROR, MB_OK, MF_STRING, MSG,
-                MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW,
-                SW_HIDE, SW_RESTORE, SW_SHOWNORMAL, SendMessageW, SetForegroundWindow, SetTimer,
-                SetWindowLongPtrW, SetWindowTextW, ShowWindow, TPM_RIGHTBUTTON, TrackPopupMenu,
-                TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CLOSE, WM_COMMAND,
-                WM_CONTEXTMENU, WM_CREATE, WM_DESTROY, WM_NCCREATE, WM_NCDESTROY, WM_NULL,
-                WM_POWERBROADCAST, WM_TIMER, WNDCLASSW, WS_CHILD, WS_OVERLAPPEDWINDOW, WS_TABSTOP,
-                WS_VISIBLE, WS_VSCROLL,
+                AppendMenuW, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CB_ADDSTRING, CB_GETCURSEL,
+                CB_RESETCONTENT, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST, CREATESTRUCTW,
+                CW_USEDEFAULT, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
+                DestroyWindow, DispatchMessageW, ES_AUTOHSCROLL, ES_READONLY, GWLP_USERDATA,
+                GetCursorPos, GetMessageW, GetWindowLongPtrW, HICON, HMENU, IDC_ARROW,
+                IDI_APPLICATION, IsDialogMessageW, IsWindow, KillTimer, LoadCursorW, LoadIconW,
+                MB_ICONERROR, MB_OK, MF_STRING, MSG, MessageBoxW, PostMessageW, PostQuitMessage,
+                RegisterClassW, RegisterWindowMessageW, SW_HIDE, SW_RESTORE, SW_SHOWNORMAL,
+                SendMessageW, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowTextW,
+                ShowWindow, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WINDOW_EX_STYLE,
+                WINDOW_STYLE, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CREATE, WM_DESTROY,
+                WM_NCCREATE, WM_NCDESTROY, WM_NULL, WM_POWERBROADCAST, WM_TIMER, WNDCLASSW,
+                WS_CHILD, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
             },
         },
     },
@@ -49,6 +54,8 @@ const TRAY_MESSAGE: u32 = WM_APP + 1;
 const TRAY_ID: u32 = 1;
 const OPEN_COMMAND: u16 = 40001;
 const EXIT_COMMAND: u16 = 40002;
+const DEBUG_CONTROL: u16 = 1003;
+const LOGS_CONTROL: u16 = 1004;
 const SAMPLE_TIMER: usize = 1;
 const CONNECTION_CHOICE: u16 = 1200;
 
@@ -75,6 +82,8 @@ impl Drop for DesktopWindow {
 }
 
 struct WindowState {
+    run_log: Rc<RefCell<RunLog>>,
+    debug_checkbox: Cell<HWND>,
     memory_label: Cell<HWND>,
     memory_reading: Cell<MemoryReading>,
     monitor: MonitorWorker,
@@ -90,10 +99,109 @@ struct WindowState {
 }
 
 impl WindowState {
-    fn failure(&self, operation: &str, error: impl std::fmt::Display) {
+    fn windows_failure(&self, operation: &str, error: &windows::core::Error) {
+        self.record_event(Event {
+            level: Level::Error,
+            module: "desktop",
+            operation,
+            result: "failed",
+            windows_error: Some(error.code().0),
+            details: &error.to_string(),
+        });
         self.failure.replace(Some(format!("{operation}: {error}")));
     }
 
+    fn failure(&self, operation: &str, error: impl std::fmt::Display) {
+        self.record_event(Event {
+            level: Level::Error,
+            module: "desktop",
+            operation,
+            result: "failed",
+            windows_error: None,
+            details: &error.to_string(),
+        });
+        self.failure.replace(Some(format!("{operation}: {error}")));
+    }
+
+    fn record_event(&self, event: Event<'_>) {
+        if let Err(error) = self.run_log.borrow_mut().record(event) {
+            self.failure
+                .replace(Some(format!("write diagnostic: {error}")));
+        }
+    }
+
+    fn toggle_debug(&self, hwnd: HWND) {
+        // SAFETY: the checkbox is owned by this UI thread, and BM_GETCHECK has no pointers.
+        let enabled =
+            unsafe { SendMessageW(self.debug_checkbox.get(), BM_GETCHECK, None, None) }.0 == 1;
+        let result = self.run_log.borrow_mut().set_debug(enabled);
+        if let Err(error) = result {
+            let previous = self.run_log.borrow().debug_enabled();
+            // SAFETY: same live checkbox; BM_SETCHECK takes an integer state only.
+            unsafe {
+                SendMessageW(
+                    self.debug_checkbox.get(),
+                    BM_SETCHECK,
+                    Some(WPARAM(usize::from(previous))),
+                    None,
+                )
+            };
+            let message = wide(&format!("无法保存详细调试设置：{error}"));
+            // SAFETY: no state borrow crosses the modal message box.
+            unsafe {
+                MessageBoxW(
+                    Some(hwnd),
+                    PCWSTR(message.as_ptr()),
+                    TITLE,
+                    MB_OK | MB_ICONERROR,
+                )
+            };
+        }
+    }
+
+    fn open_logs(&self, hwnd: HWND) {
+        let directory = self
+            .run_log
+            .borrow()
+            .path()
+            .parent()
+            .expect("log has a directory")
+            .to_owned();
+        let path = wide(&directory.to_string_lossy());
+        // SAFETY: opens the app's own directory through the shell; strings live through the call.
+        let result = unsafe {
+            ShellExecuteW(
+                Some(hwnd),
+                w!("open"),
+                PCWSTR(path.as_ptr()),
+                None,
+                None,
+                SW_SHOWNORMAL,
+            )
+        }
+        .0 as isize;
+        let failed = result <= 32;
+        self.record_event(Event {
+            level: if failed { Level::Error } else { Level::Info },
+            module: "desktop",
+            operation: "open_log_directory",
+            result: if failed { "failed" } else { "ok" },
+            windows_error: if failed {
+                i32::try_from(result).ok()
+            } else {
+                None
+            },
+            details: &directory.to_string_lossy(),
+        });
+        if failed {
+            show_error("无法打开日志目录。可以复制“本次日志”路径定位文件。");
+        }
+    }
+
+    #[allow(
+        clippy::too_many_lines,
+        reason = "keep one snapshot refresh and its native control updates together"
+    )]
     fn refresh_memory(&self, hwnd: HWND) {
         let Some(snapshot) = self.monitor.snapshot() else {
             return;
@@ -175,12 +283,20 @@ impl WindowState {
             self.connection_items.replace(items);
         }
         self.snapshot.replace(Some(snapshot));
+        self.record_event(Event {
+            level: Level::Debug,
+            module: "desktop",
+            operation: "refresh",
+            result: "ok",
+            windows_error: None,
+            details: &self.memory_reading.get().display_text(),
+        });
         let text = wide(&self.memory_reading.get().display_text());
         // SAFETY: the child HWND is created on this thread; text lives through the call.
         if let Err(error) =
             unsafe { SetWindowTextW(self.memory_label.get(), PCWSTR(text.as_ptr())) }
         {
-            self.failure("SetWindowTextW", error);
+            self.windows_failure("SetWindowTextW", &error);
         }
         if self.tray_present.get() {
             let data = self.tray_data(hwnd);
@@ -253,7 +369,66 @@ impl WindowState {
 )]
 pub fn run() -> Result<(), Box<dyn Error>> {
     let data = UserData::open()?;
-    let mut run_log = RunLog::start(&data)?;
+    let run_log = Rc::new(RefCell::new(RunLog::start(&data)?));
+    let result = run_desktop(&data, &run_log);
+    if let Err(error) = &result {
+        let windows_error = error
+            .downcast_ref::<windows::core::Error>()
+            .map(|error| error.code().0)
+            .or_else(|| {
+                error
+                    .downcast_ref::<std::io::Error>()
+                    .and_then(std::io::Error::raw_os_error)
+            });
+        run_log.borrow_mut().record(Event {
+            level: Level::Error,
+            module: "desktop",
+            operation: "run",
+            result: "failed",
+            windows_error,
+            details: &error.to_string(),
+        })?;
+    } else {
+        run_log.borrow_mut().normal_exit()?;
+    }
+    result
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "native resource setup and lifetime-ordered teardown"
+)]
+fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box<dyn Error>> {
+    let mut version = OSVERSIONINFOW {
+        dwOSVersionInfoSize: u32::try_from(size_of::<OSVERSIONINFOW>())
+            .expect("version structure fits DWORD"),
+        ..Default::default()
+    };
+    // SAFETY: version is writable and contains the required size. Our manifest declares Windows 10 compatibility.
+    match unsafe { GetVersionExW(&raw mut version) } {
+        Ok(()) => run_log.borrow_mut().record(Event {
+            level: Level::Info,
+            module: "desktop",
+            operation: "environment",
+            result: "ok",
+            windows_error: None,
+            details: &format!(
+                "Windows {}.{}.{} arch={}",
+                version.dwMajorVersion,
+                version.dwMinorVersion,
+                version.dwBuildNumber,
+                std::env::consts::ARCH
+            ),
+        })?,
+        Err(error) => run_log.borrow_mut().record(Event {
+            level: Level::Error,
+            module: "desktop",
+            operation: "environment",
+            result: "failed",
+            windows_error: Some(error.code().0),
+            details: &error.to_string(),
+        })?,
+    }
     // SAFETY: requesting this process module and system shared icon/cursor requires no ownership transfer.
     let (instance, icon, cursor) = unsafe {
         (
@@ -280,6 +455,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         return Err(windows::core::Error::from_thread().into());
     }
     let state = Box::new(WindowState {
+        run_log: Rc::clone(run_log),
+        debug_checkbox: Cell::new(HWND::default()),
         memory_label: Cell::new(HWND::default()),
         memory_reading: Cell::new(MemoryReading::Unavailable { error_code: 0 }),
         monitor: MonitorWorker::start()?,
@@ -316,7 +493,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             CW_USEDEFAULT,
             CW_USEDEFAULT,
             680,
-            450,
+            535,
             None,
             None,
             Some(instance),
@@ -324,14 +501,26 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         )?
     });
     state.add_tray(window.0)?;
+    state.record_event(Event {
+        level: Level::Info,
+        module: "desktop",
+        operation: "tray_register",
+        result: "ok",
+        windows_error: None,
+        details: "notification icon registered",
+    });
     // SAFETY: window is live, timer ID is private to this window, and no callback is supplied.
     if unsafe { SetTimer(Some(window.0), SAMPLE_TIMER, 250, None) } == 0 {
         return Err(windows::core::Error::from_thread().into());
     }
     let details = wide(&format!(
-        "关闭窗口后仍在托盘运行；从托盘可打开或退出。\r\n数据目录：{}\r\n本次日志：{}",
+        "诊断设置（详细调试默认关闭）\r\n数据目录：{}\r\n本次日志：{}\r\n每个日志最多 1 MiB，共保留 8 个文件。\r\n{}",
         data.root().display(),
-        run_log.path().display()
+        run_log.borrow().path().display(),
+        run_log.borrow().previous_unfinished_run().map_or_else(
+            || "关闭窗口后仍在托盘运行；从托盘可打开或退出。".to_owned(),
+            |run| format!("上次未记录正常退出（运行 {run}）；原因未确定。")
+        )
     ));
     // SAFETY: child creation uses a live parent and copies the UTF-16 text synchronously.
     unsafe {
@@ -341,16 +530,74 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             PCWSTR(details.as_ptr()),
             WS_CHILD | WS_VISIBLE,
             20,
-            240,
+            230,
             620,
-            110,
+            150,
             Some(window.0),
             Some(HMENU(1002_usize as *mut _)),
             Some(instance),
             None,
         )?;
+        let checkbox = CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            w!("BUTTON"),
+            w!("详细调试日志"),
+            WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_AUTOCHECKBOX as u32),
+            20,
+            390,
+            200,
+            30,
+            Some(window.0),
+            Some(HMENU(usize::from(DEBUG_CONTROL) as *mut _)),
+            Some(instance),
+            None,
+        )?;
+        state.debug_checkbox.set(checkbox);
+        SendMessageW(
+            checkbox,
+            BM_SETCHECK,
+            Some(WPARAM(usize::from(run_log.borrow().debug_enabled()))),
+            None,
+        );
+        CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            w!("BUTTON"),
+            w!("打开日志目录"),
+            WS_CHILD | WS_VISIBLE,
+            240,
+            390,
+            180,
+            30,
+            Some(window.0),
+            Some(HMENU(usize::from(LOGS_CONTROL) as *mut _)),
+            Some(instance),
+            None,
+        )?;
+        let build = wide(&format!("构建：{BUILD_ID}"));
+        CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            w!("STATIC"),
+            PCWSTR(build.as_ptr()),
+            WS_CHILD | WS_VISIBLE,
+            20,
+            435,
+            620,
+            40,
+            Some(window.0),
+            None,
+            Some(instance),
+            None,
+        )?;
         let _ = ShowWindow(window.0, SW_SHOWNORMAL);
     }
+    state.record_event(Event {
+        level: Level::Info,
+        module: "desktop",
+        operation: "ready",
+        result: "ok",
+        windows_error: None,
+        details: "native window, settings and timer ready",
+    });
     let mut message = MSG::default();
     loop {
         // SAFETY: message is writable, and this thread owns the unfiltered window loop.
@@ -372,7 +619,6 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     if let Some(error) = state.failure.borrow_mut().take() {
         return Err(error.into());
     }
-    run_log.normal_exit()?;
     Ok(())
 }
 
@@ -469,6 +715,14 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 state.failure("tray recovery", error);
                 restore(hwnd);
             }
+            state.record_event(Event {
+                level: Level::Info,
+                module: "desktop",
+                operation: "taskbar_created",
+                result: "observed",
+                windows_error: None,
+                details: "shell announced a new taskbar",
+            });
             return LRESULT(0);
         }
         match message {
@@ -501,7 +755,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                         return LRESULT(0);
                     }
                     Err(error) => {
-                        state.failure("create memory label", error);
+                        state.windows_failure("create_memory_label", &error);
                         return LRESULT(-1);
                     }
                 }
@@ -561,10 +815,20 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 }
                 match u16::try_from(wp.0 & 0xffff).expect("command ID is masked to 16 bits") {
                     OPEN_COMMAND => restore(hwnd),
+                    DEBUG_CONTROL => state.toggle_debug(hwnd),
+                    LOGS_CONTROL => state.open_logs(hwnd),
                     EXIT_COMMAND => {
+                        state.record_event(Event {
+                            level: Level::Info,
+                            module: "desktop",
+                            operation: "exit_requested",
+                            result: "ok",
+                            windows_error: None,
+                            details: "user command",
+                        });
                         // SAFETY: this command destroys only its own top-level window.
                         if let Err(error) = unsafe { DestroyWindow(hwnd) } {
-                            state.failure("DestroyWindow", error);
+                            state.windows_failure("DestroyWindow", &error);
                         }
                     }
                     _ => {}
