@@ -4,6 +4,7 @@
 
 use crate::help_window::{HelpWindow, OPEN_HELP};
 use crate::history_window::{HistoryWindow, OPEN_HISTORY};
+use crate::notification_window::{NotificationWindow, OPEN_NOTIFICATIONS};
 use std::{
     cell::{Cell, RefCell},
     error::Error,
@@ -13,7 +14,9 @@ use std::{
 use traffic_monitor_rs::{
     crashes::{self, CrashConfig},
     diagnostics::{BUILD_ID, Event, Level},
+    history::LocalDate,
     monitor::{BaseSnapshot, MemoryReading, MonitorWorker, NetworkSelection, Reading},
+    notifications::Notification,
     taskbar::{ReconcileOutcome, TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TaskbarDisplay},
     updates::UpdateStatus,
     user_data::{RunLog, UserData},
@@ -29,8 +32,8 @@ use windows::{
         UI::{
             Shell::{
                 NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY,
-                NIM_SETVERSION, NIN_SELECT, NINF_KEY, NOTIFYICON_VERSION_4, NOTIFYICONDATAW,
-                Shell_NotifyIconW, ShellExecuteW,
+                NIM_SETVERSION, NIN_BALLOONUSERCLICK, NIN_SELECT, NINF_KEY, NOTIFYICON_VERSION_4,
+                NOTIFYICONDATAW, Shell_NotifyIconW, ShellExecuteW,
             },
             WindowsAndMessaging::{
                 AppendMenuW, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CB_ADDSTRING, CB_GETCURSEL,
@@ -90,6 +93,7 @@ impl Drop for DesktopWindow {
 }
 
 struct WindowState {
+    notifications: RefCell<Option<NotificationWindow>>,
     history: RefCell<Option<HistoryWindow>>,
     history_error: RefCell<Option<String>>,
     help: RefCell<Option<HelpWindow>>,
@@ -113,6 +117,77 @@ struct WindowState {
 }
 
 impl WindowState {
+    fn refresh_notifications(&self, hwnd: HWND) {
+        let Some(window) = self.notifications.borrow().as_ref().map(|window| {
+            for event in window.events() {
+                self.record_event(Event {
+                    level: if event.error.is_some() {
+                        Level::Error
+                    } else {
+                        Level::Info
+                    },
+                    module: "notifications",
+                    operation: event.operation,
+                    result: if event.error.is_some() {
+                        "failed"
+                    } else {
+                        "ok"
+                    },
+                    windows_error: event.windows_error,
+                    details: event
+                        .error
+                        .as_deref()
+                        .unwrap_or("reminder settings applied"),
+                });
+            }
+            let date = LocalDate::now();
+            let total = self
+                .monitor
+                .history_snapshot()
+                .filter(|snapshot| snapshot.error.is_none())
+                .map(|snapshot| {
+                    snapshot
+                        .rows
+                        .iter()
+                        .find(|row| row.date == date)
+                        .map_or(0, traffic_monitor_rs::history::DailyTraffic::total_bytes)
+                });
+            window.evaluate(date, total, self.memory_reading.get())
+        }) else {
+            return;
+        };
+        for notification in window {
+            self.deliver_notification(hwnd, &notification);
+        }
+    }
+
+    fn deliver_notification(&self, hwnd: HWND, notification: &Notification) {
+        let result = if self.tray_present.get() {
+            traffic_monitor_rs::notifications::submit_to_tray(hwnd, TRAY_ID, notification)
+        } else {
+            Err(std::io::Error::other("tray icon unavailable"))
+        };
+        self.record_event(Event {
+            level: if result.is_ok() {
+                Level::Info
+            } else {
+                Level::Warning
+            },
+            module: "notifications",
+            operation: "tray_notification",
+            result: if result.is_ok() {
+                "submitted"
+            } else {
+                "failed"
+            },
+            windows_error: result.as_ref().err().and_then(std::io::Error::raw_os_error),
+            details: &format!(
+                "{}; {}; {:?}; Windows controls display/suppression",
+                notification.title, notification.message, result
+            ),
+        });
+    }
+
     fn refresh_history(&self) {
         for event in self.monitor.history_events() {
             self.record_event(Event {
@@ -433,6 +508,7 @@ impl WindowState {
         };
         self.record_metric_changes(&snapshot);
         self.memory_reading.set(snapshot.memory);
+        self.refresh_notifications(hwnd);
         let texts = [
             snapshot.network_text(),
             snapshot.cpu_text(),
@@ -728,6 +804,12 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             usize::from(OPEN_HISTORY),
             w!("历史流量"),
         )?;
+        AppendMenuW(
+            popup.0,
+            MF_STRING,
+            usize::from(OPEN_NOTIFICATIONS),
+            w!("流量与内存提醒"),
+        )?;
     }
     // SAFETY: registration copies the stable message string.
     let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
@@ -735,6 +817,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         return Err(windows::core::Error::from_thread().into());
     }
     let state = Box::new(WindowState {
+        notifications: RefCell::new(None),
         history: RefCell::new(None),
         history_error: RefCell::new(None),
         help: RefCell::new(None),
@@ -821,6 +904,10 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     state
         .history
         .replace(Some(HistoryWindow::create(window.0)?));
+    state.notifications.replace(Some(NotificationWindow::create(
+        window.0,
+        data.root().to_path_buf(),
+    )?));
     state.record_event(Event {
         level: Level::Info,
         module: "desktop",
@@ -952,10 +1039,15 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             break;
         }
         if !state
-            .history
+            .notifications
             .borrow()
             .as_ref()
-            .is_some_and(|history| history.navigate(&message))
+            .is_some_and(|window| window.navigate(&message))
+            && !state
+                .history
+                .borrow()
+                .as_ref()
+                .is_some_and(|history| history.navigate(&message))
             && !state
                 .help
                 .borrow()
@@ -1183,7 +1275,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 {
                     return LRESULT(0);
                 }
-                if event == NIN_SELECT || event == (NIN_SELECT | NINF_KEY) {
+                if event == NIN_SELECT
+                    || event == (NIN_SELECT | NINF_KEY)
+                    || event == NIN_BALLOONUSERCLICK
+                {
                     restore(hwnd);
                 } else if event == WM_CONTEXTMENU {
                     show_popup(hwnd, state.popup, None);
@@ -1217,6 +1312,11 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                         state.refresh_history();
                         if let Some(history) = state.history.borrow().as_ref() {
                             history.show();
+                        }
+                    }
+                    OPEN_NOTIFICATIONS => {
+                        if let Some(window) = state.notifications.borrow().as_ref() {
+                            window.show();
                         }
                     }
                     DEBUG_CONTROL => state.toggle_debug(hwnd),

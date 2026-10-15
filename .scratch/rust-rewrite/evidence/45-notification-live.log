@@ -1,0 +1,7 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket-45-notifications\TrafficMonitor-rs)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.66s
+     Running `E:/RIIR/TrafficMonitor-rs-notes/build-45\debug\examples\notification_probe.exe --visible-local-test`
+submission=Ok(())
+tray_callback=1026
+tray_callback=1028
+icon_removed=true
