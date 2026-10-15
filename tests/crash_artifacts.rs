@@ -23,6 +23,12 @@ fn native_exception_artifact_preserves_fault_code_and_thread() {
     let offset = u32_at(exception + 8) as usize;
     assert_eq!(u32_at(offset + 8), 0xE042_0001);
     assert!(record.contains(&format!("tid={}\n", u32_at(offset))));
+    let context_offset = u32_at(offset + 164) as usize;
+    assert_eq!(
+        u32_at(context_offset + 48) & 0x40,
+        0,
+        "fixed CONTEXT must not advertise an uncopied XSTATE extension"
+    );
     fs::remove_dir_all(root).unwrap();
 }
 

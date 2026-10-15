@@ -22,8 +22,9 @@ use windows::Win32::{
     Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0},
     System::{
         Diagnostics::Debug::{
-            CONTEXT, EXCEPTION_POINTERS, EXCEPTION_RECORD, MINIDUMP_EXCEPTION_INFORMATION,
-            MiniDumpNormal, MiniDumpWriteDump, SetUnhandledExceptionFilter,
+            CONTEXT, CONTEXT_AMD64, CONTEXT_XSTATE_AMD64, EXCEPTION_POINTERS, EXCEPTION_RECORD,
+            MINIDUMP_EXCEPTION_INFORMATION, MiniDumpNormal, MiniDumpWriteDump,
+            SetUnhandledExceptionFilter,
         },
         Threading::{
             CreateEventW, GetCurrentProcess, GetCurrentThreadId, SetEvent, WaitForSingleObject,
@@ -221,6 +222,10 @@ unsafe extern "system" fn native_exception(pointers: *const EXCEPTION_POINTERS) 
                     request.exception = *pointers.ExceptionRecord;
                     request.exception.ExceptionRecord = std::ptr::null_mut();
                     request.context = *pointers.ContextRecord;
+                    // Only the fixed CONTEXT is owned here. XSTATE needs a larger buffer
+                    // initialized by InitializeContext; never advertise uncopied extension
+                    // data beyond this allocation. Preserve the AMD64 architecture flag.
+                    request.context.ContextFlags.0 &= !(CONTEXT_XSTATE_AMD64.0 & !CONTEXT_AMD64.0);
                 }
                 shared.submit();
             } else {

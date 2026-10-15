@@ -79,7 +79,10 @@ def inspect(path, archive, executable, expected_code=None, expected_tid=None):
         region(context_rva, context_size)
         if context_size < 256 or not threads[tid]["stack_bytes"]:
             raise ValueError("fault thread lacks captured context or stack bytes")
+        if u32(context_rva + 48) & 0x40:
+            raise ValueError("fixed exception context advertises uncopied XSTATE")
         result["exception"] = {"code": hex(code), "tid": tid,
+                               "exception_context_bytes": context_size,
                                "rip": hex(struct.unpack("<Q", region(context_rva + 248, 8))[0]),
                                **threads[tid]}
     elif 6 in streams:
