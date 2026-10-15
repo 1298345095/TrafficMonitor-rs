@@ -203,11 +203,10 @@ impl NetworkDetails {
                     }
                 }
                 Some(Reading::Unavailable(error)) => {
-                    let _ = write!(
-                        text,
-                        "接口详细信息：不可用（{error}；Windows 错误 {:?}）\r\n",
-                        error.windows_error
-                    );
+                    let code = error
+                        .windows_error
+                        .map_or_else(String::new, |code| format!("；Windows 错误 0x{code:08X}"));
+                    let _ = write!(text, "接口详细信息：不可用（{error}{code}）\r\n");
                 }
                 _ => text.push_str("接口详细信息：正在读取…\r\n"),
             }
