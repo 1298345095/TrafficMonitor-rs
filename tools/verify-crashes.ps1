@@ -67,8 +67,19 @@ foreach ($mode in @('normal', 'panic', 'native', 'dump-failure')) {
 }
 $hashesBefore = @(Get-ChildItem -LiteralPath (Join-Path $root 'panic'), (Join-Path $root 'native') -Recurse -File | Get-FileHash -Algorithm SHA256 | Select-Object Path, Hash)
 # A later healthy run uses the same diagnostics root and must not alter prior artifacts.
-& $probePath normal (Join-Path $root 'panic') | Out-Null
-if ($LASTEXITCODE -ne 0) { throw 'Later normal run failed' }
+$laterStart = [Diagnostics.ProcessStartInfo]::new($probePath)
+$laterStart.UseShellExecute = $false
+$laterStart.CreateNoWindow = $true
+$laterStart.ArgumentList.Add('normal')
+$laterStart.ArgumentList.Add((Join-Path $root 'panic'))
+$later = [Diagnostics.Process]::Start($laterStart)
+if (-not $later.WaitForExit(30000)) {
+    $later.Kill()
+    $later.WaitForExit()
+    throw 'Owned later normal probe timed out'
+}
+if ($later.ExitCode -ne 0) { throw 'Later normal run failed' }
+$later.Dispose()
 $hashesAfter = @(Get-ChildItem -LiteralPath (Join-Path $root 'panic'), (Join-Path $root 'native') -Recurse -File | Get-FileHash -Algorithm SHA256 | Select-Object Path, Hash)
 if (Compare-Object $hashesBefore $hashesAfter -Property Path, Hash) { throw 'Later run changed preserved artifacts' }
 [ordered]@{ elevated=$elevated; executable=$probePath; executable_sha256=(Get-FileHash -Algorithm SHA256 -LiteralPath $probePath).Hash; runs=$runs; preserved_hashes=$hashesAfter } |

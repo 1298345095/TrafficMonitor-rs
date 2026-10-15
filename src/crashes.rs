@@ -379,6 +379,7 @@ fn write_artifact(shared: &Shared, request: &mut Request) -> io::Result<()> {
             "dump_status=failed\nfailure_stage={stage}\nfailure={error}"
         )?,
     }
+    writeln!(record, "skipped_busy_total_at_completion={}", shared.skipped.load(Ordering::Relaxed))?;
     record.sync_all()?;
     drop(record);
     maintain(config)
