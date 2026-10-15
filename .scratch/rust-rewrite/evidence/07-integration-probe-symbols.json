@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "build_id": "0.1.0-0487d4260857-1792057619604",
+  "role": "probe",
+  "target": "x86_64-pc-windows-msvc",
+  "version": "0.1.0",
+  "declared_profile": "release",
+  "archive_rustc": "rustc 1.98.1 (48a229cea 2026-09-01)",
+  "pdb_guid": "{567DDC59-2DFA-4E17-915D-408093369623}",
+  "pdb_age": 1,
+  "files": [
+    {
+      "name": "crash_probe.exe",
+      "sha256": "DC205E9ECB820E7F7F7EA924EFA3E7902014D694A2468F427F98BC1CB2DFD084"
+    },
+    {
+      "name": "crash_probe.pdb",
+      "sha256": "2C5D80ADB5CAA96B6174EB8A30D9911966EF0230B11A7CAB61E6D10B3F34E1A6"
+    }
+  ]
+}

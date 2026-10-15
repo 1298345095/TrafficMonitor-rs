@@ -1,0 +1,23 @@
+{
+  "dump": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket07-integration\\probes\\panic\\dumps\\desktop-probe-26896-26896-000000.dmp",
+  "sha256": "d91d00b33e269d289c1f0c5cb32f72a3580a2596fa9d5f71483a9ebab7e41257",
+  "stream_types": [
+    0,
+    3,
+    4,
+    5,
+    7,
+    13,
+    15,
+    21,
+    22,
+    24
+  ],
+  "module_count": 27,
+  "main_module": {
+    "name": "E:\\RIIR\\TrafficMonitor-rs-notes\\build-integration\\release\\examples\\crash_probe.exe",
+    "pdb_guid": "{567DDC59-2DFA-4E17-915D-408093369623}",
+    "pdb_age": 1
+  },
+  "thread_count": 5
+}
