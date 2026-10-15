@@ -93,6 +93,8 @@ $savedSettings = if (Test-Path -LiteralPath $settingsPath) { [IO.File]::ReadAllB
 $appProcess = $null
 $fixture = [ReleaseFixture]::new()
 $results = [ordered]@{}
+$results.run_logs = @()
+$results.update_events = @()
 
 function Start-TestApp {
     $script:appProcess = Start-Process -FilePath (Resolve-Path -LiteralPath $Executable).Path -PassThru -WindowStyle Hidden
@@ -107,12 +109,26 @@ function Start-TestApp {
     [UpdateSmokeNative]::SendOwn($mainWindow, $appProcess.Id, 273, 40100)
     if (-not [UpdateSmokeNative]::IsWindowVisible($helpWindow)) { throw 'Help command did not show modeless native window' }
     $script:statusControl = [UpdateSmokeNative]::GetDlgItem($helpWindow, 1102)
+    $details = [UpdateSmokeNative]::Text([UpdateSmokeNative]::GetDlgItem($mainWindow, 1002))
+    $logLine = ($details -split "`r?`n" | Where-Object { $_ -like '本次日志：*' })
+    if (-not $logLine) { throw 'Current run log is not visible' }
+    $script:currentLog = $logLine.Substring('本次日志：'.Length)
 }
 
 function Stop-TestApp {
     [UpdateSmokeNative]::SendOwn($mainWindow, $appProcess.Id, 273, 40002)
     if (-not $appProcess.WaitForExit(2000)) { throw 'Exit waited on release network request' }
     if ($appProcess.ExitCode -ne 0) { throw "Application failed with $($appProcess.ExitCode)" }
+    $lines = Get-Content -LiteralPath $currentLog -Encoding UTF8
+    if (-not ($lines -match 'operation=normal_exit')) { throw 'Normal exit diagnostic missing' }
+    $build = [regex]::Match($lines[0], 'build=(\S+)').Groups[1].Value
+    if (-not $build -or -not $results.build_display.Contains($build)) { throw 'Help build identifier does not match this run log' }
+    $results.run_logs += $currentLog
+    $events = @($lines | Where-Object { $_ -match 'module=updates ' })
+    foreach ($event in $events) {
+        if (-not $event.Contains("build=$build ")) { throw 'Update event lost build correlation' }
+    }
+    $results.update_events += $events
     $appProcess.Dispose()
     $script:appProcess = $null
 }
@@ -191,6 +207,9 @@ try {
     $exitTimer = [Diagnostics.Stopwatch]::StartNew()
     Stop-TestApp
     $results.exit_during_check_ms = $exitTimer.ElapsedMilliseconds
+    foreach ($outcome in @('source_unconfigured', 'latest', 'new_version', 'unavailable')) {
+        if (-not ($results.update_events -match "result=$outcome ")) { throw "Update diagnostic missing: $outcome" }
+    }
     $results.binary_sha256 = (Get-FileHash -LiteralPath $Executable -Algorithm SHA256).Hash
     $results.observed_utc = [DateTime]::UtcNow.ToString('o')
     $results.physical_clicks_tested = $false

@@ -9,7 +9,10 @@ use std::{
     cell::{Cell, RefCell},
     path::PathBuf,
 };
-use traffic_monitor_rs::updates::{UpdateCheck, UpdateSettings, UpdateStatus};
+use traffic_monitor_rs::{
+    diagnostics::BUILD_ID,
+    updates::{UpdateCheck, UpdateSettings, UpdateStatus},
+};
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, WPARAM},
@@ -131,7 +134,7 @@ impl HelpWindow {
             &format!(
                 "TrafficMonitor-rs {}\r\n构建：{}",
                 env!("CARGO_PKG_VERSION"),
-                env!("CARGO_PKG_VERSION")
+                BUILD_ID
             ),
             1110,
             [20, 15, 710, 55],

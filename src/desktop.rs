@@ -12,6 +12,7 @@ use std::{
 use traffic_monitor_rs::{
     diagnostics::{BUILD_ID, Event, Level},
     monitor::MemoryReading,
+    updates::UpdateStatus,
     user_data::{RunLog, UserData},
 };
 use windows::{
@@ -93,6 +94,27 @@ struct WindowState {
 }
 
 impl WindowState {
+    fn poll_updates(&self) {
+        let Some(help) = self.help.borrow().as_ref().map(HelpWindow::poll) else {
+            return;
+        };
+        for status in help {
+            let (level, result) = match &status {
+                UpdateStatus::SourceUnconfigured => (Level::Info, "source_unconfigured"),
+                UpdateStatus::Latest => (Level::Info, "latest"),
+                UpdateStatus::NewVersion { .. } => (Level::Info, "new_version"),
+                UpdateStatus::Unavailable { .. } => (Level::Warning, "unavailable"),
+            };
+            self.record_event(Event {
+                level,
+                module: "updates",
+                operation: "check_release",
+                result,
+                windows_error: None,
+                details: &status.display_text(),
+            });
+        }
+    }
     fn windows_failure(&self, operation: &str, error: &windows::core::Error) {
         self.record_event(Event {
             level: Level::Error,
@@ -512,19 +534,19 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         if result == 0 {
             break;
         }
-        if state
+        if !state
             .help
             .borrow()
             .as_ref()
             .is_some_and(|help| help.navigate(&message))
         {
-            continue;
+            // SAFETY: GetMessageW supplied a valid message for this thread.
+            unsafe {
+                let _ = TranslateMessage(&raw const message);
+                DispatchMessageW(&raw const message);
+            }
         }
-        // SAFETY: GetMessageW supplied a valid message for this thread.
-        unsafe {
-            let _ = TranslateMessage(&raw const message);
-            DispatchMessageW(&raw const message);
-        }
+        state.poll_updates();
     }
     if let Some(error) = state.failure.borrow_mut().take() {
         return Err(error.into());
@@ -623,9 +645,6 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
             }
             WM_TIMER if wp.0 == SAMPLE_TIMER => {
                 state.refresh_memory(hwnd);
-                if let Some(help) = state.help.borrow().as_ref() {
-                    let _ = help.poll();
-                }
                 return LRESULT(0);
             }
             WM_CLOSE => {
