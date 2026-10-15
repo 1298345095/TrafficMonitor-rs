@@ -3,6 +3,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 use crate::help_window::{HelpWindow, OPEN_HELP};
+use crate::history_window::{HistoryWindow, OPEN_HISTORY};
 use crate::settings_controls::{APPLY_DISPLAY_SETTINGS, SettingsControls};
 use std::{
     cell::{Cell, RefCell},
@@ -95,6 +96,8 @@ struct WindowState {
     settings_store: SettingsStore,
     settings_controls: RefCell<Option<SettingsControls>>,
     settings_status: String,
+    history: RefCell<Option<HistoryWindow>>,
+    history_error: RefCell<Option<String>>,
     help: RefCell<Option<HelpWindow>>,
     run_log: Rc<RefCell<RunLog>>,
     debug_checkbox: Cell<HWND>,
@@ -202,6 +205,40 @@ impl WindowState {
         self.refresh_memory(hwnd);
         self.reconcile_taskbar(hwnd);
     }
+    fn refresh_history(&self) {
+        for event in self.monitor.history_events() {
+            self.record_event(Event {
+                level: if event.error.is_some() {
+                    Level::Error
+                } else {
+                    Level::Info
+                },
+                module: "host_history",
+                operation: event.operation,
+                result: if event.error.is_some() {
+                    "failed"
+                } else {
+                    "ok"
+                },
+                windows_error: event.windows_error,
+                details: event.error.as_deref().unwrap_or("native history ready"),
+            });
+        }
+        if let Some(snapshot) = self.monitor.history_snapshot() {
+            if snapshot.error != *self.history_error.borrow() {
+                if snapshot.error.is_some() {
+                    show_error(&snapshot.status);
+                }
+                self.history_error.replace(snapshot.error.clone());
+            }
+            if let Some(history) = self.history.borrow().as_ref() {
+                if let Err(error) = history.refresh(&snapshot) {
+                    self.windows_failure("refresh history", &error);
+                }
+            }
+        }
+    }
+
     fn reconcile_taskbar(&self, hwnd: HWND) {
         let result = {
             let mut slot = self.taskbar.borrow_mut();
@@ -482,6 +519,7 @@ impl WindowState {
         reason = "keep one snapshot refresh and its native control updates together"
     )]
     fn refresh_memory(&self, hwnd: HWND) {
+        self.refresh_history();
         let Some(snapshot) = self.monitor.snapshot() else {
             return;
         };
@@ -767,7 +805,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             )
         }
     };
-    let monitor = MonitorWorker::start()?;
+    let monitor = MonitorWorker::start_with_history(data.root().to_path_buf())?;
     monitor.set_refresh_interval(display_settings.refresh_interval())?;
     let mut version = OSVERSIONINFOW {
         dwOSVersionInfoSize: u32::try_from(size_of::<OSVERSIONINFOW>())
@@ -819,6 +857,12 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         )?;
         AppendMenuW(popup.0, MF_STRING, usize::from(EXIT_COMMAND), w!("退出"))?;
         AppendMenuW(popup.0, MF_STRING, usize::from(OPEN_HELP), w!("帮助与版本"))?;
+        AppendMenuW(
+            popup.0,
+            MF_STRING,
+            usize::from(OPEN_HISTORY),
+            w!("历史流量"),
+        )?;
     }
     // SAFETY: registration copies the stable message string.
     let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
@@ -830,6 +874,8 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         settings_store,
         settings_controls: RefCell::new(None),
         settings_status,
+        history: RefCell::new(None),
+        history_error: RefCell::new(None),
         help: RefCell::new(None),
         run_log: Rc::clone(run_log),
         debug_checkbox: Cell::new(HWND::default()),
@@ -911,6 +957,9 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         window.0,
         data.root().to_path_buf(),
     )?));
+    state
+        .history
+        .replace(Some(HistoryWindow::create(window.0)?));
     state.record_event(Event {
         level: Level::Info,
         module: "desktop",
@@ -1042,10 +1091,15 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             break;
         }
         if !state
-            .help
+            .history
             .borrow()
             .as_ref()
-            .is_some_and(|help| help.navigate(&message))
+            .is_some_and(|history| history.navigate(&message))
+            && !state
+                .help
+                .borrow()
+                .as_ref()
+                .is_some_and(|help| help.navigate(&message))
         {
             // SAFETY: GetMessageW supplied a valid message for this thread.
             unsafe {
@@ -1310,6 +1364,12 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     OPEN_HELP => {
                         if let Some(help) = state.help.borrow().as_ref() {
                             help.show();
+                        }
+                    }
+                    OPEN_HISTORY => {
+                        state.refresh_history();
+                        if let Some(history) = state.history.borrow().as_ref() {
+                            history.show();
                         }
                     }
                     DEBUG_CONTROL => state.toggle_debug(hwnd),

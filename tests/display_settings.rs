@@ -46,6 +46,8 @@ fn selected_content_uses_order_units_and_real_unavailable_states() {
     )
     .unwrap();
     let snapshot = BaseSnapshot {
+        measured_traffic: None,
+        interface_session_traffic: vec![],
         network: Reading::Available(NetworkRate {
             download_bytes_per_second: 125_000.0,
             upload_bytes_per_second: 250_000.0,

@@ -18,6 +18,8 @@ fn memory_content(memory: MemoryReading) -> traffic_monitor_rs::display_settings
     )
     .unwrap();
     settings.content(Some(&BaseSnapshot {
+        measured_traffic: None,
+        interface_session_traffic: vec![],
         network: Reading::Sampling,
         cpu_percent: Reading::Sampling,
         memory,
