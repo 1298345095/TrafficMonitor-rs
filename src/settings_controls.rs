@@ -6,8 +6,9 @@ use windows::{
         Foundation::{HWND, LPARAM, WPARAM},
         UI::WindowsAndMessaging::{
             CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBS_DROPDOWNLIST, CreateWindowExW,
-            ES_AUTOHSCROLL, GetWindowTextW, HMENU, SendMessageW, SetWindowTextW, WINDOW_EX_STYLE,
-            WINDOW_STYLE, WS_CHILD, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+            ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GetWindowTextW, HMENU,
+            SendMessageW, SetWindowTextW, WINDOW_EX_STYLE, WINDOW_STYLE, WS_CHILD, WS_TABSTOP,
+            WS_VISIBLE, WS_VSCROLL,
         },
     },
     core::{PCWSTR, w},
@@ -101,11 +102,13 @@ impl SettingsControls {
         )?;
         let status = control(
             parent,
-            w!("STATIC"),
+            w!("EDIT"),
             status,
             1507,
             (680, 425, 390, 160),
-            WINDOW_STYLE::default(),
+            WS_TABSTOP
+                | WS_VSCROLL
+                | WINDOW_STYLE((ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL) as u32),
         )?;
         Ok(Self {
             items,

@@ -108,6 +108,7 @@ pub struct DisplaySettings {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DisplayContent {
     lines: Vec<String>,
+    width_hints: Vec<String>,
 }
 impl DisplayContent {
     #[must_use]
@@ -117,6 +118,11 @@ impl DisplayContent {
     #[must_use]
     pub fn text(&self) -> String {
         self.lines.join("    ")
+    }
+    /// Stable typical maximum labels keep changing readings from moving taskbar buttons.
+    #[must_use]
+    pub fn width_hints(&self) -> &[String] {
+        &self.width_hints
     }
 }
 impl Default for DisplaySettings {
@@ -179,6 +185,27 @@ impl DisplaySettings {
     #[must_use]
     pub fn content(&self, snapshot: Option<&BaseSnapshot>) -> DisplayContent {
         DisplayContent {
+            width_hints: self
+                .items
+                .iter()
+                .map(|item| {
+                    let value = match item {
+                        MonitorItem::Upload | MonitorItem::Download => match self.network_unit {
+                            NetworkUnit::AutomaticBytes => "9999.9 GiB/s",
+                            NetworkUnit::Kibibytes => "9999.9 KiB/s",
+                            NetworkUnit::Mibibytes => "9999.9 MiB/s",
+                            NetworkUnit::AutomaticBits => "9999.9 Gbit/s",
+                        },
+                        MonitorItem::Cpu => "100.0%",
+                        MonitorItem::Memory => match self.memory_unit {
+                            MemoryUnit::Percent => "100%",
+                            MemoryUnit::Mebibytes => "999999/999999 MiB",
+                            MemoryUnit::Gibibytes => "999.9/999.9 GiB",
+                        },
+                    };
+                    format!("{} {value}", item.label())
+                })
+                .collect(),
             lines: self
                 .items
                 .iter()

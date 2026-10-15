@@ -24,6 +24,7 @@ public static class SettingsSmoke {
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
     [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int command);
+    [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll", EntryPoint="SendMessageTimeoutW")] static extern IntPtr Send(IntPtr window, uint msg, UIntPtr wp, IntPtr lp, uint flags, uint timeout, out UIntPtr result);
     [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="SendMessageTimeoutW")] static extern IntPtr Read(IntPtr window, uint msg, UIntPtr wp, StringBuilder text, uint flags, uint timeout, out UIntPtr result);
     [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="SendMessageTimeoutW")] static extern IntPtr Write(IntPtr window, uint msg, UIntPtr wp, string text, uint flags, uint timeout, out UIntPtr result);
@@ -46,6 +47,7 @@ public static class SettingsSmoke {
 }
 '@
 $process = $null
+$previousDpi = [SettingsSmoke]::SetThreadDpiAwarenessContext([IntPtr](-4))
 $temporary = $null
 $observations = [Collections.Generic.List[object]]::new()
 $logs = [Collections.Generic.List[string]]::new()
@@ -79,9 +81,21 @@ function Capture([IntPtr]$target,[string]$name) {
     if (-not [SettingsSmoke]::GetWindowRect($target,[ref]$rect)) { throw 'Capture geometry missing' }
     $bitmap = [Drawing.Bitmap]::new($rect.Right-$rect.Left,$rect.Bottom-$rect.Top)
     $graphics = [Drawing.Graphics]::FromImage($bitmap)
-    $dc = $graphics.GetHdc()
-    try { [SettingsSmoke]::PrintOwn($target,$process.Id,$dc) } finally { $graphics.ReleaseHdc($dc); $graphics.Dispose() }
-    try { $bitmap.Save((Join-Path $output $name),[Drawing.Imaging.ImageFormat]::Png) } finally { $bitmap.Dispose() }
+    try {
+        if ($name -like 'taskbar*') { $graphics.CopyFromScreen($rect.Left,$rect.Top,0,0,$bitmap.Size) }
+        else {
+            $dc = $graphics.GetHdc()
+            try { [SettingsSmoke]::PrintOwn($target,$process.Id,$dc) } finally { $graphics.ReleaseHdc($dc) }
+        }
+    } finally { $graphics.Dispose() }
+    try {
+        if ($name -like 'taskbar*') {
+            $dark = 0
+            for ($y = 0; $y -lt $bitmap.Height; $y++) { for ($x = 0; $x -lt $bitmap.Width; $x++) { $pixel = $bitmap.GetPixel($x,$y); if ($pixel.R -lt 128 -and $pixel.G -lt 128 -and $pixel.B -lt 128) { $dark++ } } }
+            if ($dark -lt 40) { throw 'Taskbar crop does not contain visible text pixels' }
+        }
+        $bitmap.Save((Join-Path $output $name),[Drawing.Imaging.ImageFormat]::Png)
+    } finally { $bitmap.Dispose() }
 }
 function Stop-App {
     $null = [SettingsSmoke]::SendOwn($window,$process.Id,273,40002)
@@ -141,4 +155,5 @@ try {
     }
     if ($temporary -and (Test-Path -LiteralPath $temporary)) { Remove-Item -LiteralPath $temporary }
     if ($null -ne $previous) { [IO.File]::WriteAllBytes($config,$previous) } elseif (Test-Path -LiteralPath $config) { Remove-Item -LiteralPath $config }
+    $null = [SettingsSmoke]::SetThreadDpiAwarenessContext($previousDpi)
 }

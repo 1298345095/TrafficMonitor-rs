@@ -13,7 +13,7 @@ use std::{
 use traffic_monitor_rs::{
     crashes::{self, CrashConfig},
     diagnostics::{BUILD_ID, Event, Level},
-    display_settings::{DisplaySettings, SettingsStore},
+    display_settings::{DisplayContent, DisplaySettings, SettingsStore},
     monitor::{BaseSnapshot, MemoryReading, MonitorWorker, NetworkSelection, Reading},
     taskbar::{ReconcileOutcome, TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TaskbarDisplay},
     updates::UpdateStatus,
@@ -116,6 +116,11 @@ struct WindowState {
 }
 
 impl WindowState {
+    fn display_content(&self) -> DisplayContent {
+        self.display_settings
+            .borrow()
+            .content(self.snapshot.borrow().as_ref())
+    }
     fn apply_display_settings(&self, hwnd: HWND) {
         let candidate = self
             .settings_controls
@@ -195,6 +200,7 @@ impl WindowState {
             details: &self.settings_store.path().display().to_string(),
         });
         self.refresh_memory(hwnd);
+        self.reconcile_taskbar(hwnd);
     }
     fn reconcile_taskbar(&self, hwnd: HWND) {
         let result = {
@@ -202,7 +208,7 @@ impl WindowState {
             if let Some(taskbar) = slot.as_mut() {
                 taskbar.reconcile()
             } else {
-                TaskbarDisplay::attach(hwnd, self.memory_reading.get()).map(|taskbar| {
+                TaskbarDisplay::attach(hwnd, self.display_content()).map(|taskbar| {
                     *slot = Some(taskbar);
                     ReconcileOutcome::Recovered
                 })
@@ -561,7 +567,7 @@ impl WindowState {
         if let Some(taskbar) = self.taskbar.borrow().as_ref() {
             // The module retains this snapshot even while Explorer's child is gone. The separate
             // reconciliation timer records outage/recovery transitions without per-sample errors.
-            if let Err(error) = taskbar.update(self.memory_reading.get()) {
+            if let Err(error) = taskbar.update(self.display_content()) {
                 if !error.contains("child no longer exists") {
                     let details = format!("update failed: {error}");
                     if *self.taskbar_result.borrow() != details {
@@ -874,7 +880,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         )?
     });
     state.add_tray(window.0)?;
-    match TaskbarDisplay::attach(window.0, state.memory_reading.get()) {
+    match TaskbarDisplay::attach(window.0, state.display_content()) {
         Ok(taskbar) => {
             state
                 .taskbar_result
