@@ -1,0 +1,22 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket-05-settings\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.17s
+     Running tests\display_settings.rs (E:/RIIR/TrafficMonitor-rs-notes/build-05\debug\deps\display_settings-b553f33c86247674.exe)
+
+running 1 test
+test invalid_settings_are_rejected_and_failed_save_remains_visible ... FAILED
+
+failures:
+
+---- invalid_settings_are_rejected_and_failed_save_remains_visible stdout ----
+
+thread 'invalid_settings_are_rejected_and_failed_save_remains_visible' (46796) panicked at tests\display_settings.rs:141:45:
+called `Result::unwrap()` on an `Err` value: Os { code: 2, kind: NotFound, message: "系统找不到指定的文件。" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    invalid_settings_are_rejected_and_failed_save_remains_visible
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--test display_settings`

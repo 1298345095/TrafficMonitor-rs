@@ -1,5 +1,6 @@
 pub mod crashes;
 pub mod diagnostics;
+pub mod display_settings;
 pub mod history;
 pub mod monitor;
 pub mod network_details;
