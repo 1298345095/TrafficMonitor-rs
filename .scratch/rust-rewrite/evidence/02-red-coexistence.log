@@ -1,0 +1,38 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket-02-taskbar\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.89s
+     Running tests\taskbar_display.rs (target\debug\deps\taskbar_display-de5f5f90e105ba52.exe)
+
+running 1 test
+test another_visible_taskbar_occupant_prevents_a_competing_reservation ... FAILED
+
+failures:
+
+---- another_visible_taskbar_occupant_prevents_a_competing_reservation stdout ----
+
+thread 'another_visible_taskbar_occupant_prevents_a_competing_reservation' (27880) panicked at tests\taskbar_display.rs:77:9:
+
+running 1 test
+test another_visible_taskbar_occupant_prevents_a_competing_reservation ... FAILED
+
+failures:
+
+failures:
+    another_visible_taskbar_occupant_prevents_a_competing_reservation
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.26s
+
+
+
+thread 'another_visible_taskbar_occupant_prevents_a_competing_reservation' (32504) panicked at tests\taskbar_display.rs:148:9:
+assertion failed: result.as_ref().err().is_some_and(|error| error.contains("occupied"))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    another_visible_taskbar_occupant_prevents_a_competing_reservation
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.31s
+
+error: test failed, to rerun pass `--test taskbar_display`

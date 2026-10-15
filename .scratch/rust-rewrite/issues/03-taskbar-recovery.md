@@ -10,9 +10,13 @@
 
 **依据：** [已确认规格](../spec.md)、[领域术语](../../../GLOSSARY.md)及规格引用的现行 ADR。ADR 0004 已被 ADR 0007 替代。
 
-**Progress:** pending
+**Progress:** in-progress
 
 **执行状态：** 2026-10-15 用户已授权按 implement-spec 开始实施；本票等待其阻塞任务完成后进入执行前沿。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
+
+## Comments
+
+- 2026-10-15：任务 02 已合入并通过当前 StartAllBack 实机检查；认领到独立分支 `codex/ticket-03-recovery`，由 GPT-6.1 Sol 实现。
 
 ## 验收条件
 
