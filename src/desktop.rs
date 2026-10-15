@@ -2,6 +2,7 @@
 #![allow(unsafe_code, reason = "audited native Win32 UI resource owner")]
 #![deny(unsafe_op_in_unsafe_fn)]
 
+use crate::help_window::{HelpWindow, OPEN_HELP};
 use std::{
     cell::{Cell, RefCell},
     error::Error,
@@ -11,6 +12,8 @@ use std::{
 use traffic_monitor_rs::{
     diagnostics::{BUILD_ID, Event, Level},
     monitor::MemoryReading,
+    taskbar::{TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TaskbarDisplay},
+    updates::UpdateStatus,
     user_data::{RunLog, UserData},
 };
 use windows::{
@@ -79,6 +82,7 @@ impl Drop for DesktopWindow {
 }
 
 struct WindowState {
+    help: RefCell<Option<HelpWindow>>,
     run_log: Rc<RefCell<RunLog>>,
     debug_checkbox: Cell<HWND>,
     memory_label: Cell<HWND>,
@@ -88,9 +92,32 @@ struct WindowState {
     popup: HMENU,
     icon: HICON,
     taskbar_created: u32,
+    taskbar: RefCell<Option<TaskbarDisplay>>,
+    taskbar_result: RefCell<String>,
 }
 
 impl WindowState {
+    fn poll_updates(&self) {
+        let Some(help) = self.help.borrow().as_ref().map(HelpWindow::poll) else {
+            return;
+        };
+        for status in help {
+            let (level, result) = match &status {
+                UpdateStatus::SourceUnconfigured => (Level::Info, "source_unconfigured"),
+                UpdateStatus::Latest => (Level::Info, "latest"),
+                UpdateStatus::NewVersion { .. } => (Level::Info, "new_version"),
+                UpdateStatus::Unavailable { .. } => (Level::Warning, "unavailable"),
+            };
+            self.record_event(Event {
+                level,
+                module: "updates",
+                operation: "check_release",
+                result,
+                windows_error: None,
+                details: &status.display_text(),
+            });
+        }
+    }
     fn windows_failure(&self, operation: &str, error: &windows::core::Error) {
         self.record_event(Event {
             level: Level::Error,
@@ -192,6 +219,22 @@ impl WindowState {
 
     fn refresh_memory(&self, hwnd: HWND) {
         self.memory_reading.set(MemoryReading::sample());
+        if let Some(taskbar) = self.taskbar.borrow().as_ref() {
+            if let Err(error) = taskbar.update(self.memory_reading.get()) {
+                let detail = format!("update failed: {error}");
+                if *self.taskbar_result.borrow() != detail {
+                    self.record_event(Event {
+                        level: Level::Error,
+                        module: "taskbar",
+                        operation: "update",
+                        result: "failed",
+                        windows_error: None,
+                        details: &detail,
+                    });
+                    self.taskbar_result.replace(detail);
+                }
+            }
+        }
         self.record_event(Event {
             level: Level::Debug,
             module: "desktop",
@@ -355,6 +398,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             usize::from(crate::service_panel::OPEN),
             w!("可选采集服务…"),
         )?;
+        AppendMenuW(popup.0, MF_STRING, usize::from(OPEN_HELP), w!("帮助与版本"))?;
     }
     // SAFETY: registration copies the stable message string.
     let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
@@ -362,6 +406,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         return Err(windows::core::Error::from_thread().into());
     }
     let state = Box::new(WindowState {
+        help: RefCell::new(None),
         run_log: Rc::clone(run_log),
         debug_checkbox: Cell::new(HWND::default()),
         memory_label: Cell::new(HWND::default()),
@@ -371,6 +416,8 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         popup: popup.0,
         icon,
         taskbar_created,
+        taskbar: RefCell::new(None),
+        taskbar_result: RefCell::new(String::new()),
     });
     let class = WNDCLASSW {
         lpfnWndProc: Some(window_proc),
@@ -403,6 +450,37 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         )?
     });
     state.add_tray(window.0)?;
+    match TaskbarDisplay::attach(window.0, state.memory_reading.get()) {
+        Ok(taskbar) => {
+            state
+                .taskbar_result
+                .replace(format!("attached: {:?}", taskbar.status()?));
+            state.taskbar.replace(Some(taskbar));
+        }
+        Err(error) => {
+            state.taskbar_result.replace(format!("未附着：{error}"));
+        }
+    }
+    state.record_event(Event {
+        level: if state.taskbar.borrow().is_some() {
+            Level::Info
+        } else {
+            Level::Error
+        },
+        module: "taskbar",
+        operation: "attach",
+        result: if state.taskbar.borrow().is_some() {
+            "ok"
+        } else {
+            "failed"
+        },
+        windows_error: None,
+        details: &state.taskbar_result.borrow(),
+    });
+    state.help.replace(Some(HelpWindow::create(
+        window.0,
+        data.root().to_path_buf(),
+    )?));
     state.record_event(Event {
         level: Level::Info,
         module: "desktop",
@@ -416,13 +494,18 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         return Err(windows::core::Error::from_thread().into());
     }
     let details = wide(&format!(
-        "诊断设置（详细调试默认关闭）\r\n数据目录：{}\r\n本次日志：{}\r\n每个日志最多 1 MiB，共保留 8 个文件。\r\n{}",
+        "诊断设置（详细调试默认关闭）\r\n数据目录：{}\r\n本次日志：{}\r\n每个日志最多 1 MiB，共保留 8 个文件。\r\n{}\r\n任务栏：{}",
         data.root().display(),
         run_log.borrow().path().display(),
         run_log.borrow().previous_unfinished_run().map_or_else(
-            || "关闭窗口后仍在托盘运行；从托盘可打开或退出。".to_owned(),
+            || "关闭窗口后仍在运行；从任务栏或托盘可打开或退出。".to_owned(),
             |run| format!("上次未记录正常退出（运行 {run}）；原因未确定。")
-        )
+        ),
+        if state.taskbar.borrow().is_some() {
+            "已附着".to_owned()
+        } else {
+            state.taskbar_result.borrow().clone()
+        }
     ));
     // SAFETY: child creation uses a live parent and copies the UTF-16 text synchronously.
     unsafe {
@@ -510,11 +593,19 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         if result == 0 {
             break;
         }
-        // SAFETY: GetMessageW supplied a valid message for this thread.
-        unsafe {
-            let _ = TranslateMessage(&raw const message);
-            DispatchMessageW(&raw const message);
+        if !state
+            .help
+            .borrow()
+            .as_ref()
+            .is_some_and(|help| help.navigate(&message))
+        {
+            // SAFETY: GetMessageW supplied a valid message for this thread.
+            unsafe {
+                let _ = TranslateMessage(&raw const message);
+                DispatchMessageW(&raw const message);
+            }
         }
+        state.poll_updates();
     }
     if let Some(error) = state.failure.borrow_mut().take() {
         return Err(error.into());
@@ -534,11 +625,11 @@ fn restore(hwnd: HWND) {
     }
 }
 
-fn show_popup(hwnd: HWND, popup: HMENU) {
-    let mut point = windows::Win32::Foundation::POINT::default();
+fn show_popup(hwnd: HWND, popup: HMENU, position: Option<windows::Win32::Foundation::POINT>) {
+    let mut point = position.unwrap_or_default();
     // SAFETY: all handles belong to this UI thread. No state borrow crosses the modal menu loop.
     unsafe {
-        if GetCursorPos(&raw mut point).is_err() {
+        if position.is_none() && GetCursorPos(&raw mut point).is_err() {
             return;
         }
         let _ = SetForegroundWindow(hwnd);
@@ -581,6 +672,23 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
             return LRESULT(0);
         }
         match message {
+            TASKBAR_OPEN_MESSAGE => {
+                restore(hwnd);
+                return LRESULT(0);
+            }
+            TASKBAR_MENU_MESSAGE => {
+                let position = if lp.0 == -1 {
+                    None
+                } else {
+                    let packed = lp.0.to_le_bytes();
+                    Some(windows::Win32::Foundation::POINT {
+                        x: i32::from(i16::from_le_bytes([packed[0], packed[1]])),
+                        y: i32::from(i16::from_le_bytes([packed[2], packed[3]])),
+                    })
+                };
+                show_popup(hwnd, state.popup, position);
+                return LRESULT(0);
+            }
             WM_CREATE => {
                 // SAFETY: parent is being created; Win32 copies the strings. Child ID is a small integer.
                 let label = unsafe {
@@ -637,13 +745,18 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 if event == NIN_SELECT || event == (NIN_SELECT | NINF_KEY) {
                     restore(hwnd);
                 } else if event == WM_CONTEXTMENU {
-                    show_popup(hwnd, state.popup);
+                    show_popup(hwnd, state.popup, None);
                 }
                 return LRESULT(0);
             }
             WM_COMMAND => {
                 match u16::try_from(wp.0 & 0xffff).expect("command ID is masked to 16 bits") {
                     OPEN_COMMAND => restore(hwnd),
+                    OPEN_HELP => {
+                        if let Some(help) = state.help.borrow().as_ref() {
+                            help.show();
+                        }
+                    }
                     DEBUG_CONTROL => state.toggle_debug(hwnd),
                     LOGS_CONTROL => state.open_logs(hwnd),
                     crate::service_panel::OPEN => {
@@ -672,6 +785,22 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 return LRESULT(0);
             }
             WM_DESTROY => {
+                let taskbar = state.taskbar.borrow_mut().take();
+                if let Some(taskbar) = taskbar {
+                    let result = taskbar.detach();
+                    state.record_event(Event {
+                        level: if result.is_ok() {
+                            Level::Info
+                        } else {
+                            Level::Error
+                        },
+                        module: "taskbar",
+                        operation: "detach",
+                        result: if result.is_ok() { "ok" } else { "failed" },
+                        windows_error: None,
+                        details: &format!("{result:?}"),
+                    });
+                }
                 state.remove_tray(hwnd);
                 // SAFETY: this window owns the timer; this callback is on the loop's thread.
                 unsafe {

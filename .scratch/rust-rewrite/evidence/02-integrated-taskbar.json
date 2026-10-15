@@ -1,0 +1,107 @@
+{
+  "observed_utc": "2026-10-15T08:35:52.6461419Z",
+  "executable": "E:\\RIIR\\TrafficMonitor-rs\\target\\debug\\TrafficMonitor-rs.exe",
+  "binary_sha256": "CFB614FB8882260E85BE687991E207A780CCA5C377374C1D3F1CBF21167EE868",
+  "process_id": 46696,
+  "elevated": false,
+  "platform": "10.0.26200.0",
+  "windows_build": "26200.9457",
+  "process_architecture": "X64",
+  "startallback": "3.9.27",
+  "loaded_startallback": "C:\\Users\\ctrls\\AppData\\Local\\StartAllBack\\StartAllBackX64.dll",
+  "loaded_startallback_version": "3.9.27",
+  "scale_percent": 150,
+  "taskbar": {
+    "hwnd": 65786,
+    "pid": 14144,
+    "left": 0,
+    "top": 1540,
+    "right": 2560,
+    "bottom": 1600,
+    "dpi": 144
+  },
+  "parent": {
+    "hwnd": 65848,
+    "pid": 14144,
+    "left": 72,
+    "top": 1540,
+    "right": 2193,
+    "bottom": 1600,
+    "dpi": 144
+  },
+  "task_buttons_before": {
+    "hwnd": 131334,
+    "pid": 14144,
+    "left": 74,
+    "top": 1540,
+    "right": 2193,
+    "bottom": 1600,
+    "dpi": 144
+  },
+  "desktop_details": "诊断设置（详细调试默认关闭）\r\n数据目录：C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\r\n本次日志：C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\logs\\desktop-1792053352029-46696-0.log\r\n每个日志最多 1 MiB，共保留 8 个文件。\r\n关闭窗口后仍在运行；从任务栏或托盘可打开或退出。\r\n任务栏：已附着",
+  "occupied_instance_evidence": "E:\\RIIR\\TrafficMonitor-rs\\.scratch\\rust-rewrite\\evidence\\02-integrated-taskbar.occupied.json",
+  "visible_dark_text_pixels": 189,
+  "view": {
+    "hwnd": 1116824,
+    "pid": 46696,
+    "left": 2069,
+    "top": 1540,
+    "right": 2193,
+    "bottom": 1600,
+    "dpi": 144
+  },
+  "task_buttons_during": {
+    "hwnd": 131334,
+    "pid": 14144,
+    "left": 74,
+    "top": 1540,
+    "right": 2069,
+    "bottom": 1600,
+    "dpi": 144
+  },
+  "samples": [
+    {
+      "at": "2026-10-15T08:35:53.9825657Z",
+      "desktop": "内存：31395 MiB / 65150 MiB (48%)",
+      "taskbar": "内存 48%"
+    },
+    {
+      "at": "2026-10-15T08:35:55.0875161Z",
+      "desktop": "内存：30817 MiB / 65150 MiB (47%)",
+      "taskbar": "内存 47%"
+    },
+    {
+      "at": "2026-10-15T08:35:56.1998663Z",
+      "desktop": "内存：29771 MiB / 65150 MiB (45%)",
+      "taskbar": "内存 45%"
+    }
+  ],
+  "double_click_dispatch_opens_desktop": true,
+  "native_context_menu_shown": true,
+  "physical_mouse_click_tested": false,
+  "screenshot": "E:\\RIIR\\TrafficMonitor-rs\\.scratch\\rust-rewrite\\evidence\\02-integrated-taskbar.png",
+  "task_buttons_after_exit": {
+    "hwnd": 131334,
+    "pid": 14144,
+    "left": 74,
+    "top": 1540,
+    "right": 2193,
+    "bottom": 1600,
+    "dpi": 144
+  },
+  "exit_code": 0,
+  "child_removed": true,
+  "log_path": "C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\logs\\desktop-1792053352029-46696-0.log",
+  "log_records": [
+    "timestamp_unix_ms=1792053352030 level=INFO version=0.1.0 build=0.1.0-4f765bf9e5ca-1792053297478 run_id=1792053352029-46696-0 pid=46696 tid=45424 module=desktop operation=start event=start result=ok windows_error=none details=\"data_dir=C:\\\\Users\\\\ctrls\\\\AppData\\\\Local\\\\TrafficMonitor-rs\" truncated=false",
+    "timestamp_unix_ms=1792053352031 level=INFO version=0.1.0 build=0.1.0-4f765bf9e5ca-1792053297478 run_id=1792053352029-46696-0 pid=46696 tid=45424 module=configuration operation=load event=load result=ok windows_error=none details=\"diagnostics setting loaded\" truncated=false",
+    "timestamp_unix_ms=1792053352031 level=INFO version=0.1.0 build=0.1.0-4f765bf9e5ca-1792053297478 run_id=1792053352029-46696-0 pid=46696 tid=45424 module=desktop operation=environment event=environment result=ok windows_error=none details=\"Windows 10.0.26200 arch=x86_64\" truncated=false",
+    "timestamp_unix_ms=1792053352086 level=INFO version=0.1.0 build=0.1.0-4f765bf9e5ca-1792053297478 run_id=1792053352029-46696-0 pid=46696 tid=45424 module=taskbar operation=attach event=attach result=ok windows_error=none details=\"attached: AttachmentStatus { window: HWND(0x110a98), parent: HWND(0x10138), view: RECT { left: 2069, top: 1540, right: 2193, bottom: 1600 }, dpi: 144, is_child: true, text: \\\"内存 48%\\\" }\" truncated=false",
+    "timestamp_unix_ms=1792053352127 level=INFO version=0.1.0 build=0.1.0-4f765bf9e5ca-1792053297478 run_id=1792053352029-46696-0 pid=46696 tid=45424 module=desktop operation=tray_register event=tray_register result=ok windows_error=none details=\"notification icon registered\" truncated=false",
+    "timestamp_unix_ms=1792053352131 level=INFO version=0.1.0 build=0.1.0-4f765bf9e5ca-1792053297478 run_id=1792053352029-46696-0 pid=46696 tid=45424 module=desktop operation=ready event=ready result=ok windows_error=none details=\"native window, settings and timer ready\" truncated=false",
+    "timestamp_unix_ms=1792053352132 level=INFO version=0.1.0 build=0.1.0-4f765bf9e5ca-1792053297478 run_id=1792053352029-46696-0 pid=46696 tid=45424 module=updates operation=check_release event=check_release result=source_unconfigured windows_error=none details=\"来源尚未配置：本项目尚无已确认的 Rust 发布地址。请只填写本项目维护者提供的发布清单地址。\" truncated=false",
+    "timestamp_unix_ms=1792053357727 level=INFO version=0.1.0 build=0.1.0-4f765bf9e5ca-1792053297478 run_id=1792053352029-46696-0 pid=46696 tid=45424 module=desktop operation=exit_requested event=exit_requested result=ok windows_error=none details=\"user command\" truncated=false",
+    "timestamp_unix_ms=1792053357738 level=INFO version=0.1.0 build=0.1.0-4f765bf9e5ca-1792053297478 run_id=1792053352029-46696-0 pid=46696 tid=45424 module=taskbar operation=detach event=detach result=ok windows_error=none details=\"Ok(Restored)\" truncated=false",
+    "timestamp_unix_ms=1792053357740 level=INFO version=0.1.0 build=0.1.0-4f765bf9e5ca-1792053297478 run_id=1792053352029-46696-0 pid=46696 tid=45424 module=desktop operation=normal_exit event=normal_exit result=ok windows_error=none details=\"\" truncated=false"
+  ]
+}

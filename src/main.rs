@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod desktop;
+mod help_window;
 mod service_panel;
 
 fn main() {
