@@ -7,6 +7,8 @@ use crate::history_import_window::{
     HistoryImportWindow, OPEN_HISTORY_IMPORT, PREVIEW_HISTORY_IMPORT,
 };
 use crate::history_window::{HistoryWindow, OPEN_HISTORY};
+use crate::network_details_window::{NetworkDetailsWindow, OPEN_NETWORK_DETAILS};
+use crate::settings_controls::{APPLY_DISPLAY_SETTINGS, SettingsControls};
 use std::{
     cell::{Cell, RefCell},
     error::Error,
@@ -16,6 +18,7 @@ use std::{
 use traffic_monitor_rs::{
     crashes::{self, CrashConfig},
     diagnostics::{BUILD_ID, Event, Level},
+    display_settings::{DisplayContent, DisplaySettings, SettingsStore},
     monitor::{BaseSnapshot, MemoryReading, MonitorWorker, NetworkSelection, Reading},
     taskbar::{ReconcileOutcome, TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TaskbarDisplay},
     updates::UpdateStatus,
@@ -94,9 +97,14 @@ impl Drop for DesktopWindow {
 
 struct WindowState {
     history_import: RefCell<Option<HistoryImportWindow>>,
+    display_settings: RefCell<DisplaySettings>,
+    settings_store: SettingsStore,
+    settings_controls: RefCell<Option<SettingsControls>>,
+    settings_status: String,
     history: RefCell<Option<HistoryWindow>>,
     history_error: RefCell<Option<String>>,
     help: RefCell<Option<HelpWindow>>,
+    network_details: RefCell<Option<NetworkDetailsWindow>>,
     run_log: Rc<RefCell<RunLog>>,
     debug_checkbox: Cell<HWND>,
     memory_label: Cell<HWND>,
@@ -117,6 +125,92 @@ struct WindowState {
 }
 
 impl WindowState {
+    fn display_content(&self) -> DisplayContent {
+        self.display_settings
+            .borrow()
+            .content(self.snapshot.borrow().as_ref())
+    }
+    fn apply_display_settings(&self, hwnd: HWND) {
+        let candidate = self
+            .settings_controls
+            .borrow()
+            .as_ref()
+            .expect("settings controls created")
+            .read();
+        let candidate = match candidate {
+            Ok(settings) => settings,
+            Err(error) => {
+                self.settings_controls
+                    .borrow()
+                    .as_ref()
+                    .expect("settings controls created")
+                    .status(&error);
+                self.record_event(Event {
+                    level: Level::Warning,
+                    module: "settings",
+                    operation: "validate_display",
+                    result: "rejected",
+                    windows_error: None,
+                    details: &error,
+                });
+                return;
+            }
+        };
+        if let Err(error) = self.settings_store.save(&candidate) {
+            self.settings_controls
+                .borrow()
+                .as_ref()
+                .expect("settings controls created")
+                .status(&format!("未应用、未保存。\r\n{error}"));
+            self.record_event(Event {
+                level: Level::Error,
+                module: "settings",
+                operation: "save_display",
+                result: "failed",
+                windows_error: error.windows_error,
+                details: &error.to_string(),
+            });
+            return;
+        }
+        if let Err(error) = self
+            .monitor
+            .set_refresh_interval(candidate.refresh_interval())
+        {
+            self.settings_controls
+                .borrow()
+                .as_ref()
+                .expect("settings controls created")
+                .status(&format!("设置已保存，但采样间隔未生效：{error}"));
+            self.record_event(Event {
+                level: Level::Error,
+                module: "settings",
+                operation: "apply_display",
+                result: "failed",
+                windows_error: None,
+                details: &error,
+            });
+            return;
+        }
+        self.display_settings.replace(candidate);
+        self.settings_controls
+            .borrow()
+            .as_ref()
+            .expect("settings controls created")
+            .status(&format!(
+                "已应用并保存。\r\n{}",
+                self.settings_store.path().display()
+            ));
+        self.record_event(Event {
+            level: Level::Info,
+            module: "settings",
+            operation: "save_display",
+            result: "ok",
+            windows_error: None,
+            details: &self.settings_store.path().display().to_string(),
+        });
+        self.refresh_memory(hwnd);
+        self.reconcile_taskbar(hwnd);
+    }
     fn refresh_history(&self) {
         if let Some(result) = self.monitor.take_import_result() {
             if let Some(window) = self.history_import.borrow().as_ref() {
@@ -165,7 +259,7 @@ impl WindowState {
             if let Some(taskbar) = slot.as_mut() {
                 taskbar.reconcile()
             } else {
-                TaskbarDisplay::attach(hwnd, self.memory_reading.get()).map(|taskbar| {
+                TaskbarDisplay::attach(hwnd, self.display_content()).map(|taskbar| {
                     *slot = Some(taskbar);
                     ReconcileOutcome::Recovered
                 })
@@ -444,13 +538,27 @@ impl WindowState {
             return;
         };
         self.record_metric_changes(&snapshot);
+        if let Some(details) = self.network_details.borrow().as_ref() {
+            details.update(&snapshot);
+            for error in details.diagnostics() {
+                self.record_event(Event {
+                    level: Level::Warning,
+                    module: "network_details",
+                    operation: "read",
+                    result: "unavailable",
+                    windows_error: error.windows_error,
+                    details: &error.message,
+                });
+            }
+        }
         self.memory_reading.set(snapshot.memory);
         let texts = [
             snapshot.network_text(),
             snapshot.cpu_text(),
             snapshot.selection_text(),
             format!(
-                "采样目标：1 秒；本次间隔：{}；1 KiB = 1024 字节",
+                "采样目标：{} 毫秒；本次间隔：{}；1 KiB = 1024 字节",
+                self.display_settings.borrow().refresh_ms(),
                 snapshot.interval.map_or_else(
                     || "等待下一次采样".into(),
                     |d| format!("{:.2} 秒", d.as_secs_f64())
@@ -524,7 +632,7 @@ impl WindowState {
         if let Some(taskbar) = self.taskbar.borrow().as_ref() {
             // The module retains this snapshot even while Explorer's child is gone. The separate
             // reconciliation timer records outage/recovery transitions without per-sample errors.
-            if let Err(error) = taskbar.update(self.memory_reading.get()) {
+            if let Err(error) = taskbar.update(self.display_content()) {
                 if !error.contains("child no longer exists") {
                     let details = format!("update failed: {error}");
                     if *self.taskbar_result.borrow() != details {
@@ -684,6 +792,48 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     reason = "native resource setup and lifetime-ordered teardown"
 )]
 fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box<dyn Error>> {
+    let settings_store = SettingsStore::new(data);
+    let (display_settings, settings_status) = match settings_store.load() {
+        Ok(loaded) => {
+            let result = if loaded.used_defaults {
+                "defaults"
+            } else {
+                "ok"
+            };
+            run_log.borrow_mut().record(Event {
+                level: Level::Info,
+                module: "settings",
+                operation: "load_display",
+                result,
+                windows_error: None,
+                details: &settings_store.path().display().to_string(),
+            })?;
+            (
+                loaded.settings,
+                if loaded.used_defaults {
+                    "首次运行：使用默认设置。".into()
+                } else {
+                    "已恢复保存的显示设置。".into()
+                },
+            )
+        }
+        Err(error) => {
+            run_log.borrow_mut().record(Event {
+                level: Level::Error,
+                module: "settings",
+                operation: "load_display",
+                result: "failed",
+                windows_error: error.windows_error,
+                details: &error.to_string(),
+            })?;
+            (
+                DisplaySettings::default(),
+                format!("读取失败，当前使用默认值；原文件保留。\r\n{error}"),
+            )
+        }
+    };
+    let monitor = MonitorWorker::start_with_history(data.root().to_path_buf())?;
+    monitor.set_refresh_interval(display_settings.refresh_interval())?;
     let mut version = OSVERSIONINFOW {
         dwOSVersionInfoSize: u32::try_from(size_of::<OSVERSIONINFOW>())
             .expect("version structure fits DWORD"),
@@ -737,6 +887,12 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         AppendMenuW(
             popup.0,
             MF_STRING,
+            usize::from(OPEN_NETWORK_DETAILS),
+            w!("网络详细信息"),
+        )?;
+        AppendMenuW(
+            popup.0,
+            MF_STRING,
             usize::from(OPEN_HISTORY),
             w!("历史流量"),
         )?;
@@ -754,14 +910,19 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     }
     let state = Box::new(WindowState {
         history_import: RefCell::new(None),
+        display_settings: RefCell::new(display_settings),
+        settings_store,
+        settings_controls: RefCell::new(None),
+        settings_status,
         history: RefCell::new(None),
         history_error: RefCell::new(None),
         help: RefCell::new(None),
+        network_details: RefCell::new(None),
         run_log: Rc::clone(run_log),
         debug_checkbox: Cell::new(HWND::default()),
         memory_label: Cell::new(HWND::default()),
         memory_reading: Cell::new(MemoryReading::Unavailable { error_code: 0 }),
-        monitor: MonitorWorker::start_with_history(data.root().to_path_buf())?,
+        monitor,
         snapshot: RefCell::new(None),
         connection_choice: Cell::new(HWND::default()),
         connection_items: RefCell::new(Vec::new()),
@@ -797,8 +958,8 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             WS_OVERLAPPEDWINDOW,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
+            1120,
             680,
-            535,
             None,
             None,
             Some(instance),
@@ -806,7 +967,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         )?
     });
     state.add_tray(window.0)?;
-    match TaskbarDisplay::attach(window.0, state.memory_reading.get()) {
+    match TaskbarDisplay::attach(window.0, state.display_content()) {
         Ok(taskbar) => {
             state
                 .taskbar_result
@@ -837,6 +998,9 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         window.0,
         data.root().to_path_buf(),
     )?));
+    state
+        .network_details
+        .replace(Some(NetworkDetailsWindow::create(window.0)?));
     state
         .history
         .replace(Some(HistoryWindow::create(window.0)?));
@@ -973,11 +1137,17 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         if result == 0 {
             break;
         }
-        if !state
-            .history
+        let details_navigation = state
+            .network_details
             .borrow()
             .as_ref()
-            .is_some_and(|history| history.navigate(&message))
+            .is_some_and(|details| details.navigate(&message));
+        if !details_navigation
+            && !state
+                .history
+                .borrow()
+                .as_ref()
+                .is_some_and(|history| history.navigate(&message))
             && !state
                 .history_import
                 .borrow()
@@ -1148,6 +1318,19 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                             state.failure("create metric controls", error);
                             return LRESULT(-1);
                         }
+                        match SettingsControls::create(
+                            hwnd,
+                            &state.display_settings.borrow(),
+                            &state.settings_status,
+                        ) {
+                            Ok(controls) => {
+                                state.settings_controls.replace(Some(controls));
+                            }
+                            Err(error) => {
+                                state.windows_failure("create display settings", &error);
+                                return LRESULT(-1);
+                            }
+                        }
                         state.refresh_memory(hwnd);
                         return LRESULT(0);
                     }
@@ -1234,10 +1417,24 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     return LRESULT(0);
                 }
                 match u16::try_from(wp.0 & 0xffff).expect("command ID is masked to 16 bits") {
+                    APPLY_DISPLAY_SETTINGS => state.apply_display_settings(hwnd),
                     OPEN_COMMAND => restore(hwnd),
                     OPEN_HELP => {
                         if let Some(help) = state.help.borrow().as_ref() {
                             help.show();
+                        }
+                    }
+                    OPEN_NETWORK_DETAILS => {
+                        if let Some(details) = state.network_details.borrow().as_ref() {
+                            details.show();
+                            state.record_event(Event {
+                                level: Level::Info,
+                                module: "network_details",
+                                operation: "open",
+                                result: "ok",
+                                windows_error: None,
+                                details: "current base network selection",
+                            });
                         }
                     }
                     OPEN_HISTORY => {

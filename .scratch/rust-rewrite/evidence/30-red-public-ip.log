@@ -1,0 +1,11 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket-30-network-details\TrafficMonitor-rs)
+error[E0432]: unresolved import `traffic_monitor_rs::network_details::PublicIp`
+  --> tests\network_details.rs:47:9
+   |
+47 |     use traffic_monitor_rs::network_details::PublicIp;
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^--------
+   |                                              |
+   |                                              no `PublicIp` in `network_details`
+
+For more information about this error, try `rustc --explain E0432`.
+error: could not compile `TrafficMonitor-rs` (test "network_details") due to 1 previous error

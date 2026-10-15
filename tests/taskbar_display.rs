@@ -4,9 +4,66 @@
 )]
 
 use traffic_monitor_rs::{
-    monitor::MemoryReading,
+    display_settings::{DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit},
+    monitor::{BaseSnapshot, MemoryReading, NetworkSelection, Reading},
     taskbar::{TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TaskbarDisplay},
 };
+
+fn memory_content(memory: MemoryReading) -> traffic_monitor_rs::display_settings::DisplayContent {
+    let settings = DisplaySettings::new(
+        vec![MonitorItem::Memory],
+        NetworkUnit::Kibibytes,
+        MemoryUnit::Percent,
+        1000,
+    )
+    .unwrap();
+    settings.content(Some(&BaseSnapshot {
+        measured_traffic: None,
+        interface_session_traffic: vec![],
+        network: Reading::Sampling,
+        cpu_percent: Reading::Sampling,
+        memory,
+        interfaces: vec![],
+        selection: NetworkSelection::Automatic,
+        effective_interfaces: vec![],
+        interval: None,
+    }))
+}
+
+#[test]
+fn chosen_content_changes_reserved_width_once_and_survives_child_recovery() {
+    on_host(|host| {
+        let original = host.buttons_rect();
+        let cpu = DisplaySettings::new(
+            vec![MonitorItem::Cpu],
+            NetworkUnit::Kibibytes,
+            MemoryUnit::Percent,
+            1000,
+        )
+        .unwrap();
+        let mut display = TaskbarDisplay::attach(host.root, cpu.content(None)).unwrap();
+        let narrow = display.status().unwrap().view;
+        let all = DisplaySettings::default();
+        display.update(all.content(None)).unwrap();
+        display.reconcile().unwrap();
+        let wide = display.status().unwrap();
+        assert!(wide.view.right - wide.view.left > narrow.right - narrow.left);
+        assert_eq!(host.buttons_rect().right, wide.view.left);
+        assert_eq!(wide.view.right, original.right);
+        // SAFETY: this fixture owns the child window on its own invisible desktop.
+        unsafe {
+            DestroyWindow(wide.window).unwrap();
+        }
+        assert!(display.update(cpu.content(None)).is_err());
+        display.reconcile().unwrap();
+        let recovered = display.status().unwrap();
+        assert_eq!(recovered.text, "CPU 采样中");
+        assert_eq!(recovered.view, narrow);
+        assert_eq!(host.buttons_rect().right, narrow.left);
+        display.detach().unwrap();
+        assert_eq!(host.buttons_rect(), original);
+    });
+}
 use windows::{
     Win32::{
         Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM},
@@ -240,10 +297,10 @@ fn live_memory_is_a_child_inside_the_taskbar_reserved_region() {
         let before = host.buttons_rect();
         let display = TaskbarDisplay::attach(
             host.root,
-            MemoryReading::Available {
+            memory_content(MemoryReading::Available {
                 used_bytes: 40,
                 total_bytes: 100,
-            },
+            }),
         )
         .unwrap();
         let status = display.status().unwrap();
@@ -262,23 +319,23 @@ fn updated_memory_and_unavailability_replace_content_without_another_reservation
     on_host(|host| {
         let display = TaskbarDisplay::attach(
             host.root,
-            MemoryReading::Available {
+            memory_content(MemoryReading::Available {
                 used_bytes: 40,
                 total_bytes: 100,
-            },
+            }),
         )
         .unwrap();
         let reserved = host.buttons_rect();
         let original_view = display.status().unwrap().view;
         display
-            .update(MemoryReading::Available {
+            .update(memory_content(MemoryReading::Available {
                 used_bytes: 63,
                 total_bytes: 100,
-            })
+            }))
             .unwrap();
         assert_eq!(display.status().unwrap().text, "内存 63%");
         display
-            .update(MemoryReading::Unavailable { error_code: 5 })
+            .update(memory_content(MemoryReading::Unavailable { error_code: 5 }))
             .unwrap();
         assert_eq!(display.status().unwrap().text, "内存 不可用");
         assert_eq!(host.buttons_rect(), reserved);
@@ -289,7 +346,8 @@ fn updated_memory_and_unavailability_replace_content_without_another_reservation
 #[test]
 fn taskbar_mouse_actions_reach_the_existing_desktop_controller() {
     on_host(|host| {
-        let display = TaskbarDisplay::attach(host.root, MemoryReading::sample()).unwrap();
+        let display =
+            TaskbarDisplay::attach(host.root, memory_content(MemoryReading::sample())).unwrap();
         let view = display.status().unwrap().window;
         // SAFETY: both windows belong to this fixture thread. The test exercises native message dispatch.
         unsafe {
@@ -349,7 +407,7 @@ fn another_visible_taskbar_occupant_prevents_a_competing_reservation() {
             )
             .unwrap();
         }
-        let result = TaskbarDisplay::attach(host.root, MemoryReading::sample());
+        let result = TaskbarDisplay::attach(host.root, memory_content(MemoryReading::sample()));
         assert!(
             result
                 .as_ref()
@@ -364,7 +422,8 @@ fn another_visible_taskbar_occupant_prevents_a_competing_reservation() {
 fn normal_detach_removes_its_child_and_restores_the_original_task_button_area() {
     on_host(|host| {
         let before = host.buttons_rect();
-        let display = TaskbarDisplay::attach(host.root, MemoryReading::sample()).unwrap();
+        let display =
+            TaskbarDisplay::attach(host.root, memory_content(MemoryReading::sample())).unwrap();
         let view = display.status().unwrap().window;
         display.detach().unwrap();
         assert_eq!(host.buttons_rect(), before);
@@ -376,7 +435,8 @@ fn normal_detach_removes_its_child_and_restores_the_original_task_button_area() 
 #[test]
 fn layout_changes_keep_one_visible_region_without_repeated_width_loss() {
     on_host(|host| {
-        let mut display = TaskbarDisplay::attach(host.root, MemoryReading::sample()).unwrap();
+        let mut display =
+            TaskbarDisplay::attach(host.root, memory_content(MemoryReading::sample())).unwrap();
         let initial = display.status().unwrap();
         // SAFETY: only the invisible fixture's parent and button windows are resized.
         unsafe {
@@ -427,7 +487,8 @@ fn repeated_taskbar_reconstruction_recovers_latest_contents_and_mouse_actions_on
             )
             .unwrap()
         };
-        let mut display = TaskbarDisplay::attach(controller, MemoryReading::sample()).unwrap();
+        let mut display =
+            TaskbarDisplay::attach(controller, memory_content(MemoryReading::sample())).unwrap();
         let mut root = host.root;
         for (used, expected) in [(73, "内存 73%"), (42, "内存 42%"), (18, "内存 18%")] {
             // SAFETY: this destroys the isolated fixture hierarchy, including the owned child view.
@@ -435,10 +496,10 @@ fn repeated_taskbar_reconstruction_recovers_latest_contents_and_mouse_actions_on
             assert!(display.reconcile().is_err());
             assert!(
                 display
-                    .update(MemoryReading::Available {
+                    .update(memory_content(MemoryReading::Available {
                         used_bytes: used,
                         total_bytes: 100,
-                    })
+                    }))
                     .is_err()
             );
             let (rebuilt, buttons) = rebuilt_windows();
@@ -502,7 +563,8 @@ fn repeated_taskbar_reconstruction_recovers_latest_contents_and_mouse_actions_on
 #[test]
 fn cleanup_does_not_restore_a_reservation_after_its_child_was_destroyed() {
     on_host(|host| {
-        let display = TaskbarDisplay::attach(host.root, MemoryReading::sample()).unwrap();
+        let display =
+            TaskbarDisplay::attach(host.root, memory_content(MemoryReading::sample())).unwrap();
         let status = display.status().unwrap();
         let reserved = host.buttons_rect();
         // SAFETY: emulate external destruction of just the owned view in the isolated fixture.
@@ -516,17 +578,18 @@ fn cleanup_does_not_restore_a_reservation_after_its_child_was_destroyed() {
 fn destroyed_view_reuses_the_existing_strip_and_latest_snapshot() {
     on_host(|host| {
         let before = host.buttons_rect();
-        let mut display = TaskbarDisplay::attach(host.root, MemoryReading::sample()).unwrap();
+        let mut display =
+            TaskbarDisplay::attach(host.root, memory_content(MemoryReading::sample())).unwrap();
         let view = display.status().unwrap().window;
         let reserved = host.buttons_rect();
         // SAFETY: destroy only this display's native child; its shell fixture stays alive.
         unsafe { DestroyWindow(view).unwrap() };
         assert!(
             display
-                .update(MemoryReading::Available {
+                .update(memory_content(MemoryReading::Available {
                     used_bytes: 81,
                     total_bytes: 100,
-                })
+                }))
                 .is_err()
         );
         display.reconcile().unwrap();
@@ -540,7 +603,8 @@ fn destroyed_view_reuses_the_existing_strip_and_latest_snapshot() {
 #[test]
 fn stale_generation_cleanup_leaves_a_rebuilt_hosts_buttons_untouched() {
     on_host(|host| {
-        let display = TaskbarDisplay::attach(host.root, MemoryReading::sample()).unwrap();
+        let display =
+            TaskbarDisplay::attach(host.root, memory_content(MemoryReading::sample())).unwrap();
         // SAFETY: only the invisible fixture hierarchy is destroyed and rebuilt.
         unsafe { DestroyWindow(host.root).unwrap() };
         let (rebuilt, buttons) = rebuilt_windows();
@@ -559,7 +623,8 @@ fn stale_generation_cleanup_leaves_a_rebuilt_hosts_buttons_untouched() {
 #[test]
 fn reparented_owned_child_is_destroyed_without_restoring_its_previous_host() {
     on_host(|host| {
-        let display = TaskbarDisplay::attach(host.root, MemoryReading::sample()).unwrap();
+        let display =
+            TaskbarDisplay::attach(host.root, memory_content(MemoryReading::sample())).unwrap();
         let view = display.status().unwrap().window;
         let reserved = host.buttons_rect();
         // SAFETY: both parents are on this fixture desktop; no real Explorer state is changed.

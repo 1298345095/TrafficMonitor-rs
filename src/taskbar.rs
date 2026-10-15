@@ -2,7 +2,8 @@
 #![allow(unsafe_code, reason = "audited UI-thread Win32 taskbar boundary")]
 #![deny(unsafe_op_in_unsafe_fn)]
 
-use crate::monitor::MemoryReading;
+use crate::display_settings::DisplayContent;
+use std::cell::{Cell, RefCell};
 use windows::{
     Win32::{
         Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM},
@@ -104,6 +105,8 @@ impl Drop for DpiContext {
 struct ViewState {
     controller: HWND,
     font: Font,
+    content: RefCell<DisplayContent>,
+    column_widths: Cell<[i32; 2]>,
 }
 
 /// This UI-thread-owned view never owns Explorer or its windows.
@@ -121,7 +124,6 @@ pub struct TaskbarDisplay {
     dpi_context: DPI_AWARENESS_CONTEXT,
     dpi: u32,
     right_inset: i32,
-    reading: std::cell::Cell<MemoryReading>,
 }
 
 impl TaskbarDisplay {
@@ -133,7 +135,7 @@ impl TaskbarDisplay {
         clippy::too_many_lines,
         reason = "keep attachment allocation, reservation, and verification in lifetime order"
     )]
-    pub fn attach(controller: HWND, reading: MemoryReading) -> Result<Self, String> {
+    pub fn attach(controller: HWND, content: DisplayContent) -> Result<Self, String> {
         // SAFETY: discovery reads system-owned window metadata; it never retains foreign pointers.
         let (root, parent, buttons) = unsafe {
             let root =
@@ -222,7 +224,8 @@ impl TaskbarDisplay {
                 windows::core::Error::from_thread(),
             ));
         }
-        let width = measure(parent, font.0, dpi)?;
+        let column_widths = measure(parent, font.0, dpi, &content)?;
+        let width: i32 = column_widths.iter().sum();
         if original_buttons.right - original_buttons.left <= width {
             return Err("taskbar has insufficient space for the monitor".into());
         }
@@ -246,8 +249,13 @@ impl TaskbarDisplay {
                 return Err(failure("register taskbar class", error));
             }
         }
-        let state = Box::new(ViewState { controller, font });
-        let text = wide(&memory_text(reading));
+        let text = wide(&content.text());
+        let state = Box::new(ViewState {
+            controller,
+            font,
+            content: RefCell::new(content),
+            column_widths: Cell::new(column_widths),
+        });
         let view_rect = RECT {
             left: original_buttons.right - width,
             ..original_buttons
@@ -271,7 +279,6 @@ impl TaskbarDisplay {
             dpi_context,
             dpi,
             right_inset: parent_rect.right - original_buttons.right,
-            reading: std::cell::Cell::new(reading),
         };
         // SAFETY: our child has its own opaque redirected surface; this prevents the shell's
         // composited taskbar background from interpreting GDI text pixels as transparent.
@@ -291,16 +298,16 @@ impl TaskbarDisplay {
         Ok(display)
     }
 
-    /// Replace the displayed snapshot without sampling again or changing the reserved space.
+    /// Retain new content without sampling. Reconciliation adapts the reserved space.
     ///
     /// # Errors
     /// Returns an error when the owned child is gone or Win32 cannot update its content.
-    pub fn update(&self, reading: MemoryReading) -> Result<(), String> {
-        self.reading.set(reading);
+    pub fn update(&self, content: DisplayContent) -> Result<(), String> {
+        let text = wide(&content.text());
+        self.state.content.replace(content);
         if !self.owns_window() {
             return Err("taskbar child no longer exists".into());
         }
-        let text = wide(&memory_text(reading));
         // SAFETY: only this owner's child is updated; the text buffer lasts through the call.
         unsafe {
             SetWindowTextW(self.window, PCWSTR(text.as_ptr()))
@@ -321,7 +328,7 @@ impl TaskbarDisplay {
             return Err("taskbar child no longer exists".into());
         }
         let _dpi_context = DpiContext::enter(self.dpi_context)?;
-        let mut text = [0_u16; 128];
+        let mut text = [0_u16; 1024];
         // SAFETY: our own window remains associated with this state; outputs are stack-owned buffers.
         let (length, parent, dpi, is_child) = unsafe {
             (
@@ -350,6 +357,10 @@ impl TaskbarDisplay {
     ///
     /// # Errors
     /// Returns a discovery/layout failure while retaining the last monitor snapshot for retry.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "keep host validation, content sizing and reservation updates in lifetime order"
+    )]
     pub fn reconcile(&mut self) -> Result<ReconcileOutcome, String> {
         // SAFETY: these are handle/ancestry queries, without foreign pointers or mutations.
         let same_host = unsafe {
@@ -361,7 +372,8 @@ impl TaskbarDisplay {
             && pid(self.buttons) == self.host_pid;
         if !same_host {
             self.cleanup()?;
-            let next = Self::attach(self.state.controller, self.reading.get())?;
+            let content = self.state.content.borrow().clone();
+            let next = Self::attach(self.state.controller, content)?;
             *self = next;
             return Ok(ReconcileOutcome::Recovered);
         }
@@ -380,11 +392,14 @@ impl TaskbarDisplay {
         } else {
             Some(create_font(dpi)?)
         };
-        let width = measure(
+        let column_widths = measure(
             self.parent,
             font.as_ref().unwrap_or(&self.state.font).0,
             dpi,
+            &self.state.content.borrow(),
         )?;
+        self.state.column_widths.set(column_widths);
+        let width: i32 = column_widths.iter().sum();
         let baseline = RECT {
             right: parent_rect.right - self.right_inset,
             ..current_buttons
@@ -417,12 +432,8 @@ impl TaskbarDisplay {
                 unsafe { DestroyWindow(self.window) }
                     .map_err(|e| failure("destroy reparented taskbar child", e))?;
             }
-            self.window = create_child(
-                self.parent,
-                view,
-                &self.state,
-                &wide(&memory_text(self.reading.get())),
-            )?;
+            let text = wide(&self.state.content.borrow().text());
+            self.window = create_child(self.parent, view, &self.state, &text)?;
             // SAFETY: this newly owned child needs the same opaque redirected surface as attach.
             unsafe { SetLayeredWindowAttributes(self.window, COLORREF(0), 255, LWA_ALPHA) }
                 .map_err(|e| failure("set recovered taskbar opacity", e))?;
@@ -522,16 +533,6 @@ impl TaskbarDisplay {
 impl Drop for TaskbarDisplay {
     fn drop(&mut self) {
         let _ = self.cleanup();
-    }
-}
-
-fn memory_text(reading: MemoryReading) -> String {
-    match reading {
-        MemoryReading::Available {
-            used_bytes,
-            total_bytes,
-        } if total_bytes > 0 => format!("内存 {}%", used_bytes.saturating_mul(100) / total_bytes),
-        _ => "内存 不可用".into(),
     }
 }
 
@@ -645,7 +646,12 @@ fn create_font(dpi: u32) -> Result<Font, String> {
     }
     Ok(font)
 }
-fn measure(parent: HWND, font: HFONT, dpi: u32) -> Result<i32, String> {
+fn measure(
+    parent: HWND,
+    font: HFONT,
+    dpi: u32,
+    content: &DisplayContent,
+) -> Result<[i32; 2], String> {
     // SAFETY: DC belongs to the live parent; selection is restored before releasing it.
     unsafe {
         let dc = GetDC(Some(parent));
@@ -653,21 +659,37 @@ fn measure(parent: HWND, font: HFONT, dpi: u32) -> Result<i32, String> {
             return Err("get taskbar measurement DC failed".into());
         }
         let previous = SelectObject(dc, font.into());
-        let mut maximum = 0;
+        let mut columns = [0; 2];
         let mut success = true;
-        for text in ["内存 100%", "内存 不可用"] {
-            let mut size = SIZE::default();
-            success &=
-                GetTextExtentPoint32W(dc, &text.encode_utf16().collect::<Vec<_>>(), &raw mut size)
-                    .as_bool();
-            maximum = maximum.max(size.cx);
+        for (index, (text, hint)) in content
+            .lines()
+            .iter()
+            .zip(content.width_hints())
+            .enumerate()
+        {
+            for text in [text, hint] {
+                let mut size = SIZE::default();
+                success &= GetTextExtentPoint32W(
+                    dc,
+                    &text.encode_utf16().collect::<Vec<_>>(),
+                    &raw mut size,
+                )
+                .as_bool();
+                columns[index / 2] = columns[index / 2].max(size.cx);
+            }
         }
         SelectObject(dc, previous);
         ReleaseDC(Some(parent), dc);
         if !success {
             return Err("measure taskbar content failed".into());
         }
-        Ok(maximum + i32::try_from(dpi / 6).map_err(|e| failure("text padding", e))?)
+        let padding = i32::try_from(dpi / 6).map_err(|e| failure("text padding", e))?;
+        for column in &mut columns {
+            if *column > 0 {
+                *column += padding;
+            }
+        }
+        Ok(columns)
     }
 }
 
@@ -708,14 +730,31 @@ unsafe extern "system" fn view_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                     SetBkMode(dc, TRANSPARENT);
                     SetTextColor(dc, COLORREF(0));
                     let previous = SelectObject(dc, state.font.0.into());
-                    let mut text = [0_u16; 128];
-                    let count = usize::try_from(GetWindowTextW(hwnd, &mut text)).unwrap_or(0);
-                    DrawTextW(
-                        dc,
-                        &mut text[..count],
-                        &raw mut client,
-                        DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-                    );
+                    let content = state.content.borrow();
+                    let columns = state.column_widths.get();
+                    let rows = if content.lines().len() > 1 { 2 } else { 1 };
+                    for (index, text) in content.lines().iter().enumerate() {
+                        let column = index / 2;
+                        let row = i32::try_from(index % 2).expect("two rows");
+                        let height = (client.bottom - client.top) / rows;
+                        let left = if column == 0 {
+                            client.left
+                        } else {
+                            client.left + columns[0]
+                        };
+                        let mut bounds = RECT {
+                            left,
+                            right: left + columns[column],
+                            top: client.top + row * height,
+                            bottom: client.top + (row + 1) * height,
+                        };
+                        DrawTextW(
+                            dc,
+                            &mut text.encode_utf16().collect::<Vec<_>>(),
+                            &raw mut bounds,
+                            DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                        );
+                    }
                     SelectObject(dc, previous);
                     let _ = EndPaint(hwnd, &raw const paint);
                 }

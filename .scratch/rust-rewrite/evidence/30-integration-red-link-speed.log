@@ -1,0 +1,36 @@
+   Compiling TrafficMonitor-rs v0.1.0 (E:\RIIR\TrafficMonitor-rs)
+warning: method `same_connection` is never used
+  --> src\network_details.rs:35:8
+   |
+32 | impl InterfaceDetails {
+   | --------------------- method in this implementation
+...
+35 |     fn same_connection(&self, other: &Self) -> bool {
+   |        ^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `TrafficMonitor-rs` (lib) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.20s
+     Running tests\network_details.rs (E:/RIIR/TrafficMonitor-rs-notes/build-integration\debug\deps\network_details-e7bcbbd15e4b2dd8.exe)
+
+running 1 test
+test link_speed_refresh_preserves_the_connection_request ... FAILED
+
+failures:
+
+---- link_speed_refresh_preserves_the_connection_request stdout ----
+
+thread 'link_speed_refresh_preserves_the_connection_request' (36232) panicked at tests\network_details.rs:183:5:
+assertion `left == right` failed
+  left: DetailsRequest { generation: 2, interface_ids: [10] }
+ right: DetailsRequest { generation: 1, interface_ids: [10] }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    link_speed_refresh_preserves_the_connection_request
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--test network_details`
