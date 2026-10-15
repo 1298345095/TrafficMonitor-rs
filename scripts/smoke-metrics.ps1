@@ -118,7 +118,7 @@ try {
         if (-not ($metricEvents -match [regex]::Escape($expected))) { throw "Missing metric diagnostic: $expected" }
     }
     if (@($metricEvents -match 'operation=network_sample').Count -gt 20) { throw 'Default logging is recording samples instead of transitions' }
-    [ordered]@{elevated=$false; process_id=$process.Id; observations=$observations; native_combo_command_dispatch=$true; actual_system_suspend=$false; physical_adapter_changes=$false; metric_events=$metricEvents; observed_utc=[DateTime]::UtcNow.ToString('o')} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $Report -Encoding UTF8
+    [ordered]@{binary_sha256=(Get-FileHash -LiteralPath $Executable -Algorithm SHA256).Hash; elevated=$false; process_id=$process.Id; observations=$observations; native_combo_command_dispatch=$true; actual_system_suspend=$false; physical_adapter_changes=$false; metric_events=$metricEvents; observed_utc=[DateTime]::UtcNow.ToString('o')} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $Report -Encoding UTF8
 } finally {
     if (-not $process.HasExited) {
         $window = [MetricsSmoke]::Window($process.Id)
