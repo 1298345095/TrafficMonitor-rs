@@ -55,9 +55,11 @@ child-only 修复及最新集成后的 [最终基线 JSON](03-final-baseline.jso
 
 ## 首次真实 Explorer 恢复与退出回归修复
 
-使用前述精确归档 EXE `0.1.0-5338444300b6-1792057849153`（SHA-256 `067CE59721A8DAFF02F90F8B9D39C089CBA8CC28B5C9014AFDA2FE9F7FE83157`），在用户授权的三次重启额度内实际只执行了第一次。见[系统操作记录](03-real-explorer-01-action.json)、[完整观察 JSON](03-real-explorer-01.json)、[实际日志](03-real-explorer-01-desktop.log)和[截图](03-real-explorer-01.png)。新 root 首次被观察到后 **311 ms** 恢复唯一可见 child，内容和菜单入口恢复；最后 Menu Exit 验证失败，因此这次整体结果为 failed。按失败停止约定，后两次未执行。
+使用前述精确归档 EXE `0.1.0-5338444300b6-1792057849153`（SHA-256 `067CE59721A8DAFF02F90F8B9D39C089CBA8CC28B5C9014AFDA2FE9F7FE83157`），在用户授权的三次重启额度内实际只执行了第一次，Explorer PID **14144 → 29000**。见[系统操作记录](03-real-explorer-01-action.json)、[完整观察 JSON](03-real-explorer-01.json)、[实际日志](03-real-explorer-01-desktop.log)和[截图](03-real-explorer-01.png)。新 root 首次被观察到后 **311 ms** 恢复唯一可见 child（`child_count=1`），内容和菜单入口恢复；最后 Menu Exit 验证失败，因此这次整体结果为 failed。按失败停止约定，后两次未执行。
 
 实际日志第 15–23 行记录 Explorer 消失期间的 `tray_tooltip` 更新失败，第 26 行托盘重新注册成功，第 29–30 行记录退出请求和 `detach Ok(Restored)`，第 31 行却将此前的 tooltip 错误作为最终 `run failed`。`scripts/smoke-taskbar.ps1` 的失败条件同时覆盖退出超时和非零退出码，仅凭该条消息不能推断进程挂死。根因是 tooltip 调用 `failure` 永久保存旧错误；即使 shell 已恢复，该错误仍使桌面 runner 返回 Err，并进入主入口的错误对话框/失败退出路径。未发现独立脚本错误，本次未修改 smoke 脚本。
+
+协调线程后续查询未发现本次测试程序进程残留；用户是否曾手动关闭错误对话框未知，因此不声称实际进程挂死，也不把后续无残留解释为此次已自动返回退出码 0。
 
 `tests/desktop_exit.rs` 沿公开 `desktop::run_with_data(&UserData)`、真实 Win32 消息和公开诊断日志验证：在一次性子进程的私有不可见 desktop 上运行真实窗口、计时器、`Shell_NotifyIconW` 与菜单 Exit。该 desktop 的 `Shell_TrayWnd` fixture 在系统边界短暂拒绝真实通知请求，再恢复接收，随后发送 shell 重建通知；未访问用户任务栏或切换输入 desktop。显式数据根入口仅把原 `run()` 的已知文件夹选择与 runner 分开，生产入口仍使用同一用户目录。
 
