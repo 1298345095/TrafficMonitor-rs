@@ -143,6 +143,16 @@ impl WindowState {
                 if let Err(error) = history.refresh(&snapshot) {
                     self.windows_failure("refresh history", &error);
                 }
+                for message in history.diagnostics() {
+                    self.record_event(Event {
+                        level: Level::Warning,
+                        module: "history_browser",
+                        operation: "view",
+                        result: "failed",
+                        windows_error: None,
+                        details: &message,
+                    });
+                }
             }
         }
     }
@@ -818,9 +828,10 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         window.0,
         data.root().to_path_buf(),
     )?));
-    state
-        .history
-        .replace(Some(HistoryWindow::create(window.0)?));
+    state.history.replace(Some(HistoryWindow::create_with_root(
+        window.0,
+        data.root().to_path_buf(),
+    )?));
     state.record_event(Event {
         level: Level::Info,
         module: "desktop",

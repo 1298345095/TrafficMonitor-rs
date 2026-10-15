@@ -1,6 +1,7 @@
 pub mod crashes;
 pub mod diagnostics;
 pub mod history;
+pub mod history_browser;
 pub mod monitor;
 pub mod taskbar;
 pub mod updates;

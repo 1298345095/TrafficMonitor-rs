@@ -1,50 +1,94 @@
-//! Native daily traffic list; displaying a row never records traffic.
-#![allow(
-    unsafe_code,
-    reason = "audited UI-thread-owned common control boundary"
-)]
+//! Native history browser. Queries never run on the monitor's sampling thread.
+#![allow(unsafe_code, reason = "audited UI-thread-owned common controls")]
 #![deny(unsafe_op_in_unsafe_fn)]
 
-use std::{cell::RefCell, mem::size_of};
-use traffic_monitor_rs::{history::DailyTraffic, monitor::HistorySnapshot};
+use std::{
+    cell::{Cell, RefCell},
+    mem::size_of,
+    path::PathBuf,
+    sync::{Arc, mpsc},
+    thread,
+};
+use traffic_monitor_rs::{
+    history::{DailyTraffic, LocalDate},
+    history_browser::{
+        BrowserQuery, BrowserResult, BrowserRow, BrowserSettings, Grouping, HistoryBrowser,
+        SortColumn, Unit,
+    },
+    monitor::HistorySnapshot,
+};
 use windows::{
     Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+        Foundation::{HWND, LPARAM, LRESULT, RECT, SYSTEMTIME, WPARAM},
         Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
-        UI::{
-            Controls::{
-                ICC_LISTVIEW_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx, LVCF_TEXT,
-                LVCF_WIDTH, LVCOLUMNW, LVIF_TEXT, LVITEMW, LVM_DELETEALLITEMS, LVM_INSERTCOLUMNW,
-                LVM_INSERTITEMW, LVM_SETITEMTEXTW, LVS_REPORT, WC_LISTVIEWW,
-            },
-            WindowsAndMessaging::{
-                CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow, GetDlgItem, HMENU,
-                IDC_ARROW, IsDialogMessageW, IsWindow, LoadCursorW, MSG, RegisterClassW, SW_HIDE,
-                SW_RESTORE, SendMessageW, SetForegroundWindow, SetWindowTextW, ShowWindow,
-                WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WNDCLASSW, WS_BORDER, WS_CAPTION,
-                WS_CHILD, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
-            },
-        },
+        UI::{Controls::*, WindowsAndMessaging::*},
     },
     core::{PCWSTR, PWSTR, w},
 };
 
 pub const OPEN_HISTORY: u16 = 40500;
-const LIST: i32 = 1600;
-const STATUS: i32 = 1601;
+const LIST: u16 = 1600;
+const STATUS: u16 = 1601;
+const VIEW: u16 = 1900;
+const GROUP: u16 = 1901;
+const UNIT: u16 = 1902;
+const START: u16 = 1903;
+const END: u16 = 1904;
+const CALENDAR: u16 = 1905;
+const SUMMARY: u16 = 1906;
+const PAGE: u16 = 1907;
+const WEEK_START: u16 = 1908;
+const SELECTED: u16 = 1909;
+const APPLY: u16 = 40800;
+const ALL: u16 = 40801;
+const PREVIOUS: u16 = 40802;
+const NEXT: u16 = 40803;
+const PAGE_SIZE: usize = 366;
+const QUERY_TIMER: usize = 31;
 
+struct Request {
+    generation: u64,
+    rows: Arc<Vec<DailyTraffic>>,
+    query: BrowserQuery,
+    calendar: bool,
+}
+struct Reply {
+    generation: u64,
+    result: Result<BrowserResult, String>,
+}
+struct State {
+    hwnd: Cell<HWND>,
+    root: Option<PathBuf>,
+    settings: RefCell<BrowserSettings>,
+    settings_error: RefCell<Option<String>>,
+    query_error: RefCell<Option<String>>,
+    diagnostics: RefCell<Vec<String>>,
+    rows: RefCell<Arc<Vec<DailyTraffic>>>,
+    result: RefCell<Option<BrowserResult>>,
+    status: RefCell<String>,
+    page: Cell<usize>,
+    generation: Cell<u64>,
+    sender: mpsc::Sender<Request>,
+    receiver: mpsc::Receiver<Reply>,
+}
 pub struct HistoryWindow {
     hwnd: HWND,
-    rows: RefCell<Vec<DailyTraffic>>,
+    state: Box<State>,
 }
 impl HistoryWindow {
+    #[allow(dead_code, reason = "isolated native tests do not persist preferences")]
     pub fn create(parent: HWND) -> windows::core::Result<Self> {
+        Self::create_inner(parent, None)
+    }
+    pub fn create_with_root(parent: HWND, root: PathBuf) -> windows::core::Result<Self> {
+        Self::create_inner(parent, Some(root))
+    }
+    fn create_inner(parent: HWND, root: Option<PathBuf>) -> windows::core::Result<Self> {
         let controls = INITCOMMONCONTROLSEX {
-            dwSize: u32::try_from(size_of::<INITCOMMONCONTROLSEX>())
-                .expect("common control size fits DWORD"),
-            dwICC: ICC_LISTVIEW_CLASSES,
+            dwSize: u32::try_from(size_of::<INITCOMMONCONTROLSEX>()).expect("control size"),
+            dwICC: ICC_LISTVIEW_CLASSES | ICC_DATE_CLASSES,
         };
-        // SAFETY: initialized structure is valid for this synchronous call.
+        // SAFETY: initialized common-control structure is live for this synchronous call.
         if !unsafe { InitCommonControlsEx(&raw const controls) }.as_bool() {
             return Err(windows::core::Error::from_thread());
         }
@@ -52,194 +96,288 @@ impl HistoryWindow {
             lpfnWndProc: Some(window_proc),
             lpszClassName: w!("TrafficMonitorRs.History.v1"),
             hbrBackground: HBRUSH((COLOR_WINDOW.0 + 1) as usize as *mut _),
-            // SAFETY: shared system cursor requires no destruction.
+            // SAFETY: shared system cursor has no owned destruction.
             hCursor: unsafe { LoadCursorW(None, IDC_ARROW)? },
             ..Default::default()
         };
-        // SAFETY: desktop creates one history window per process, keeping its class for that lifetime.
+        // SAFETY: class callback/name are static; desktop creates one history window per run.
         if unsafe { RegisterClassW(&raw const class) } == 0 {
             return Err(windows::core::Error::from_thread());
         }
-        // SAFETY: all strings are static; this UI thread owns parent and created window.
+        let (sender, requests) = mpsc::channel::<Request>();
+        let (replies, receiver) = mpsc::channel();
+        thread::Builder::new()
+            .name("history-browser".into())
+            .spawn(move || {
+                while let Ok(mut request) = requests.recv() {
+                    while let Ok(newer) = requests.try_recv() {
+                        request = newer;
+                    }
+                    let browser = HistoryBrowser::new((*request.rows).clone());
+                    let result = if request.calendar {
+                        let (year, month, _) = date_parts(request.query.start);
+                        browser
+                            .calendar(year, month, request.query.sunday_first)
+                            .map(|calendar| BrowserResult {
+                                rows: calendar
+                                    .days
+                                    .into_iter()
+                                    .map(|day| BrowserRow {
+                                        label: day.date.to_string(),
+                                        traffic: day.traffic.unwrap_or_default(),
+                                    })
+                                    .collect(),
+                                summary: calendar.summary,
+                            })
+                    } else {
+                        browser.query(&request.query)
+                    }
+                    .map_err(|error| error.to_string());
+                    if replies
+                        .send(Reply {
+                            generation: request.generation,
+                            result,
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            })
+            .map_err(|error| {
+                windows::core::Error::new(
+                    windows::core::HRESULT(0x80004005_u32 as i32),
+                    error.to_string(),
+                )
+            })?;
+        let (settings, error) = root
+            .as_ref()
+            .map_or(
+                (BrowserSettings::default(), None),
+                |root| match BrowserSettings::load(root) {
+                    Ok(settings) => (settings, None),
+                    Err(error) => (
+                        BrowserSettings::default(),
+                        Some(format!(
+                            "读取历史视图设置失败（{}）：{error}",
+                            root.join("history-view.json").display()
+                        )),
+                    ),
+                },
+            );
+        let state = Box::new(State {
+            hwnd: Cell::new(HWND::default()),
+            root,
+            settings: RefCell::new(settings),
+            diagnostics: RefCell::new(error.iter().cloned().collect()),
+            settings_error: RefCell::new(error),
+            query_error: RefCell::new(None),
+            rows: RefCell::new(Arc::new(Vec::new())),
+            result: RefCell::new(None),
+            status: RefCell::new("历史加载中…".into()),
+            page: Cell::new(0),
+            generation: Cell::new(0),
+            sender,
+            receiver,
+        });
+        // SAFETY: Box retains the state address until after DestroyWindow; NCDESTROY clears userdata.
         let hwnd = unsafe {
             CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
                 class.lpszClassName,
                 w!("TrafficMonitor Rust — 历史流量"),
-                WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+                WS_OVERLAPPEDWINDOW,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
-                760,
-                540,
+                960,
+                660,
                 Some(parent),
                 None,
                 None,
-                None,
+                Some((&raw const *state).cast()),
             )?
         };
-        let result = Self {
-            hwnd,
-            rows: RefCell::new(Vec::new()),
-        };
+        state.hwnd.set(hwnd);
+        let result = Self { hwnd, state };
         result.initialize()?;
         Ok(result)
     }
-
     fn initialize(&self) -> windows::core::Result<()> {
-        // SAFETY: child controls are owned by this live UI-thread window; buffers are copied synchronously.
-        unsafe {
-            CreateWindowExW(
-                WINDOW_EX_STYLE::default(),
-                w!("STATIC"),
-                w!(
-                    "本地日期；上传 / 下载按当前所选连接累计。单位：字节（B）。\n有效区间归入结束时的本地日期；中断期间不补造数据。关闭此窗仍继续记录。"
-                ),
-                WS_CHILD | WS_VISIBLE,
-                16,
-                12,
-                715,
-                50,
-                Some(self.hwnd),
-                None,
-                None,
-                None,
+        let hwnd = self.hwnd;
+        child(
+            hwnd,
+            "STATIC",
+            "本地日期；有效采样归入区间结束日。旧记录缺少方向时显示“未知”。",
+            1910,
+            [16, 10, 900, 24],
+            0,
+        )?;
+        for (id, items, bounds) in [
+            (VIEW, vec!["列表", "日历"], [16, 40, 140, 160]),
+            (
+                GROUP,
+                vec!["按日", "按周", "按月", "按季", "按年"],
+                [166, 40, 125, 200],
+            ),
+            (
+                UNIT,
+                vec!["字节 B", "KiB", "MiB", "GiB"],
+                [301, 40, 125, 180],
+            ),
+            (
+                WEEK_START,
+                vec!["周日为首日", "周一为首日"],
+                [436, 40, 160, 160],
+            ),
+        ] {
+            let control = child(
+                hwnd,
+                "COMBOBOX",
+                "",
+                id,
+                bounds,
+                CBS_DROPDOWNLIST as u32 | WS_VSCROLL.0,
             )?;
-            let list = CreateWindowExW(
-                WINDOW_EX_STYLE::default(),
-                WC_LISTVIEWW,
-                PCWSTR::null(),
-                WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_BORDER | WINDOW_STYLE(LVS_REPORT),
-                16,
-                70,
-                715,
-                310,
-                Some(self.hwnd),
-                Some(HMENU(LIST as usize as *mut _)),
-                None,
-                None,
-            )?;
-            for (index, (text, width)) in [
-                ("本地日期", 140),
-                ("上传（B）", 180),
-                ("下载（B）", 180),
-                ("合计（B）", 190),
-            ]
-            .iter()
-            .enumerate()
-            {
-                let mut text = wide(text);
-                let column = LVCOLUMNW {
-                    mask: LVCF_TEXT | LVCF_WIDTH,
-                    cx: *width,
-                    pszText: PWSTR(text.as_mut_ptr()),
-                    ..Default::default()
-                };
-                if SendMessageW(
+            for item in items {
+                let item = wide(item); /* SAFETY: combo copies the live string synchronously. */
+                unsafe {
+                    SendMessageW(
+                        control,
+                        CB_ADDSTRING,
+                        None,
+                        Some(LPARAM(item.as_ptr() as isize)),
+                    );
+                }
+            }
+        }
+        let settings = self.state.settings.borrow().clone();
+        set_combo(hwnd, VIEW, usize::from(settings.calendar));
+        set_combo(hwnd, GROUP, settings.grouping as usize);
+        set_combo(hwnd, UNIT, settings.unit as usize);
+        set_combo(hwnd, WEEK_START, usize::from(!settings.sunday_first));
+        child(hwnd, "STATIC", "从", 1911, [16, 83, 24, 24], 0)?;
+        child(
+            hwnd,
+            "EDIT",
+            "0001-01-01",
+            START,
+            [42, 80, 132, 28],
+            WS_BORDER.0 | ES_AUTOHSCROLL as u32,
+        )?;
+        child(hwnd, "STATIC", "至", 1912, [182, 83, 24, 24], 0)?;
+        child(
+            hwnd,
+            "EDIT",
+            "9999-12-31",
+            END,
+            [208, 80, 132, 28],
+            WS_BORDER.0 | ES_AUTOHSCROLL as u32,
+        )?;
+        child(hwnd, "BUTTON", "查询范围", APPLY, [354, 80, 112, 28], 0)?;
+        child(hwnd, "BUTTON", "全部日期", ALL, [478, 80, 112, 28], 0)?;
+        child(
+            hwnd,
+            "STATIC",
+            "点击列标题排序；范围包含首尾。周按所选首日，在每年 1 月 1 日重新编号。",
+            1913,
+            [16, 116, 900, 22],
+            0,
+        )?;
+        child(
+            hwnd,
+            "SysMonthCal32",
+            "",
+            CALENDAR,
+            [16, 146, 250, 225],
+            MCS_NOTODAYCIRCLE,
+        )?;
+        child(hwnd, "STATIC", "", SELECTED, [16, 382, 250, 128], 0)?;
+        let list = child(
+            hwnd,
+            "SysListView32",
+            "",
+            LIST,
+            [16, 146, 900, 320],
+            WS_BORDER.0 | LVS_REPORT | LVS_SINGLESEL,
+        )?;
+        for (index, (text, width)) in [
+            ("本地日期", 175),
+            ("上传", 210),
+            ("下载", 210),
+            ("合计", 235),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let mut text = wide(text);
+            let column = LVCOLUMNW {
+                mask: LVCF_TEXT | LVCF_WIDTH,
+                cx: *width,
+                pszText: PWSTR(text.as_mut_ptr()),
+                ..Default::default()
+            };
+            // SAFETY: list copies column and its initialized text during this message.
+            if unsafe {
+                SendMessageW(
                     list,
                     LVM_INSERTCOLUMNW,
                     Some(WPARAM(index)),
                     Some(LPARAM((&raw const column) as isize)),
                 )
-                .0 == -1
-                {
-                    return Err(windows::core::Error::from_thread());
-                }
             }
-            CreateWindowExW(
-                WINDOW_EX_STYLE::default(),
-                w!("EDIT"),
-                w!("历史加载中…"),
-                WS_CHILD
-                    | WS_VISIBLE
-                    | WS_TABSTOP
-                    | WINDOW_STYLE(
-                        (windows::Win32::UI::WindowsAndMessaging::ES_READONLY
-                            | windows::Win32::UI::WindowsAndMessaging::ES_MULTILINE)
-                            as u32,
-                    ),
-                16,
-                392,
-                715,
-                95,
-                Some(self.hwnd),
-                Some(HMENU(STATUS as usize as *mut _)),
-                None,
-                None,
-            )?;
+            .0 == -1
+            {
+                return Err(windows::core::Error::from_thread());
+            }
+        }
+        child(hwnd, "BUTTON", "上一页", PREVIOUS, [16, 476, 95, 28], 0)?;
+        child(hwnd, "BUTTON", "下一页", NEXT, [121, 476, 95, 28], 0)?;
+        child(hwnd, "STATIC", "", PAGE, [232, 480, 640, 24], 0)?;
+        child(hwnd, "STATIC", "", SUMMARY, [16, 514, 900, 35], 0)?;
+        child(
+            hwnd,
+            "EDIT",
+            "历史加载中…",
+            STATUS,
+            [16, 552, 900, 52],
+            ES_READONLY as u32 | ES_MULTILINE as u32 | ES_AUTOVSCROLL as u32 | WS_VSCROLL.0,
+        )?;
+        self.state.apply_week_start();
+        self.state.layout();
+        // SAFETY: timer belongs to the live UI window; no external callback is retained.
+        if unsafe { SetTimer(Some(hwnd), QUERY_TIMER, 50, None) } == 0 {
+            return Err(windows::core::Error::from_thread());
         }
         Ok(())
     }
-
     pub fn refresh(&self, snapshot: &HistorySnapshot) -> windows::core::Result<()> {
-        let status = wide(&snapshot.status);
-        // SAFETY: known control IDs belong to this live owned window.
-        unsafe {
-            SetWindowTextW(
-                GetDlgItem(Some(self.hwnd), STATUS)?,
-                PCWSTR(status.as_ptr()),
-            )?;
+        self.state.status.replace(snapshot.status.clone());
+        self.state.render_status();
+        if self.state.generation.get() == 0 || self.state.rows.borrow().as_ref() != &snapshot.rows {
+            self.state.rows.replace(Arc::new(snapshot.rows.clone()));
+            self.state.request();
         }
-        if *self.rows.borrow() == snapshot.rows {
-            return Ok(());
-        }
-        // SAFETY: all pointers below reference initialized local structures and strings for synchronous messages.
-        unsafe {
-            let list = GetDlgItem(Some(self.hwnd), LIST)?;
-            SendMessageW(list, LVM_DELETEALLITEMS, None, None);
-            for (index, day) in snapshot.rows.iter().enumerate() {
-                for (column, text) in [
-                    day.date.to_string(),
-                    day.upload_bytes.to_string(),
-                    day.download_bytes.to_string(),
-                    day.total_bytes().to_string(),
-                ]
-                .iter()
-                .enumerate()
-                {
-                    let mut text = wide(text);
-                    let item = LVITEMW {
-                        mask: LVIF_TEXT,
-                        iItem: i32::try_from(index).expect("history rows fit native list"),
-                        iSubItem: i32::try_from(column).expect("four columns"),
-                        pszText: PWSTR(text.as_mut_ptr()),
-                        ..Default::default()
-                    };
-                    let message = if column == 0 {
-                        LVM_INSERTITEMW
-                    } else {
-                        LVM_SETITEMTEXTW
-                    };
-                    let result = SendMessageW(
-                        list,
-                        message,
-                        Some(WPARAM(index)),
-                        Some(LPARAM((&raw const item) as isize)),
-                    );
-                    if (column == 0 && result.0 == -1) || (column > 0 && result.0 == 0) {
-                        return Err(windows::core::Error::from_thread());
-                    }
-                }
-            }
-        }
-        self.rows.replace(snapshot.rows.clone());
+        self.state.poll();
         Ok(())
     }
-
+    pub fn diagnostics(&self) -> Vec<String> {
+        self.state.diagnostics.take()
+    }
     pub fn show(&self) {
-        // SAFETY: this UI thread owns the live modeless window.
+        /* SAFETY: owned modeless window belongs to this UI thread. */
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_RESTORE);
             let _ = SetForegroundWindow(self.hwnd);
         }
     }
     pub fn navigate(&self, message: &MSG) -> bool {
-        // SAFETY: window and message belong to the same UI thread.
+        /* SAFETY: HWND/message share their owning UI thread. */
         unsafe { IsDialogMessageW(self.hwnd, message).as_bool() }
     }
 }
 impl Drop for HistoryWindow {
     fn drop(&mut self) {
-        // SAFETY: ownership stays on the UI thread and the window is destroyed once.
+        /* SAFETY: destroys the native window before boxed State is dropped. */
         unsafe {
             if IsWindow(Some(self.hwnd)).as_bool() {
                 let _ = DestroyWindow(self.hwnd);
@@ -247,17 +385,504 @@ impl Drop for HistoryWindow {
         }
     }
 }
+impl State {
+    fn request(&self) {
+        let generation = self.generation.get() + 1;
+        self.generation.set(generation);
+        self.query_error.borrow_mut().take();
+        let settings = self.settings.borrow().clone();
+        let range = if settings.calendar {
+            let selected = self.selected_date();
+            let (year, month, _) = date_parts(selected);
+            Some((
+                LocalDate::new(year, month, 1).expect("valid month"),
+                selected,
+            ))
+        } else {
+            parse_date(&get_text(self.hwnd.get(), START))
+                .zip(parse_date(&get_text(self.hwnd.get(), END)))
+        };
+        let Some((start, end)) = range else {
+            self.query_error.replace(Some(
+                "日期格式须为 YYYY-MM-DD，且必须是有效本地日期。".into(),
+            ));
+            self.render_status();
+            return;
+        };
+        if !settings.calendar && start > end {
+            self.query_error
+                .replace(Some("起始日期晚于结束日期。".into()));
+            self.render_status();
+            return;
+        }
+        let query = BrowserQuery {
+            start,
+            end,
+            grouping: settings.grouping,
+            sort: settings.sort,
+            descending: settings.descending,
+            sunday_first: settings.sunday_first,
+        };
+        if self
+            .sender
+            .send(Request {
+                generation,
+                rows: Arc::clone(&self.rows.borrow()),
+                query,
+                calendar: settings.calendar,
+            })
+            .is_err()
+        {
+            self.report("历史查询线程不可用".into());
+        } else {
+            set_text(
+                control(self.hwnd.get(), STATUS),
+                "正在查询历史…监控继续运行。",
+            );
+        }
+    }
+    fn poll(&self) {
+        while let Ok(reply) = self.receiver.try_recv() {
+            if reply.generation != self.generation.get() {
+                continue;
+            }
+            match reply.result {
+                Ok(result) => {
+                    let last = result.rows.len().saturating_sub(1) / PAGE_SIZE;
+                    self.result.replace(Some(result));
+                    self.page.set(self.page.get().min(last));
+                    self.render();
+                    self.render_status();
+                }
+                Err(error) => self.report(format!("历史查询失败：{error}")),
+            }
+        }
+    }
+    fn selected_date(&self) -> LocalDate {
+        let mut time = SYSTEMTIME::default();
+        // SAFETY: month calendar writes into the initialized SYSTEMTIME for this synchronous call.
+        let valid = unsafe {
+            SendMessageW(
+                control(self.hwnd.get(), CALENDAR),
+                MCM_GETCURSEL,
+                None,
+                Some(LPARAM((&raw mut time) as isize)),
+            )
+        }
+        .0 != 0;
+        if valid {
+            LocalDate::new(time.wYear, time.wMonth, time.wDay).unwrap_or_else(LocalDate::now)
+        } else {
+            LocalDate::now()
+        }
+    }
+    fn command(&self, id: u16, notification: u16) {
+        match id {
+            APPLY => self.request(),
+            ALL => {
+                set_text(control(self.hwnd.get(), START), "0001-01-01");
+                set_text(control(self.hwnd.get(), END), "9999-12-31");
+                self.request();
+            }
+            PREVIOUS => {
+                self.page.set(self.page.get().saturating_sub(1));
+                self.render();
+            }
+            NEXT => {
+                let count = self
+                    .result
+                    .borrow()
+                    .as_ref()
+                    .map_or(0, |result| result.rows.len());
+                if (self.page.get() + 1) * PAGE_SIZE < count {
+                    self.page.set(self.page.get() + 1);
+                    self.render();
+                }
+            }
+            VIEW | GROUP | UNIT | WEEK_START if notification == CBN_SELCHANGE as u16 => {
+                {
+                    let mut settings = self.settings.borrow_mut();
+                    match id {
+                        VIEW => settings.calendar = combo(self.hwnd.get(), VIEW) == 1,
+                        GROUP => {
+                            settings.grouping = match combo(self.hwnd.get(), GROUP) {
+                                1 => Grouping::Week,
+                                2 => Grouping::Month,
+                                3 => Grouping::Quarter,
+                                4 => Grouping::Year,
+                                _ => Grouping::Day,
+                            }
+                        }
+                        UNIT => {
+                            settings.unit = match combo(self.hwnd.get(), UNIT) {
+                                1 => Unit::KiB,
+                                2 => Unit::MiB,
+                                3 => Unit::GiB,
+                                _ => Unit::Bytes,
+                            }
+                        }
+                        WEEK_START => {
+                            settings.sunday_first = combo(self.hwnd.get(), WEEK_START) == 0
+                        }
+                        _ => {}
+                    }
+                }
+                self.save_settings();
+                self.apply_week_start();
+                self.layout();
+                self.request();
+            }
+            _ => {}
+        }
+    }
+    fn save_settings(&self) {
+        if let Some(root) = &self.root {
+            match self.settings.borrow().save(root) {
+                Ok(()) => {
+                    self.settings_error.borrow_mut().take();
+                }
+                Err(error) => self.report(format!(
+                    "保存历史视图设置失败（{}）：{error}",
+                    root.join("history-view.json").display()
+                )),
+            }
+        }
+    }
+    fn report(&self, message: String) {
+        self.settings_error.replace(Some(message.clone()));
+        self.diagnostics.borrow_mut().push(message);
+        self.render_status();
+    }
+    fn render_status(&self) {
+        let error = self.settings_error.borrow();
+        let mut text = if let Some(error) = error.as_ref() {
+            format!("{}\r\n{error}", self.status.borrow())
+        } else {
+            self.status.borrow().clone()
+        };
+        if let Some(error) = self.query_error.borrow().as_ref() {
+            text.push_str(&format!("\r\n{error}"));
+        }
+        set_text(control(self.hwnd.get(), STATUS), &text);
+    }
+    fn render(&self) {
+        let hwnd = self.hwnd.get();
+        let settings = self.settings.borrow().clone();
+        let result = self.result.borrow();
+        let Some(result) = result.as_ref() else {
+            return;
+        };
+        let list = control(hwnd, LIST);
+        // SAFETY: native list copies all initialized item structures and strings during these UI-thread messages.
+        unsafe {
+            SendMessageW(list, WM_SETREDRAW, Some(WPARAM(0)), None);
+            SendMessageW(list, LVM_DELETEALLITEMS, None, None);
+            for (index, row) in result
+                .rows
+                .iter()
+                .skip(self.page.get() * PAGE_SIZE)
+                .take(PAGE_SIZE)
+                .enumerate()
+            {
+                let cells = [
+                    row.label.clone(),
+                    settings.unit.format(row.traffic.upload_bytes),
+                    settings.unit.format(row.traffic.download_bytes),
+                    if row.traffic.recorded_days == 0 {
+                        "无记录".into()
+                    } else {
+                        settings.unit.format(Some(row.traffic.total_bytes))
+                    },
+                ];
+                for (column, text) in cells.iter().enumerate() {
+                    let mut text = wide(text);
+                    let item = LVITEMW {
+                        mask: LVIF_TEXT,
+                        iItem: i32::try_from(index).expect("bounded page"),
+                        iSubItem: i32::try_from(column).expect("four columns"),
+                        pszText: PWSTR(text.as_mut_ptr()),
+                        ..Default::default()
+                    };
+                    SendMessageW(
+                        list,
+                        if column == 0 {
+                            LVM_INSERTITEMW
+                        } else {
+                            LVM_SETITEMTEXTW
+                        },
+                        Some(WPARAM(index)),
+                        Some(LPARAM((&raw const item) as isize)),
+                    );
+                }
+            }
+            SendMessageW(list, WM_SETREDRAW, Some(WPARAM(1)), None);
+            let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(list), None, true);
+        }
+        let pages = result.rows.len().div_ceil(PAGE_SIZE).max(1);
+        set_text(
+            control(hwnd, PAGE),
+            &format!(
+                "第 {} / {pages} 页；{} 项；每页最多 {PAGE_SIZE} 项",
+                self.page.get() + 1,
+                result.rows.len()
+            ),
+        );
+        set_text(
+            control(hwnd, SUMMARY),
+            &format!(
+                "{}：{}",
+                if settings.calendar {
+                    "本月"
+                } else {
+                    "所选范围"
+                },
+                result.summary.text(settings.unit)
+            ),
+        );
+        if settings.calendar {
+            let selected = self.selected_date().to_string();
+            let row = result.rows.iter().find(|row| row.label == selected);
+            set_text(
+                control(hwnd, SELECTED),
+                &format!(
+                    "{selected}\r\n{}",
+                    row.map_or_else(
+                        || "无记录".into(),
+                        |row| if row.traffic.recorded_days == 0 {
+                            "无记录".into()
+                        } else {
+                            row.traffic.text(settings.unit)
+                        }
+                    )
+                ),
+            );
+        }
+    }
+    fn apply_week_start(&self) {
+        /* SAFETY: month calendar uses documented 0=Monday,6=Sunday. */
+        unsafe {
+            SendMessageW(
+                control(self.hwnd.get(), CALENDAR),
+                MCM_SETFIRSTDAYOFWEEK,
+                None,
+                Some(LPARAM(if self.settings.borrow().sunday_first {
+                    6
+                } else {
+                    0
+                })),
+            );
+        }
+    }
+    fn layout(&self) {
+        let hwnd = self.hwnd.get();
+        let mut rect = RECT::default();
+        // SAFETY: HWND is either uninitialized during creation or a live UI-owned native window.
+        unsafe {
+            let _ = GetClientRect(hwnd, &raw mut rect);
+        }
+        let width = rect.right.max(720);
+        let height = rect.bottom.max(540);
+        let calendar = self.settings.borrow().calendar;
+        for (id, show) in [
+            (CALENDAR, calendar),
+            (SELECTED, calendar),
+            (GROUP, !calendar),
+            (START, !calendar),
+            (END, !calendar),
+            (APPLY, !calendar),
+            (ALL, !calendar),
+            (1911, !calendar),
+            (1912, !calendar),
+        ] {
+            /* SAFETY: child visibility does not transfer ownership. */
+            unsafe {
+                let _ = ShowWindow(control(hwnd, id), if show { SW_SHOW } else { SW_HIDE });
+            }
+        }
+        let left = if calendar { 282 } else { 16 };
+        for (id, bounds) in [
+            (LIST, [left, 146, width - left - 16, height - 292]),
+            (PREVIOUS, [16, height - 136, 95, 28]),
+            (NEXT, [121, height - 136, 95, 28]),
+            (PAGE, [232, height - 132, width - 248, 24]),
+            (SUMMARY, [16, height - 98, width - 32, 38]),
+            (STATUS, [16, height - 58, width - 32, 48]),
+        ] {
+            /* SAFETY: MoveWindow changes only owned child geometry. */
+            unsafe {
+                let _ = MoveWindow(
+                    control(hwnd, id),
+                    bounds[0],
+                    bounds[1],
+                    bounds[2],
+                    bounds[3],
+                    true,
+                );
+            }
+        }
+        let column_width = (width - left - 36) / 4;
+        for column in 0..4 {
+            /* SAFETY: list has four initialized columns. */
+            unsafe {
+                SendMessageW(
+                    control(hwnd, LIST),
+                    LVM_SETCOLUMNWIDTH,
+                    Some(WPARAM(column)),
+                    Some(LPARAM(column_width as isize)),
+                );
+            }
+        }
+    }
+}
+fn date_parts(date: LocalDate) -> (u16, u16, u16) {
+    let text = date.to_string();
+    (
+        text[..4].parse().expect("year"),
+        text[5..7].parse().expect("month"),
+        text[8..].parse().expect("day"),
+    )
+}
+fn parse_date(text: &str) -> Option<LocalDate> {
+    let mut parts = text.trim().split('-');
+    let date = LocalDate::new(
+        parts.next()?.parse().ok()?,
+        parts.next()?.parse().ok()?,
+        parts.next()?.parse().ok()?,
+    )?;
+    parts.next().is_none().then_some(date)
+}
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(Some(0)).collect()
 }
-unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    if message == WM_CLOSE {
-        // SAFETY: hiding retains the view; recording belongs to the sampling worker.
-        unsafe {
-            let _ = ShowWindow(hwnd, SW_HIDE);
-        }
-        return LRESULT(0);
+fn control(hwnd: HWND, id: u16) -> HWND {
+    /* SAFETY: native child IDs are created by initialize; null is harmless during initial creation. */
+    unsafe { GetDlgItem(Some(hwnd), i32::from(id)).unwrap_or_default() }
+}
+fn set_text(hwnd: HWND, text: &str) {
+    let text = wide(text); /* SAFETY: owned control reads live UTF-16 buffer synchronously. */
+    unsafe {
+        let _ = SetWindowTextW(hwnd, PCWSTR(text.as_ptr()));
     }
-    // SAFETY: unhandled messages retain their original Win32 arguments.
+}
+fn get_text(hwnd: HWND, id: u16) -> String {
+    let mut text = [0u16; 64]; /* SAFETY: buffer is writable; child belongs to the calling thread. */
+    let count = unsafe { GetWindowTextW(control(hwnd, id), &mut text) };
+    String::from_utf16_lossy(&text[..usize::try_from(count).unwrap_or(0)])
+}
+fn combo(hwnd: HWND, id: u16) -> usize {
+    /* SAFETY: the native combo belongs to this UI thread. */
+    usize::try_from(unsafe { SendMessageW(control(hwnd, id), CB_GETCURSEL, None, None) }.0)
+        .unwrap_or(0)
+}
+fn set_combo(hwnd: HWND, id: u16, index: usize) {
+    /* SAFETY: index refers to a known initialized combo item. */
+    unsafe {
+        SendMessageW(control(hwnd, id), CB_SETCURSEL, Some(WPARAM(index)), None);
+    }
+}
+fn child(
+    parent: HWND,
+    class: &str,
+    text: &str,
+    id: u16,
+    bounds: [i32; 4],
+    style: u32,
+) -> windows::core::Result<HWND> {
+    let class = wide(class);
+    let text = wide(text); /* SAFETY: parent owns children; strings are copied synchronously during creation. */
+    unsafe {
+        CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            PCWSTR(class.as_ptr()),
+            PCWSTR(text.as_ptr()),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(style),
+            bounds[0],
+            bounds[1],
+            bounds[2],
+            bounds[3],
+            Some(parent),
+            Some(HMENU(usize::from(id) as *mut _)),
+            None,
+            None,
+        )
+    }
+}
+unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if message == WM_NCCREATE {
+        /* SAFETY: system supplies CREATESTRUCTW; lpCreateParams is the boxed State address. */
+        unsafe {
+            let create = &*(lp.0 as *const CREATESTRUCTW);
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, create.lpCreateParams as isize);
+        }
+    }
+    // SAFETY: userdata is null or boxed State retained until after DestroyWindow.
+    let state = unsafe { (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const State).as_ref() };
+    if let Some(state) = state {
+        match message {
+            WM_CLOSE => {
+                /* SAFETY: hiding preserves history; recording belongs to the monitor. */
+                unsafe {
+                    let _ = ShowWindow(hwnd, SW_HIDE);
+                }
+                return LRESULT(0);
+            }
+            WM_COMMAND => {
+                state.command((wp.0 & 0xffff) as u16, ((wp.0 >> 16) & 0xffff) as u16);
+                return LRESULT(0);
+            }
+            WM_TIMER if wp.0 == QUERY_TIMER => {
+                state.poll();
+                return LRESULT(0);
+            }
+            WM_SIZE => state.layout(),
+            WM_GETMINMAXINFO => {
+                /* SAFETY: Win32 supplies writable MINMAXINFO for this message. */
+                unsafe {
+                    let limits = &mut *(lp.0 as *mut MINMAXINFO);
+                    limits.ptMinTrackSize.x = 760;
+                    limits.ptMinTrackSize.y = 600;
+                }
+                return LRESULT(0);
+            }
+            WM_NOTIFY if lp.0 != 0 => {
+                // SAFETY: WM_NOTIFY begins with initialized NMHDR valid throughout the callback.
+                let header = unsafe { &*(lp.0 as *const NMHDR) };
+                if header.idFrom == usize::from(CALENDAR)
+                    && (header.code == MCN_SELCHANGE || header.code == MCN_SELECT)
+                {
+                    state.request();
+                }
+                if header.idFrom == usize::from(LIST) && header.code == LVN_COLUMNCLICK {
+                    // SAFETY: this documented notification carries an NMLISTVIEW structure.
+                    let column = unsafe { (*(lp.0 as *const NMLISTVIEW)).iSubItem };
+                    let sort = match column {
+                        1 => SortColumn::Upload,
+                        2 => SortColumn::Download,
+                        3 => SortColumn::Total,
+                        _ => SortColumn::Date,
+                    };
+                    {
+                        let mut settings = state.settings.borrow_mut();
+                        settings.descending = if settings.sort == sort {
+                            !settings.descending
+                        } else {
+                            true
+                        };
+                        settings.sort = sort;
+                    }
+                    state.save_settings();
+                    state.request();
+                }
+            }
+            WM_NCDESTROY => {
+                /* SAFETY: removes the callback's access before State can be dropped. */
+                unsafe {
+                    SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+                }
+            }
+            _ => {}
+        }
+    }
+    // SAFETY: unhandled original message arguments pass through unchanged.
     unsafe { DefWindowProcW(hwnd, message, wp, lp) }
 }

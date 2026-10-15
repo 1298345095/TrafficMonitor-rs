@@ -57,6 +57,48 @@ fn sample(second: u64, download: u64) -> CounterSample {
     }
 }
 
+unsafe fn wait_for_cell(
+    hwnd: windows::Win32::Foundation::HWND,
+    row: usize,
+    column: i32,
+    expected: &str,
+) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let mut message = MSG::default();
+        // SAFETY: test pumps only this private desktop's UI thread.
+        unsafe {
+            while PeekMessageW(&raw mut message, None, 0, 0, PM_REMOVE).as_bool() {
+                let _ = TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+            let mut text = [0u16; 128];
+            let item = LVITEMW {
+                iSubItem: column,
+                pszText: PWSTR(text.as_mut_ptr()),
+                cchTextMax: 128,
+                ..Default::default()
+            };
+            let count = SendMessageW(
+                GetDlgItem(Some(hwnd), 1600).unwrap(),
+                LVM_GETITEMTEXTW,
+                Some(WPARAM(row)),
+                Some(LPARAM((&raw const item) as isize)),
+            )
+            .0;
+            let actual = String::from_utf16_lossy(&text[..usize::try_from(count).unwrap()]);
+            if actual == expected {
+                return;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "expected {expected}, got {actual}"
+            );
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 #[test]
 #[allow(
     clippy::too_many_lines,
@@ -132,7 +174,7 @@ fn closing_and_reopening_the_native_list_keeps_recording_without_duplicate_rows(
             None,
         )
         .unwrap();
-        let window = HistoryWindow::create(parent).unwrap();
+        let window = HistoryWindow::create_with_root(parent, root.clone()).unwrap();
         let state = |recorder: &HistoryRecorder| HistorySnapshot {
             rows: recorder.rows(),
             status: "fixture saved".into(),
@@ -141,8 +183,13 @@ fn closing_and_reopening_the_native_list_keeps_recording_without_duplicate_rows(
         window.refresh(&state(&recorder)).unwrap();
         window.show();
         let hwnd = FindWindowW(w!("TrafficMonitorRs.History.v1"), None).unwrap();
+        wait_for_cell(hwnd, 0, 2, "100 B");
         let list = GetDlgItem(Some(hwnd), 1600).unwrap();
         assert!(IsWindowVisible(hwnd).as_bool());
+        assert!(
+            GetDlgItem(Some(hwnd), 1900).is_ok(),
+            "view selector is available"
+        );
         assert_eq!(SendMessageW(list, LVM_GETITEMCOUNT, None, None).0, 1);
         SendMessageW(hwnd, WM_CLOSE, None, None);
         assert!(!IsWindowVisible(hwnd).as_bool());
@@ -155,6 +202,7 @@ fn closing_and_reopening_the_native_list_keeps_recording_without_duplicate_rows(
             SendMessageW(hwnd, WM_CLOSE, None, None);
         }
         window.show();
+        wait_for_cell(hwnd, 0, 2, "150 B");
         assert_eq!(SendMessageW(list, LVM_GETITEMCOUNT, None, None).0, 1);
         let mut text = [0u16; 32];
         let item = LVITEMW {
@@ -172,9 +220,23 @@ fn closing_and_reopening_the_native_list_keeps_recording_without_duplicate_rows(
         .0;
         assert_eq!(
             String::from_utf16_lossy(&text[..usize::try_from(count).unwrap()]),
-            "150"
+            "150 B"
         );
         assert_eq!(recorder.rows()[0].download_bytes, 150);
+        assert!(window.diagnostics().is_empty());
+        let start = GetDlgItem(Some(hwnd), 1903).unwrap();
+        let end = GetDlgItem(Some(hwnd), 1904).unwrap();
+        SetWindowTextW(start, w!("2026-10-16")).unwrap();
+        SetWindowTextW(end, w!("2026-10-15")).unwrap();
+        SendMessageW(hwnd, WM_COMMAND, Some(WPARAM(40800)), None);
+        window.refresh(&state(&recorder)).unwrap();
+        let mut status = [0u16; 256];
+        let length = GetWindowTextW(GetDlgItem(Some(hwnd), 1601).unwrap(), &mut status);
+        assert!(
+            String::from_utf16_lossy(&status[..usize::try_from(length).unwrap()])
+                .contains("起始日期晚于结束日期"),
+            "invalid range remains visible while monitoring refreshes"
+        );
         let _ = window.navigate(&MSG {
             message: WM_COMMAND,
             wParam: WPARAM(usize::from(history_window::OPEN_HISTORY)),
