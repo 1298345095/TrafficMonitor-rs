@@ -1,0 +1,87 @@
+# TrafficMonitor Rust 重写任务索引
+
+2026-10-13，用户认可 48 张任务的粒度和阻塞关系。本索引仅导航；每张任务的交付行为、阻塞链接和验收条件分别保存在独立文件中。
+
+**当前执行状态：已授权实施。** 2026-10-15 用户要求“开始”并调用 implement-spec，取代此前“暂不实现”的安排。集成分支为 `codex/rust-rewrite`。按依赖图在独立工作树中实现、验证后合并；不把人工试用或缺失的实机验证标为完成。
+
+`Status` 保留分流标签；各票的 `Progress` 记录 `pending`、`in-progress` 或 `resolved`，完成证据写在票内 `Answer`。勾选全部验收并记录证据后才可置为 `resolved`，仅代码编写完成不能解除阻塞。
+
+## 范围与阅读依据
+
+- [已确认重写规格](spec.md)是目标和验收依据；实现遵循[领域术语](../../GLOSSARY.md)及规格引用的现行 ADR，ADR 0004 已由 ADR 0007 替代。
+- 全部 Rust、统一原生 Win32 界面加权限采集服务。普通权限 Lite 基础功能不依赖服务安装；完整进程监控才使用可选服务。
+- 原版基准为 TrafficMonitor Lite 提交 `930f17533d6098989ebad62f210aa97d75ef174b`，进程监控参考提交 `45e192bad3ee275c5986f3a3194b2a8230a226a8`。
+- 用户数据独立保存，导入不修改原文件；后续实现某项功能时应应用此前保留的相关导入设置。旧皮肤兼容保留，旧插件 ABI 和 C++ 组件复用不在范围内。
+- 每张功能任务同时负责相关设置、可用/失败状态及关键诊断事件；不另开纯界面、纯采集或纯存储的水平分层任务。数据语义、恢复及导入等重要行为按票中条件验证，不要求为简单可逆改动机械增加测试。
+- 01–22 为首个可试用版本，23 为人工 7 天试用，24–47 为后续功能，48 为最终验收。阶段是交付优先级，不额外增加未列出的依赖。
+- 系统环境与人工试用以实际记录为准。缺少环境或观察时明确标记未验证，不把自动测试替代真实日常试用。
+
+## 使用任务
+
+先阅读任务正文及其阻塞任务。只有阻塞任务的验收已经完成，才进入可执行前沿；编号顺序保证阻塞项在前，但不要求顺序执行所有无关任务。
+
+依赖图的起点为 [01：普通权限桌面程序](issues/01-desktop-basic-monitor.md)，各票执行进度以正文 `Progress` 和验证记录为准。47 张任务标为 `ready-for-agent`；[23：连续 7 天日常试用](issues/23-seven-day-daily-trial.md)标为 `ready-for-human`。
+
+## 实施与测试边界
+
+用户已认可规格中的任务栏显示、基础监控、进程监控、用户数据和桌面界面的对外接口，以及各票验收条件。TDD 沿这些已确认的边界观察用户可见行为；不把内部实现方法、调用次数或私有状态当作测试契约。每个实现工作树先从集成分支创建，按行为逐项 red → green，并在交付前合并最新集成分支。合并代理在集成分支上复核后合并。参考基线为初始提交 `6d2e1bd`，最终代码审查比较该基线到集成分支。
+
+## 任务导航
+
+| 任务 | Blocked by | Status |
+| --- | --- | --- |
+| [01：普通权限桌面程序](issues/01-desktop-basic-monitor.md) | 无 | ready-for-agent |
+| [02：StartAllBack 任务栏嵌入](issues/02-startallback-embedding.md) | 01 | ready-for-agent |
+| [03：任务栏持续显示与恢复](issues/03-taskbar-recovery.md) | 02 | ready-for-agent |
+| [04：基础网速与 CPU 监控](issues/04-basic-network-cpu.md) | 01 | ready-for-agent |
+| [05：基础显示设置与保存](issues/05-basic-display-settings.md) | 02、04 | ready-for-agent |
+| [06：运行日志与调试入口](issues/06-runtime-diagnostics.md) | 01 | ready-for-agent |
+| [07：崩溃材料与构建关联](issues/07-crash-artifacts.md) | 06 | ready-for-agent |
+| [08：可选采集服务安装与启停](issues/08-optional-collection-service.md) | 01、06 | ready-for-agent |
+| [09：进程 TCP 流量贯通](issues/09-process-tcp-monitoring.md) | 08 | ready-for-agent |
+| [10：UDP、IPv6 与网络归属](issues/10-udp-ipv6-network-attribution.md) | 04、09 | ready-for-agent |
+| [11：实时进程详情表](issues/11-realtime-process-details.md) | 09 | ready-for-agent |
+| [12：任务栏进程显示与排行](issues/12-process-taskbar-ranking.md) | 02、09 | ready-for-agent |
+| [13：进程连接详情](issues/13-process-connection-details.md) | 11 | ready-for-agent |
+| [14：采集故障自动恢复](issues/14-collection-service-recovery.md) | 09 | ready-for-agent |
+| [15：登录自启与采集生命周期](issues/15-login-and-session-lifecycle.md) | 09 | ready-for-agent |
+| [16：原版配置导入](issues/16-import-host-settings.md) | 05 | ready-for-agent |
+| [17：宿主历史流量记录](issues/17-host-traffic-history.md) | 04 | ready-for-agent |
+| [18：宿主历史流量导入](issues/18-import-host-traffic-history.md) | 17 | ready-for-agent |
+| [19：进程历史流量](issues/19-process-traffic-history.md) | 10、11 | ready-for-agent |
+| [20：进程监控设置与历史导入](issues/20-import-process-monitor-data.md) | 12、19 | ready-for-agent |
+| [21：ZIP 分发与服务维护](issues/21-zip-and-service-maintenance.md) | 08 | ready-for-agent |
+| [22：首版集成验收](issues/22-first-preview-acceptance.md) | 03、05、07、10、12、13、14、15、16、18、20、21 | ready-for-agent |
+| [23：连续 7 天日常试用](issues/23-seven-day-daily-trial.md) | 22 | ready-for-human |
+| [24：主悬浮窗及日常操作](issues/24-floating-window.md) | 05 | ready-for-agent |
+| [25：INI 皮肤兼容](issues/25-legacy-ini-skins.md) | 24 | ready-for-agent |
+| [26：XML 与透明图片皮肤兼容](issues/26-legacy-xml-png-skins.md) | 25 | ready-for-agent |
+| [27：CPU 频率监控项](issues/27-cpu-frequency-monitor.md) | 05 | ready-for-agent |
+| [28：GPU 利用率监控项](issues/28-gpu-utilization-monitor.md) | 05 | ready-for-agent |
+| [29：磁盘利用率监控项](issues/29-disk-utilization-monitor.md) | 05 | ready-for-agent |
+| [30：网络详细信息](issues/30-network-details.md) | 04 | ready-for-agent |
+| [31：历史流量完整浏览](issues/31-history-browsing.md) | 17 | ready-for-agent |
+| [32：任务栏外观与图形显示](issues/32-taskbar-appearance-graphs.md) | 03、05 | ready-for-agent |
+| [33：Windows 10 原生任务栏](issues/33-windows10-taskbar.md) | 03、05 | ready-for-agent |
+| [34：Windows 11 原生任务栏](issues/34-windows11-taskbar.md) | 03、05 | ready-for-agent |
+| [35：副屏选择与跨屏缩放](issues/35-secondary-taskbar-dpi.md) | 33、34 | ready-for-agent |
+| [36：其他任务栏布局](issues/36-taskbar-layout-variants.md) | 35 | ready-for-agent |
+| [37：进程签名分类](issues/37-process-signature-category.md) | 11 | ready-for-agent |
+| [38：进程右键操作](issues/38-process-context-actions.md) | 11 | ready-for-agent |
+| [39：连接归属地显示](issues/39-connection-geolocation.md) | 13 | ready-for-agent |
+| [40：归属地数据库管理](issues/40-geolocation-database-management.md) | 39 | ready-for-agent |
+| [41：ETW 会话占用处理](issues/41-etw-session-contention.md) | 10 | ready-for-agent |
+| [42：TCP 传统采集回退](issues/42-tcp-capture-fallback.md) | 41 | ready-for-agent |
+| [43：UDP 回退与采集方式切换](issues/43-udp-fallback-mode-switching.md) | 42 | ready-for-agent |
+| [44：进程排行的完整交互](issues/44-process-ranking-interactions.md) | 12、24 | ready-for-agent |
+| [45：流量与内存提醒](issues/45-traffic-memory-notifications.md) | 17 | ready-for-agent |
+| [46：界面语言切换](issues/46-interface-localization.md) | 11、24 | ready-for-agent |
+| [47：版本检查与帮助入口](issues/47-version-check-and-help.md) | 01 | ready-for-agent |
+| [48：最终兼容验收](issues/48-final-compatibility-acceptance.md) | 23、26、27、28、29、30、31、32、36、37、38、40、43、44、45、46、47 | ready-for-agent |
+
+## 交付检查点
+
+- [22：首版集成验收](issues/22-first-preview-acceptance.md)检查实际交付包、当前 StartAllBack、两套数据导入、普通权限和故障恢复、日志与异常材料。
+- [23：连续 7 天日常试用](issues/23-seven-day-daily-trial.md)由用户真实使用并留证，代理可协助汇总。
+- [48：最终兼容验收](issues/48-final-compatibility-acceptance.md)逐项核对最终范围，区分已通过、差异和未完成；缺口另列明确任务。
+
