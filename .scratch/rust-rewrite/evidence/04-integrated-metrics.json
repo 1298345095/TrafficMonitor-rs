@@ -1,0 +1,130 @@
+{
+  "binary_sha256": "A4993CF9F5696F14BCA70E28458B691D6D1EAAD6323D6DECD11273CFE2E928BB",
+  "elevated": false,
+  "process_id": 40232,
+  "observations": [
+    {
+      "phase": "automatic",
+      "memory": "内存：39789 MiB / 65150 MiB (61%)",
+      "network": "上传：471.6 KiB/s    下载：1008.7 KiB/s",
+      "cpu": "CPU：14.0%",
+      "selection": "当前选择：自动；生效：WLAN",
+      "interval": "采样目标：1 秒；本次间隔：1.00 秒；1 KiB = 1024 字节"
+    },
+    {
+      "phase": "selection-1-baseline",
+      "memory": "内存：39773 MiB / 65150 MiB (61%)",
+      "network": "上传 / 下载：采样中…",
+      "cpu": "CPU：采样中…",
+      "selection": "当前选择：全部（不含回环）；生效：vSwitch (Default Switch)、vEthernet (Default Switch)、VMware Network Adapter VMnet1、本地连接* 8、本地连接* 9、VMware Network Adapter VMnet8、vSwitch (FSE Switch)、本地连接* 10、WLAN",
+      "interval": "采样目标：1 秒；本次间隔：等待下一次采样；1 KiB = 1024 字节"
+    },
+    {
+      "phase": "selection-1-settled",
+      "memory": "内存：39768 MiB / 65150 MiB (61%)",
+      "network": "上传：14.5 KiB/s    下载：80.9 KiB/s",
+      "cpu": "CPU：9.7%",
+      "selection": "当前选择：全部（不含回环）；生效：vSwitch (Default Switch)、vEthernet (Default Switch)、VMware Network Adapter VMnet1、本地连接* 8、本地连接* 9、VMware Network Adapter VMnet8、vSwitch (FSE Switch)、本地连接* 10、WLAN",
+      "interval": "采样目标：1 秒；本次间隔：1.01 秒；1 KiB = 1024 字节"
+    },
+    {
+      "phase": "selection-23-baseline",
+      "memory": "内存：39761 MiB / 65150 MiB (61%)",
+      "network": "上传 / 下载：不可用（没有已连接的所选网卡）",
+      "cpu": "CPU：采样中…",
+      "selection": "当前选择：指定连接；生效：无",
+      "interval": "采样目标：1 秒；本次间隔：等待下一次采样；1 KiB = 1024 字节"
+    },
+    {
+      "phase": "selection-23-settled",
+      "memory": "内存：39800 MiB / 65150 MiB (61%)",
+      "network": "上传 / 下载：不可用（没有已连接的所选网卡）",
+      "cpu": "CPU：16.5%",
+      "selection": "当前选择：指定连接；生效：无",
+      "interval": "采样目标：1 秒；本次间隔：1.01 秒；1 KiB = 1024 字节"
+    },
+    {
+      "phase": "selection-13-baseline",
+      "memory": "内存：39764 MiB / 65150 MiB (61%)",
+      "network": "上传 / 下载：采样中…",
+      "cpu": "CPU：采样中…",
+      "selection": "当前选择：指定连接；生效：Loopback Pseudo-Interface 1",
+      "interval": "采样目标：1 秒；本次间隔：等待下一次采样；1 KiB = 1024 字节"
+    },
+    {
+      "phase": "selection-13-settled",
+      "memory": "内存：39826 MiB / 65150 MiB (61%)",
+      "network": "上传：0.0 KiB/s    下载：0.0 KiB/s",
+      "cpu": "CPU：21.4%",
+      "selection": "当前选择：指定连接；生效：Loopback Pseudo-Interface 1",
+      "interval": "采样目标：1 秒；本次间隔：1.01 秒；1 KiB = 1024 字节"
+    },
+    {
+      "phase": "selection-0-baseline",
+      "memory": "内存：39780 MiB / 65150 MiB (61%)",
+      "network": "上传 / 下载：采样中…",
+      "cpu": "CPU：采样中…",
+      "selection": "当前选择：自动；生效：WLAN",
+      "interval": "采样目标：1 秒；本次间隔：等待下一次采样；1 KiB = 1024 字节"
+    },
+    {
+      "phase": "selection-0-settled",
+      "memory": "内存：39981 MiB / 65150 MiB (61%)",
+      "network": "上传：15.2 KiB/s    下载：461.2 KiB/s",
+      "cpu": "CPU：26.6%",
+      "selection": "当前选择：自动；生效：WLAN",
+      "interval": "采样目标：1 秒；本次间隔：1.00 秒；1 KiB = 1024 字节"
+    },
+    {
+      "phase": "own-window-resume-notification-baseline",
+      "memory": "内存：40114 MiB / 65150 MiB (61%)",
+      "network": "上传 / 下载：采样中…",
+      "cpu": "CPU：采样中…",
+      "selection": "当前选择：自动；生效：WLAN",
+      "interval": "采样目标：1 秒；本次间隔：等待下一次采样；1 KiB = 1024 字节"
+    },
+    {
+      "phase": "own-window-resume-notification-recovered",
+      "memory": "内存：40165 MiB / 65150 MiB (61%)",
+      "network": "上传：466.5 KiB/s    下载：63.9 KiB/s",
+      "cpu": "CPU：34.9%",
+      "selection": "当前选择：自动；生效：WLAN",
+      "interval": "采样目标：1 秒；本次间隔：1.00 秒；1 KiB = 1024 字节"
+    }
+  ],
+  "native_combo_command_dispatch": true,
+  "actual_system_suspend": false,
+  "physical_adapter_changes": false,
+  "metric_events": [
+    "timestamp_unix_ms=1792055834220 level=INFO version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055834208-40232-0 pid=40232 tid=36288 module=base_monitor operation=network_selection event=network_selection result=applied windows_error=none details=\"当前选择：自动；生效：WLAN\" truncated=false",
+    "timestamp_unix_ms=1792055834220 level=INFO version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055834208-40232-0 pid=40232 tid=36288 module=base_monitor operation=network_sample event=network_sample result=sampling windows_error=none details=\"建立新的计数器基线\" truncated=false",
+    "timestamp_unix_ms=1792055834220 level=INFO version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055834208-40232-0 pid=40232 tid=36288 module=base_monitor operation=cpu_sample event=cpu_sample result=sampling windows_error=none details=\"建立新的计数器基线\" truncated=false",
+    "timestamp_unix_ms=1792055835245 level=INFO version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055834208-40232-0 pid=40232 tid=36288 module=base_monitor operation=network_sample event=network_sample result=available windows_error=none details=\"有效区间采样已建立\" truncated=false",
+    "timestamp_unix_ms=1792055835245 level=INFO version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055834208-40232-0 pid=40232 tid=36288 module=base_monitor operation=cpu_sample event=cpu_sample result=available windows_error=none details=\"有效区间采样已建立\" truncated=false",
+    "timestamp_unix_ms=1792055835994 level=INFO version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055834208-40232-0 pid=40232 tid=36288 module=base_monitor operation=network_selection event=network_selection result=applied windows_error=none details=\"当前选择：全部（不含回环）；生效：vSwitch (Default Switch)、vEthernet (Default Switch)、VMware Network Adapter VMnet1、本地连接* 8、本地连接* 9、VMware Network Adapter VMnet8、vSwitch (FSE Switch)、本地连接* 10、WLAN\" truncated=false",
+    "timestamp_unix_ms=1792055835994 level=INFO version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055834208-40232-0 pid=40232 tid=36288 module=base_monitor operation=network_sample event=network_sample result=sampling windows_error=none details=\"建立新的计数器基线\" truncated=false",
+    "timestamp_unix_ms=1792055835994 level=INFO version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055834208-40232-0 pid=40232 tid=36288 module=base_monitor operation=cpu_sample event=cpu_sample result=sampling windows_error=none details=\"建立新的计数器基线\" truncated=false",
+    "timestamp_unix_ms=1792055836999 level=INFO version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055834208-40232-0 pid=40232 tid=36288 module=base_monitor operation=network_sample event=network_sample result=available windows_error=none details=\"有效区间采样已建立\" truncated=false",
+    "timestamp_unix_ms=1792055836999 level=INFO version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055834208-40232-0 pid=40232 tid=36288 module=base_monitor operation=cpu_sample event=cpu_sample result=available windows_error=none details=\"有效区间采样已建立\" truncated=false",
+    "timestamp_unix_ms=1792055837499 level=INFO version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055834208-40232-0 pid=40232 tid=36288 module=base_monitor operation=network_selection event=network_selection result=applied windows_error=none details=\"当前选择：指定连接；生效：无\" truncated=false",
+    "timestamp_unix_ms=1792055837499 level=WARN version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055834208-40232-0 pid=40232 tid=36288 module=base_monitor operation=network_sample event=network_sample result=unavailable windows_error=none details=\"没有已连接的所选网卡\" truncated=false",
+    "timestamp_unix_ms=1792055837499 level=INFO version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055834208-40232-0 pid=40232 tid=36288 module=base_monitor operation=cpu_sample event=cpu_sample result=sampling windows_error=none details=\"建立新的计数器基线\" truncated=false",
+    "timestamp_unix_ms=1792055838495 level=INFO version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055834208-40232-0 pid=40232 tid=36288 module=base_monitor operation=cpu_sample event=cpu_sample result=available windows_error=none details=\"有效区间采样已建立\" truncated=false",
+    "timestamp_unix_ms=1792055839007 level=INFO version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055834208-40232-0 pid=40232 tid=36288 module=base_monitor operation=network_selection event=network_selection result=applied windows_error=none details=\"当前选择：指定连接；生效：Loopback Pseudo-Interface 1\" truncated=false",
+    "timestamp_unix_ms=1792055839007 level=INFO version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055834208-40232-0 pid=40232 tid=36288 module=base_monitor operation=network_sample event=network_sample result=sampling windows_error=none details=\"建立新的计数器基线\" truncated=false",
+    "timestamp_unix_ms=1792055839007 level=INFO version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055834208-40232-0 pid=40232 tid=36288 module=base_monitor operation=cpu_sample event=cpu_sample result=sampling windows_error=none details=\"建立新的计数器基线\" truncated=false",
+    "timestamp_unix_ms=1792055839995 level=INFO version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055834208-40232-0 pid=40232 tid=36288 module=base_monitor operation=network_sample event=network_sample result=available windows_error=none details=\"有效区间采样已建立\" truncated=false",
+    "timestamp_unix_ms=1792055839995 level=INFO version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055834208-40232-0 pid=40232 tid=36288 module=base_monitor operation=cpu_sample event=cpu_sample result=available windows_error=none details=\"有效区间采样已建立\" truncated=false",
+    "timestamp_unix_ms=1792055840249 level=INFO version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055834208-40232-0 pid=40232 tid=36288 module=base_monitor operation=network_selection event=network_selection result=applied windows_error=none details=\"当前选择：自动；生效：WLAN\" truncated=false",
+    "timestamp_unix_ms=1792055840249 level=INFO version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055834208-40232-0 pid=40232 tid=36288 module=base_monitor operation=network_sample event=network_sample result=sampling windows_error=none details=\"建立新的计数器基线\" truncated=false",
+    "timestamp_unix_ms=1792055840249 level=INFO version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055834208-40232-0 pid=40232 tid=36288 module=base_monitor operation=cpu_sample event=cpu_sample result=sampling windows_error=none details=\"建立新的计数器基线\" truncated=false",
+    "timestamp_unix_ms=1792055841254 level=INFO version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055834208-40232-0 pid=40232 tid=36288 module=base_monitor operation=network_sample event=network_sample result=available windows_error=none details=\"有效区间采样已建立\" truncated=false",
+    "timestamp_unix_ms=1792055841254 level=INFO version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055834208-40232-0 pid=40232 tid=36288 module=base_monitor operation=cpu_sample event=cpu_sample result=available windows_error=none details=\"有效区间采样已建立\" truncated=false",
+    "timestamp_unix_ms=1792055841597 level=INFO version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055834208-40232-0 pid=40232 tid=36288 module=base_monitor operation=power_rebaseline event=power_rebaseline result=requested windows_error=none details=\"power_event=18\" truncated=false",
+    "timestamp_unix_ms=1792055841752 level=INFO version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055834208-40232-0 pid=40232 tid=36288 module=base_monitor operation=network_sample event=network_sample result=sampling windows_error=none details=\"建立新的计数器基线\" truncated=false",
+    "timestamp_unix_ms=1792055841752 level=INFO version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055834208-40232-0 pid=40232 tid=36288 module=base_monitor operation=cpu_sample event=cpu_sample result=sampling windows_error=none details=\"建立新的计数器基线\" truncated=false",
+    "timestamp_unix_ms=1792055842745 level=INFO version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055834208-40232-0 pid=40232 tid=36288 module=base_monitor operation=network_sample event=network_sample result=available windows_error=none details=\"有效区间采样已建立\" truncated=false",
+    "timestamp_unix_ms=1792055842745 level=INFO version=0.1.0 build=0.1.0-a04a2c23a438-1792055782858 run_id=1792055834208-40232-0 pid=40232 tid=36288 module=base_monitor operation=cpu_sample event=cpu_sample result=available windows_error=none details=\"有效区间采样已建立\" truncated=false"
+  ],
+  "observed_utc": "2026-10-15T09:17:23.4612473Z"
+}
