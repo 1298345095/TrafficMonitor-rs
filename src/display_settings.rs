@@ -1,0 +1,379 @@
+//! One validated display model, shared by native settings, taskbar and persistence.
+use crate::monitor::{BaseSnapshot, MemoryReading, Reading};
+use crate::user_data::UserData;
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MonitorItem {
+    Upload,
+    Download,
+    Cpu,
+    Memory,
+}
+
+impl MonitorItem {
+    pub const ALL: [Self; 4] = [Self::Upload, Self::Download, Self::Cpu, Self::Memory];
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Upload => "上传",
+            Self::Download => "下载",
+            Self::Cpu => "CPU",
+            Self::Memory => "内存",
+        }
+    }
+    fn key(self) -> &'static str {
+        match self {
+            Self::Upload => "upload",
+            Self::Download => "download",
+            Self::Cpu => "cpu",
+            Self::Memory => "memory",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NetworkUnit {
+    AutomaticBytes,
+    Kibibytes,
+    Mibibytes,
+    AutomaticBits,
+}
+impl NetworkUnit {
+    pub const ALL: [Self; 4] = [
+        Self::AutomaticBytes,
+        Self::Kibibytes,
+        Self::Mibibytes,
+        Self::AutomaticBits,
+    ];
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::AutomaticBytes => "自动字节 (B/KiB/MiB/s)",
+            Self::Kibibytes => "KiB/s (1024 字节)",
+            Self::Mibibytes => "MiB/s (1024² 字节)",
+            Self::AutomaticBits => "自动比特 (bit/kbit/Mbit/s)",
+        }
+    }
+    fn key(self) -> &'static str {
+        match self {
+            Self::AutomaticBytes => "auto_bytes",
+            Self::Kibibytes => "kibibytes",
+            Self::Mibibytes => "mibibytes",
+            Self::AutomaticBits => "auto_bits",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MemoryUnit {
+    Percent,
+    Mebibytes,
+    Gibibytes,
+}
+impl MemoryUnit {
+    pub const ALL: [Self; 3] = [Self::Percent, Self::Mebibytes, Self::Gibibytes];
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Percent => "使用率 (%)",
+            Self::Mebibytes => "已用 / 总量 (MiB)",
+            Self::Gibibytes => "已用 / 总量 (GiB)",
+        }
+    }
+    fn key(self) -> &'static str {
+        match self {
+            Self::Percent => "percent",
+            Self::Mebibytes => "mebibytes",
+            Self::Gibibytes => "gibibytes",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DisplaySettings {
+    items: Vec<MonitorItem>,
+    network_unit: NetworkUnit,
+    memory_unit: MemoryUnit,
+    refresh_ms: u32,
+}
+
+/// Formatted taskbar rows. The taskbar owns native measurement and layout.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DisplayContent {
+    lines: Vec<String>,
+}
+impl DisplayContent {
+    #[must_use]
+    pub fn lines(&self) -> &[String] {
+        &self.lines
+    }
+    #[must_use]
+    pub fn text(&self) -> String {
+        self.lines.join("    ")
+    }
+}
+impl Default for DisplaySettings {
+    fn default() -> Self {
+        Self {
+            items: MonitorItem::ALL.to_vec(),
+            network_unit: NetworkUnit::Kibibytes,
+            memory_unit: MemoryUnit::Percent,
+            refresh_ms: 1000,
+        }
+    }
+}
+impl DisplaySettings {
+    /// # Errors
+    /// Rejects an empty/duplicate item choice or interval outside 250–3000 ms.
+    pub fn new(
+        items: Vec<MonitorItem>,
+        network_unit: NetworkUnit,
+        memory_unit: MemoryUnit,
+        refresh_ms: u32,
+    ) -> Result<Self, String> {
+        if items.is_empty() {
+            return Err("请至少选择一个监控项。".into());
+        }
+        for (index, item) in items.iter().enumerate() {
+            if items[..index].contains(item) {
+                return Err(format!("监控项“{}”重复；每项只能显示一次。", item.label()));
+            }
+        }
+        if !(250..=3000).contains(&refresh_ms) {
+            return Err("刷新间隔必须为 250–3000 毫秒的整数。".into());
+        }
+        Ok(Self {
+            items,
+            network_unit,
+            memory_unit,
+            refresh_ms,
+        })
+    }
+    #[must_use]
+    pub fn items(&self) -> &[MonitorItem] {
+        &self.items
+    }
+    #[must_use]
+    pub const fn network_unit(&self) -> NetworkUnit {
+        self.network_unit
+    }
+    #[must_use]
+    pub const fn memory_unit(&self) -> MemoryUnit {
+        self.memory_unit
+    }
+    #[must_use]
+    pub const fn refresh_ms(&self) -> u32 {
+        self.refresh_ms
+    }
+    #[must_use]
+    pub fn refresh_interval(&self) -> Duration {
+        Duration::from_millis(u64::from(self.refresh_ms))
+    }
+    #[must_use]
+    pub fn content(&self, snapshot: Option<&BaseSnapshot>) -> DisplayContent {
+        DisplayContent {
+            lines: self
+                .items
+                .iter()
+                .map(|item| {
+                    let value = match item {
+                        MonitorItem::Upload | MonitorItem::Download => {
+                            match snapshot.map(|s| &s.network) {
+                                Some(Reading::Available(rate)) => {
+                                    self.network_unit.format(if *item == MonitorItem::Upload {
+                                        rate.upload_bytes_per_second
+                                    } else {
+                                        rate.download_bytes_per_second
+                                    })
+                                }
+                                Some(Reading::Unavailable(_)) => "不可用".into(),
+                                _ => "采样中".into(),
+                            }
+                        }
+                        MonitorItem::Cpu => match snapshot.map(|s| &s.cpu_percent) {
+                            Some(Reading::Available(value)) => format!("{value:.1}%"),
+                            Some(Reading::Unavailable(_)) => "不可用".into(),
+                            _ => "采样中".into(),
+                        },
+                        MonitorItem::Memory => match snapshot.map(|s| s.memory) {
+                            Some(MemoryReading::Available {
+                                used_bytes,
+                                total_bytes,
+                            }) if total_bytes > 0 => {
+                                self.memory_unit.format(used_bytes, total_bytes)
+                            }
+                            _ => "不可用".into(),
+                        },
+                    };
+                    format!("{} {value}", item.label())
+                })
+                .collect(),
+        }
+    }
+}
+
+impl NetworkUnit {
+    fn format(self, bytes: f64) -> String {
+        match self {
+            Self::Kibibytes => format!("{:.1} KiB/s", bytes / 1024.0),
+            Self::Mibibytes => format!("{:.1} MiB/s", bytes / 1_048_576.0),
+            Self::AutomaticBytes => scaled(bytes, 1024.0, ["B/s", "KiB/s", "MiB/s", "GiB/s"]),
+            Self::AutomaticBits => {
+                scaled(bytes * 8.0, 1000.0, ["bit/s", "kbit/s", "Mbit/s", "Gbit/s"])
+            }
+        }
+    }
+}
+fn scaled(mut value: f64, base: f64, units: [&str; 4]) -> String {
+    let mut index = 0;
+    while value >= base && index < units.len() - 1 {
+        value /= base;
+        index += 1;
+    }
+    format!("{value:.1} {}", units[index])
+}
+impl MemoryUnit {
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "memory sizes are approximate display values"
+    )]
+    fn format(self, used: u64, total: u64) -> String {
+        match self {
+            Self::Percent => format!("{}%", used.saturating_mul(100) / total),
+            Self::Mebibytes => format!("{}/{} MiB", used / 1_048_576, total / 1_048_576),
+            Self::Gibibytes => format!(
+                "{:.1}/{:.1} GiB",
+                used as f64 / 1_073_741_824.0,
+                total as f64 / 1_073_741_824.0
+            ),
+        }
+    }
+}
+
+pub struct LoadedSettings {
+    pub settings: DisplaySettings,
+    pub used_defaults: bool,
+}
+
+#[derive(Debug)]
+pub struct SettingsError {
+    pub windows_error: Option<i32>,
+    message: String,
+}
+impl std::fmt::Display for SettingsError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.message.fmt(formatter)
+    }
+}
+impl std::error::Error for SettingsError {}
+
+pub struct SettingsStore {
+    path: PathBuf,
+}
+impl SettingsStore {
+    #[must_use]
+    pub fn new(data: &UserData) -> Self {
+        Self {
+            path: data.root().join("display-settings.json"),
+        }
+    }
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+    /// # Errors
+    /// Reports the full configuration path and the read, version or validation error.
+    pub fn load(&self) -> Result<LoadedSettings, SettingsError> {
+        let bytes = match fs::read(&self.path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return Ok(LoadedSettings {
+                    settings: DisplaySettings::default(),
+                    used_defaults: true,
+                });
+            }
+            Err(error) => return Err(self.io_error("读取", &error)),
+        };
+        Self::decode(&bytes)
+            .map(|settings| LoadedSettings {
+                settings,
+                used_defaults: false,
+            })
+            .map_err(|error| SettingsError {
+                windows_error: None,
+                message: format!("{}：{error}", self.path.display()),
+            })
+    }
+    fn decode(bytes: &[u8]) -> Result<DisplaySettings, String> {
+        let value: Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        if value["version"].as_u64() != Some(1) {
+            return Err("不支持的显示设置版本。".into());
+        }
+        let items = value["items"]
+            .as_array()
+            .ok_or("缺少监控项列表。")?
+            .iter()
+            .map(|value| {
+                MonitorItem::ALL
+                    .into_iter()
+                    .find(|item| Some(item.key()) == value.as_str())
+                    .ok_or_else(|| "无法识别监控项。".to_owned())
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let network = NetworkUnit::ALL
+            .into_iter()
+            .find(|unit| Some(unit.key()) == value["network_unit"].as_str())
+            .ok_or("无法识别网速单位。")?;
+        let memory = MemoryUnit::ALL
+            .into_iter()
+            .find(|unit| Some(unit.key()) == value["memory_unit"].as_str())
+            .ok_or("无法识别内存单位。")?;
+        let refresh = value["refresh_ms"]
+            .as_u64()
+            .and_then(|value| u32::try_from(value).ok())
+            .ok_or("刷新间隔必须为整数。")?;
+        DisplaySettings::new(items, network, memory, refresh)
+    }
+    /// Replaces only this feature's file after the complete new document has been written.
+    /// # Errors
+    /// Reports the destination path and OS reason. Failed writes do not report success.
+    pub fn save(&self, settings: &DisplaySettings) -> Result<(), SettingsError> {
+        let value = json!({"version": 1, "items": settings.items.iter().map(|i| i.key()).collect::<Vec<_>>(), "network_unit": settings.network_unit.key(), "memory_unit": settings.memory_unit.key(), "refresh_ms": settings.refresh_ms});
+        let temporary = self
+            .path
+            .with_extension(format!("{}.tmp", std::process::id()));
+        let mut temporary_created = false;
+        let result = (|| -> io::Result<()> {
+            let bytes = serde_json::to_vec_pretty(&value)?;
+            let mut file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temporary)?;
+            temporary_created = true;
+            file.write_all(&bytes)?;
+            file.sync_all()?;
+            drop(file);
+            fs::rename(&temporary, &self.path)
+        })();
+        if let Err(error) = result {
+            if temporary_created {
+                let _ = fs::remove_file(&temporary);
+            }
+            return Err(self.io_error("保存", &error));
+        }
+        Ok(())
+    }
+    fn io_error(&self, operation: &str, error: &io::Error) -> SettingsError {
+        SettingsError {
+            windows_error: error.raw_os_error(),
+            message: format!("无法{operation} {}：{error}", self.path.display()),
+        }
+    }
+}

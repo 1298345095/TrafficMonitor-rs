@@ -1,0 +1,147 @@
+use std::{fs, time::Duration};
+use traffic_monitor_rs::{
+    display_settings::{DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit, SettingsStore},
+    monitor::{BaseSnapshot, MemoryReading, NetworkRate, NetworkSelection, Reading},
+    user_data::UserData,
+};
+
+#[test]
+fn chosen_items_order_units_and_interval_survive_restart() {
+    let root =
+        std::env::temp_dir().join(format!("traffic-monitor-settings-{}", std::process::id()));
+    let data = UserData::open_at(&root).unwrap();
+    let settings = DisplaySettings::new(
+        vec![MonitorItem::Memory, MonitorItem::Upload, MonitorItem::Cpu],
+        NetworkUnit::Mibibytes,
+        MemoryUnit::Gibibytes,
+        750,
+    )
+    .unwrap();
+    let store = SettingsStore::new(&data);
+    store.save(&settings).unwrap();
+    let restarted = SettingsStore::new(&UserData::open_at(&root).unwrap())
+        .load()
+        .unwrap();
+    assert_eq!(restarted.settings, settings);
+    assert!(!restarted.used_defaults);
+    assert_eq!(
+        restarted.settings.refresh_interval(),
+        Duration::from_millis(750)
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn selected_content_uses_order_units_and_real_unavailable_states() {
+    let settings = DisplaySettings::new(
+        vec![
+            MonitorItem::Memory,
+            MonitorItem::Download,
+            MonitorItem::Cpu,
+            MonitorItem::Upload,
+        ],
+        NetworkUnit::AutomaticBits,
+        MemoryUnit::Gibibytes,
+        1000,
+    )
+    .unwrap();
+    let snapshot = BaseSnapshot {
+        network: Reading::Available(NetworkRate {
+            download_bytes_per_second: 125_000.0,
+            upload_bytes_per_second: 250_000.0,
+        }),
+        cpu_percent: Reading::Sampling,
+        memory: MemoryReading::Available {
+            used_bytes: 2 * 1024 * 1024 * 1024,
+            total_bytes: 8 * 1024 * 1024 * 1024,
+        },
+        interfaces: vec![],
+        selection: NetworkSelection::Automatic,
+        effective_interfaces: vec![],
+        interval: None,
+    };
+    assert_eq!(
+        settings.content(Some(&snapshot)).lines(),
+        [
+            "内存 2.0/8.0 GiB",
+            "下载 1.0 Mbit/s",
+            "CPU 采样中",
+            "上传 2.0 Mbit/s"
+        ]
+    );
+    assert_eq!(
+        settings.content(None).lines(),
+        ["内存 不可用", "下载 采样中", "CPU 采样中", "上传 采样中"]
+    );
+}
+
+#[test]
+fn invalid_settings_are_rejected_and_failed_save_remains_visible() {
+    assert!(
+        DisplaySettings::new(vec![], NetworkUnit::Kibibytes, MemoryUnit::Percent, 1000)
+            .unwrap_err()
+            .contains("至少")
+    );
+    assert!(
+        DisplaySettings::new(
+            vec![MonitorItem::Cpu, MonitorItem::Cpu],
+            NetworkUnit::Kibibytes,
+            MemoryUnit::Percent,
+            1000
+        )
+        .unwrap_err()
+        .contains("重复")
+    );
+    assert!(
+        DisplaySettings::new(
+            vec![MonitorItem::Cpu],
+            NetworkUnit::Kibibytes,
+            MemoryUnit::Percent,
+            249
+        )
+        .unwrap_err()
+        .contains("250–3000")
+    );
+    assert!(
+        DisplaySettings::new(
+            vec![MonitorItem::Cpu],
+            NetworkUnit::Kibibytes,
+            MemoryUnit::Percent,
+            3001
+        )
+        .is_err()
+    );
+    let root = std::env::temp_dir().join(format!(
+        "traffic-monitor-settings-failure-{}",
+        std::process::id()
+    ));
+    let data = UserData::open_at(&root).unwrap();
+    let store = SettingsStore::new(&data);
+    assert!(store.load().unwrap().used_defaults);
+    store.save(&DisplaySettings::default()).unwrap();
+    let blocked = root.join(format!("display-settings.{}.tmp", std::process::id()));
+    fs::write(&blocked, "previous interrupted write").unwrap();
+    let error = store
+        .save(
+            &DisplaySettings::new(
+                vec![MonitorItem::Cpu],
+                NetworkUnit::AutomaticBytes,
+                MemoryUnit::Percent,
+                500,
+            )
+            .unwrap(),
+        )
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains(&store.path().display().to_string())
+    );
+    assert!(error.windows_error.is_some());
+    assert_eq!(
+        fs::read_to_string(&blocked).unwrap(),
+        "previous interrupted write"
+    );
+    assert_eq!(store.load().unwrap().settings, DisplaySettings::default());
+    fs::remove_dir_all(root).unwrap();
+}

@@ -3,6 +3,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 use crate::help_window::{HelpWindow, OPEN_HELP};
+use crate::settings_controls::{APPLY_DISPLAY_SETTINGS, SettingsControls};
 use std::{
     cell::{Cell, RefCell},
     error::Error,
@@ -11,6 +12,7 @@ use std::{
 };
 use traffic_monitor_rs::{
     diagnostics::{BUILD_ID, Event, Level},
+    display_settings::{DisplaySettings, SettingsStore},
     monitor::{BaseSnapshot, MemoryReading, MonitorWorker, NetworkSelection, Reading},
     taskbar::{TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TaskbarDisplay},
     updates::UpdateStatus,
@@ -85,6 +87,10 @@ impl Drop for DesktopWindow {
 }
 
 struct WindowState {
+    display_settings: RefCell<DisplaySettings>,
+    settings_store: SettingsStore,
+    settings_controls: RefCell<Option<SettingsControls>>,
+    settings_status: String,
     help: RefCell<Option<HelpWindow>>,
     run_log: Rc<RefCell<RunLog>>,
     debug_checkbox: Cell<HWND>,
@@ -105,6 +111,86 @@ struct WindowState {
 }
 
 impl WindowState {
+    fn apply_display_settings(&self, hwnd: HWND) {
+        let candidate = self
+            .settings_controls
+            .borrow()
+            .as_ref()
+            .expect("settings controls created")
+            .read();
+        let candidate = match candidate {
+            Ok(settings) => settings,
+            Err(error) => {
+                self.settings_controls
+                    .borrow()
+                    .as_ref()
+                    .expect("settings controls created")
+                    .status(&error);
+                self.record_event(Event {
+                    level: Level::Warning,
+                    module: "settings",
+                    operation: "validate_display",
+                    result: "rejected",
+                    windows_error: None,
+                    details: &error,
+                });
+                return;
+            }
+        };
+        if let Err(error) = self.settings_store.save(&candidate) {
+            self.settings_controls
+                .borrow()
+                .as_ref()
+                .expect("settings controls created")
+                .status(&format!("未应用、未保存。\r\n{error}"));
+            self.record_event(Event {
+                level: Level::Error,
+                module: "settings",
+                operation: "save_display",
+                result: "failed",
+                windows_error: error.windows_error,
+                details: &error.to_string(),
+            });
+            return;
+        }
+        if let Err(error) = self
+            .monitor
+            .set_refresh_interval(candidate.refresh_interval())
+        {
+            self.settings_controls
+                .borrow()
+                .as_ref()
+                .expect("settings controls created")
+                .status(&format!("设置已保存，但采样间隔未生效：{error}"));
+            self.record_event(Event {
+                level: Level::Error,
+                module: "settings",
+                operation: "apply_display",
+                result: "failed",
+                windows_error: None,
+                details: &error,
+            });
+            return;
+        }
+        self.display_settings.replace(candidate);
+        self.settings_controls
+            .borrow()
+            .as_ref()
+            .expect("settings controls created")
+            .status(&format!(
+                "已应用并保存。\r\n{}",
+                self.settings_store.path().display()
+            ));
+        self.record_event(Event {
+            level: Level::Info,
+            module: "settings",
+            operation: "save_display",
+            result: "ok",
+            windows_error: None,
+            details: &self.settings_store.path().display().to_string(),
+        });
+        self.refresh_memory(hwnd);
+    }
     fn poll_updates(&self) {
         let Some(help) = self.help.borrow().as_ref().map(HelpWindow::poll) else {
             return;
@@ -302,7 +388,8 @@ impl WindowState {
             snapshot.cpu_text(),
             snapshot.selection_text(),
             format!(
-                "采样目标：1 秒；本次间隔：{}；1 KiB = 1024 字节",
+                "采样目标：{} 毫秒；本次间隔：{}；1 KiB = 1024 字节",
+                self.display_settings.borrow().refresh_ms(),
                 snapshot.interval.map_or_else(
                     || "等待下一次采样".into(),
                     |d| format!("{:.2} 秒", d.as_secs_f64())
@@ -505,6 +592,48 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     reason = "native resource setup and lifetime-ordered teardown"
 )]
 fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box<dyn Error>> {
+    let settings_store = SettingsStore::new(data);
+    let (display_settings, settings_status) = match settings_store.load() {
+        Ok(loaded) => {
+            let result = if loaded.used_defaults {
+                "defaults"
+            } else {
+                "ok"
+            };
+            run_log.borrow_mut().record(Event {
+                level: Level::Info,
+                module: "settings",
+                operation: "load_display",
+                result,
+                windows_error: None,
+                details: &settings_store.path().display().to_string(),
+            })?;
+            (
+                loaded.settings,
+                if loaded.used_defaults {
+                    "首次运行：使用默认设置。".into()
+                } else {
+                    "已恢复保存的显示设置。".into()
+                },
+            )
+        }
+        Err(error) => {
+            run_log.borrow_mut().record(Event {
+                level: Level::Error,
+                module: "settings",
+                operation: "load_display",
+                result: "failed",
+                windows_error: error.windows_error,
+                details: &error.to_string(),
+            })?;
+            (
+                DisplaySettings::default(),
+                format!("读取失败，当前使用默认值；原文件保留。\r\n{error}"),
+            )
+        }
+    };
+    let monitor = MonitorWorker::start()?;
+    monitor.set_refresh_interval(display_settings.refresh_interval())?;
     let mut version = OSVERSIONINFOW {
         dwOSVersionInfoSize: u32::try_from(size_of::<OSVERSIONINFOW>())
             .expect("version structure fits DWORD"),
@@ -562,12 +691,16 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         return Err(windows::core::Error::from_thread().into());
     }
     let state = Box::new(WindowState {
+        display_settings: RefCell::new(display_settings),
+        settings_store,
+        settings_controls: RefCell::new(None),
+        settings_status,
         help: RefCell::new(None),
         run_log: Rc::clone(run_log),
         debug_checkbox: Cell::new(HWND::default()),
         memory_label: Cell::new(HWND::default()),
         memory_reading: Cell::new(MemoryReading::Unavailable { error_code: 0 }),
-        monitor: MonitorWorker::start()?,
+        monitor,
         snapshot: RefCell::new(None),
         connection_choice: Cell::new(HWND::default()),
         connection_items: RefCell::new(Vec::new()),
@@ -602,8 +735,8 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             WS_OVERLAPPEDWINDOW,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
+            1120,
             680,
-            535,
             None,
             None,
             Some(instance),
@@ -922,6 +1055,19 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                             state.failure("create metric controls", error);
                             return LRESULT(-1);
                         }
+                        match SettingsControls::create(
+                            hwnd,
+                            &state.display_settings.borrow(),
+                            &state.settings_status,
+                        ) {
+                            Ok(controls) => {
+                                state.settings_controls.replace(Some(controls));
+                            }
+                            Err(error) => {
+                                state.windows_failure("create display settings", &error);
+                                return LRESULT(-1);
+                            }
+                        }
                         state.refresh_memory(hwnd);
                         return LRESULT(0);
                     }
@@ -993,6 +1139,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     return LRESULT(0);
                 }
                 match u16::try_from(wp.0 & 0xffff).expect("command ID is masked to 16 bits") {
+                    APPLY_DISPLAY_SETTINGS => state.apply_display_settings(hwnd),
                     OPEN_COMMAND => restore(hwnd),
                     OPEN_HELP => {
                         if let Some(help) = state.help.borrow().as_ref() {

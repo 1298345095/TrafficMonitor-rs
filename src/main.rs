@@ -2,6 +2,7 @@
 
 mod desktop;
 mod help_window;
+mod settings_controls;
 
 fn main() {
     if let Err(error) = desktop::run() {
