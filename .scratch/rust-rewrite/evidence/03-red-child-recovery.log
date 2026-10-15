@@ -1,0 +1,40 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket-03-recovery\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.01s
+     Running tests\taskbar_display.rs (target\debug\deps\taskbar_display-633a19f818d8567d.exe)
+
+running 1 test
+test destroyed_view_reuses_the_existing_strip_and_latest_snapshot ... FAILED
+
+failures:
+
+---- destroyed_view_reuses_the_existing_strip_and_latest_snapshot stdout ----
+
+thread 'destroyed_view_reuses_the_existing_strip_and_latest_snapshot' (34416) panicked at tests\taskbar_display.rs:168:9:
+
+running 1 test
+test destroyed_view_reuses_the_existing_strip_and_latest_snapshot ... FAILED
+
+failures:
+
+failures:
+    destroyed_view_reuses_the_existing_strip_and_latest_snapshot
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.17s
+
+
+
+thread 'destroyed_view_reuses_the_existing_strip_and_latest_snapshot' (31756) panicked at tests\taskbar_display.rs:528:9:
+assertion `left == right` failed
+  left: RECT { left: 142, top: 200, right: 772, bottom: 260 }
+ right: RECT { left: 142, top: 200, right: 856, bottom: 260 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    destroyed_view_reuses_the_existing_strip_and_latest_snapshot
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.20s
+
+error: test failed, to rerun pass `--test taskbar_display`

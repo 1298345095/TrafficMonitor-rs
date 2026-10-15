@@ -1,5 +1,5 @@
    Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket-03-recovery\TrafficMonitor-rs)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.30s
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.11s
      Running unittests src\lib.rs (target\debug\deps\traffic_monitor_rs-b5dc06ccc918f4c7.exe)
 
 running 0 tests
@@ -29,7 +29,7 @@ test missing_exit_is_reported_without_claiming_a_crash_and_survives_rotation ...
 test detailed_logging_is_opt_in_persistent_and_never_hides_failures ... ok
 test rotation_bounds_each_file_and_retention_across_runs ... ok
 
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
 
      Running tests\network_cpu.rs (target\debug\deps\network_cpu-af886b20fbbc737a.exe)
 
@@ -44,28 +44,29 @@ test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
      Running tests\taskbar_display.rs (target\debug\deps\taskbar_display-633a19f818d8567d.exe)
 
-running 10 tests
-test updated_memory_and_unavailability_replace_content_without_another_reservation ... ok
+running 11 tests
+test destroyed_view_reuses_the_existing_strip_and_latest_snapshot ... ok
 test another_visible_taskbar_occupant_prevents_a_competing_reservation ... ok
-test normal_detach_removes_its_child_and_restores_the_original_task_button_area ... ok
-test stale_generation_cleanup_leaves_a_rebuilt_hosts_buttons_untouched ... ok
-test repeated_taskbar_reconstruction_recovers_latest_contents_and_mouse_actions_once ... ok
 test layout_changes_keep_one_visible_region_without_repeated_width_loss ... ok
-test cleanup_does_not_restore_a_reservation_after_its_child_was_destroyed ... ok
 test reparented_owned_child_is_destroyed_without_restoring_its_previous_host ... ok
 test live_memory_is_a_child_inside_the_taskbar_reserved_region ... ok
+test normal_detach_removes_its_child_and_restores_the_original_task_button_area ... ok
+test cleanup_does_not_restore_a_reservation_after_its_child_was_destroyed ... ok
+test repeated_taskbar_reconstruction_recovers_latest_contents_and_mouse_actions_once ... ok
 test taskbar_mouse_actions_reach_the_existing_desktop_controller ... ok
+test updated_memory_and_unavailability_replace_content_without_another_reservation ... ok
+test stale_generation_cleanup_leaves_a_rebuilt_hosts_buttons_untouched ... ok
 
-test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.77s
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.10s
 
      Running tests\update_proxy.rs (target\debug\deps\update_proxy-56286994b32825b6.exe)
 
 running 3 tests
 test proxy_environment_child ... ok
-test explicit_no_proxy_reaches_configured_loopback_release_directly ... ok
 test nonexcluded_release_still_uses_configured_proxy ... ok
+test explicit_no_proxy_reaches_configured_loopback_release_directly ... ok
 
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
 
      Running tests\updates.rs (target\debug\deps\updates-9c6f2eeace605ff7.exe)
 
@@ -73,11 +74,11 @@ running 6 tests
 test saved_disabled_startup_check_does_not_contact_configured_source ... ok
 test build_metadata_does_not_make_the_same_version_an_update ... ok
 test configured_rust_release_reports_new_version_numerically ... ok
-test pending_network_check_never_blocks_poll_or_drop ... ok
 test release_precedence_handles_current_newer_and_prerelease_versions ... ok
+test pending_network_check_never_blocks_poll_or_drop ... ok
 test missing_source_is_distinct_from_unreachable_or_invalid_release ... ok
 
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.12s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.16s
 
      Running tests\user_data.rs (target\debug\deps\user_data-33533397f4af807a.exe)
 

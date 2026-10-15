@@ -16,11 +16,12 @@
 
 - 缩小、扩大、移动宿主后内容仍与按钮区域相接，多次 reconcile 不重复扣宽；正常退出恢复当前布局。
 - 连续三次真实 fixture 窗口层次销毁/重建后保留最新快照、原控制器菜单路由，每次都只有一个子窗口。
+- 只销毁本程序 child、保留既有 shell 与占用时，恢复最新快照并复用原保留条带，不进行第二次缩宽；正常退出仍精确恢复原按钮区域。该场景经 `03-red-child-recovery.log` → `03-green-child-recovery.log` 验证。
 - 子窗口已消失、宿主已重建或自身窗口被 reparent 后的清理，不把旧空间写回无关宿主。
 
 `03-red-layout.log` 保留首次公开 reconcile tracer 的编译失败，`03-green-layout.log` 保留通过记录。其余 fixture 和全目标测试结果见 `03-tests.log`；strict Clippy 见 `03-clippy.log`。这些是原生窗口 fixture 行为证据，不是实际 Explorer 重启或用户显示缩放变更的证据。
 
-已合并集成 tip `a04a2c2` 的任务 04 网速/CPU/连接选择与电源恢复逻辑。合并后 fmt、all-target check、**32 个测试（含 10 个 taskbar native fixture）**、strict Clippy 和构建通过，输出见 `03-fmt.log` / `03-check.log` / `03-tests.log` / `03-clippy.log` / `03-build.log`。fixture 每个行为已在一次性独立子进程中执行；控件可能保留 native helper window，测试不再在进程退出前强制把该线程切回原 desktop，避免无意义的 ERROR_BUSY teardown 失败。未切换用户输入 desktop。
+已合并集成 tip `a04a2c2` 的任务 04 网速/CPU/连接选择与电源恢复逻辑及 `cde3b369` 的后续证据。最终 child-only 修复后 fmt、all-target check、**33 个测试（含 11 个 taskbar native fixture）**、strict Clippy 和构建通过，输出见 `03-fmt.log` / `03-check.log` / `03-tests.log` / `03-clippy.log` / `03-build.log`。fixture 每个行为已在一次性独立子进程中执行；控件可能保留 native helper window，测试不再在进程退出前强制把该线程切回原 desktop，避免无意义的 ERROR_BUSY teardown 失败。未切换用户输入 desktop。
 
 API 查询先通过 Context7 的官方 Win32 文档库，查询 TaskbarCreated、child destruction 和 DPI 消息；具体 Rust 调用由 pinned `windows = 0.62.2` 绑定及实际编译校验。Context7 返回的 DestroyWindow 文档明确父窗口销毁会销毁 child；DPI 文档区分 top-level 与 child 通知。
 

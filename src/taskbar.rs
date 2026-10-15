@@ -252,25 +252,7 @@ impl TaskbarDisplay {
             left: original_buttons.right - width,
             ..original_buttons
         };
-        let origin = client_origin(parent, view_rect.left, view_rect.top)?;
-        // SAFETY: state is stable until after destruction; parent is discovered and text is copied.
-        let window = unsafe {
-            CreateWindowExW(
-                WS_EX_NOACTIVATE | WS_EX_LAYERED,
-                CLASS,
-                PCWSTR(text.as_ptr()),
-                WS_CHILD,
-                origin.x,
-                origin.y,
-                width,
-                view_rect.bottom - view_rect.top,
-                Some(parent),
-                None,
-                Some(instance),
-                Some((&raw const *state).cast()),
-            )
-        }
-        .map_err(|e| failure("create taskbar child", e))?;
+        let window = create_child(parent, view_rect, &state, &text)?;
         let reserved_buttons = RECT {
             right: view_rect.left,
             ..original_buttons
@@ -371,9 +353,7 @@ impl TaskbarDisplay {
     pub fn reconcile(&mut self) -> Result<ReconcileOutcome, String> {
         // SAFETY: these are handle/ancestry queries, without foreign pointers or mutations.
         let same_host = unsafe {
-            self.owns_window()
-                && FindWindowW(w!("Shell_TrayWnd"), None).ok() == Some(self.root)
-                && GetParent(self.window).ok() == Some(self.parent)
+            FindWindowW(w!("Shell_TrayWnd"), None).ok() == Some(self.root)
                 && GetParent(self.parent).ok() == Some(self.root)
                 && GetParent(self.buttons).ok() == Some(self.parent)
         } && pid(self.root) == self.host_pid
@@ -385,6 +365,11 @@ impl TaskbarDisplay {
             *self = next;
             return Ok(ReconcileOutcome::Recovered);
         }
+        // A child can be destroyed/reparented while the existing shell reservation stays intact.
+        // Rebuild only our view in that strip; attaching again would subtract the width twice.
+        // SAFETY: ownership is checked separately from the foreign host identity above.
+        let recreate =
+            !self.owns_window() || unsafe { GetParent(self.window).ok() } != Some(self.parent);
         let _dpi_context = DpiContext::enter(self.dpi_context)?;
         let parent_rect = rect(self.parent)?;
         let current_buttons = rect(self.buttons)?;
@@ -421,7 +406,27 @@ impl TaskbarDisplay {
             ..baseline
         };
         // Detect an occupant even when the shell has not yet adjusted button geometry.
-        ensure_exclusive(self.parent, self.buttons, Some(self.window))?;
+        ensure_exclusive(
+            self.parent,
+            self.buttons,
+            self.owns_window().then_some(self.window),
+        )?;
+        if recreate {
+            if self.owns_window() {
+                // SAFETY: a reparented child still carrying our state must be destroyed before reuse.
+                unsafe { DestroyWindow(self.window) }
+                    .map_err(|e| failure("destroy reparented taskbar child", e))?;
+            }
+            self.window = create_child(
+                self.parent,
+                view,
+                &self.state,
+                &wide(&memory_text(self.reading.get())),
+            )?;
+            // SAFETY: this newly owned child needs the same opaque redirected surface as attach.
+            unsafe { SetLayeredWindowAttributes(self.window, COLORREF(0), 255, LWA_ALPHA) }
+                .map_err(|e| failure("set recovered taskbar opacity", e))?;
+        }
         if parent_rect == self.parent_rect
             && current_buttons == reserved
             && rect(self.window)? == view
@@ -439,7 +444,9 @@ impl TaskbarDisplay {
         self.parent_rect = parent_rect;
         self.reserved_buttons = reserved;
         self.dpi = dpi;
-        set_rect(self.buttons, self.parent, reserved)?;
+        if current_buttons != reserved {
+            set_rect(self.buttons, self.parent, reserved)?;
+        }
         set_rect(self.window, self.parent, view)?;
         // SAFETY: our live owned view is shown without activating Explorer and then repainted.
         unsafe {
@@ -449,7 +456,11 @@ impl TaskbarDisplay {
         if rect(self.buttons)? != reserved || self.status()?.view != view {
             return Err("taskbar layout verification failed".into());
         }
-        Ok(ReconcileOutcome::LayoutChanged)
+        Ok(if recreate {
+            ReconcileOutcome::Recovered
+        } else {
+            ReconcileOutcome::LayoutChanged
+        })
     }
 
     fn owns_window(&self) -> bool {
@@ -567,6 +578,28 @@ fn set_rect(window: HWND, parent: HWND, value: RECT) -> Result<(), String> {
         )
     }
     .map_err(|e| failure("set task-button reservation", e))
+}
+fn create_child(parent: HWND, view: RECT, state: &ViewState, text: &[u16]) -> Result<HWND, String> {
+    let origin = client_origin(parent, view.left, view.top)?;
+    // SAFETY: the module remains loaded, state is boxed by the caller, and text is copied by Win32.
+    unsafe {
+        let instance = HINSTANCE(GetModuleHandleW(None).map_err(|e| failure("module", e))?.0);
+        CreateWindowExW(
+            WS_EX_NOACTIVATE | WS_EX_LAYERED,
+            CLASS,
+            PCWSTR(text.as_ptr()),
+            WS_CHILD,
+            origin.x,
+            origin.y,
+            view.right - view.left,
+            view.bottom - view.top,
+            Some(parent),
+            None,
+            Some(instance),
+            Some((&raw const *state).cast()),
+        )
+    }
+    .map_err(|e| failure("create taskbar child", e))
 }
 fn ensure_exclusive(parent: HWND, buttons: HWND, own: Option<HWND>) -> Result<(), String> {
     // SAFETY: only direct-child metadata is inspected; no foreign pointers are dereferenced.

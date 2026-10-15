@@ -513,6 +513,31 @@ fn cleanup_does_not_restore_a_reservation_after_its_child_was_destroyed() {
 }
 
 #[test]
+fn destroyed_view_reuses_the_existing_strip_and_latest_snapshot() {
+    on_host(|host| {
+        let before = host.buttons_rect();
+        let mut display = TaskbarDisplay::attach(host.root, MemoryReading::sample()).unwrap();
+        let view = display.status().unwrap().window;
+        let reserved = host.buttons_rect();
+        // SAFETY: destroy only this display's native child; its shell fixture stays alive.
+        unsafe { DestroyWindow(view).unwrap() };
+        assert!(
+            display
+                .update(MemoryReading::Available {
+                    used_bytes: 81,
+                    total_bytes: 100,
+                })
+                .is_err()
+        );
+        display.reconcile().unwrap();
+        assert_eq!(host.buttons_rect(), reserved);
+        assert_eq!(display.status().unwrap().text, "内存 81%");
+        display.detach().unwrap();
+        assert_eq!(host.buttons_rect(), before);
+    });
+}
+
+#[test]
 fn stale_generation_cleanup_leaves_a_rebuilt_hosts_buttons_untouched() {
     on_host(|host| {
         let display = TaskbarDisplay::attach(host.root, MemoryReading::sample()).unwrap();
