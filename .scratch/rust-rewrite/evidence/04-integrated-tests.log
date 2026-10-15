@@ -1,0 +1,88 @@
+   Compiling TrafficMonitor-rs v0.1.0 (E:\RIIR\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.56s
+     Running unittests src\lib.rs (target\debug\deps\traffic_monitor_rs-b5dc06ccc918f4c7.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\main.rs (target\debug\deps\TrafficMonitor_rs-f6115de1cb0925f1.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\basic_monitor.rs (target\debug\deps\basic_monitor-4b8ecf5adbf13e36.exe)
+
+running 2 tests
+test memory_display_has_units_and_does_not_disguise_failure_as_zero ... ok
+test ordinary_user_can_read_real_physical_memory ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\diagnostics.rs (target\debug\deps\diagnostics-f2f533f468847872.exe)
+
+running 5 tests
+test callers_record_correlated_failure_and_orderly_exit ... ok
+test failed_settings_save_keeps_debug_off_and_records_native_error ... ok
+test missing_exit_is_reported_without_claiming_a_crash_and_survives_rotation ... ok
+test detailed_logging_is_opt_in_persistent_and_never_hides_failures ... ok
+test rotation_bounds_each_file_and_retention_across_runs ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests\network_cpu.rs (target\debug\deps\network_cpu-af886b20fbbc737a.exe)
+
+running 5 tests
+test base_snapshot_uses_elapsed_time_and_kernel_includes_idle ... ok
+test failed_and_non_forward_samples_never_look_like_zero_or_reuse_a_stale_baseline ... ok
+test all_connections_aggregate_only_connected_non_loopback_interfaces_and_rebaseline_topology ... ok
+test reset_gap_disconnect_and_selection_changes_require_a_new_baseline ... ok
+test real_windows_counters_deliver_cpu_and_network_without_service ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests\taskbar_display.rs (target\debug\deps\taskbar_display-633a19f818d8567d.exe)
+
+running 5 tests
+test another_visible_taskbar_occupant_prevents_a_competing_reservation ... ok
+test live_memory_is_a_child_inside_the_taskbar_reserved_region ... ok
+test updated_memory_and_unavailability_replace_content_without_another_reservation ... ok
+test normal_detach_removes_its_child_and_restores_the_original_task_button_area ... ok
+test taskbar_mouse_actions_reach_the_existing_desktop_controller ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s
+
+     Running tests\update_proxy.rs (target\debug\deps\update_proxy-56286994b32825b6.exe)
+
+running 3 tests
+test proxy_environment_child ... ok
+test nonexcluded_release_still_uses_configured_proxy ... ok
+test explicit_no_proxy_reaches_configured_loopback_release_directly ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests\updates.rs (target\debug\deps\updates-9c6f2eeace605ff7.exe)
+
+running 6 tests
+test saved_disabled_startup_check_does_not_contact_configured_source ... ok
+test configured_rust_release_reports_new_version_numerically ... ok
+test build_metadata_does_not_make_the_same_version_an_update ... ok
+test release_precedence_handles_current_newer_and_prerelease_versions ... ok
+test pending_network_check_never_blocks_poll_or_drop ... ok
+test missing_source_is_distinct_from_unreachable_or_invalid_release ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.09s
+
+     Running tests\user_data.rs (target\debug\deps\user_data-33533397f4af807a.exe)
+
+running 1 test
+test desktop_uses_independent_local_user_data_and_records_one_run ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests traffic_monitor_rs
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

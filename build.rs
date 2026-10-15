@@ -20,9 +20,21 @@ fn main() {
         built
     );
     println!("cargo:rerun-if-changed=src");
+    println!("cargo:rerun-if-changed=examples");
+    println!("cargo:rerun-if-changed=tests");
+    // These are compiled with include_str!, so changing them changes the executable too.
+    println!("cargo:rerun-if-changed=docs/help.txt");
+    println!("cargo:rerun-if-changed=docs/project.txt");
     println!("cargo:rerun-if-changed=Cargo.toml");
     println!("cargo:rerun-if-changed=Cargo.lock");
     println!("cargo:rerun-if-changed=app.manifest");
+    // In linked worktrees HEAD is a symbolic-ref file whose contents do not change
+    // on commit. Watch Git's resolved ref location in the common repository as well.
+    watch_git_path("HEAD", true);
+    if let Some(branch) = git_output(&["symbolic-ref", "-q", "HEAD"]) {
+        watch_git_path(&branch, true);
+    }
+    watch_git_path("packed-refs", false);
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         let manifest = std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
             .join("app.manifest");
@@ -38,5 +50,31 @@ fn main() {
             "cargo:rustc-link-arg-tests=/MANIFESTINPUT:{}",
             manifest.display()
         );
+    }
+}
+
+fn git_output(arguments: &[&str]) -> Option<String> {
+    let output = std::process::Command::new("git")
+        .args(arguments)
+        .output()
+        .ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+fn watch_git_path(name: &str, parent_if_missing: bool) {
+    let Some(path) = git_output(&["rev-parse", "--git-path", name]) else {
+        return;
+    };
+    let mut path = std::path::PathBuf::from(path);
+    // A packed branch has no loose ref yet. Watch its nearest existing parent so
+    // creating the loose ref is observed; packed-refs also detects packed updates.
+    if parent_if_missing {
+        while !path.exists() && path.pop() {}
+    }
+    if path.exists() {
+        println!("cargo:rerun-if-changed={}", path.display());
     }
 }

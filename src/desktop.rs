@@ -10,6 +10,7 @@ use std::{
     rc::Rc,
 };
 use traffic_monitor_rs::{
+    crashes::{self, CrashConfig},
     diagnostics::{BUILD_ID, Event, Level},
     monitor::{BaseSnapshot, MemoryReading, MonitorWorker, NetworkSelection, Reading},
     taskbar::{TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TaskbarDisplay},
@@ -59,6 +60,7 @@ const OPEN_COMMAND: u16 = 40001;
 const EXIT_COMMAND: u16 = 40002;
 const DEBUG_CONTROL: u16 = 1003;
 const LOGS_CONTROL: u16 = 1004;
+const CRASHES_CONTROL: u16 = 1300;
 const SAMPLE_TIMER: usize = 1;
 const CONNECTION_CHOICE: u16 = 1200;
 
@@ -287,6 +289,26 @@ impl WindowState {
         }
     }
 
+    fn show_crash_details(&self, hwnd: HWND) {
+        let log = self.run_log.borrow();
+        let directory = log
+            .path()
+            .parent()
+            .expect("log has a directory")
+            .join("crashes");
+        let message = wide(&format!(
+            "本次运行：{}\r\n构建：{BUILD_ID}\r\n本次日志：{}\r\n异常材料：{}\r\n\r\n最多保留 16 次事件及对应转储。每个 event.txt 记录转储路径和结果，以最后一条 dump_status 为准。\r\nwritten：已写入；failed：失败；incomplete：未完成。\r\nRust panic 包含来源；原生异常包含故障线程上下文。强制终止、fail-fast、严重损坏不保证捕获。",
+            log.run_id(),
+            log.path().display(),
+            directory.display()
+        ));
+        drop(log);
+        // SAFETY: owned UTF-16 message lives across the synchronous dialog; no state borrow crosses it.
+        unsafe {
+            MessageBoxW(Some(hwnd), PCWSTR(message.as_ptr()), TITLE, MB_OK);
+        }
+    }
+
     #[allow(
         clippy::too_many_lines,
         reason = "keep one snapshot refresh and its native control updates together"
@@ -476,6 +498,33 @@ impl WindowState {
 pub fn run() -> Result<(), Box<dyn Error>> {
     let data = UserData::open()?;
     let run_log = Rc::new(RefCell::new(RunLog::start(&data)?));
+    {
+        let mut log = run_log.borrow_mut();
+        let result = crashes::install(CrashConfig::new(
+            data.root().join("logs").join("crashes"),
+            "desktop",
+            log.run_id(),
+            log.path().to_owned(),
+        ));
+        log.record(Event {
+            level: if result.is_ok() {
+                Level::Info
+            } else {
+                Level::Error
+            },
+            module: "crashes",
+            operation: "install",
+            result: if result.is_ok() { "ok" } else { "failed" },
+            windows_error: result.as_ref().err().and_then(std::io::Error::raw_os_error),
+            details: &result.map_or_else(
+                |error| error.to_string(),
+                |()| {
+                    "panic/native handlers ready; artifacts=logs/crashes; retention=16 events"
+                        .into()
+                },
+            ),
+        })?;
+    }
     let result = run_desktop(&data, &run_log);
     if let Err(error) = &result {
         let windows_error = error
@@ -722,6 +771,20 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             30,
             Some(window.0),
             Some(HMENU(usize::from(LOGS_CONTROL) as *mut _)),
+            Some(instance),
+            None,
+        )?;
+        CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            w!("BUTTON"),
+            w!("运行与崩溃材料"),
+            WS_CHILD | WS_VISIBLE,
+            440,
+            390,
+            180,
+            30,
+            Some(window.0),
+            Some(HMENU(usize::from(CRASHES_CONTROL) as *mut _)),
             Some(instance),
             None,
         )?;
@@ -1014,6 +1077,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                             show_error(&format!("无法打开服务设置：{error}"));
                         }
                     }
+                    CRASHES_CONTROL => state.show_crash_details(hwnd),
                     EXIT_COMMAND => {
                         state.record_event(Event {
                             level: Level::Info,
