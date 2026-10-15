@@ -1,0 +1,54 @@
+# 03：任务栏持续显示与恢复验证
+
+2026-10-15。独立工作树 `ticket-03-recovery/TrafficMonitor-rs`，分支 `codex/ticket-03-recovery`；起点已核对为集成提交 `a8f90ba39be6320155406b4dedd00bfc5b26034f`。使用 implement-spec / TDD；测试边界沿用用户已批准的任务栏公开接口与验收条件。
+
+## 已实现
+
+`TaskbarDisplay::reconcile` 在原有 attach/update/status/detach 边界上接收环境变化。桌面拥有独立 250 ms UI timer，并在 TaskbarCreated、显示/DPI/设置通知后立即检查。根据当前 ReBar 边界、按钮区域与 DPI 重新测量、更新字体及一次占用；重复检查不继续扣减宽度。宿主消失时保留最新监控快照与控制器入口，层次重新可用时重建唯一子窗口。托盘注册失败在 shell 恢复期间异步重试。
+
+清理写回前同时验证仍携带本实例唯一状态指针的活子窗口、父子关系、宿主 PID、父窗口和按钮矩形；被销毁的子窗口不能为重建后或复用的 HWND 提供所有权证据。恢复空间时仍保持该活子窗口作为 generation witness，随后销毁自己拥有的窗口。窗口被外部 reparent 时仍销毁自己的窗口，但不写回旧宿主空间。
+
+默认日志记录环境消息、布局变化、恢复 pending 原因及恢复成功；状态包括 root/PID/parent/view/DPI/可见性。`since_unavailable_ms` 是从检测到不可用起计的时长，包含任务栏完全消失时间，不能冒充从新 root 创建起算的恢复时长。
+
+## 自动/native fixture 证据
+
+原有 `tests/taskbar_display.rs` 的 native fixture 在独立、不可见 Win32 desktop 中运行，未调用 SwitchDesktop，也不访问用户任务栏。新增公开接口检查包括：
+
+- 缩小、扩大、移动宿主后内容仍与按钮区域相接，多次 reconcile 不重复扣宽；正常退出恢复当前布局。
+- 连续三次真实 fixture 窗口层次销毁/重建后保留最新快照、原控制器菜单路由，每次都只有一个子窗口。
+- 只销毁本程序 child、保留既有 shell 与占用时，恢复最新快照并复用原保留条带，不进行第二次缩宽；正常退出仍精确恢复原按钮区域。该场景经 `03-red-child-recovery.log` → `03-green-child-recovery.log` 验证。
+- 子窗口已消失、宿主已重建或自身窗口被 reparent 后的清理，不把旧空间写回无关宿主。
+
+`03-red-layout.log` 保留首次公开 reconcile tracer 的编译失败，`03-green-layout.log` 保留通过记录。其余 fixture 和全目标测试结果见 `03-tests.log`；strict Clippy 见 `03-clippy.log`。这些是原生窗口 fixture 行为证据，不是实际 Explorer 重启或用户显示缩放变更的证据。
+
+已合并集成 tip `ee4663b`（含任务 04 网速/CPU/连接选择、电源恢复、受控 LAN 验证与后续证据）。最终 child-only 修复后 fmt、all-target check、**33 个测试（含 11 个 taskbar native fixture）**、strict Clippy 和构建通过，输出见 `03-fmt.log` / `03-check.log` / `03-tests.log` / `03-clippy.log` / `03-build.log`。fixture 每个行为已在一次性独立子进程中执行；控件可能保留 native helper window，测试不再在进程退出前强制把该线程切回原 desktop，避免无意义的 ERROR_BUSY teardown 失败。未切换用户输入 desktop。
+
+API 查询先通过 Context7 的官方 Win32 文档库，查询 TaskbarCreated、child destruction 和 DPI 消息；具体 Rust 调用由 pinned `windows = 0.62.2` 绑定及实际编译校验。Context7 返回的 DestroyWindow 文档明确父窗口销毁会销毁 child；DPI 文档区分 top-level 与 child 通知。
+
+## 实机验收准备与未完成项
+
+`scripts/smoke-taskbar.ps1 -RecoveryWatchSeconds <秒>` 新增观察阶段。脚本仅启动/正常退出它自己创建的 Rust PID；观察 root HWND/PID 的变化、以 nominal 25 ms 周期发现新 root、确认唯一可见且未裁切/重叠的子窗口、记录恢复毫秒数与每次布局/DPI/文字，最后测试实际 native 菜单、打开主界面及正常退出。脚本不重启 Explorer、不改变显示设置、不发送 synthetic TaskbarCreated；实际 shell/设置操作必须另行协调。轮询记录是 first-observed root 的时间，不冒充精确的系统创建时刻，25 ms 是请求的轮询间隔而非操作系统调度上限。
+
+## 已完成的非破坏实机检查
+
+[基线 JSON](03-live-baseline.json) / [截图](03-live-baseline.png)：Windows **26200.9457**、Explorer 已加载 **StartAllBack 3.9.27**、x64、DPI **144 / 150%**，Rust 普通权限。5 秒观察期间只有一个可读的 **124 px** 子窗口，桌面与任务栏同次真实内存值一致。实际 native 菜单、双击消息打开主界面、退出码 0、子窗口移除和按钮边界 **2193 → 2069 → 2193** 通过。没有声称物理鼠标点击。
+
+child-only 修复及最新集成后的 [最终基线 JSON](03-final-baseline.json) / [截图](03-final-baseline.png) 再次通过同一观察、菜单和清理检查，PID **11612** 正常退出，实际二进制 SHA256 **62498B2053429EBC947066C949B422B7C506D24098B5EC42A8C992E7433CA9F9**。该二进制是在提交 child-only 修改前从相同源文件构建，旧 build-script 仍在构建 ID 中记录当时 HEAD `4b38e2b`；不把这个旧 revision 字符串冒充最终提交，实际证据以二进制 hash、构建时间和保存的原始运行日志为准。任务 07 的构建身份修复尚未进入本分支。
+
+[占用 JSON](03-live-occupancy.json) / [稳定占用截图](03-live-occupancy.occupants-steady.png)：在同一实际任务栏创建 12 个测试自己的最小化顶层窗口，各自设置独立 AppUserModelID，任务按钮区域被挤满并缩短现有按钮文字；监控仍位于右侧保留区域、可读、唯一、未裁切或重叠。测试创建 3 个自己的通知图标，随后只销毁自己的这些窗口/图标，不改 shell 的图标显示策略或 StartAllBack 配置。现有 overflow 策略把这些通知图标隐藏，ReBar 右边界仍为 2193，**本次不能作为通知区域实际宽度变化的证据**。最终 native 菜单/打开/退出与当前空间恢复通过。
+
+占用 fixture 的首次 AppID 版本发现 WinForms `Application.ExitThread` 会先 dispose Form，再进入 finally；finally 读取已 disposed Handle 导致 helper PowerShell 异常。已把窗口属性清理移到 ExitThread 之前并跳过 disposed Handle；最后一次完整 12 秒占用检查通过。那次 helper 异常遗留的本次 Rust PID **46924** 仅通过其自有控制器正常 Exit；其运行日志确认 `detach Ok(Restored)` 和 `normal_exit`，没有终止其他进程。该错误发生于测试 helper，不冒充应用崩溃。
+
+任务 03 保持 **in-progress**；尚未重启真实 Explorer、改变真实显示 DPI 或实际改变通知区域宽度。重复 Explorer 重建、从新 root 建立起 5 秒时限及 DPI/通知区域变化验收仍待协调后的记录，不能用 fixture 或 synthetic broadcast 替代。
+
+## 与任务 07 集成后的检查
+
+候选 `0cbf1de32e156b981a0f77fe97d0a85938446e7e` 已无冲突合入 `codex/rust-rewrite`，合并提交为 `5338444300b6d52cc112c5c8c3c86ca638ec3fe4`，第一父提交 `300318f3376ff1fbb944975dbbe4a5bd0a1294c6` 已包含任务 07 的最终检查及构建身份修复。核对自动合并后的 `src/desktop.rs` 同时保留 07 的崩溃处理安装/诊断入口和 03 的独立恢复 timer/reconcile。
+
+在该干净合并提交上、使用 `CARGO_TARGET_DIR=E:/RIIR/TrafficMonitor-rs-notes/build-integration` 依次通过 `cargo fmt --all -- --check`、`cargo check --all-targets`、`cargo test --all-targets`、`cargo clippy --all-targets -- -D warnings` 与 `cargo build`。测试共 **38 passed / 0 failed / 1 ignored**；ignored 为仅供一次性子进程启动的 `crash_probe`，对应崩溃行为由其余测试实际执行。11 个任务栏 native fixture 全部通过，均使用不可见独立 desktop。原始输出见 `03-integrated-{fmt,check,tests,clippy,build}.log`。
+
+[集成构建记录](03-integration-build.json)保存源提交、实际 EXE SHA-256 和归档路径；嵌入构建 ID 为 **`0.1.0-5338444300b6-1792057849153`**，已从 EXE 检查其包含当前合并 revision。通过 `tools/archive-symbols.ps1 -Profile debug` 保存该次精确 EXE/PDB 并核对 CodeView/PDB GUID 与 age 相等，见[符号清单](03-integration-desktop-symbols.json)。归档位于 `E:/RIIR/TrafficMonitor-rs-notes/integration-03-symbols/0.1.0-5338444300b6-1792057849153/desktop/`，后续 target 重建不会覆盖该证据。
+
+在任务 30 明确释放实机任务栏时段后，使用上述精确归档 EXE 执行 `scripts/smoke-taskbar.ps1 -RecoveryWatchSeconds 5`，不加 `-ExerciseOccupancy`。普通权限 PID **3460** 在同一 Windows **26200.9457** / StartAllBack **3.9.27** / **150%** 环境通过唯一 **124 px** child、同次内存读数、native 菜单、双击消息打开主窗口和正常退出检查；按钮区域 **2193 → 2069 → 2193** 精确恢复，日志记录 `detach Ok(Restored)` 和 `normal_exit`。见[基线 JSON](03-integration-baseline.json)、[截图](03-integration-baseline.png)和 `03-integration-baseline.log`。此时 07 崩溃处理安装亦为 `ok`。测试结束后已释放实机时段。
+
+本次没有重启 Explorer、改变显示设置或运行网络测试；观察仅有 `visible_layout`，没有实际 root 重建事件，不计作恢复验收。真实恢复观察待协调后使用 `scripts/smoke-taskbar.ps1 -Executable <精确归档 EXE> -Report <独立 JSON 路径> -RecoveryWatchSeconds 180`，不加 `-ExerciseOccupancy`。等待 `RECOVERY_WATCH_READY` 后再协调人工/已授权系统操作；仅有 `result=passed` 不表示已验证 Explorer 恢复，还必须检查实际 `root_first_observed` → `visible_recovered` 事件及逐次恢复时长。计时仍是 first-observed root，不能改称精确创建时刻。任务 03 继续 **in-progress**。

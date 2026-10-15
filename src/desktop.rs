@@ -15,7 +15,7 @@ use traffic_monitor_rs::{
     crashes::{self, CrashConfig},
     diagnostics::{BUILD_ID, Event, Level},
     monitor::{BaseSnapshot, MemoryReading, MonitorWorker, NetworkSelection, Reading},
-    taskbar::{TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TaskbarDisplay},
+    taskbar::{ReconcileOutcome, TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TaskbarDisplay},
     updates::UpdateStatus,
     user_data::{RunLog, UserData},
 };
@@ -45,8 +45,9 @@ use windows::{
                 SendMessageW, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowTextW,
                 ShowWindow, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WINDOW_EX_STYLE,
                 WINDOW_STYLE, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CREATE, WM_DESTROY,
-                WM_NCCREATE, WM_NCDESTROY, WM_NULL, WM_POWERBROADCAST, WM_TIMER, WNDCLASSW,
-                WS_CHILD, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+                WM_DISPLAYCHANGE, WM_DPICHANGED, WM_NCCREATE, WM_NCDESTROY, WM_NULL,
+                WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSW, WS_CHILD,
+                WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
             },
         },
     },
@@ -64,6 +65,7 @@ const DEBUG_CONTROL: u16 = 1003;
 const LOGS_CONTROL: u16 = 1004;
 const CRASHES_CONTROL: u16 = 1300;
 const SAMPLE_TIMER: usize = 1;
+const TASKBAR_TIMER: usize = 2;
 const CONNECTION_CHOICE: u16 = 1200;
 
 struct PopupMenu(HMENU);
@@ -109,6 +111,7 @@ struct WindowState {
     taskbar_created: u32,
     taskbar: RefCell<Option<TaskbarDisplay>>,
     taskbar_result: RefCell<String>,
+    taskbar_unavailable_since: Cell<Option<std::time::Instant>>,
 }
 
 impl WindowState {
@@ -142,6 +145,79 @@ impl WindowState {
                 if let Err(error) = history.refresh(&snapshot) {
                     self.windows_failure("refresh history", &error);
                 }
+            }
+        }
+    }
+
+    fn reconcile_taskbar(&self, hwnd: HWND) {
+        let result = {
+            let mut slot = self.taskbar.borrow_mut();
+            if let Some(taskbar) = slot.as_mut() {
+                taskbar.reconcile()
+            } else {
+                TaskbarDisplay::attach(hwnd, self.memory_reading.get()).map(|taskbar| {
+                    *slot = Some(taskbar);
+                    ReconcileOutcome::Recovered
+                })
+            }
+        };
+        match result {
+            Ok(ReconcileOutcome::Unchanged) if self.taskbar_unavailable_since.get().is_none() => {}
+            Ok(outcome) => {
+                let elapsed = self
+                    .taskbar_unavailable_since
+                    .take()
+                    .map(|start| start.elapsed());
+                let status = self.taskbar.borrow().as_ref().map(TaskbarDisplay::status);
+                self.record_event(Event {
+                    level: Level::Info,
+                    module: "taskbar",
+                    operation: "reconcile",
+                    result: if outcome == ReconcileOutcome::Recovered || elapsed.is_some() {
+                        "recovered"
+                    } else {
+                        "layout_changed"
+                    },
+                    windows_error: None,
+                    details: &format!(
+                        "outcome={outcome:?} since_unavailable_ms={:?} status={status:?}",
+                        elapsed.map(|duration| duration.as_millis())
+                    ),
+                });
+                self.taskbar_result
+                    .replace(format!("{outcome:?}: {status:?}"));
+            }
+            Err(error) => {
+                if self.taskbar_unavailable_since.get().is_none() {
+                    self.taskbar_unavailable_since
+                        .set(Some(std::time::Instant::now()));
+                }
+                let details = format!("reconcile failed: {error}");
+                if *self.taskbar_result.borrow() != details {
+                    self.record_event(Event {
+                        level: Level::Warning,
+                        module: "taskbar",
+                        operation: "reconcile",
+                        result: "pending",
+                        windows_error: None,
+                        details: &details,
+                    });
+                    self.taskbar_result.replace(details);
+                }
+            }
+        }
+        if !self.tray_present.get() {
+            // Explorer may announce its root before the notification area is ready. Retry on the
+            // same bounded UI timer; a temporary shell outage is not a desktop-process failure.
+            if self.add_tray(hwnd).is_ok() {
+                self.record_event(Event {
+                    level: Level::Info,
+                    module: "desktop",
+                    operation: "tray_recovery",
+                    result: "ok",
+                    windows_error: None,
+                    details: "notification icon registered after shell reconstruction",
+                });
             }
         }
     }
@@ -449,18 +525,22 @@ impl WindowState {
         }
         self.snapshot.replace(Some(snapshot));
         if let Some(taskbar) = self.taskbar.borrow().as_ref() {
+            // The module retains this snapshot even while Explorer's child is gone. The separate
+            // reconciliation timer records outage/recovery transitions without per-sample errors.
             if let Err(error) = taskbar.update(self.memory_reading.get()) {
-                let detail = format!("update failed: {error}");
-                if *self.taskbar_result.borrow() != detail {
-                    self.record_event(Event {
-                        level: Level::Error,
-                        module: "taskbar",
-                        operation: "update",
-                        result: "failed",
-                        windows_error: None,
-                        details: &detail,
-                    });
-                    self.taskbar_result.replace(detail);
+                if !error.contains("child no longer exists") {
+                    let details = format!("update failed: {error}");
+                    if *self.taskbar_result.borrow() != details {
+                        self.record_event(Event {
+                            level: Level::Error,
+                            module: "taskbar",
+                            operation: "update",
+                            result: "failed",
+                            windows_error: None,
+                            details: &details,
+                        });
+                        self.taskbar_result.replace(details);
+                    }
                 }
             }
         }
@@ -696,6 +776,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         taskbar_created,
         taskbar: RefCell::new(None),
         taskbar_result: RefCell::new(String::new()),
+        taskbar_unavailable_since: Cell::new(None),
     });
     let class = WNDCLASSW {
         lpfnWndProc: Some(window_proc),
@@ -775,6 +856,10 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     });
     // SAFETY: window is live, timer ID is private to this window, and no callback is supplied.
     if unsafe { SetTimer(Some(window.0), SAMPLE_TIMER, 250, None) } == 0 {
+        return Err(windows::core::Error::from_thread().into());
+    }
+    // SAFETY: a separate UI timer bounds taskbar discovery/recovery retries to 250 ms.
+    if unsafe { SetTimer(Some(window.0), TASKBAR_TIMER, 250, None) } == 0 {
         return Err(windows::core::Error::from_thread().into());
     }
     let details = wide(&format!(
@@ -1013,10 +1098,6 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
         let state = unsafe { &*pointer };
         if message == state.taskbar_created {
             state.tray_present.set(false);
-            if let Err(error) = state.add_tray(hwnd) {
-                state.failure("tray recovery", error);
-                restore(hwnd);
-            }
             state.record_event(Event {
                 level: Level::Info,
                 module: "desktop",
@@ -1025,6 +1106,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 windows_error: None,
                 details: "shell announced a new taskbar",
             });
+            state.reconcile_taskbar(hwnd);
             return LRESULT(0);
         }
         match message {
@@ -1082,6 +1164,21 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
             WM_TIMER if wp.0 == SAMPLE_TIMER => {
                 state.refresh_memory(hwnd);
                 return LRESULT(0);
+            }
+            WM_TIMER if wp.0 == TASKBAR_TIMER => {
+                state.reconcile_taskbar(hwnd);
+                return LRESULT(0);
+            }
+            WM_DISPLAYCHANGE | WM_SETTINGCHANGE | WM_DPICHANGED => {
+                state.record_event(Event {
+                    level: Level::Info,
+                    module: "taskbar",
+                    operation: "environment_change",
+                    result: "observed",
+                    windows_error: None,
+                    details: &format!("message={message} wparam={} lparam={}", wp.0, lp.0),
+                });
+                state.reconcile_taskbar(hwnd);
             }
             WM_POWERBROADCAST => {
                 // PBT_APMSUSPEND / PBT_APMRESUMESUSPEND / PBT_APMRESUMEAUTOMATIC.
@@ -1208,6 +1305,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 // SAFETY: this window owns the timer; this callback is on the loop's thread.
                 unsafe {
                     let _ = KillTimer(Some(hwnd), SAMPLE_TIMER);
+                    let _ = KillTimer(Some(hwnd), TASKBAR_TIMER);
                     PostQuitMessage(0);
                 }
                 return LRESULT(0);
