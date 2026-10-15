@@ -7,4 +7,3 @@ test menu_exit_reports_failure_when_the_normal_exit_marker_cannot_be_written ...
 test menu_exit_succeeds_after_notification_icon_recovers ... ok
 
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.49s
-

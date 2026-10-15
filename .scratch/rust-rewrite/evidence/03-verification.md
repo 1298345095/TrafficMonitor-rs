@@ -68,3 +68,11 @@ child-only 修复及最新集成后的 [最终基线 JSON](03-final-baseline.jso
 候选已无冲突合入当前集成 `2ea202e`（含任务 45）。在该源状态上 `cargo fmt --check`、`cargo check --all-targets`、`cargo clippy --all-targets -- -D warnings`、`cargo test`（**63 passed / 0 failed / 1 ignored**）及 `cargo build` 全部通过，见 `03-exit-{fmt,check,clippy,tests,build}.log`。ignored 仍为仅供子进程运行的 crash probe。
 
 本轮没有再次重启真实 Explorer。**03 仍为 in-progress**：修复后的真实重建后退出、重复恢复、DPI 和通知区宽度变化仍待后续授权时段验证；私有 desktop 测试不替代这些实机验收。按用户要求本轮收尾后暂停。
+
+## 退出修复独立复核及集成
+
+固定候选 `96b5de7fae628d52afe988ca751fa953d3e036e3` 相对 `2ea202e` 经 Standards / Spec 两轴独立只读复核，均为 0 项发现。主审核实修改只让 tooltip 更新失败保留 ERROR 事件而不占据永久退出失败槽；其他 `failure` 路径未清除，诊断写入与正常退出标记写入失败仍传播错误。私有 fixture 通过真实 `Shell_NotifyIconW` 的系统消息边界触发故障，沿生产 runner 的真实重建消息和菜单 Exit 路径完成回归。
+
+已无冲突合入基线 `493220d336de4a8597c61cb6b2360296a6c80839`（含 05 / 08 / 18 / 30 / 45），合并提交 `7e7dc09d9644dcad131a32aca2d57757e52301f1`。直接编译 `desktop.rs` 的测试补齐 18 的 `history_import_window` 和 08 的 `service_panel` 模块声明，保留全部生产入口及接线。
+
+使用局部 `CARGO_TARGET_DIR=E:/RIIR/TrafficMonitor-rs-notes/build-integration`，集成 [格式](03-exit-merger-fmt.log)、[全部目标编译](03-exit-merger-check.log)、[全部目标测试](03-exit-merger-tests.log) 及 [严格 Clippy](03-exit-merger-clippy.log) 均通过：**81 passed / 0 failed / 1 ignored**，ignored 为既有 `crash_probe`，包含两个退出回归与 12 个任务栏 fixture。只执行自动化隔离测试，没有启动真实桌面程序、重启 Explorer 或发送真实用户通知。03 继续 **in-progress**，未把本次检查改称修复后的实机退出验收。

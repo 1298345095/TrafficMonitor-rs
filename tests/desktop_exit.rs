@@ -8,12 +8,16 @@
 mod desktop;
 #[path = "../src/help_window.rs"]
 mod help_window;
+#[path = "../src/history_import_window.rs"]
+mod history_import_window;
 #[path = "../src/history_window.rs"]
 mod history_window;
 #[path = "../src/network_details_window.rs"]
 mod network_details_window;
 #[path = "../src/notification_window.rs"]
 mod notification_window;
+#[path = "../src/service_panel.rs"]
+mod service_panel;
 #[path = "../src/settings_controls.rs"]
 mod settings_controls;
 

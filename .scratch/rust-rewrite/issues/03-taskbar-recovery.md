@@ -20,6 +20,7 @@
 - 2026-10-15：已实现公开 reconcile、250 ms 重试、布局/DPI 测量和 generation 清理检查；独立不可见 native fixture 已通过布局与重建测试。真实 Explorer 重启、占用/缩放变化及逐次恢复耗时仍待协调验收，保持 in-progress。详见[验证说明](../evidence/03-verification.md)。
 - 2026-10-15：实现已通过只读规范/需求审查，并在 `5338444300b6` 合入任务 07 最终状态之后的集成分支。fmt、all-target check、38 个测试（含 11 个 taskbar native fixture）、strict Clippy 与构建通过，精确 EXE/PDB 和当前 revision 构建身份已保存；协调独占时段后的真实任务栏基线、菜单/打开入口与正常退出恢复通过。本次没有执行 Explorer/DPI 变更，观察无 root 重建事件，不计作恢复验收。真实恢复、DPI 与通知区宽度验收仍待协调，Progress 保持 in-progress，见[集成验证](../evidence/03-verification.md#与任务-07-集成后的检查)。
 - 2026-10-15：已执行一次授权真实 Explorer 重启，新 root 首次观察后 311 ms 恢复唯一 child 和菜单，但最后退出失败，因此整体 failed，按约定停止后两次。私有不可见 desktop 的真实 Win32 runner 确定性复现：恢复前 tooltip 失败被永久保留为最终退出错误。最小修复保留失败日志并解除其对正常退出的污染；退出标记真实写失败仍返回错误。两个回归及当前集成下 63 个测试、fmt/check/strict Clippy/build 通过。修复后未再执行真实重启，重复恢复、DPI/通知区及修复后实机退出仍 pending，保持 in-progress；本轮后暂停，详见[本次证据](../evidence/03-verification.md#首次真实-explorer-恢复与退出回归修复)。
+- 2026-10-15：退出修复候选 `96b5de7` 经 Standards / Spec 两轴独立复核均为 0 项发现，已无冲突合入含 05 / 08 / 18 / 30 / 45 的集成基线。补齐私有 runner 测试依赖，集成格式、全部目标编译、81 项测试（另 1 个既有 probe ignored）、严格 Clippy 通过。未新增真实 UI / Explorer 验收，Progress 保持 in-progress。
 
 ## 验收条件
 
