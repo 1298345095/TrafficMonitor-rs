@@ -5,6 +5,39 @@ use std::{
 };
 use traffic_monitor_rs::updates::{UpdateStatus, check_release};
 
+// Fixture requests are local and deterministic; real proxy behavior is covered separately
+// in update_proxy.rs. Never mutate this parallel test process's environment.
+fn run_in_direct_child(name: &str) -> bool {
+    if std::env::var("TRAFFICMONITOR_DIRECT_TEST").as_deref() == Ok(name) {
+        return false;
+    }
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+    for variable in [
+        "ALL_PROXY",
+        "all_proxy",
+        "HTTP_PROXY",
+        "http_proxy",
+        "HTTPS_PROXY",
+        "https_proxy",
+        "NO_PROXY",
+        "no_proxy",
+    ] {
+        child.env_remove(variable);
+    }
+    let output = child
+        .args(["--exact", name, "--nocapture"])
+        .env("TRAFFICMONITOR_DIRECT_TEST", name)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    true
+}
+
 fn release_server(body: impl Into<String>) -> String {
     let body = body.into();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -25,6 +58,9 @@ fn release_server(body: impl Into<String>) -> String {
 
 #[test]
 fn configured_rust_release_reports_new_version_numerically() {
+    if run_in_direct_child("configured_rust_release_reports_new_version_numerically") {
+        return;
+    }
     let source = release_server(r#"{"project":"TrafficMonitor-rs","version":"0.10.0"}"#);
     assert_eq!(
         check_release(Some(&source), "0.9.0"),
@@ -36,6 +72,9 @@ fn configured_rust_release_reports_new_version_numerically() {
 
 #[test]
 fn build_metadata_does_not_make_the_same_version_an_update() {
+    if run_in_direct_child("build_metadata_does_not_make_the_same_version_an_update") {
+        return;
+    }
     let source = release_server(r#"{"project":"TrafficMonitor-rs","version":"1.0.0+zzz"}"#);
     assert_eq!(
         check_release(Some(&source), "1.0.0+aaa"),
@@ -69,6 +108,9 @@ fn saved_disabled_startup_check_does_not_contact_configured_source() {
 
 #[test]
 fn missing_source_is_distinct_from_unreachable_or_invalid_release() {
+    if run_in_direct_child("missing_source_is_distinct_from_unreachable_or_invalid_release") {
+        return;
+    }
     assert_eq!(
         check_release(None, "0.1.0"),
         UpdateStatus::SourceUnconfigured
@@ -95,6 +137,9 @@ fn missing_source_is_distinct_from_unreachable_or_invalid_release() {
 
 #[test]
 fn release_precedence_handles_current_newer_and_prerelease_versions() {
+    if run_in_direct_child("release_precedence_handles_current_newer_and_prerelease_versions") {
+        return;
+    }
     for (released, current, newer) in [
         ("0.1.0", "0.1.0", false),
         ("0.1.0", "0.2.0", false),
@@ -120,6 +165,9 @@ fn pending_network_check_never_blocks_poll_or_drop() {
         time::{Duration, Instant},
     };
     use traffic_monitor_rs::updates::UpdateCheck;
+    if run_in_direct_child("pending_network_check_never_blocks_poll_or_drop") {
+        return;
+    }
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let source = format!("http://{}/release", listener.local_addr().unwrap());
     let (accepted, connected) = mpsc::channel();

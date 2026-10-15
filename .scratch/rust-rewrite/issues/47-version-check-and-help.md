@@ -34,7 +34,7 @@
 - 托盘“帮助与版本”打开独立的原生 Win32 非模态窗口，显示包版本与任务 06 的 `diagnostics::BUILD_ID`。帮助和“本项目说明”分别读取随当前二进制内嵌的 `docs/help.txt`、`docs/project.txt`，离线可用；不猜测远程项目地址。
 - 当前仓库没有 Git remote，也没有已确认的 Rust 发布服务器。默认来源为空，明确显示“来源尚未配置”，不访问原版发布源。用户可在此窗口保存维护者明确提供的清单地址；清单必须标识 `project: "TrafficMonitor-rs"`，其 `version` 使用语义化版本。真实生产发布源仍未提供、未验证；这不是“已是最新”的证据。
 - `updates.json` 独立保存在桌面用户数据目录。启动检查默认开启，与原版基准 `check_update_when_start=true` 一致；保存后在下次启动生效，关闭后仍可手动检查。手动检查使用已保存来源；保存新的设置会丢弃旧来源尚未显示的结果。
-- 仅后台线程执行 HTTP GET，使用 `ureq 3.1.2`，10 秒全局超时、16 KiB 清单上限；不下载、安装或替换程序。UI 非阻塞轮询结果，退出不等待线程；全部结果通过任务 06 日志记录，可关联版本、构建和运行。解析使用 `serde_json 1.0.145`，版本优先级使用 `semver 1.0.27`，忽略构建元数据。
+- 仅后台线程执行 HTTP GET，使用 `ureq 3.1.3`（见后述代理修复），10 秒全局超时、16 KiB 清单上限；不下载、安装或替换程序。UI 非阻塞轮询结果，退出不等待线程；全部结果通过任务 06 日志记录，可关联版本、构建和运行。解析使用 `serde_json 1.0.145`，版本优先级使用 `semver 1.0.27`，忽略构建元数据。
 
 验证结果：
 
@@ -45,4 +45,12 @@
 - 本次 `target/updates-smoke.json`、`target/updates-smoke.png` 保存 UI 及日志证据，截图已查看。被测二进制 SHA-256：`8B6D551DC28C04232C997033290459B1A967B5E811B3779B6842F916399CDF47`；构建标识：`0.1.0-a8eccc4f6adc-1792043191889`。四类结果均在对应运行日志出现，帮助中的构建标识与日志完全一致。构建时间区分此次包含未提交源码的构建；上述 Git 提交保存最终源码。
 
 文档依据：Context7 查询 ureq 的阻塞 Agent、全局超时与响应限额用法；Win32 查询无匹配后核对本地锁定 `windows 0.62.2` 源码签名，并通过实际构建和窗口运行验证。
+
+### 合并后代理环境修复
+
+2026-10-15，合并代理在 `pwsh -NoProfile` 中复现 4 项本地 HTTP 测试失败（`Peer disconnected` / accept timeout）。原验证使用 FastCtx Bash，未主动清除代理变量；该工具进程继承环境不同。PowerShell 环境带有 HTTP/HTTPS 代理及明确排除回环地址的 `NO_PROXY`，但锁定的 `ureq 3.1.2` 完全没有读取 `NO_PROXY`，本地 fixture 请求错误地经过了代理。最小单测试可稳定复现，非随机时序问题。
+
+核对本地依赖源码及[上游 changelog 的 3.1.3 / #1118](https://github.com/algesten/ureq/blob/main/CHANGELOG.md) 后，只将依赖固定版本升为 `3.1.3`，保留生产代理行为，不加入新的代理设置功能，也不修改系统代理或用户配置。新增 `tests/update_proxy.rs` 在隔离子进程环境中验证：明确列入 `NO_PROXY` 的清单直接访问本地源；未排除的源仍经过配置代理。两个端点均为可观察的本地 fixture，未访问真实外部服务。回归在旧版出现明确的 `CONNECT proxy failed ... 503`，升级后通过。已有本地 fixture 测试也改为在清除代理变量的独立子进程执行，避免依赖运行者环境；不在并行 Rust 测试进程中修改全局环境。
+
+`target/ticket47-evidence/proxy-red.log`、`proxy-green.log` 保留 red→green；未清除继承代理变量的 PowerShell 最终运行 `cargo test` 共 17 项通过（含 2 项代理行为与 1 项子进程辅助入口），严格 Clippy、fmt/build 通过。原生更新 smoke 同样在继承代理环境中通过，报告 `target/updates-proxy-smoke.json`；慢请求退出 28 ms，二进制 SHA-256 `F14E0F599E47E8F1645487DEECF9997836896C924F01A46AF3AE2D4BA651BB81`。生产 Rust 发布来源仍未配置、未验证。
 
