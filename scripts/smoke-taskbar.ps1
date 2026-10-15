@@ -87,6 +87,20 @@ function Save-TaskbarScreenshot([IntPtr]$Taskbar, [string]$Path) {
         $bitmap.Save($Path, [Drawing.Imaging.ImageFormat]::Png)
     } finally { $graphics.Dispose(); $bitmap.Dispose() }
 }
+function Measure-TextContrast([string]$Path, $View, $Taskbar) {
+    $bitmap = [Drawing.Bitmap]::new($Path)
+    $darkPixels = 0
+    try {
+        for ($y = $View.top - $Taskbar.top; $y -lt $View.bottom - $Taskbar.top; $y++) {
+            for ($x = $View.left - $Taskbar.left; $x -lt $View.right - $Taskbar.left; $x++) {
+                $pixel = $bitmap.GetPixel($x, $y)
+                if ($pixel.R -lt 128 -and $pixel.G -lt 128 -and $pixel.B -lt 128) { $darkPixels++ }
+            }
+        }
+    } finally { $bitmap.Dispose() }
+    if ($darkPixels -lt 20) { throw 'The captured taskbar view has insufficient visible dark text pixels' }
+    return $darkPixels
+}
 
 $oldDpi = [TaskbarSmokeNative]::SetThreadDpiAwarenessContext([IntPtr](-4))
 $appProcess = $null
@@ -109,11 +123,18 @@ try {
     if ([TaskbarSmokeNative]::Elevated($appProcess.Handle)) { throw 'Application is elevated' }
     $view = [TaskbarSmokeNative]::FindOwned($appProcess.Id, 'TrafficMonitorRs.Taskbar.v1', $root)
     $details = [TaskbarSmokeNative]::Text([TaskbarSmokeNative]::GetDlgItem($controller, 1002))
+    $windowsVersion = Get-ItemProperty 'HKLM:/SOFTWARE/Microsoft/Windows NT/CurrentVersion'
+    $shellProcess = Get-Process -Id ([TaskbarSmokeNative]::Pid($root))
+    $loadedStartAllBack = $shellProcess.Modules | Where-Object { $_.ModuleName -eq 'StartAllBackX64.dll' } | Select-Object -First 1
+    if ($null -eq $loadedStartAllBack) { throw 'StartAllBack is not loaded in the actual taskbar process' }
     $record = [ordered]@{
         observed_utc = [DateTime]::UtcNow.ToString('o'); executable = (Resolve-Path $Executable).Path
         binary_sha256 = (Get-FileHash $Executable -Algorithm SHA256).Hash
         process_id = $appProcess.Id; elevated = $false; platform = [Environment]::OSVersion.Version.ToString()
+        windows_build = "$($windowsVersion.CurrentBuildNumber).$($windowsVersion.UBR)"; process_architecture = [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString()
         startallback = (Get-Item "$env:LOCALAPPDATA/StartAllBack/StartAllBackX64.dll").VersionInfo.FileVersion
+        loaded_startallback = $loadedStartAllBack.FileName; loaded_startallback_version = $loadedStartAllBack.FileVersionInfo.FileVersion
+        scale_percent = [TaskbarSmokeNative]::GetDpiForWindow($parent) * 100 / 96
         taskbar = Get-Geometry $root; parent = $hostGeometry; task_buttons_before = $before; desktop_details = $details
     }
     if ($ExpectOccupied) {
@@ -129,6 +150,10 @@ try {
         if (-not [TaskbarSmokeNative]::IsWindowVisible($view)) { throw 'Taskbar child is not visible' }
         if ($viewGeometry.left -lt $hostGeometry.left -or $viewGeometry.right -gt $hostGeometry.right -or $viewGeometry.top -lt $hostGeometry.top -or $viewGeometry.bottom -gt $hostGeometry.bottom) { throw 'View escapes taskbar host' }
         if ($during.right -ne $viewGeometry.left -or $viewGeometry.right -ne $before.right) { throw 'Reserved region does not meet view bounds' }
+        # A second instance exercises real occupied-host failure without changing the original program.
+        $occupiedReport = [IO.Path]::ChangeExtension([IO.Path]::GetFullPath($Report), '.occupied.json')
+        & $PSCommandPath -Executable $Executable -Report $occupiedReport -ExpectOccupied
+        $record.occupied_instance_evidence = $occupiedReport
         $samples = @()
         for ($index = 0; $index -lt 3; $index++) {
             $memory = [TaskbarSmokeNative]::Text([TaskbarSmokeNative]::GetDlgItem($controller, 1001))
@@ -144,6 +169,7 @@ try {
         [TaskbarSmokeNative]::SendOwn($controller, $appProcess.Id, 16, [UIntPtr]::Zero, [IntPtr]::Zero)
         $screenshot = [IO.Path]::ChangeExtension([IO.Path]::GetFullPath($Report), '.png')
         Save-TaskbarScreenshot $root $screenshot
+        $record.visible_dark_text_pixels = Measure-TextContrast $screenshot $viewGeometry (Get-Geometry $root)
         $position = [IntPtr](($viewGeometry.top -shl 16) -bor $viewGeometry.left)
         [TaskbarSmokeNative]::PostOwn($view, $appProcess.Id, 123, [UIntPtr]::Zero, $position)
         $menuDeadline = [DateTime]::UtcNow.AddSeconds(3)
@@ -164,6 +190,15 @@ try {
     $after = Get-Geometry $buttons
     Assert-SameRect $before $after
     $record.task_buttons_after_exit = $after; $record.exit_code = $appProcess.ExitCode; $record.child_removed = $true
+    $logLine = $details -split "`r?`n" | Where-Object { $_ -like '本次日志：*' } | Select-Object -First 1
+    if (-not $logLine) { throw 'Current run log is missing from the desktop' }
+    $logPath = $logLine.Substring('本次日志：'.Length)
+    $logRecords = @(Get-Content -LiteralPath $logPath -Encoding UTF8)
+    $attachResult = if ($ExpectOccupied) { 'failed' } else { 'ok' }
+    if (-not ($logRecords | Where-Object { $_ -match "module=taskbar operation=attach .*result=$attachResult" })) { throw 'Taskbar attachment result was not logged' }
+    if (-not $ExpectOccupied -and -not ($logRecords | Where-Object { $_ -match 'module=taskbar operation=detach .*Restored' })) { throw 'Taskbar restoration was not logged' }
+    if (-not ($logRecords | Where-Object { $_ -match 'operation=normal_exit' })) { throw 'Normal exit was not logged' }
+    $record.log_path = $logPath; $record.log_records = $logRecords
     $record | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Report -Encoding UTF8
     Write-Output "Taskbar smoke passed: $Report"
 } finally {

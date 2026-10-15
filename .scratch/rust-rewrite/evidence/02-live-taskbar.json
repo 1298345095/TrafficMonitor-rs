@@ -1,0 +1,106 @@
+{
+  "observed_utc": "2026-10-15T08:22:12.1073677Z",
+  "executable": "C:\\Users\\ctrls\\.codex\\worktrees\\ticket-02-taskbar\\TrafficMonitor-rs\\target\\debug\\TrafficMonitor-rs.exe",
+  "binary_sha256": "3F6F25783E68A0B420887B636DE87FA155F07C1414E5C5207557DDCA694E0C5D",
+  "process_id": 37704,
+  "elevated": false,
+  "platform": "10.0.26200.0",
+  "windows_build": "26200.9457",
+  "process_architecture": "X64",
+  "startallback": "3.9.27",
+  "loaded_startallback": "C:\\Users\\ctrls\\AppData\\Local\\StartAllBack\\StartAllBackX64.dll",
+  "loaded_startallback_version": "3.9.27",
+  "scale_percent": 150,
+  "taskbar": {
+    "hwnd": 65786,
+    "pid": 14144,
+    "left": 0,
+    "top": 1540,
+    "right": 2560,
+    "bottom": 1600,
+    "dpi": 144
+  },
+  "parent": {
+    "hwnd": 65848,
+    "pid": 14144,
+    "left": 72,
+    "top": 1540,
+    "right": 2193,
+    "bottom": 1600,
+    "dpi": 144
+  },
+  "task_buttons_before": {
+    "hwnd": 131334,
+    "pid": 14144,
+    "left": 74,
+    "top": 1540,
+    "right": 2193,
+    "bottom": 1600,
+    "dpi": 144
+  },
+  "desktop_details": "诊断设置（详细调试默认关闭）\r\n数据目录：C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\r\n本次日志：C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\logs\\desktop-1792052531572-37704-0.log\r\n每个日志最多 1 MiB，共保留 8 个文件。\r\n关闭窗口后仍在运行；从任务栏或托盘可打开或退出。\r\n任务栏：已附着",
+  "occupied_instance_evidence": "C:\\Users\\ctrls\\.codex\\worktrees\\ticket-02-taskbar\\TrafficMonitor-rs\\.scratch\\rust-rewrite\\evidence\\02-live-taskbar.occupied.json",
+  "visible_dark_text_pixels": 225,
+  "view": {
+    "hwnd": 1969082,
+    "pid": 37704,
+    "left": 2069,
+    "top": 1540,
+    "right": 2193,
+    "bottom": 1600,
+    "dpi": 144
+  },
+  "task_buttons_during": {
+    "hwnd": 131334,
+    "pid": 14144,
+    "left": 74,
+    "top": 1540,
+    "right": 2069,
+    "bottom": 1600,
+    "dpi": 144
+  },
+  "samples": [
+    {
+      "at": "2026-10-15T08:22:12.9014767Z",
+      "desktop": "内存：27556 MiB / 65150 MiB (42%)",
+      "taskbar": "内存 42%"
+    },
+    {
+      "at": "2026-10-15T08:22:14.0157857Z",
+      "desktop": "内存：27682 MiB / 65150 MiB (42%)",
+      "taskbar": "内存 42%"
+    },
+    {
+      "at": "2026-10-15T08:22:15.1253538Z",
+      "desktop": "内存：27443 MiB / 65150 MiB (42%)",
+      "taskbar": "内存 42%"
+    }
+  ],
+  "double_click_dispatch_opens_desktop": true,
+  "native_context_menu_shown": true,
+  "physical_mouse_click_tested": false,
+  "screenshot": "C:\\Users\\ctrls\\.codex\\worktrees\\ticket-02-taskbar\\TrafficMonitor-rs\\.scratch\\rust-rewrite\\evidence\\02-live-taskbar.png",
+  "task_buttons_after_exit": {
+    "hwnd": 131334,
+    "pid": 14144,
+    "left": 74,
+    "top": 1540,
+    "right": 2193,
+    "bottom": 1600,
+    "dpi": 144
+  },
+  "exit_code": 0,
+  "child_removed": true,
+  "log_path": "C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\logs\\desktop-1792052531572-37704-0.log",
+  "log_records": [
+    "timestamp_unix_ms=1792052531574 level=INFO version=0.1.0 build=0.1.0-b692585e01b9-1792052526601 run_id=1792052531572-37704-0 pid=37704 tid=8240 module=desktop operation=start event=start result=ok windows_error=none details=\"data_dir=C:\\\\Users\\\\ctrls\\\\AppData\\\\Local\\\\TrafficMonitor-rs\" truncated=false",
+    "timestamp_unix_ms=1792052531574 level=INFO version=0.1.0 build=0.1.0-b692585e01b9-1792052526601 run_id=1792052531572-37704-0 pid=37704 tid=8240 module=configuration operation=load event=load result=ok windows_error=none details=\"diagnostics setting loaded\" truncated=false",
+    "timestamp_unix_ms=1792052531574 level=INFO version=0.1.0 build=0.1.0-b692585e01b9-1792052526601 run_id=1792052531572-37704-0 pid=37704 tid=8240 module=desktop operation=environment event=environment result=ok windows_error=none details=\"Windows 10.0.26200 arch=x86_64\" truncated=false",
+    "timestamp_unix_ms=1792052531603 level=INFO version=0.1.0 build=0.1.0-b692585e01b9-1792052526601 run_id=1792052531572-37704-0 pid=37704 tid=8240 module=taskbar operation=attach event=attach result=ok windows_error=none details=\"attached: AttachmentStatus { window: HWND(0x1e0bba), parent: HWND(0x10138), view: RECT { left: 2069, top: 1540, right: 2193, bottom: 1600 }, dpi: 144, is_child: true, text: \\\"内存 42%\\\" }\" truncated=false",
+    "timestamp_unix_ms=1792052531603 level=INFO version=0.1.0 build=0.1.0-b692585e01b9-1792052526601 run_id=1792052531572-37704-0 pid=37704 tid=8240 module=desktop operation=tray_register event=tray_register result=ok windows_error=none details=\"notification icon registered\" truncated=false",
+    "timestamp_unix_ms=1792052531605 level=INFO version=0.1.0 build=0.1.0-b692585e01b9-1792052526601 run_id=1792052531572-37704-0 pid=37704 tid=8240 module=desktop operation=ready event=ready result=ok windows_error=none details=\"native window, settings and timer ready\" truncated=false",
+    "timestamp_unix_ms=1792052536654 level=INFO version=0.1.0 build=0.1.0-b692585e01b9-1792052526601 run_id=1792052531572-37704-0 pid=37704 tid=8240 module=desktop operation=exit_requested event=exit_requested result=ok windows_error=none details=\"user command\" truncated=false",
+    "timestamp_unix_ms=1792052536669 level=INFO version=0.1.0 build=0.1.0-b692585e01b9-1792052526601 run_id=1792052531572-37704-0 pid=37704 tid=8240 module=taskbar operation=detach event=detach result=ok windows_error=none details=\"Ok(Restored)\" truncated=false",
+    "timestamp_unix_ms=1792052536671 level=INFO version=0.1.0 build=0.1.0-b692585e01b9-1792052526601 run_id=1792052531572-37704-0 pid=37704 tid=8240 module=desktop operation=normal_exit event=normal_exit result=ok windows_error=none details=\"\" truncated=false"
+  ]
+}

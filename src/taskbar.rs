@@ -8,11 +8,11 @@ use windows::{
     Win32::{
         Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM},
         Graphics::Gdi::{
-            BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, COLOR_BTNFACE, COLOR_BTNTEXT,
-            CreateFontW, DEFAULT_CHARSET, DT_CENTER, DT_SINGLELINE, DT_VCENTER, DeleteObject,
-            DrawTextW, EndPaint, FillRect, GetDC, GetSysColor, GetSysColorBrush,
-            GetTextExtentPoint32W, HFONT, InvalidateRect, OUT_DEFAULT_PRECIS, PAINTSTRUCT,
-            ReleaseDC, ScreenToClient, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+            BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET,
+            DT_CENTER, DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW, EndPaint, FillRect,
+            GetDC, GetStockObject, GetTextExtentPoint32W, HBRUSH, HFONT, InvalidateRect,
+            OUT_DEFAULT_PRECIS, PAINTSTRUCT, ReleaseDC, ScreenToClient, SelectObject, SetBkMode,
+            SetTextColor, TRANSPARENT, WHITE_BRUSH,
         },
         System::LibraryLoader::GetModuleHandleW,
         UI::{
@@ -24,10 +24,11 @@ use windows::{
                 CREATESTRUCTW, CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DestroyWindow,
                 FindWindowExW, FindWindowW, GW_CHILD, GW_HWNDNEXT, GWLP_USERDATA, GetClientRect,
                 GetParent, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
-                GetWindowThreadProcessId, IsChild, IsWindow, IsWindowVisible, PostMessageW,
-                RegisterClassW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowLongPtrW,
-                SetWindowPos, SetWindowTextW, ShowWindow, WM_APP, WM_CONTEXTMENU, WM_LBUTTONDBLCLK,
-                WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WNDCLASSW, WS_CHILD, WS_EX_NOACTIVATE,
+                GetWindowThreadProcessId, IsChild, IsWindow, IsWindowVisible, LWA_ALPHA,
+                PostMessageW, RegisterClassW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER,
+                SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, SetWindowTextW,
+                ShowWindow, WM_APP, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_NCCREATE, WM_NCDESTROY,
+                WM_PAINT, WNDCLASSW, WS_CHILD, WS_EX_LAYERED, WS_EX_NOACTIVATE,
             },
         },
     },
@@ -226,7 +227,7 @@ impl TaskbarDisplay {
         // SAFETY: state is stable until after destruction; parent is discovered and text is copied.
         let window = unsafe {
             CreateWindowExW(
-                WS_EX_NOACTIVATE,
+                WS_EX_NOACTIVATE | WS_EX_LAYERED,
                 CLASS,
                 PCWSTR(text.as_ptr()),
                 WS_CHILD,
@@ -258,6 +259,10 @@ impl TaskbarDisplay {
             reservation_active: true,
             dpi_context,
         };
+        // SAFETY: our child has its own opaque redirected surface; this prevents the shell's
+        // composited taskbar background from interpreting GDI text pixels as transparent.
+        unsafe { SetLayeredWindowAttributes(window, COLORREF(0), 255, LWA_ALPHA) }
+            .map_err(|e| failure("set taskbar opacity", e))?;
         set_rect(buttons, parent, reserved_buttons)?;
         // SAFETY: showing our own child does not activate or reposition Explorer.
         let _ = unsafe { ShowWindow(window, SW_SHOWNOACTIVATE) };
@@ -483,9 +488,11 @@ unsafe extern "system" fn view_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                     let dc = BeginPaint(hwnd, &raw mut paint);
                     let mut client = RECT::default();
                     let _ = GetClientRect(hwnd, &raw mut client);
-                    FillRect(dc, &raw const client, GetSysColorBrush(COLOR_BTNFACE));
+                    // Keep a matched, readable pair even when the taskbar's theme overrides system
+                    // text colors independently of the stock system-color brushes.
+                    FillRect(dc, &raw const client, HBRUSH(GetStockObject(WHITE_BRUSH).0));
                     SetBkMode(dc, TRANSPARENT);
-                    SetTextColor(dc, COLORREF(GetSysColor(COLOR_BTNTEXT)));
+                    SetTextColor(dc, COLORREF(0));
                     let previous = SelectObject(dc, state.font.0.into());
                     let mut text = [0_u16; 128];
                     let count = usize::try_from(GetWindowTextW(hwnd, &mut text)).unwrap_or(0);
