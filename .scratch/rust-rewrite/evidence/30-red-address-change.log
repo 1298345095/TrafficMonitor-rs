@@ -1,0 +1,22 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket-30-network-details\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.97s
+     Running tests\network_details.rs (E:/RIIR/TrafficMonitor-rs-notes/build-30\debug\deps\network_details-e7bcbbd15e4b2dd8.exe)
+
+running 1 test
+test changed_address_invalidates_late_queries_even_when_luid_is_unchanged ... FAILED
+
+failures:
+
+---- changed_address_invalidates_late_queries_even_when_luid_is_unchanged stdout ----
+
+thread 'changed_address_invalidates_late_queries_even_when_luid_is_unchanged' (41904) panicked at tests\network_details.rs:156:5:
+assertion failed: !details.complete(&request, Ok(vec![properties(10)]))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    changed_address_invalidates_late_queries_even_when_luid_is_unchanged
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--test network_details`
