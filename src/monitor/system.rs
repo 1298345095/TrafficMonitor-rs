@@ -9,7 +9,7 @@ use windows::Win32::{
         },
         Ndis::IfOperStatusUp,
     },
-    System::Threading::GetSystemTimes,
+    System::Threading::{GetActiveProcessorGroupCount, GetSystemTimes},
 };
 
 pub struct SystemCounters {
@@ -121,6 +121,11 @@ fn interfaces() -> Result<(Vec<InterfaceCounters>, Option<u64>), SamplingError> 
 }
 
 fn cpu() -> Result<CpuCounters, SamplingError> {
+    // SAFETY: this read-only query has no pointer parameters and needs no elevation.
+    let groups = unsafe { GetActiveProcessorGroupCount() };
+    if groups > 1 {
+        return Err("当前不支持多处理器组的整机 CPU 统计".into());
+    }
     let (mut idle, mut kernel, mut user) = (
         FILETIME::default(),
         FILETIME::default(),

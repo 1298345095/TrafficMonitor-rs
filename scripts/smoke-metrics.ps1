@@ -1,6 +1,7 @@
 param(
     [string]$Executable = "$PSScriptRoot/../target/debug/TrafficMonitor-rs.exe",
-    [string]$Report = "$PSScriptRoot/../target/metrics-smoke.json"
+    [string]$Report = "$PSScriptRoot/../target/metrics-smoke.json",
+    [string]$Screenshot = "$PSScriptRoot/../target/metrics-desktop.png"
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
@@ -8,11 +9,14 @@ using System;
 using System.Text;
 using System.Runtime.InteropServices;
 public static class MetricsSmoke {
+    [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
     public delegate bool EnumProc(IntPtr window, IntPtr value);
     [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc callback, IntPtr value);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr window, StringBuilder name, int size);
     [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr parent, int id);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
     [DllImport("user32.dll", EntryPoint="SendMessageTimeoutW")] static extern IntPtr Send(IntPtr window, uint msg, UIntPtr wp, IntPtr lp, uint flags, uint timeout, out UIntPtr result);
     [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="SendMessageTimeoutW")] static extern IntPtr Read(IntPtr window, uint msg, UIntPtr wp, StringBuilder text, uint flags, uint timeout, out UIntPtr result);
     [DllImport("advapi32.dll")] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
@@ -30,6 +34,10 @@ public static class MetricsSmoke {
     public static ulong SendOwn(IntPtr window, int expected, uint msg, ulong wp, IntPtr lp) {
         uint pid; GetWindowThreadProcessId(window, out pid); if (pid != expected) throw new Exception("Refusing unrelated window");
         UIntPtr result; if (Send(window, msg, (UIntPtr)wp, lp, 2, 2000, out result) == IntPtr.Zero) throw new Exception("UI did not respond"); return result.ToUInt64();
+    }
+    public static void PrintOwn(IntPtr window, int expected, IntPtr dc) {
+        uint pid; GetWindowThreadProcessId(window, out pid); if (pid != expected) throw new Exception("Refusing unrelated window capture");
+        if (!PrintWindow(window, dc, 2)) throw new Exception("Window capture failed");
     }
     public static string Text(IntPtr window) {
         var text = new StringBuilder(4096); UIntPtr result; if (Read(window, 13, (UIntPtr)4096, text, 2, 2000, out result) == IntPtr.Zero) throw new Exception("UI text timeout"); return text.ToString();
@@ -87,6 +95,14 @@ try {
     Start-Sleep -Milliseconds 1100
     Observe 'own-window-resume-notification-recovered'
     if ((Read-Control 1201) -notmatch 'KiB/s') { throw 'Rate did not recover after baseline' }
+    Add-Type -AssemblyName System.Drawing.Common
+    $bounds = New-Object MetricsSmoke+Rect
+    if (-not [MetricsSmoke]::GetWindowRect($window, [ref]$bounds)) { throw 'Window bounds unavailable' }
+    $bitmap = [System.Drawing.Bitmap]::new($bounds.Right - $bounds.Left, $bounds.Bottom - $bounds.Top)
+    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+    $dc = $graphics.GetHdc()
+    try { [MetricsSmoke]::PrintOwn($window, $process.Id, $dc) } finally { $graphics.ReleaseHdc($dc); $graphics.Dispose() }
+    try { $bitmap.Save([IO.Path]::GetFullPath($Screenshot), [System.Drawing.Imaging.ImageFormat]::Png) } finally { $bitmap.Dispose() }
     $null = [MetricsSmoke]::SendOwn($window, $process.Id, 273, 40002, [IntPtr]::Zero)
     if (-not $process.WaitForExit(5000) -or $process.ExitCode -ne 0) { throw 'Normal exit failed' }
     [ordered]@{elevated=$false; process_id=$process.Id; observations=$observations; native_combo_command_dispatch=$true; actual_system_suspend=$false; physical_adapter_changes=$false; observed_utc=[DateTime]::UtcNow.ToString('o')} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $Report -Encoding UTF8
