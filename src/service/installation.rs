@@ -1,0 +1,467 @@
+use super::{Descriptor, Handle, wide, win};
+use std::{
+    io,
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
+use windows::{
+    Win32::{
+        Foundation::ERROR_ALREADY_EXISTS,
+        Security::{
+            DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION,
+            PROTECTED_DACL_SECURITY_INFORMATION, SECURITY_ATTRIBUTES, SetFileSecurityW,
+        },
+        Storage::FileSystem::{
+            CreateDirectoryW, DELETE, FILE_ATTRIBUTE_REPARSE_POINT, GetFileAttributesW,
+            INVALID_FILE_ATTRIBUTES,
+        },
+        System::{
+            Com::CoTaskMemFree,
+            Services::{
+                ChangeServiceConfig2W, CloseServiceHandle, ControlService, CreateServiceW,
+                DeleteService, OpenSCManagerW, OpenServiceW, QUERY_SERVICE_CONFIGW,
+                QueryServiceConfigW, QueryServiceStatusEx, SC_ACTION, SC_ACTION_RESTART, SC_HANDLE,
+                SC_MANAGER_CONNECT, SC_MANAGER_CREATE_SERVICE, SC_STATUS_PROCESS_INFO,
+                SERVICE_ALL_ACCESS, SERVICE_AUTO_START, SERVICE_CONFIG_FAILURE_ACTIONS,
+                SERVICE_CONTROL_STOP, SERVICE_ERROR_NORMAL, SERVICE_FAILURE_ACTIONSW,
+                SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_START,
+                SERVICE_START_PENDING, SERVICE_STATUS, SERVICE_STATUS_PROCESS, SERVICE_STOP,
+                SERVICE_STOP_PENDING, SERVICE_STOPPED, SERVICE_WIN32_OWN_PROCESS,
+                SetServiceObjectSecurity, StartServiceW,
+            },
+            Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
+        },
+        UI::{
+            Shell::{
+                FOLDERID_ProgramData, FOLDERID_ProgramFiles, KF_FLAG_DEFAULT, SEE_MASK_FLAG_NO_UI,
+                SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, SHGetKnownFolderPath, ShellExecuteExW,
+            },
+            WindowsAndMessaging::SW_HIDE,
+        },
+    },
+    core::{GUID, PCWSTR, w},
+};
+
+pub(crate) const NAME: PCWSTR = w!("TrafficMonitorRsCollector");
+pub(crate) struct ServiceHandle(pub SC_HANDLE);
+impl Drop for ServiceHandle {
+    fn drop(&mut self) {
+        // SAFETY: this wrapper uniquely owns an SCM handle.
+        let _ = unsafe { CloseServiceHandle(self.0) };
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ServiceLocation {
+    pub executable: PathBuf,
+    pub diagnostics: PathBuf,
+}
+impl ServiceLocation {
+    /// Resolves OS machine folders independently of user environment variables.
+    /// # Errors
+    /// Returns a Windows known-folder error.
+    pub fn resolve() -> io::Result<Self> {
+        Ok(Self {
+            executable: known_folder(&FOLDERID_ProgramFiles)?
+                .join("TrafficMonitor-rs")
+                .join("traffic-monitor-service.exe"),
+            diagnostics: known_folder(&FOLDERID_ProgramData)?.join("TrafficMonitor-rs"),
+        })
+    }
+    #[must_use]
+    pub fn command_line(&self) -> String {
+        format!("\"{}\" --service", self.executable.display())
+    }
+}
+fn known_folder(id: &GUID) -> io::Result<PathBuf> {
+    // SAFETY: known folder GUID is valid; free the returned COM allocation after copying.
+    unsafe {
+        let value = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).map_err(win)?;
+        let result = value
+            .to_string()
+            .map(PathBuf::from)
+            .map_err(io::Error::other);
+        CoTaskMemFree(Some(value.0.cast()));
+        result
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServiceState {
+    Missing,
+    Stopped,
+    Starting,
+    Running { pid: u32 },
+    Stopping,
+    Other(u32),
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServiceAction {
+    Install,
+    Start,
+    Stop,
+    Uninstall,
+}
+
+fn manager(access: u32) -> io::Result<ServiceHandle> {
+    // SAFETY: null machine/database select the local SCM only.
+    unsafe { OpenSCManagerW(None, None, access) }
+        .map(ServiceHandle)
+        .map_err(win)
+}
+fn open(access: u32) -> io::Result<ServiceHandle> {
+    let scm = manager(SC_MANAGER_CONNECT)?;
+    // SAFETY: live SCM handle and static service name.
+    unsafe { OpenServiceW(scm.0, NAME, access) }
+        .map(ServiceHandle)
+        .map_err(win)
+}
+fn status(service: &ServiceHandle) -> io::Result<ServiceState> {
+    let mut value = SERVICE_STATUS_PROCESS::default();
+    let mut needed = 0;
+    // SAFETY: byte view covers exactly the writable, aligned native POD structure.
+    unsafe {
+        let bytes = std::slice::from_raw_parts_mut(
+            (&raw mut value).cast::<u8>(),
+            size_of::<SERVICE_STATUS_PROCESS>(),
+        );
+        QueryServiceStatusEx(
+            service.0,
+            SC_STATUS_PROCESS_INFO,
+            Some(bytes),
+            &raw mut needed,
+        )
+    }
+    .map_err(win)?;
+    Ok(match value.dwCurrentState {
+        SERVICE_STOPPED => ServiceState::Stopped,
+        SERVICE_START_PENDING => ServiceState::Starting,
+        SERVICE_RUNNING => ServiceState::Running {
+            pid: value.dwProcessId,
+        },
+        SERVICE_STOP_PENDING => ServiceState::Stopping,
+        value => ServiceState::Other(value.0),
+    })
+}
+/// Reads actual SCM state, without starting or installing anything.
+/// # Errors
+/// Returns access or SCM errors; missing service is a normal state.
+pub fn query() -> io::Result<ServiceState> {
+    match open(SERVICE_QUERY_STATUS) {
+        Ok(service) => status(&service),
+        Err(error) if error.raw_os_error() == Some(1060) => Ok(ServiceState::Missing),
+        Err(error) => Err(error),
+    }
+}
+
+/// Performs an explicit local service management operation. Install/uninstall need elevation.
+/// # Errors
+/// Returns native permission, filesystem, configuration, or bounded stop timeout errors.
+pub fn manage(action: ServiceAction) -> io::Result<()> {
+    match action {
+        ServiceAction::Install => install(),
+        ServiceAction::Start => {
+            let service = open(SERVICE_START | SERVICE_QUERY_CONFIG)?;
+            verify_registration(&service)?;
+            // SAFETY: verified application service; no arguments accepted from external input.
+            unsafe { StartServiceW(service.0, None) }.map_err(win)
+        }
+        ServiceAction::Stop => {
+            let service = open(SERVICE_STOP | SERVICE_QUERY_STATUS | SERVICE_QUERY_CONFIG)?;
+            verify_registration(&service)?;
+            stop(&service)
+        }
+        ServiceAction::Uninstall => {
+            let service =
+                open(DELETE.0 | SERVICE_STOP | SERVICE_QUERY_STATUS | SERVICE_QUERY_CONFIG)?;
+            verify_registration(&service)?;
+            stop(&service)?;
+            // SAFETY: removes only this verified service after it has stopped.
+            unsafe { DeleteService(service.0) }.map_err(win)?;
+            let location = ServiceLocation::resolve()?;
+            // Keep machine diagnostic evidence; remove only our fixed executable.
+            match std::fs::remove_file(location.executable) {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+                Err(error) => Err(error),
+            }
+        }
+    }
+}
+fn stop(service: &ServiceHandle) -> io::Result<()> {
+    if status(service)? == ServiceState::Stopped {
+        return Ok(());
+    }
+    let mut value = SERVICE_STATUS::default();
+    // SAFETY: application service handle and writable output; no other service can be selected.
+    unsafe { ControlService(service.0, SERVICE_CONTROL_STOP, &raw mut value) }.map_err(win)?;
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while Instant::now() < deadline {
+        if status(service)? == ServiceState::Stopped {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Err(io::Error::new(
+        io::ErrorKind::TimedOut,
+        "collector did not stop within 15 seconds",
+    ))
+}
+fn verify_registration(service: &ServiceHandle) -> io::Result<()> {
+    let mut needed = 0;
+    // SAFETY: first call only measures the variable-length configuration buffer.
+    let _ = unsafe { QueryServiceConfigW(service.0, None, 0, &raw mut needed) };
+    if needed == 0 || needed > 65536 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid SCM configuration size",
+        ));
+    }
+    let mut storage = vec![0_u64; (needed as usize).div_ceil(8)];
+    let pointer = storage.as_mut_ptr().cast::<QUERY_SERVICE_CONFIGW>();
+    // SAFETY: aligned storage covers the native config and all embedded strings until copied.
+    unsafe { QueryServiceConfigW(service.0, Some(pointer), needed, &raw mut needed) }
+        .map_err(win)?;
+    // SAFETY: successful SCM query initialized the struct and its buffer-owned terminated strings.
+    let command = unsafe { (*pointer).lpBinaryPathName.to_string() }.map_err(io::Error::other)?;
+    if command != ServiceLocation::resolve()?.command_line() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "service name belongs to a different executable",
+        ));
+    }
+    Ok(())
+}
+fn secured_directory(path: &Path) -> io::Result<Handle> {
+    use windows::Win32::{
+        Foundation::{HLOCAL, LocalFree},
+        Security::Authorization::{ConvertSidToStringSidW, GetSecurityInfo, SE_FILE_OBJECT},
+        Storage::FileSystem::{
+            CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ,
+            FILE_SHARE_WRITE, OPEN_EXISTING, READ_CONTROL,
+        },
+    };
+    let descriptor =
+        Descriptor::new("O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;BU)")?;
+    let attributes = SECURITY_ATTRIBUTES {
+        nLength: u32::try_from(size_of::<SECURITY_ATTRIBUTES>()).unwrap_or(0),
+        lpSecurityDescriptor: descriptor.0.0,
+        bInheritHandle: false.into(),
+    };
+    reject_reparse_ancestors(path)?;
+    let name = wide(&path.to_string_lossy());
+    // SAFETY: fixed path and descriptor remain live; the new directory has a protected DACL from creation.
+    match unsafe { CreateDirectoryW(PCWSTR(name.as_ptr()), Some(&raw const attributes)) } {
+        Ok(()) => {}
+        Err(error) if error.code() == ERROR_ALREADY_EXISTS.to_hresult() => {}
+        Err(error) => return Err(win(error)),
+    }
+    reject_reparse_ancestors(path)?;
+    // Hold the directory without delete sharing throughout installation, preventing rename substitution.
+    // SAFETY: fixed directory path, no asynchronous operation or inherited handle.
+    let directory = Handle(
+        unsafe {
+            CreateFileW(
+                PCWSTR(name.as_ptr()),
+                READ_CONTROL.0,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                None,
+                OPEN_EXISTING,
+                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+                None,
+            )
+        }
+        .map_err(win)?,
+    );
+    let mut owner = windows::Win32::Security::PSID::default();
+    let mut security = windows::Win32::Security::PSECURITY_DESCRIPTOR::default();
+    // SAFETY: output SID points inside the returned LocalFree-owned descriptor.
+    unsafe {
+        GetSecurityInfo(
+            directory.0,
+            SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION,
+            Some(&raw mut owner),
+            None,
+            None,
+            None,
+            Some(&raw mut security),
+        )
+    }
+    .ok()
+    .map_err(win)?;
+    let security = Descriptor(security);
+    let mut owner_text = windows::core::PWSTR::null();
+    // SAFETY: descriptor keeps SID live; the converted SID string is copied then freed.
+    unsafe { ConvertSidToStringSidW(owner, &raw mut owner_text) }.map_err(win)?;
+    let owner_value = unsafe { owner_text.to_string() }.map_err(io::Error::other);
+    // SAFETY: ConvertSidToStringSidW allocated this string with LocalAlloc.
+    unsafe {
+        LocalFree(Some(HLOCAL(owner_text.0.cast())));
+    }
+    drop(security);
+    if !matches!(owner_value?.as_str(), "S-1-5-18" | "S-1-5-32-544") {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "existing service directory is not owned by SYSTEM or Administrators",
+        ));
+    }
+    // SAFETY: applies administrator ownership and protected ACL to the fixed machine directory.
+    unsafe {
+        SetFileSecurityW(
+            PCWSTR(name.as_ptr()),
+            OWNER_SECURITY_INFORMATION
+                | DACL_SECURITY_INFORMATION
+                | PROTECTED_DACL_SECURITY_INFORMATION,
+            descriptor.0,
+        )
+    }
+    .ok()
+    .map_err(win)?;
+    Ok(directory)
+}
+fn reject_reparse_ancestors(path: &Path) -> io::Result<()> {
+    for ancestor in path.ancestors() {
+        if ancestor.as_os_str().is_empty() {
+            continue;
+        }
+        let name = wide(&ancestor.to_string_lossy());
+        // SAFETY: terminated path, read-only attribute lookup.
+        let attributes = unsafe { GetFileAttributesW(PCWSTR(name.as_ptr())) };
+        if attributes == INVALID_FILE_ATTRIBUTES {
+            let error = win(windows::core::Error::from_thread());
+            if error.kind() == io::ErrorKind::NotFound {
+                continue;
+            }
+            return Err(error);
+        }
+        if attributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "service paths must not contain reparse points",
+            ));
+        }
+    }
+    Ok(())
+}
+fn install() -> io::Result<()> {
+    // Acquire permission before creating files, so ordinary invocation has no machine side effects.
+    let scm = manager(SC_MANAGER_CREATE_SERVICE | SC_MANAGER_CONNECT)?;
+    let location = ServiceLocation::resolve()?;
+    if query()? != ServiceState::Missing {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "collector is installed; stop and uninstall it before replacing the ZIP build",
+        ));
+    }
+    let directory = location
+        .executable
+        .parent()
+        .expect("fixed executable parent");
+    let _program_directory = secured_directory(directory)?;
+    let _machine_directory = secured_directory(&location.diagnostics)?;
+    let _log_directory = secured_directory(&location.diagnostics.join("logs"))?;
+    let _crash_directory = secured_directory(&location.diagnostics.join("crashes"))?;
+    reject_reparse_ancestors(&location.executable)?;
+    // create_new avoids following a pre-existing executable or hardlink during elevated copying.
+    let mut source = std::fs::File::open(std::env::current_exe()?)?;
+    let mut destination = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&location.executable)?;
+    std::io::copy(&mut source, &mut destination)?;
+    destination.sync_all()?;
+    drop(destination);
+    let command = wide(&location.command_line());
+    // SAFETY: fixed, quoted binary path; LocalSystem default; service cannot interact with desktop.
+    let service = ServiceHandle(
+        unsafe {
+            CreateServiceW(
+                scm.0,
+                NAME,
+                w!("TrafficMonitor Rust Collection"),
+                SERVICE_ALL_ACCESS,
+                SERVICE_WIN32_OWN_PROCESS,
+                SERVICE_AUTO_START,
+                SERVICE_ERROR_NORMAL,
+                PCWSTR(command.as_ptr()),
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
+        }
+        .map_err(win)?,
+    );
+    let configured = configure(&service);
+    if configured.is_err() {
+        // SAFETY: rollback only the service just created by this invocation.
+        let _ = unsafe { DeleteService(service.0) };
+        let _ = std::fs::remove_file(location.executable);
+    }
+    configured
+}
+fn configure(service: &ServiceHandle) -> io::Result<()> {
+    let descriptor = Descriptor::new("D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;CCLCSWRPWPLOCRRC;;;IU)")?;
+    // SAFETY: live owned service and valid descriptor; IU gets query/start/stop, never reconfiguration.
+    unsafe { SetServiceObjectSecurity(service.0, DACL_SECURITY_INFORMATION, descriptor.0) }
+        .map_err(win)?;
+    let mut actions = [SC_ACTION {
+        Type: SC_ACTION_RESTART,
+        Delay: 2000,
+    }; 3];
+    let recovery = SERVICE_FAILURE_ACTIONSW {
+        dwResetPeriod: 86400,
+        cActions: 3,
+        lpsaActions: actions.as_mut_ptr(),
+        ..Default::default()
+    };
+    // SAFETY: SCM copies the descriptor and action array synchronously.
+    unsafe {
+        ChangeServiceConfig2W(
+            service.0,
+            SERVICE_CONFIG_FAILURE_ACTIONS,
+            Some((&raw const recovery).cast()),
+        )
+    }
+    .map_err(win)
+}
+
+/// Launches this distribution's service executable for explicit install/uninstall consent.
+/// Call off the UI thread; cancellation returns Win32 1223 without affecting Lite monitoring.
+/// # Errors
+/// Returns cancellation, launch failure, or the elevated operation's nonzero exit code.
+pub fn request_elevation(action: ServiceAction) -> io::Result<()> {
+    let argument = match action {
+        ServiceAction::Install => w!("--install"),
+        ServiceAction::Uninstall => w!("--uninstall"),
+        _ => return manage(action),
+    };
+    let executable = std::env::current_exe()?.with_file_name("traffic-monitor-service.exe");
+    let name = wide(&executable.to_string_lossy());
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: u32::try_from(size_of::<SHELLEXECUTEINFOW>()).unwrap_or(0),
+        fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI,
+        lpVerb: w!("runas"),
+        lpFile: PCWSTR(name.as_ptr()),
+        lpParameters: argument,
+        nShow: SW_HIDE.0,
+        ..Default::default()
+    };
+    // SAFETY: all strings live through the shell call; returned process handle is owned below.
+    unsafe { ShellExecuteExW(&raw mut info) }.map_err(win)?;
+    let process = Handle(info.hProcess);
+    // SAFETY: waiting on our explicit helper off the UI thread; retain handle until exit-code query.
+    unsafe {
+        WaitForSingleObject(process.0, INFINITE);
+    }
+    let mut code = 0;
+    // SAFETY: owned process handle and writable DWORD.
+    unsafe { GetExitCodeProcess(process.0, &raw mut code) }.map_err(win)?;
+    if code != 0 {
+        return Err(io::Error::from_raw_os_error(
+            i32::try_from(code).unwrap_or(1),
+        ));
+    }
+    Ok(())
+}

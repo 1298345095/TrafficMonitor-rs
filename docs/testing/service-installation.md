@@ -1,0 +1,32 @@
+# Optional service installation validation
+
+This package is an implementation-validation build, not evidence that SCM installation has passed. Ordinary desktop startup never installs or starts the service and never calls `runas`. The explicit native service panel is available from the tray menu **可选采集服务…** (desktop command 40300).
+
+The two product binaries are `TrafficMonitor-rs.exe` and `traffic-monitor-service.exe`. Keep both together in the extracted ZIP directory. The service binary also implements the short-lived install/uninstall operation; there is no third product executable.
+
+## Concrete machine changes
+
+- SCM service name: `TrafficMonitorRsCollector`; display name: `TrafficMonitor Rust Collection`.
+- Fixed binary: the Windows Program Files known folder plus `TrafficMonitor-rs/traffic-monitor-service.exe` (normally `C:/Program Files/TrafficMonitor-rs/traffic-monitor-service.exe`). SCM receives the quoted path followed by `--service`.
+- Account: LocalSystem, own-process noninteractive service, automatic startup. Failure actions restart after two seconds, with a one-day reset period.
+- Machine diagnostics: the ProgramData known folder plus `TrafficMonitor-rs/logs`; eight files, at most 1 MiB per file. User configuration/history stay in the desktop user's existing LocalAppData directory. Machine logs survive uninstall.
+- Program and diagnostic directories have protected ACLs: SYSTEM and Administrators full control; Users read/execute. Existing directories owned by another principal or containing a reparse point in their path are refused. The installer holds directories without delete sharing while copying and registering.
+- Interactive users can query/start/stop this service but cannot reconfigure/delete it. The local pipe `\\.\pipe\TrafficMonitor-rs.Collection.v1` admits interactive users for specific read/write rights, denies remote clients, and excludes pipe-instance creation from the user grant. The server checks the actual client PID, nonzero Windows session, and Interactive token membership. The desktop checks the pipe server PID against SCM.
+- IPC is versioned, fixed at 16 bytes per message, with only status/request/release operations and eight bounded connections. A request is owned by the live connection. No ETW collection is implemented by ticket 08; the UI explicitly says TCP collection is not yet connected.
+
+## Validation sequence requiring Windows administrator consent
+
+Run the desktop normally from the prepared package. Record its token as not elevated. Open the service panel and verify the displayed paths before proceeding.
+
+1. Click **安装（管理员）**, then **No** in the Windows consent dialog. Expect **已取消管理员授权**, the service still missing, and basic metrics still updating. This cancellation must be performed in the real consent dialog; a fixture is not evidence.
+2. Click **安装（管理员）** and approve. Expect SCM to contain the quoted fixed path and LocalSystem/automatic configuration. The panel reports **服务已停止** until explicitly started. Verify directory ACLs with `Get-Acl` and registration with `sc.exe qc TrafficMonitorRsCollector` / `sc.exe qfailure TrafficMonitorRsCollector`.
+3. Click **启动服务** without elevation. Expect **服务可用：空闲**, an actual service PID and `service-*.log` containing startup and ready/idle records before a collection request. Closing the desktop must leave the service idle, not recording user history.
+4. Reopen the ordinary desktop and panel. Click **请求采集**. Expect **已收到采集请求**, request count 1. Click **释放采集请求** and expect idle. Request again and close the panel/exit the desktop; reopen and confirm idle. The service log correlates active request changes through desktop PIDs.
+5. Click **停止服务**, then **启动服务**. Basic monitoring must continue throughout. No UAC is expected for these installed-service operations. Unavailable or timeout states must never be presented as zero traffic.
+6. Click **卸载（管理员）** and approve. Expect SCM service missing and the fixed executable removed; machine logs remain for diagnosis. The desktop and basic metrics continue. Ordinary startup after uninstall must still avoid UAC.
+
+Stop at a failed step and retain its exact Windows error, native UI text, relevant service/desktop logs and SCM state. Do not mark installation, cancellation, LocalSystem execution or uninstall passed without those real results. A stopped-service replacement is currently explicit uninstall followed by install from the new ZIP; there is no in-place update operation.
+
+## Non-administrator checks
+
+`cargo test --test service` exercises real named-pipe requests, independent connection leases, identity mismatch, malformed protocol, early client exit, and a real restricted token with Interactive membership disabled. `scripts/smoke-service.ps1` launches only the project's own desktop, verifies medium token/missing service/native controls, clicks Start on the missing service, confirms basic monitoring remains available, and exits normally. It never invokes Install/Uninstall/UAC. The smoke records JSON and a screenshot in `target`.

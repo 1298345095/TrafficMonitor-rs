@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod desktop;
+mod service_panel;
 
 fn main() {
     if let Err(error) = desktop::run() {

@@ -1,0 +1,395 @@
+//! Optional machine collector. Only explicit UI actions change SCM configuration.
+#![allow(unsafe_code, reason = "owned Windows service and pipe handles")]
+#![deny(unsafe_op_in_unsafe_fn)]
+mod installation;
+mod runtime;
+pub use installation::{
+    ServiceAction, ServiceLocation, ServiceState, manage, query, request_elevation,
+};
+pub use runtime::dispatch;
+
+use std::io;
+use windows::{
+    Win32::{
+        Foundation::{
+            CloseHandle, ERROR_NO_DATA, ERROR_PIPE_CONNECTED, ERROR_PIPE_LISTENING, HANDLE, HLOCAL,
+            INVALID_HANDLE_VALUE, LocalFree,
+        },
+        Security::{
+            Authorization::{
+                ConvertStringSecurityDescriptorToSecurityDescriptorW, ConvertStringSidToSidW,
+            },
+            CheckTokenMembership, PSECURITY_DESCRIPTOR, PSID, RevertToSelf, SECURITY_ATTRIBUTES,
+        },
+        Storage::FileSystem::{
+            CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_MODE,
+            OPEN_EXISTING, PIPE_ACCESS_DUPLEX, ReadFile, SECURITY_IDENTIFICATION,
+            SECURITY_SQOS_PRESENT, WriteFile,
+        },
+        System::Pipes::{
+            ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeClientProcessId,
+            GetNamedPipeClientSessionId, GetNamedPipeServerProcessId, ImpersonateNamedPipeClient,
+            PIPE_NOWAIT, PIPE_READMODE_MESSAGE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_MESSAGE,
+            PeekNamedPipe, SetNamedPipeHandleState,
+        },
+    },
+    core::{BOOL, PCWSTR, w},
+};
+
+pub const PIPE_NAME: &str = r"\\.\pipe\TrafficMonitor-rs.Collection.v1";
+const FRAME: usize = 16;
+
+pub(crate) fn wide(value: &str) -> Vec<u16> {
+    value.encode_utf16().chain(Some(0)).collect()
+}
+#[allow(clippy::needless_pass_by_value, reason = "Result::map_err conversion")]
+pub(crate) fn win(error: windows::core::Error) -> io::Error {
+    io::Error::from_raw_os_error(error.code().0 & 0xffff)
+}
+pub(crate) struct Handle(pub HANDLE);
+impl Drop for Handle {
+    fn drop(&mut self) {
+        // SAFETY: the wrapper uniquely owns this valid kernel handle.
+        let _ = unsafe { CloseHandle(self.0) };
+    }
+}
+
+pub(crate) struct Descriptor(pub PSECURITY_DESCRIPTOR);
+impl Descriptor {
+    pub(crate) fn new(sddl: &str) -> io::Result<Self> {
+        let value = wide(sddl);
+        let mut result = PSECURITY_DESCRIPTOR::default();
+        // SAFETY: source is terminated and output points to initialized storage; LocalFree owns result.
+        unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                PCWSTR(value.as_ptr()),
+                1,
+                &raw mut result,
+                None,
+            )
+        }
+        .map_err(win)?;
+        Ok(Self(result))
+    }
+}
+impl Drop for Descriptor {
+    fn drop(&mut self) {
+        // SAFETY: ConvertStringSecurityDescriptorToSecurityDescriptorW allocated this descriptor.
+        unsafe {
+            LocalFree(Some(HLOCAL(self.0.0)));
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CollectionState {
+    Idle,
+    Requested,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CollectionStatus {
+    pub state: CollectionState,
+    pub requests: u32,
+}
+
+struct Connection {
+    pipe: Handle,
+    connected: bool,
+    requested: bool,
+    peer_pid: u32,
+}
+
+/// A bounded, local-only pipe endpoint. Collection requests belong to connections,
+/// so a desktop exit releases its request even if no final message can be sent.
+pub struct PipeServer {
+    connections: Vec<Connection>,
+}
+impl PipeServer {
+    /// Creates the application endpoint; a pre-existing endpoint fails closed.
+    /// # Errors
+    /// Returns the OS error if the pipe cannot be securely created.
+    pub fn bind(name: &str) -> io::Result<Self> {
+        let name = wide(name);
+        // Interactive users may read/write, but FILE_CREATE_PIPE_INSTANCE is deliberately absent.
+        let descriptor =
+            Descriptor::new("D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;OW)(A;;0x12019b;;;IU)")?;
+        let attributes = SECURITY_ATTRIBUTES {
+            nLength: u32::try_from(size_of::<SECURITY_ATTRIBUTES>()).unwrap_or(0),
+            lpSecurityDescriptor: descriptor.0.0,
+            bInheritHandle: false.into(),
+        };
+        let mut connections = Vec::new();
+        for index in 0..8 {
+            let flags = PIPE_ACCESS_DUPLEX
+                | if index == 0 {
+                    FILE_FLAG_FIRST_PIPE_INSTANCE
+                } else {
+                    FILE_FLAGS_AND_ATTRIBUTES(0)
+                };
+            // SAFETY: name and security descriptor remain alive during creation; returned handle is owned.
+            let pipe = unsafe {
+                CreateNamedPipeW(
+                    PCWSTR(name.as_ptr()),
+                    flags,
+                    PIPE_TYPE_MESSAGE
+                        | PIPE_READMODE_MESSAGE
+                        | PIPE_NOWAIT
+                        | PIPE_REJECT_REMOTE_CLIENTS,
+                    8,
+                    256,
+                    256,
+                    0,
+                    Some(&raw const attributes),
+                )
+            };
+            if pipe == INVALID_HANDLE_VALUE {
+                return Err(win(windows::core::Error::from_thread()));
+            }
+            connections.push(Connection {
+                pipe: Handle(pipe),
+                connected: false,
+                requested: false,
+                peer_pid: 0,
+            });
+        }
+        Ok(Self { connections })
+    }
+
+    #[must_use]
+    pub fn status(&self) -> CollectionStatus {
+        let requests = self
+            .connections
+            .iter()
+            .filter(|connection| connection.requested)
+            .fold(0_u32, |count, _| count + 1);
+        CollectionStatus {
+            state: if requests == 0 {
+                CollectionState::Idle
+            } else {
+                CollectionState::Requested
+            },
+            requests,
+        }
+    }
+
+    /// Performs a bounded nonblocking pass. Invalid/unauthorized peers are disconnected.
+    /// # Errors
+    /// Returns errors which prevent accepting connections.
+    pub fn poll(&mut self) -> io::Result<()> {
+        for index in 0..self.connections.len() {
+            let connection = &mut self.connections[index];
+            if !connection.connected {
+                // SAFETY: pipe is live, nonblocking, and no overlapped operation is outstanding.
+                match unsafe { ConnectNamedPipe(connection.pipe.0, None) } {
+                    Ok(()) => connection.connected = true,
+                    Err(error) if error.code() == ERROR_PIPE_CONNECTED.to_hresult() => {
+                        connection.connected = true;
+                    }
+                    Err(error) if error.code() == ERROR_PIPE_LISTENING.to_hresult() => continue,
+                    Err(error) if matches!(error.code().0 & 0xffff, 109 | 232) => {
+                        disconnect(connection);
+                        continue;
+                    }
+                    Err(error) => return Err(win(error)),
+                }
+            }
+            let request = match read_frame(connection.pipe.0) {
+                Ok(None) => continue,
+                Ok(Some(frame))
+                    if frame[..4] == *b"TMR1"
+                        && matches!(frame[4], 0..=2)
+                        && frame[5..].iter().all(|byte| *byte == 0) =>
+                {
+                    frame
+                }
+                _ => {
+                    disconnect(connection);
+                    continue;
+                }
+            };
+            let Some(peer_pid) = interactive_peer(connection.pipe.0) else {
+                disconnect(connection);
+                continue;
+            };
+            connection.peer_pid = peer_pid;
+            match request[4] {
+                1 => connection.requested = true,
+                2 => connection.requested = false,
+                _ => {}
+            }
+            let status = self.status();
+            let mut reply = [0; FRAME];
+            reply[..4].copy_from_slice(b"TMS1");
+            reply[4] = u8::from(status.state == CollectionState::Requested);
+            reply[8..12].copy_from_slice(&status.requests.to_le_bytes());
+            if write_frame(self.connections[index].pipe.0, &reply).is_err() {
+                disconnect(&mut self.connections[index]);
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn requesting_processes(&self) -> Vec<u32> {
+        self.connections
+            .iter()
+            .filter(|connection| connection.requested)
+            .map(|connection| connection.peer_pid)
+            .collect()
+    }
+}
+
+fn disconnect(connection: &mut Connection) {
+    // SAFETY: disconnect only our pipe instance; pending data and its lease are discarded.
+    let _ = unsafe { DisconnectNamedPipe(connection.pipe.0) };
+    connection.connected = false;
+    connection.requested = false;
+}
+
+fn interactive_peer(pipe: HANDLE) -> Option<u32> {
+    let mut pid = 0;
+    let mut session = 0;
+    // SAFETY: both outputs are writable and pipe has a client whose message was just read.
+    if unsafe { GetNamedPipeClientProcessId(pipe, &raw mut pid) }.is_err()
+        || pid == 0
+        || unsafe { GetNamedPipeClientSessionId(pipe, &raw mut session) }.is_err()
+        || session == 0
+    {
+        return None;
+    }
+    // SAFETY: impersonation is confined to this function and unconditionally reverted below.
+    if unsafe { ImpersonateNamedPipeClient(pipe) }.is_err() {
+        return None;
+    }
+    let mut sid = PSID::default();
+    let mut member = BOOL(0);
+    // SAFETY: constant SID string; membership checks the impersonated token, not an asserted PID.
+
+    unsafe {
+        let parsed = ConvertStringSidToSidW(w!("S-1-5-4"), &raw mut sid).is_ok();
+        let result =
+            parsed && CheckTokenMembership(None, sid, &raw mut member).is_ok() && member.as_bool();
+        if parsed {
+            LocalFree(Some(HLOCAL(sid.0)));
+        }
+        // Continuing privileged work while impersonating is forbidden; terminate on OS failure.
+        if RevertToSelf().is_err() {
+            std::process::abort();
+        }
+        result.then_some(pid)
+    }
+}
+
+/// Desktop connection. The caller supplies the SCM-observed server PID, preventing pipe spoofing.
+pub struct PipeClient {
+    pipe: Handle,
+}
+impl PipeClient {
+    /// Connects only to a server with the expected OS-reported process identity.
+    /// # Errors
+    /// Returns missing/busy/access errors or `PermissionDenied` for an unexpected server.
+    pub fn connect(name: &str, expected_pid: u32) -> io::Result<Self> {
+        let name = wide(name);
+        // SECURITY_IDENTIFICATION limits what a compromised server can do with the desktop token.
+        // SAFETY: terminated name; unique returned handle; no overlapped I/O.
+        let pipe = Handle(
+            unsafe {
+                CreateFileW(
+                    PCWSTR(name.as_ptr()),
+                    0x0012_019b,
+                    FILE_SHARE_MODE(0),
+                    None,
+                    OPEN_EXISTING,
+                    SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION,
+                    None,
+                )
+            }
+            .map_err(win)?,
+        );
+        let mut pid = 0;
+        // SAFETY: query uses the actual connected pipe and writable output.
+        unsafe { GetNamedPipeServerProcessId(pipe.0, &raw mut pid) }.map_err(win)?;
+        if expected_pid == 0 || pid != expected_pid {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "unexpected collection service process",
+            ));
+        }
+        let mode = PIPE_READMODE_MESSAGE | PIPE_NOWAIT;
+        // SAFETY: mode is valid for a message pipe and lives through the call.
+        unsafe { SetNamedPipeHandleState(pipe.0, Some(&raw const mode), None, None) }
+            .map_err(win)?;
+        Ok(Self { pipe })
+    }
+    /// Sends a collection lease request; true means requested, not that ETW is implemented.
+    /// # Errors
+    /// Returns a disconnected or busy pipe error.
+    pub fn request_collection(&mut self, requested: bool) -> io::Result<()> {
+        self.send(if requested { 1 } else { 2 })
+    }
+    /// Requests actual service state without changing collection demand.
+    /// # Errors
+    /// Returns a disconnected or busy pipe error.
+    pub fn request_status(&mut self) -> io::Result<()> {
+        self.send(0)
+    }
+    fn send(&self, command: u8) -> io::Result<()> {
+        let mut frame = [0; FRAME];
+        frame[..4].copy_from_slice(b"TMR1");
+        frame[4] = command;
+        write_frame(self.pipe.0, &frame)
+    }
+    /// Reads one response without waiting on the desktop UI thread.
+    /// # Errors
+    /// Returns a disconnect or invalid protocol error.
+    pub fn receive(&mut self) -> io::Result<Option<CollectionStatus>> {
+        let Some(frame) = read_frame(self.pipe.0)? else {
+            return Ok(None);
+        };
+        if frame[..4] != *b"TMS1" || frame[4] > 1 || frame[5..8] != [0; 3] || frame[12..] != [0; 4]
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid service response",
+            ));
+        }
+        Ok(Some(CollectionStatus {
+            state: if frame[4] == 0 {
+                CollectionState::Idle
+            } else {
+                CollectionState::Requested
+            },
+            requests: u32::from_le_bytes([frame[8], frame[9], frame[10], frame[11]]),
+        }))
+    }
+}
+fn read_frame(pipe: HANDLE) -> io::Result<Option<[u8; FRAME]>> {
+    let mut frame = [0; FRAME];
+    let mut count = 0;
+    // SAFETY: buffer/count are valid writable storage; handle is synchronous and nonblocking.
+    match unsafe { ReadFile(pipe, Some(&mut frame), Some(&raw mut count), None) } {
+        Ok(()) if count == 16 => Ok(Some(frame)),
+        Ok(()) => Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "incorrect service frame length",
+        )),
+        Err(error) if error.code() == ERROR_NO_DATA.to_hresult() => {
+            // A disconnected server endpoint also reports NO_DATA. Peek distinguishes it.
+            // SAFETY: no buffer is supplied and no bytes are consumed.
+            unsafe { PeekNamedPipe(pipe, None, 0, None, None, None) }.map_err(win)?;
+            Ok(None)
+        }
+        Err(error) => Err(win(error)),
+    }
+}
+fn write_frame(pipe: HANDLE, frame: &[u8; FRAME]) -> io::Result<()> {
+    let mut count = 0;
+    // SAFETY: frame remains valid for this synchronous nonblocking write.
+    unsafe { WriteFile(pipe, Some(frame), Some(&raw mut count), None) }.map_err(win)?;
+    if count != 16 {
+        return Err(io::Error::new(
+            io::ErrorKind::WouldBlock,
+            "service pipe is full",
+        ));
+    }
+    Ok(())
+}
