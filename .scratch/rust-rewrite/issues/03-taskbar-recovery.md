@@ -18,6 +18,7 @@
 
 - 2026-10-15：任务 02 已合入并通过当前 StartAllBack 实机检查；认领到独立分支 `codex/ticket-03-recovery`，由 GPT-6.1 Sol 实现。
 - 2026-10-15：已实现公开 reconcile、250 ms 重试、布局/DPI 测量和 generation 清理检查；独立不可见 native fixture 已通过布局与重建测试。真实 Explorer 重启、占用/缩放变化及逐次恢复耗时仍待协调验收，保持 in-progress。详见[验证说明](../evidence/03-verification.md)。
+- 2026-10-15：实现已通过只读规范/需求审查，并在 `5338444300b6` 合入任务 07 最终状态之后的集成分支。fmt、all-target check、38 个测试（含 11 个 taskbar native fixture）、strict Clippy 与构建通过，精确 EXE/PDB 和当前 revision 构建身份已保存；协调独占时段后的真实任务栏基线、菜单/打开入口与正常退出恢复通过。本次没有执行 Explorer/DPI 变更，观察无 root 重建事件，不计作恢复验收。真实恢复、DPI 与通知区宽度验收仍待协调，Progress 保持 in-progress，见[集成验证](../evidence/03-verification.md#与任务-07-集成后的检查)。
 
 ## 验收条件
 

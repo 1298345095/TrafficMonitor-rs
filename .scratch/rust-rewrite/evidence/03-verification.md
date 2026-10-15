@@ -40,3 +40,15 @@ child-only 修复及最新集成后的 [最终基线 JSON](03-final-baseline.jso
 占用 fixture 的首次 AppID 版本发现 WinForms `Application.ExitThread` 会先 dispose Form，再进入 finally；finally 读取已 disposed Handle 导致 helper PowerShell 异常。已把窗口属性清理移到 ExitThread 之前并跳过 disposed Handle；最后一次完整 12 秒占用检查通过。那次 helper 异常遗留的本次 Rust PID **46924** 仅通过其自有控制器正常 Exit；其运行日志确认 `detach Ok(Restored)` 和 `normal_exit`，没有终止其他进程。该错误发生于测试 helper，不冒充应用崩溃。
 
 任务 03 保持 **in-progress**；尚未重启真实 Explorer、改变真实显示 DPI 或实际改变通知区域宽度。重复 Explorer 重建、从新 root 建立起 5 秒时限及 DPI/通知区域变化验收仍待协调后的记录，不能用 fixture 或 synthetic broadcast 替代。
+
+## 与任务 07 集成后的检查
+
+候选 `0cbf1de32e156b981a0f77fe97d0a85938446e7e` 已无冲突合入 `codex/rust-rewrite`，合并提交为 `5338444300b6d52cc112c5c8c3c86ca638ec3fe4`，第一父提交 `300318f3376ff1fbb944975dbbe4a5bd0a1294c6` 已包含任务 07 的最终检查及构建身份修复。核对自动合并后的 `src/desktop.rs` 同时保留 07 的崩溃处理安装/诊断入口和 03 的独立恢复 timer/reconcile。
+
+在该干净合并提交上、使用 `CARGO_TARGET_DIR=E:/RIIR/TrafficMonitor-rs-notes/build-integration` 依次通过 `cargo fmt --all -- --check`、`cargo check --all-targets`、`cargo test --all-targets`、`cargo clippy --all-targets -- -D warnings` 与 `cargo build`。测试共 **38 passed / 0 failed / 1 ignored**；ignored 为仅供一次性子进程启动的 `crash_probe`，对应崩溃行为由其余测试实际执行。11 个任务栏 native fixture 全部通过，均使用不可见独立 desktop。原始输出见 `03-integrated-{fmt,check,tests,clippy,build}.log`。
+
+[集成构建记录](03-integration-build.json)保存源提交、实际 EXE SHA-256 和归档路径；嵌入构建 ID 为 **`0.1.0-5338444300b6-1792057849153`**，已从 EXE 检查其包含当前合并 revision。通过 `tools/archive-symbols.ps1 -Profile debug` 保存该次精确 EXE/PDB 并核对 CodeView/PDB GUID 与 age 相等，见[符号清单](03-integration-desktop-symbols.json)。归档位于 `E:/RIIR/TrafficMonitor-rs-notes/integration-03-symbols/0.1.0-5338444300b6-1792057849153/desktop/`，后续 target 重建不会覆盖该证据。
+
+在任务 30 明确释放实机任务栏时段后，使用上述精确归档 EXE 执行 `scripts/smoke-taskbar.ps1 -RecoveryWatchSeconds 5`，不加 `-ExerciseOccupancy`。普通权限 PID **3460** 在同一 Windows **26200.9457** / StartAllBack **3.9.27** / **150%** 环境通过唯一 **124 px** child、同次内存读数、native 菜单、双击消息打开主窗口和正常退出检查；按钮区域 **2193 → 2069 → 2193** 精确恢复，日志记录 `detach Ok(Restored)` 和 `normal_exit`。见[基线 JSON](03-integration-baseline.json)、[截图](03-integration-baseline.png)和 `03-integration-baseline.log`。此时 07 崩溃处理安装亦为 `ok`。测试结束后已释放实机时段。
+
+本次没有重启 Explorer、改变显示设置或运行网络测试；观察仅有 `visible_layout`，没有实际 root 重建事件，不计作恢复验收。真实恢复观察待协调后使用 `scripts/smoke-taskbar.ps1 -Executable <精确归档 EXE> -Report <独立 JSON 路径> -RecoveryWatchSeconds 180`，不加 `-ExerciseOccupancy`。等待 `RECOVERY_WATCH_READY` 后再协调人工/已授权系统操作；仅有 `result=passed` 不表示已验证 Explorer 恢复，还必须检查实际 `root_first_observed` → `visible_recovered` 事件及逐次恢复时长。计时仍是 first-observed root，不能改称精确创建时刻。任务 03 继续 **in-progress**。
