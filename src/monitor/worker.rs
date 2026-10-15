@@ -27,6 +27,8 @@ pub struct HistorySnapshot {
 pub struct HistoryEvent {
     pub operation: &'static str,
     pub error: Option<String>,
+    /// Native filesystem error; format and validation failures have no Windows code.
+    pub windows_error: Option<i32>,
 }
 
 /// A single-slot snapshot mailbox. Windows queries never run while holding its lock.
@@ -67,6 +69,7 @@ impl MonitorWorker {
                 let mut monitor = BaseMonitor::new(NetworkSelection::Automatic);
                 let mut recorder = root.as_ref().and_then(|root| {
                     let result = HistoryRecorder::open(root);
+                    let windows_error = result.as_ref().err().and_then(crate::history::windows_error);
                     let error = result.as_ref().err().map(ToString::to_string);
                     let state = HistorySnapshot {
                         rows: result.as_ref().map_or_else(|_| Vec::new(), HistoryRecorder::rows),
@@ -74,7 +77,7 @@ impl MonitorWorker {
                         error: error.clone(),
                     };
                     if let Ok(mut slot) = history_output.lock() { *slot = Some(state); }
-                    let _ = history_sender.send(HistoryEvent { operation: "load", error });
+                    let _ = history_sender.send(HistoryEvent { operation: "load", error, windows_error });
                     result.ok()
                 });
                 let mut previous_error = None;
@@ -82,9 +85,11 @@ impl MonitorWorker {
                     let snapshot = monitor.observe(source.sample());
                     let observed_at = Instant::now();
                     if let Some(recorder) = recorder.as_mut() {
-                        let error = recorder.observe(&snapshot, LocalDate::now()).err().map(|error| error.to_string());
+                        let save_error = recorder.observe(&snapshot, LocalDate::now()).err();
+                        let windows_error = save_error.as_ref().and_then(crate::history::windows_error);
+                        let error = save_error.map(|error| error.to_string());
                         if error != previous_error {
-                            let _ = history_sender.send(HistoryEvent { operation: "save", error: error.clone() });
+                            let _ = history_sender.send(HistoryEvent { operation: "save", error: error.clone(), windows_error });
                             previous_error.clone_from(&error);
                         }
                         if let Ok(mut slot) = history_output.lock() {

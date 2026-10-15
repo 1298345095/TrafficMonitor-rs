@@ -262,3 +262,77 @@ fn worker_exposes_actionable_load_failure_for_ui_and_diagnostics() {
     assert_eq!(fs::read(&path).unwrap(), b"keep damaged history for repair");
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn worker_history_events_preserve_real_windows_file_error_codes_and_paths() {
+    use traffic_monitor_rs::monitor::{HistoryEvent, MonitorWorker};
+    fn wait_for_failure(worker: &MonitorWorker, operation: &str) -> HistoryEvent {
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        loop {
+            if let Some(event) = worker
+                .history_events()
+                .into_iter()
+                .find(|event| event.operation == operation && event.error.is_some())
+            {
+                return event;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "missing {operation} failure event"
+            );
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+
+    let load_root = root();
+    let history_path = load_root.join("host-traffic.json");
+    fs::create_dir(&history_path).unwrap();
+    let expected_load_code = fs::read(&history_path).unwrap_err().raw_os_error();
+    assert!(
+        expected_load_code.is_some(),
+        "fixture must exercise a real OS error"
+    );
+    let worker = MonitorWorker::start_with_history(load_root.clone()).unwrap();
+    let event = wait_for_failure(&worker, "load");
+    assert_eq!(event.windows_error, expected_load_code);
+    assert!(
+        event
+            .error
+            .unwrap()
+            .contains(history_path.to_str().unwrap())
+    );
+    drop(worker);
+    fs::remove_dir_all(load_root).unwrap();
+
+    let save_root = root();
+    let worker = MonitorWorker::start_with_history(save_root.clone()).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while worker.history_snapshot().is_none() {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    let temporary = save_root.join(format!("host-traffic.json.{}.tmp", std::process::id()));
+    fs::create_dir(&temporary).unwrap();
+    let expected_save_code = fs::File::create(&temporary).unwrap_err().raw_os_error();
+    assert!(
+        expected_save_code.is_some(),
+        "fixture must exercise a real OS error"
+    );
+    let event = wait_for_failure(&worker, "save");
+    assert_eq!(event.windows_error, expected_save_code);
+    assert!(
+        event
+            .error
+            .unwrap()
+            .contains(save_root.join("host-traffic.json").to_str().unwrap())
+    );
+    assert!(
+        worker
+            .history_snapshot()
+            .unwrap()
+            .status
+            .contains("保存失败")
+    );
+    drop(worker);
+    fs::remove_dir_all(save_root).unwrap();
+}
