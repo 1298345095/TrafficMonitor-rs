@@ -1,5 +1,4 @@
-//! Owns one native child view and its one-time `StartAllBack` task-button reservation.
-//! Continuous layout reconciliation and Explorer recovery are a separate work item.
+//! Owns one native child view, its `StartAllBack` reservation and layout/recovery reconciliation.
 #![allow(unsafe_code, reason = "audited UI-thread Win32 taskbar boundary")]
 #![deny(unsafe_op_in_unsafe_fn)]
 
@@ -44,12 +43,23 @@ pub const TASKBAR_OPEN_MESSAGE: u32 = WM_APP + 3;
 /// Actual native window state, in screen coordinates, for attachment diagnostics.
 #[derive(Debug)]
 pub struct AttachmentStatus {
+    pub root: HWND,
+    pub host_pid: u32,
     pub window: HWND,
     pub parent: HWND,
     pub view: RECT,
     pub dpi: u32,
     pub is_child: bool,
+    pub visible: bool,
     pub text: String,
+}
+
+/// The observable result of checking the current taskbar environment.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ReconcileOutcome {
+    Unchanged,
+    LayoutChanged,
+    Recovered,
 }
 
 /// Whether cleanup could still identify and restore this view's exact reservation.
@@ -109,6 +119,9 @@ pub struct TaskbarDisplay {
     reserved_buttons: RECT,
     reservation_active: bool,
     dpi_context: DPI_AWARENESS_CONTEXT,
+    dpi: u32,
+    right_inset: i32,
+    reading: std::cell::Cell<MemoryReading>,
 }
 
 impl TaskbarDisplay {
@@ -127,10 +140,26 @@ impl TaskbarDisplay {
                 FindWindowW(w!("Shell_TrayWnd"), None).map_err(|e| failure("find taskbar", e))?;
             let parent = FindWindowExW(Some(root), None, w!("ReBarWindow32"), None)
                 .or_else(|_| FindWindowExW(Some(root), None, w!("WorkerW"), None))
-                .map_err(|e| failure("find classic taskbar parent", e))?;
+                .map_err(|e| {
+                    failure(
+                        &format!(
+                            "find classic taskbar parent root={root:?} pid={}",
+                            pid(root)
+                        ),
+                        e,
+                    )
+                })?;
             let buttons = FindWindowExW(Some(parent), None, w!("MSTaskSwWClass"), None)
                 .or_else(|_| FindWindowExW(Some(parent), None, w!("MSTaskListWClass"), None))
-                .map_err(|e| failure("find task buttons", e))?;
+                .map_err(|e| {
+                    failure(
+                        &format!(
+                            "find task buttons root={root:?} parent={parent:?} pid={}",
+                            pid(root)
+                        ),
+                        e,
+                    )
+                })?;
             (root, parent, buttons)
         };
         let host_pid = pid(root);
@@ -258,6 +287,9 @@ impl TaskbarDisplay {
             reserved_buttons,
             reservation_active: true,
             dpi_context,
+            dpi,
+            right_inset: parent_rect.right - original_buttons.right,
+            reading: std::cell::Cell::new(reading),
         };
         // SAFETY: our child has its own opaque redirected surface; this prevents the shell's
         // composited taskbar background from interpreting GDI text pixels as transparent.
@@ -267,7 +299,11 @@ impl TaskbarDisplay {
         // SAFETY: showing our own child does not activate or reposition Explorer.
         let _ = unsafe { ShowWindow(window, SW_SHOWNOACTIVATE) };
         let status = display.status()?;
-        if !status.is_child || status.view != view_rect || rect(buttons)? != reserved_buttons {
+        if !status.is_child
+            || !status.visible
+            || status.view != view_rect
+            || rect(buttons)? != reserved_buttons
+        {
             return Err(format!("taskbar attachment geometry mismatch: {status:?}"));
         }
         Ok(display)
@@ -278,6 +314,7 @@ impl TaskbarDisplay {
     /// # Errors
     /// Returns an error when the owned child is gone or Win32 cannot update its content.
     pub fn update(&self, reading: MemoryReading) -> Result<(), String> {
+        self.reading.set(reading);
         if !self.owns_window() {
             return Err("taskbar child no longer exists".into());
         }
@@ -313,13 +350,106 @@ impl TaskbarDisplay {
             )
         };
         Ok(AttachmentStatus {
+            root: self.root,
+            host_pid: self.host_pid,
             window: self.window,
             parent,
             view: rect(self.window)?,
             dpi,
             is_child,
+            // SAFETY: ownership was checked at entry; this reads visibility metadata only.
+            visible: unsafe { IsWindowVisible(self.window).as_bool() },
             text: String::from_utf16_lossy(&text[..usize::try_from(length).unwrap_or(0)]),
         })
+    }
+
+    /// Reconcile the current host bounds and DPI, or reconstruct a destroyed taskbar view.
+    /// Call on the UI thread at a bounded interval and after shell/environment notifications.
+    ///
+    /// # Errors
+    /// Returns a discovery/layout failure while retaining the last monitor snapshot for retry.
+    pub fn reconcile(&mut self) -> Result<ReconcileOutcome, String> {
+        // SAFETY: these are handle/ancestry queries, without foreign pointers or mutations.
+        let same_host = unsafe {
+            self.owns_window()
+                && FindWindowW(w!("Shell_TrayWnd"), None).ok() == Some(self.root)
+                && GetParent(self.window).ok() == Some(self.parent)
+                && GetParent(self.parent).ok() == Some(self.root)
+                && GetParent(self.buttons).ok() == Some(self.parent)
+        } && pid(self.root) == self.host_pid
+            && pid(self.parent) == self.host_pid
+            && pid(self.buttons) == self.host_pid;
+        if !same_host {
+            self.cleanup()?;
+            let next = Self::attach(self.state.controller, self.reading.get())?;
+            *self = next;
+            return Ok(ReconcileOutcome::Recovered);
+        }
+        let _dpi_context = DpiContext::enter(self.dpi_context)?;
+        let parent_rect = rect(self.parent)?;
+        let current_buttons = rect(self.buttons)?;
+        // SAFETY: the host identity was checked above; only DPI metadata is read.
+        let dpi = unsafe { GetDpiForWindow(self.parent) };
+        let font = if dpi == self.dpi {
+            None
+        } else {
+            Some(create_font(dpi)?)
+        };
+        let width = measure(
+            self.parent,
+            font.as_ref().unwrap_or(&self.state.font).0,
+            dpi,
+        )?;
+        let baseline = RECT {
+            right: parent_rect.right - self.right_inset,
+            ..current_buttons
+        };
+        if baseline.left < parent_rect.left
+            || baseline.top < parent_rect.top
+            || baseline.bottom > parent_rect.bottom
+            || baseline.bottom <= baseline.top
+            || baseline.right - baseline.left <= width
+        {
+            return Err("taskbar has insufficient or unsupported layout space".into());
+        }
+        let view = RECT {
+            left: baseline.right - width,
+            ..baseline
+        };
+        let reserved = RECT {
+            right: view.left,
+            ..baseline
+        };
+        // Detect an occupant even when the shell has not yet adjusted button geometry.
+        ensure_exclusive(self.parent, self.buttons, Some(self.window))?;
+        if parent_rect == self.parent_rect
+            && current_buttons == reserved
+            && rect(self.window)? == view
+            && dpi == self.dpi
+            // SAFETY: the owned child identity and host generation were checked above.
+            && unsafe { IsWindowVisible(self.window).as_bool() }
+        {
+            return Ok(ReconcileOutcome::Unchanged);
+        }
+        // Recheck competing native children on environment changes, before reserving any space.
+        if let Some(font) = font {
+            self.state.font = font;
+        }
+        self.original_buttons = baseline;
+        self.parent_rect = parent_rect;
+        self.reserved_buttons = reserved;
+        self.dpi = dpi;
+        set_rect(self.buttons, self.parent, reserved)?;
+        set_rect(self.window, self.parent, view)?;
+        // SAFETY: our live owned view is shown without activating Explorer and then repainted.
+        unsafe {
+            let _ = ShowWindow(self.window, SW_SHOWNOACTIVATE);
+            let _ = InvalidateRect(Some(self.window), None, false);
+        }
+        if rect(self.buttons)? != reserved || self.status()?.view != view {
+            return Err("taskbar layout verification failed".into());
+        }
+        Ok(ReconcileOutcome::LayoutChanged)
     }
 
     fn owns_window(&self) -> bool {
@@ -342,32 +472,39 @@ impl TaskbarDisplay {
 
     fn cleanup(&mut self) -> Result<DetachOutcome, String> {
         let _dpi_context = DpiContext::enter(self.dpi_context)?;
-        if self.owns_window() {
-            // SAFETY: only the child carrying this owner's state pointer is destroyed.
-            unsafe { DestroyWindow(self.window) }
-                .map_err(|e| failure("destroy taskbar child", e))?;
-        }
-        if !self.reservation_active {
-            return Ok(DetachOutcome::LayoutChanged);
-        }
+        // A live child carrying this owner's unique state and the original ancestry is the
+        // generation witness. HWND/PID equality alone cannot distinguish recycled shell handles.
+        // SAFETY: only window metadata is read before deciding whether any host can be modified.
+        let owns_generation =
+            self.owns_window() && unsafe { GetParent(self.window).ok() } == Some(self.parent);
         // SAFETY: identity/ancestry reads do not dereference any foreign pointer.
         let same_host = unsafe {
             GetParent(self.parent).ok() == Some(self.root)
                 && GetParent(self.buttons).ok() == Some(self.parent)
         };
-        if same_host
+        let restoration = if self.reservation_active
+            && owns_generation
+            && same_host
             && pid(self.root) == self.host_pid
             && pid(self.parent) == self.host_pid
             && pid(self.buttons) == self.host_pid
             && rect(self.parent).ok() == Some(self.parent_rect)
             && rect(self.buttons).ok() == Some(self.reserved_buttons)
         {
-            set_rect(self.buttons, self.parent, self.original_buttons)?;
-            self.reservation_active = false;
-            return Ok(DetachOutcome::Restored);
-        }
+            // Keep the owned child alive as the generation witness until after the host write.
+            set_rect(self.buttons, self.parent, self.original_buttons)
+                .map(|()| DetachOutcome::Restored)
+        } else {
+            Ok(DetachOutcome::LayoutChanged)
+        };
         self.reservation_active = false;
-        Ok(DetachOutcome::LayoutChanged)
+        if self.owns_window() {
+            // SAFETY: destroy our own state-bearing child even if an external actor reparented it.
+            // It must never outlive the Box containing the callback's font/controller state.
+            unsafe { DestroyWindow(self.window) }
+                .map_err(|e| failure("destroy taskbar child", e))?;
+        }
+        restoration
     }
 }
 
@@ -430,6 +567,50 @@ fn set_rect(window: HWND, parent: HWND, value: RECT) -> Result<(), String> {
         )
     }
     .map_err(|e| failure("set task-button reservation", e))
+}
+fn ensure_exclusive(parent: HWND, buttons: HWND, own: Option<HWND>) -> Result<(), String> {
+    // SAFETY: only direct-child metadata is inspected; no foreign pointers are dereferenced.
+    unsafe {
+        let mut child = GetWindow(parent, GW_CHILD).ok();
+        while let Some(window) = child {
+            if window != buttons && Some(window) != own && IsWindowVisible(window).as_bool() {
+                return Err(format!(
+                    "taskbar occupied by another visible child: {window:?}"
+                ));
+            }
+            child = GetWindow(window, GW_HWNDNEXT).ok();
+        }
+    }
+    Ok(())
+}
+fn create_font(dpi: u32) -> Result<Font, String> {
+    let height = i32::try_from(dpi / 8).map_err(|e| failure("font DPI", e))?;
+    // SAFETY: GDI returns an independently owned font; it is never selected across this call.
+    let font = Font(unsafe {
+        CreateFontW(
+            -height.max(1),
+            0,
+            0,
+            0,
+            400,
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET,
+            OUT_DEFAULT_PRECIS,
+            CLIP_DEFAULT_PRECIS,
+            CLEARTYPE_QUALITY,
+            0,
+            w!("Segoe UI"),
+        )
+    });
+    if font.0.is_invalid() {
+        return Err(failure(
+            "create taskbar font",
+            windows::core::Error::from_thread(),
+        ));
+    }
+    Ok(font)
 }
 fn measure(parent: HWND, font: HFONT, dpi: u32) -> Result<i32, String> {
     // SAFETY: DC belongs to the live parent; selection is restored before releasing it.

@@ -1,7 +1,8 @@
 param(
     [string]$Executable = "$PSScriptRoot/../target/debug/TrafficMonitor-rs.exe",
     [string]$Report = "$PSScriptRoot/../target/taskbar-smoke.json",
-    [switch]$ExpectOccupied
+    [switch]$ExpectOccupied,
+    [ValidateRange(0, 600)][int]$RecoveryWatchSeconds = 0
 )
 $ErrorActionPreference = 'Stop'
 
@@ -54,6 +55,16 @@ public static class TaskbarSmokeNative {
         if (parent == IntPtr.Zero) EnumWindows(callback, IntPtr.Zero); else EnumChildWindows(parent, callback, IntPtr.Zero);
         return found;
     }
+    public static int CountOwned(int pid, string cls, IntPtr parent) {
+        int count = 0;
+        EnumProc callback = (window, parameter) => {
+            var name = new StringBuilder(256); GetClassName(window, name, name.Capacity);
+            if (Pid(window) == pid && name.ToString() == cls) count++;
+            return true;
+        };
+        EnumChildWindows(parent, callback, IntPtr.Zero);
+        return count;
+    }
     public static void SendOwn(IntPtr window, int expectedPid, uint message, UIntPtr wp, IntPtr lp) {
         if (Pid(window) != expectedPid) throw new Exception("Refusing mutation of a different process");
         UIntPtr result;
@@ -104,6 +115,8 @@ function Measure-TextContrast([string]$Path, $View, $Taskbar) {
 
 $oldDpi = [TaskbarSmokeNative]::SetThreadDpiAwarenessContext([IntPtr](-4))
 $appProcess = $null
+$record = $null
+$events = $null
 try {
     $root = [TaskbarSmokeNative]::FindWindow('Shell_TrayWnd', [NullString]::Value)
     $parent = [TaskbarSmokeNative]::FindWindowEx($root, [IntPtr]::Zero, 'ReBarWindow32', [NullString]::Value)
@@ -162,6 +175,81 @@ try {
             $samples += [ordered]@{ at = [DateTime]::UtcNow.ToString('o'); desktop = $memory; taskbar = $text }
             Start-Sleep -Milliseconds 1100
         }
+        if ($RecoveryWatchSeconds -gt 0) {
+            # Observation only: the operator coordinates actual Explorer/settings actions separately.
+            # A synthetic TaskbarCreated message is never sent or counted as a shell reconstruction.
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            $events = [Collections.Generic.List[object]]::new()
+            $hostKey = "$($root.ToInt64()):$([TaskbarSmokeNative]::Pid($root))"
+            $pendingAt = $null
+            $lastLayout = ''
+            $absent = $false
+            Write-Output "RECOVERY_WATCH_READY pid=$($appProcess.Id) seconds=$RecoveryWatchSeconds"
+            while ($watch.Elapsed.TotalSeconds -lt $RecoveryWatchSeconds) {
+                if ($appProcess.HasExited) { throw 'Application exited during recovery observation' }
+                $observedRoot = [TaskbarSmokeNative]::FindWindow('Shell_TrayWnd', [NullString]::Value)
+                if ($observedRoot -eq [IntPtr]::Zero) {
+                    if (-not $absent) {
+                        $events.Add([ordered]@{ event = 'taskbar_absent'; utc = [DateTime]::UtcNow.ToString('o'); elapsed_ms = $watch.ElapsedMilliseconds })
+                        $absent = $true
+                    }
+                    Start-Sleep -Milliseconds 25
+                    continue
+                }
+                $observedKey = "$($observedRoot.ToInt64()):$([TaskbarSmokeNative]::Pid($observedRoot))"
+                if ($observedKey -ne $hostKey -or $absent) {
+                    $pendingAt = $watch.ElapsedMilliseconds
+                    $events.Add([ordered]@{ event = 'root_first_observed'; utc = [DateTime]::UtcNow.ToString('o'); elapsed_ms = $pendingAt; previous_host = $hostKey; current_host = $observedKey })
+                    $hostKey = $observedKey
+                    $absent = $false
+                }
+                $observedParent = [TaskbarSmokeNative]::FindWindowEx($observedRoot, [IntPtr]::Zero, 'ReBarWindow32', [NullString]::Value)
+                $observedButtons = [TaskbarSmokeNative]::FindWindowEx($observedParent, [IntPtr]::Zero, 'MSTaskSwWClass', [NullString]::Value)
+                $observedView = [TaskbarSmokeNative]::FindOwned($appProcess.Id, 'TrafficMonitorRs.Taskbar.v1', $observedRoot)
+                if ($observedParent -eq [IntPtr]::Zero -or $observedButtons -eq [IntPtr]::Zero -or $observedView -eq [IntPtr]::Zero) {
+                    if ($null -ne $pendingAt -and $watch.ElapsedMilliseconds - $pendingAt -gt 5000) { throw 'Taskbar recovery exceeded 5 seconds from first observed root' }
+                    Start-Sleep -Milliseconds 25
+                    continue
+                }
+                $actualView = Get-Geometry $observedView
+                $actualParent = Get-Geometry $observedParent
+                $actualButtons = Get-Geometry $observedButtons
+                $count = [TaskbarSmokeNative]::CountOwned($appProcess.Id, 'TrafficMonitorRs.Taskbar.v1', $observedRoot)
+                $valid = $count -eq 1 -and [TaskbarSmokeNative]::IsWindowVisible($observedView) -and
+                    [TaskbarSmokeNative]::GetParent($observedView) -eq $observedParent -and
+                    $actualView.left -ge $actualParent.left -and $actualView.right -le $actualParent.right -and
+                    $actualView.top -ge $actualParent.top -and $actualView.bottom -le $actualParent.bottom -and
+                    $actualButtons.right -eq $actualView.left
+                if ($count -gt 1) { throw 'Duplicate taskbar views detected' }
+                if ($valid) {
+                    if ($null -ne $pendingAt) {
+                        $recoveryMs = $watch.ElapsedMilliseconds - $pendingAt
+                        if ($recoveryMs -gt 5000) { throw "Taskbar recovery exceeded deadline: $recoveryMs ms" }
+                        $events.Add([ordered]@{ event = 'visible_recovered'; utc = [DateTime]::UtcNow.ToString('o'); elapsed_ms = $watch.ElapsedMilliseconds; recovery_ms = $recoveryMs; taskbar = (Get-Geometry $observedRoot); parent = $actualParent; view = $actualView; text = [TaskbarSmokeNative]::Text($observedView); child_count = $count })
+                        $pendingAt = $null
+                    }
+                    $layout = "$($actualParent | ConvertTo-Json -Compress):$($actualView | ConvertTo-Json -Compress):$($actualButtons | ConvertTo-Json -Compress)"
+                    if ($layout -ne $lastLayout) {
+                        $events.Add([ordered]@{ event = 'visible_layout'; utc = [DateTime]::UtcNow.ToString('o'); elapsed_ms = $watch.ElapsedMilliseconds; parent = $actualParent; view = $actualView; task_buttons = $actualButtons; text = [TaskbarSmokeNative]::Text($observedView) })
+                        $lastLayout = $layout
+                    }
+                    $root = $observedRoot; $parent = $observedParent; $buttons = $observedButtons; $view = $observedView
+                    $hostGeometry = $actualParent; $viewGeometry = $actualView; $during = $actualButtons
+                    # Cleanup must restore the current generation/layout, not the pre-restart HWND.
+                    $before = [ordered]@{}; foreach ($key in $actualButtons.Keys) { $before[$key] = $actualButtons[$key] }
+                    $before.right = $actualView.right
+                } elseif ($null -ne $pendingAt -and $watch.ElapsedMilliseconds - $pendingAt -gt 5000) {
+                    throw 'Rebuilt taskbar child remained clipped or overlapped beyond the deadline'
+                }
+                Start-Sleep -Milliseconds 25
+            }
+            $record.recovery_observations = $events.ToArray()
+            $record.root_observation_poll_ms = 25
+            $record.explorer_restart_performed_by_script = $false
+            $record.display_settings_changed_by_script = $false
+            if ($null -ne $pendingAt) { throw 'Observation ended before pending taskbar recovery completed' }
+            if (-not [TaskbarSmokeNative]::IsWindowVisible($view)) { throw 'Taskbar view is not visible after observation' }
+        }
         [TaskbarSmokeNative]::SendOwn($controller, $appProcess.Id, 16, [UIntPtr]::Zero, [IntPtr]::Zero)
         [TaskbarSmokeNative]::SendOwn($view, $appProcess.Id, 515, [UIntPtr]::Zero, [IntPtr]::Zero)
         Start-Sleep -Milliseconds 200
@@ -199,8 +287,17 @@ try {
     if (-not $ExpectOccupied -and -not ($logRecords | Where-Object { $_ -match 'module=taskbar operation=detach .*Restored' })) { throw 'Taskbar restoration was not logged' }
     if (-not ($logRecords | Where-Object { $_ -match 'operation=normal_exit' })) { throw 'Normal exit was not logged' }
     $record.log_path = $logPath; $record.log_records = $logRecords
+    $record.result = 'passed'
     $record | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Report -Encoding UTF8
     Write-Output "Taskbar smoke passed: $Report"
+} catch {
+    if ($null -ne $record) {
+        $record.result = 'failed'
+        $record.failure = $_.Exception.Message
+        if ($null -ne $events) { $record.recovery_observations = $events.ToArray() }
+        $record | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Report -Encoding UTF8
+    }
+    throw
 } finally {
     if ($null -ne $appProcess) {
         if (-not $appProcess.HasExited) {

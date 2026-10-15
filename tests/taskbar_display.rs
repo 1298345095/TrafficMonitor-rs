@@ -146,7 +146,9 @@ impl Drop for Host {
     fn drop(&mut self) {
         // SAFETY: every fixture window is a descendant of root and is destroyed before switching back.
         unsafe {
-            DestroyWindow(self.root).unwrap();
+            if IsWindow(Some(self.root)).as_bool() {
+                DestroyWindow(self.root).unwrap();
+            }
             SetThreadDesktop(self.previous).unwrap();
         }
     }
@@ -182,6 +184,58 @@ fn on_host(test: impl FnOnce(&Host)) {
     // SAFETY: our windows are gone; if the test runner still holds a desktop association, process
     // termination immediately after this single test releases that last reference as well.
     let _ = unsafe { CloseDesktop(desktop) };
+}
+
+fn rebuilt_windows() -> (HWND, HWND) {
+    // SAFETY: these classes were registered by Host; all windows stay on its invisible desktop.
+    unsafe {
+        let root = CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            w!("Shell_TrayWnd"),
+            w!("rebuilt"),
+            WS_POPUP | WS_VISIBLE,
+            100,
+            200,
+            1000,
+            60,
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        let parent = CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            w!("ReBarWindow32"),
+            w!("rebuilt"),
+            WS_CHILD | WS_VISIBLE,
+            40,
+            0,
+            800,
+            60,
+            Some(root),
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        let buttons = CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            w!("MSTaskSwWClass"),
+            w!("rebuilt"),
+            WS_CHILD | WS_VISIBLE,
+            2,
+            0,
+            798,
+            60,
+            Some(parent),
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        (root, buttons)
+    }
 }
 
 #[test]
@@ -320,5 +374,178 @@ fn normal_detach_removes_its_child_and_restores_the_original_task_button_area() 
         assert_eq!(host.buttons_rect(), before);
         // SAFETY: IsWindow only queries existence of the handle formerly owned by the display.
         assert!(!unsafe { IsWindow(Some(view)).as_bool() });
+    });
+}
+
+#[test]
+fn layout_changes_keep_one_visible_region_without_repeated_width_loss() {
+    on_host(|host| {
+        let mut display = TaskbarDisplay::attach(host.root, MemoryReading::sample()).unwrap();
+        let initial = display.status().unwrap();
+        // SAFETY: only the invisible fixture's parent and button windows are resized.
+        unsafe {
+            SetWindowPos(initial.parent, None, 40, 0, 600, 60, SWP_NOZORDER).unwrap();
+            SetWindowPos(host.buttons, None, 2, 0, 598, 60, SWP_NOZORDER).unwrap();
+        }
+        display.reconcile().unwrap();
+        let resized = display.status().unwrap();
+        assert_eq!(resized.window, initial.window);
+        assert_eq!(resized.view.right, 740);
+        assert_eq!(host.buttons_rect().right, resized.view.left);
+        for _ in 0..10 {
+            display.reconcile().unwrap();
+        }
+        assert_eq!(display.status().unwrap().view, resized.view);
+        // SAFETY: emulate a host move and notification-area shrink, with the button host still
+        // carrying the previous reservation. Reconciliation must use the new parent bounds.
+        unsafe {
+            SetWindowPos(host.root, None, 500, 300, 1200, 60, SWP_NOZORDER).unwrap();
+            SetWindowPos(initial.parent, None, 40, 0, 1000, 60, SWP_NOZORDER).unwrap();
+        }
+        display.reconcile().unwrap();
+        assert_eq!(display.status().unwrap().view.right, 1540);
+        assert_eq!(display.status().unwrap().view.top, 300);
+        display.detach().unwrap();
+        assert_eq!(host.buttons_rect().right, 1540);
+    });
+}
+
+#[test]
+fn repeated_taskbar_reconstruction_recovers_latest_contents_and_mouse_actions_once() {
+    on_host(|host| {
+        // SAFETY: a persistent controller, independent of the disposable shell hierarchy.
+        let controller = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                w!("STATIC"),
+                w!("controller"),
+                WS_POPUP,
+                0,
+                0,
+                1,
+                1,
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap()
+        };
+        let mut display = TaskbarDisplay::attach(controller, MemoryReading::sample()).unwrap();
+        let mut root = host.root;
+        for (used, expected) in [(73, "内存 73%"), (42, "内存 42%"), (18, "内存 18%")] {
+            // SAFETY: this destroys the isolated fixture hierarchy, including the owned child view.
+            unsafe { DestroyWindow(root).unwrap() };
+            assert!(display.reconcile().is_err());
+            assert!(
+                display
+                    .update(MemoryReading::Available {
+                        used_bytes: used,
+                        total_bytes: 100,
+                    })
+                    .is_err()
+            );
+            let (rebuilt, buttons) = rebuilt_windows();
+            display.reconcile().unwrap();
+            let status = display.status().unwrap();
+            assert_eq!(status.text, expected);
+            assert_eq!(status.root, rebuilt);
+            let mut reserved = RECT::default();
+            // SAFETY: this is the new fixture-owned button window.
+            unsafe { GetWindowRect(buttons, &raw mut reserved).unwrap() };
+            for _ in 0..10 {
+                display.reconcile().unwrap();
+            }
+            assert_eq!(display.status().unwrap().window, status.window);
+            assert_eq!(display.status().unwrap().view.left, reserved.right);
+            let mut views = 0;
+            // SAFETY: enumerate only this fixture's real native children to detect duplicate views.
+            unsafe {
+                let mut child = GetWindow(status.parent, GW_CHILD).ok();
+                while let Some(window) = child {
+                    let mut name = [0_u16; 128];
+                    let count = usize::try_from(GetClassNameW(window, &mut name)).unwrap();
+                    if String::from_utf16_lossy(&name[..count]) == "TrafficMonitorRs.Taskbar.v1" {
+                        views += 1;
+                    }
+                    child = GetWindow(window, GW_HWNDNEXT).ok();
+                }
+            }
+            assert_eq!(views, 1);
+            // SAFETY: the recovered child posts its native action to the still-live controller.
+            unsafe {
+                SendMessageW(
+                    status.window,
+                    WM_CONTEXTMENU,
+                    Some(WPARAM(0)),
+                    Some(LPARAM(0x0010_0020)),
+                );
+                let mut message = MSG::default();
+                assert!(
+                    PeekMessageW(
+                        &raw mut message,
+                        Some(controller),
+                        TASKBAR_MENU_MESSAGE,
+                        TASKBAR_MENU_MESSAGE,
+                        PM_REMOVE
+                    )
+                    .as_bool()
+                );
+                assert_eq!(message.lParam.0, 0x0010_0020);
+            }
+            root = rebuilt;
+        }
+        display.detach().unwrap();
+        // SAFETY: the display has released its controller reference and this fixture owns it.
+        unsafe { DestroyWindow(controller).unwrap() };
+        // SAFETY: only the reconstructed fixture hierarchy is destroyed.
+        unsafe { DestroyWindow(root).unwrap() };
+    });
+}
+
+#[test]
+fn cleanup_does_not_restore_a_reservation_after_its_child_was_destroyed() {
+    on_host(|host| {
+        let display = TaskbarDisplay::attach(host.root, MemoryReading::sample()).unwrap();
+        let status = display.status().unwrap();
+        let reserved = host.buttons_rect();
+        // SAFETY: emulate external destruction of just the owned view in the isolated fixture.
+        unsafe { DestroyWindow(status.window).unwrap() };
+        display.detach().unwrap();
+        assert_eq!(host.buttons_rect(), reserved);
+    });
+}
+
+#[test]
+fn stale_generation_cleanup_leaves_a_rebuilt_hosts_buttons_untouched() {
+    on_host(|host| {
+        let display = TaskbarDisplay::attach(host.root, MemoryReading::sample()).unwrap();
+        // SAFETY: only the invisible fixture hierarchy is destroyed and rebuilt.
+        unsafe { DestroyWindow(host.root).unwrap() };
+        let (rebuilt, buttons) = rebuilt_windows();
+        display.detach().unwrap();
+        let mut actual = RECT::default();
+        // SAFETY: read the newly created fixture's button host, then destroy that hierarchy.
+        unsafe {
+            GetWindowRect(buttons, &raw mut actual).unwrap();
+            DestroyWindow(rebuilt).unwrap();
+        }
+        assert_eq!(actual.left, 142);
+        assert_eq!(actual.right, 940);
+    });
+}
+
+#[test]
+fn reparented_owned_child_is_destroyed_without_restoring_its_previous_host() {
+    on_host(|host| {
+        let display = TaskbarDisplay::attach(host.root, MemoryReading::sample()).unwrap();
+        let view = display.status().unwrap().window;
+        let reserved = host.buttons_rect();
+        // SAFETY: both parents are on this fixture desktop; no real Explorer state is changed.
+        unsafe { SetParent(view, Some(host.root)).unwrap() };
+        display.detach().unwrap();
+        // SAFETY: query existence only, without dispatching messages to the former child.
+        assert!(!unsafe { IsWindow(Some(view)).as_bool() });
+        assert_eq!(host.buttons_rect(), reserved);
     });
 }
