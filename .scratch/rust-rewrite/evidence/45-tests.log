@@ -1,0 +1,12 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket-45-notifications\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.34s
+     Running tests\notifications.rs (E:/RIIR/TrafficMonitor-rs-notes/build-45\debug\deps\notifications-19847f5daecc6dc5.exe)
+
+running 4 tests
+test daily_traffic_uses_binary_units_and_rearms_only_for_a_new_date_or_real_recovery ... ok
+test disabling_stops_reminders_and_unchanged_settings_do_not_repeat_them ... ok
+test sustained_excess_notifies_once_and_real_recovery_rearms ... ok
+test saved_and_imported_preferences_survive_restart_and_invalid_values_preserve_the_file ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

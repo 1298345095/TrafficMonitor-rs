@@ -1,0 +1,9 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket-45-notifications\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.08s
+     Running tests\notifications.rs (E:/RIIR/TrafficMonitor-rs-notes/build-45\debug\deps\notifications-19847f5daecc6dc5.exe)
+
+running 1 test
+test sustained_excess_notifies_once_and_real_recovery_rearms ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
