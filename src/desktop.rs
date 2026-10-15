@@ -10,7 +10,7 @@ use std::{
 };
 use traffic_monitor_rs::{
     diagnostics::{BUILD_ID, Event, Level},
-    monitor::{BaseSnapshot, MemoryReading, MonitorWorker, NetworkSelection},
+    monitor::{BaseSnapshot, MemoryReading, MonitorWorker, NetworkSelection, Reading},
     user_data::{RunLog, UserData},
 };
 use windows::{
@@ -130,6 +130,68 @@ impl WindowState {
         }
     }
 
+    fn record_metric_transition<T>(
+        &self,
+        operation: &str,
+        previous: Option<&Reading<T>>,
+        current: &Reading<T>,
+    ) {
+        let unchanged = match (previous, current) {
+            (Some(Reading::Sampling), Reading::Sampling)
+            | (Some(Reading::Available(_)), Reading::Available(_)) => true,
+            (Some(Reading::Unavailable(old)), Reading::Unavailable(new)) => old == new,
+            _ => false,
+        };
+        if unchanged {
+            return;
+        }
+        let (level, result, windows_error, details) = match current {
+            Reading::Sampling => (Level::Info, "sampling", None, "建立新的计数器基线"),
+            Reading::Available(_) => (Level::Info, "available", None, "有效区间采样已建立"),
+            Reading::Unavailable(error) => (
+                Level::Warning,
+                "unavailable",
+                error.windows_error,
+                error.message.as_str(),
+            ),
+        };
+        self.record_event(Event {
+            level,
+            module: "base_monitor",
+            operation,
+            result,
+            windows_error,
+            details,
+        });
+    }
+
+    fn record_metric_changes(&self, current: &BaseSnapshot) {
+        let previous = self.snapshot.borrow();
+        if previous.as_ref().is_none_or(|old| {
+            old.selection != current.selection
+                || old.effective_interfaces != current.effective_interfaces
+        }) {
+            self.record_event(Event {
+                level: Level::Info,
+                module: "base_monitor",
+                operation: "network_selection",
+                result: "applied",
+                windows_error: None,
+                details: &current.selection_text(),
+            });
+        }
+        self.record_metric_transition(
+            "network_sample",
+            previous.as_ref().map(|s| &s.network),
+            &current.network,
+        );
+        self.record_metric_transition(
+            "cpu_sample",
+            previous.as_ref().map(|s| &s.cpu_percent),
+            &current.cpu_percent,
+        );
+    }
+
     fn toggle_debug(&self, hwnd: HWND) {
         // SAFETY: the checkbox is owned by this UI thread, and BM_GETCHECK has no pointers.
         let enabled =
@@ -206,6 +268,7 @@ impl WindowState {
         let Some(snapshot) = self.monitor.snapshot() else {
             return;
         };
+        self.record_metric_changes(&snapshot);
         self.memory_reading.set(snapshot.memory);
         let texts = [
             snapshot.network_text(),
@@ -768,6 +831,14 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 // PBT_APMSUSPEND / PBT_APMRESUMESUSPEND / PBT_APMRESUMEAUTOMATIC.
                 if matches!(wp.0, 4 | 7 | 18) {
                     state.monitor.reset();
+                    state.record_event(Event {
+                        level: Level::Info,
+                        module: "base_monitor",
+                        operation: "power_rebaseline",
+                        result: "requested",
+                        windows_error: None,
+                        details: &format!("power_event={}", wp.0),
+                    });
                 }
                 return LRESULT(1);
             }

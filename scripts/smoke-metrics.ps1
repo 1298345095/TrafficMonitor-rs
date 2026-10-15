@@ -17,6 +17,7 @@ public static class MetricsSmoke {
     [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr parent, int id);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
     [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int command);
     [DllImport("user32.dll", EntryPoint="SendMessageTimeoutW")] static extern IntPtr Send(IntPtr window, uint msg, UIntPtr wp, IntPtr lp, uint flags, uint timeout, out UIntPtr result);
     [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="SendMessageTimeoutW")] static extern IntPtr Read(IntPtr window, uint msg, UIntPtr wp, StringBuilder text, uint flags, uint timeout, out UIntPtr result);
     [DllImport("advapi32.dll")] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
@@ -37,8 +38,9 @@ public static class MetricsSmoke {
     }
     public static void PrintOwn(IntPtr window, int expected, IntPtr dc) {
         uint pid; GetWindowThreadProcessId(window, out pid); if (pid != expected) throw new Exception("Refusing unrelated window capture");
-        if (!PrintWindow(window, dc, 2)) throw new Exception("Window capture failed");
+        if (!PrintWindow(window, dc, 0)) throw new Exception("Window capture failed");
     }
+    public static void ShowOwn(IntPtr window, int expected) { uint pid; GetWindowThreadProcessId(window, out pid); if (pid != expected) throw new Exception("Refusing unrelated window"); ShowWindow(window, 9); }
     public static string Text(IntPtr window) {
         var text = new StringBuilder(4096); UIntPtr result; if (Read(window, 13, (UIntPtr)4096, text, 2, 2000, out result) == IntPtr.Zero) throw new Exception("UI text timeout"); return text.ToString();
     }
@@ -64,6 +66,10 @@ try {
         $observations.Add([ordered]@{phase=$phase; memory=(Read-Control 1001); network=(Read-Control 1201); cpu=(Read-Control 1202); selection=(Read-Control 1203); interval=(Read-Control 1204)})
     }
     Start-Sleep -Milliseconds 1600
+    $details = Read-Control 1002
+    $logLine = $details -split "`r?`n" | Where-Object { $_ -like '本次日志：*' }
+    if (-not $logLine) { throw 'Current run log is not visible' }
+    $logPath = $logLine.Substring('本次日志：'.Length)
     Observe 'automatic'
     if ((Read-Control 1201) -notmatch 'KiB/s' -or (Read-Control 1202) -notmatch '%') { throw 'Real rate/CPU reading missing' }
     $combo = [MetricsSmoke]::GetDlgItem($window, 1200)
@@ -96,6 +102,8 @@ try {
     Observe 'own-window-resume-notification-recovered'
     if ((Read-Control 1201) -notmatch 'KiB/s') { throw 'Rate did not recover after baseline' }
     Add-Type -AssemblyName System.Drawing.Common
+    [MetricsSmoke]::ShowOwn($window, $process.Id)
+    Start-Sleep -Milliseconds 250
     $bounds = New-Object MetricsSmoke+Rect
     if (-not [MetricsSmoke]::GetWindowRect($window, [ref]$bounds)) { throw 'Window bounds unavailable' }
     $bitmap = [System.Drawing.Bitmap]::new($bounds.Right - $bounds.Left, $bounds.Bottom - $bounds.Top)
@@ -105,7 +113,12 @@ try {
     try { $bitmap.Save([IO.Path]::GetFullPath($Screenshot), [System.Drawing.Imaging.ImageFormat]::Png) } finally { $bitmap.Dispose() }
     $null = [MetricsSmoke]::SendOwn($window, $process.Id, 273, 40002, [IntPtr]::Zero)
     if (-not $process.WaitForExit(5000) -or $process.ExitCode -ne 0) { throw 'Normal exit failed' }
-    [ordered]@{elevated=$false; process_id=$process.Id; observations=$observations; native_combo_command_dispatch=$true; actual_system_suspend=$false; physical_adapter_changes=$false; observed_utc=[DateTime]::UtcNow.ToString('o')} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $Report -Encoding UTF8
+    $metricEvents = @(Get-Content -LiteralPath $logPath -Encoding UTF8 | Where-Object { $_ -match 'module=base_monitor' })
+    foreach ($expected in @('operation=network_selection', 'operation=network_sample event=network_sample result=unavailable', 'operation=network_sample event=network_sample result=available', 'operation=cpu_sample', 'operation=power_rebaseline')) {
+        if (-not ($metricEvents -match [regex]::Escape($expected))) { throw "Missing metric diagnostic: $expected" }
+    }
+    if (@($metricEvents -match 'operation=network_sample').Count -gt 20) { throw 'Default logging is recording samples instead of transitions' }
+    [ordered]@{elevated=$false; process_id=$process.Id; observations=$observations; native_combo_command_dispatch=$true; actual_system_suspend=$false; physical_adapter_changes=$false; metric_events=$metricEvents; observed_utc=[DateTime]::UtcNow.ToString('o')} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $Report -Encoding UTF8
 } finally {
     if (-not $process.HasExited) {
         $window = [MetricsSmoke]::Window($process.Id)
