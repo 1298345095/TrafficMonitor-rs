@@ -1,0 +1,38 @@
+command=sc.exe qc TrafficMonitorRsCollector
+[SC] QueryServiceConfig SUCCESS
+
+SERVICE_NAME: TrafficMonitorRsCollector
+        TYPE               : 10  WIN32_OWN_PROCESS 
+        START_TYPE         : 2   AUTO_START
+        ERROR_CONTROL      : 1   NORMAL
+        BINARY_PATH_NAME   : "C:\Program Files\TrafficMonitor-rs\traffic-monitor-service.exe" --service
+        LOAD_ORDER_GROUP   : 
+        TAG                : 0
+        DISPLAY_NAME       : TrafficMonitor Rust Collection
+        DEPENDENCIES       : 
+        SERVICE_START_NAME : LocalSystem
+command=sc.exe qfailure TrafficMonitorRsCollector
+[SC] QueryServiceConfig2 SUCCESS
+
+SERVICE_NAME: TrafficMonitorRsCollector
+        RESET_PERIOD (in seconds)    : 86400
+        REBOOT_MESSAGE               : 
+        COMMAND_LINE                 : 
+        FAILURE_ACTIONS              : RESTART -- Delay = 2000 milliseconds.
+                                       RESTART -- Delay = 2000 milliseconds.
+                                       RESTART -- Delay = 2000 milliseconds.
+
+command=sc.exe sdshow TrafficMonitorRsCollector
+
+D:P(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWRPWPLOCRRC;;;IU)
+command=sc.exe queryex TrafficMonitorRsCollector
+
+SERVICE_NAME: TrafficMonitorRsCollector 
+        TYPE               : 10  WIN32_OWN_PROCESS  
+        STATE              : 1  STOPPED 
+        WIN32_EXIT_CODE    : 1077  (0x435)
+        SERVICE_EXIT_CODE  : 0  (0x0)
+        CHECKPOINT         : 0x0
+        WAIT_HINT          : 0x0
+        PID                : 0
+        FLAGS              : 

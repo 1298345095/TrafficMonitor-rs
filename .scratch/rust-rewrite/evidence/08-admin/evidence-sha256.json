@@ -1,0 +1,62 @@
+[
+  {
+    "path": "08-admin-session.jsonl",
+    "bytes": 7584,
+    "sha256": "1C7F8B71856838716CCC9B940A0407F5798814B4458586BD7C3F1E74EE27B93A"
+  },
+  {
+    "path": "08-admin-session.json",
+    "bytes": 193,
+    "sha256": "842F0E60F987E595F1F2CA7598E3E6021AFF44FF545093A78835A7980AE687F1"
+  },
+  {
+    "path": "08-admin-installed-scm.txt",
+    "bytes": 1612,
+    "sha256": "1A33CD284C8BA95813FDBD14A70244FEFB20A7B35DD88A03302AB8F03B6B7DBD"
+  },
+  {
+    "path": "08-admin-installed-acl.json",
+    "bytes": 1382,
+    "sha256": "DDB2EAED1B3408291BFDCB8928672FB6D7E58D2D6F548B5C53CC8CD120299325"
+  },
+  {
+    "path": "08-admin-service-runtime.json",
+    "bytes": 229,
+    "sha256": "503CFA9337756CBE2A4A9C57F1B6C139BEDFD41C332FEC8E9FDE8A017C2B36A4"
+  },
+  {
+    "path": "08-admin-uninstalled-scm.txt",
+    "bytes": 122,
+    "sha256": "DF023CA139E8DCB21F0D4A603B34AF95F980C1E388C97E4735DD698D0329113C"
+  },
+  {
+    "path": "08-admin-cleanup.json",
+    "bytes": 362,
+    "sha256": "EBA7A6BD86349DBA8FD33C513C59C040302AB53C5A0CDADFA9C4B6AA5D3A1FAE"
+  },
+  {
+    "path": "logs\\desktop-1792065668178-20516-0.log",
+    "bytes": 10031,
+    "sha256": "D1066AF8734A720827E5DFE7923DA6909A898941F16024DDE9950C351E3445D3"
+  },
+  {
+    "path": "logs\\desktop-1792065861645-5188-0.log",
+    "bytes": 9383,
+    "sha256": "DC38513486D3312BDA933BC1C7FE163437CBE520EAE3AE268FF9A157356BBF6E"
+  },
+  {
+    "path": "logs\\desktop-1792066024913-44916-0.log",
+    "bytes": 4930,
+    "sha256": "A5B8226CCB69F9E4432A1E2FB0ACB4C607480292C9630314D5A36B1087D33187"
+  },
+  {
+    "path": "logs\\service-1792065791508-10552-0.log",
+    "bytes": 2790,
+    "sha256": "67738241E3B807C1E5E539D4B4479F21DA84E2E8CEC21C8902C760C902092FA4"
+  },
+  {
+    "path": "logs\\service-1792065863672-37332-0.log",
+    "bytes": 1438,
+    "sha256": "A1A271BCBA56B837ACA09EF7719407918712F9381CEDEAF4BD416E886E610578"
+  }
+]

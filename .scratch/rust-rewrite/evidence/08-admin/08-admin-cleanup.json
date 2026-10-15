@@ -1,0 +1,16 @@
+{
+  "utc": "2026-10-15T12:07:06.9429453Z",
+  "scm_query_exit": 1060,
+  "installed_executable_exists": false,
+  "retained_machine_logs": [
+    {
+      "Name": "service-1792065791508-10552-0.log",
+      "Length": 2790
+    },
+    {
+      "Name": "service-1792065863672-37332-0.log",
+      "Length": 1438
+    }
+  ],
+  "remaining_test_processes": 0
+}

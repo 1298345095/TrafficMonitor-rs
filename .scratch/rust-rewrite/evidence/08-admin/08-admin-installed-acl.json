@@ -1,0 +1,26 @@
+[
+  {
+    "Path": "Microsoft.PowerShell.Core\\FileSystem::C:\\Program Files\\TrafficMonitor-rs",
+    "Owner": "BUILTIN\\Administrators",
+    "AreAccessRulesProtected": true,
+    "AccessToString": "NT AUTHORITY\\SYSTEM Allow  FullControl\nBUILTIN\\Administrators Allow  FullControl\nBUILTIN\\Users Allow  ReadAndExecute, Synchronize"
+  },
+  {
+    "Path": "Microsoft.PowerShell.Core\\FileSystem::C:\\ProgramData\\TrafficMonitor-rs",
+    "Owner": "BUILTIN\\Administrators",
+    "AreAccessRulesProtected": true,
+    "AccessToString": "NT AUTHORITY\\SYSTEM Allow  FullControl\nBUILTIN\\Administrators Allow  FullControl\nBUILTIN\\Users Allow  ReadAndExecute, Synchronize"
+  },
+  {
+    "Path": "Microsoft.PowerShell.Core\\FileSystem::C:\\ProgramData\\TrafficMonitor-rs\\logs",
+    "Owner": "BUILTIN\\Administrators",
+    "AreAccessRulesProtected": true,
+    "AccessToString": "NT AUTHORITY\\SYSTEM Allow  FullControl\nBUILTIN\\Administrators Allow  FullControl\nBUILTIN\\Users Allow  ReadAndExecute, Synchronize"
+  },
+  {
+    "Path": "Microsoft.PowerShell.Core\\FileSystem::C:\\ProgramData\\TrafficMonitor-rs\\crashes",
+    "Owner": "BUILTIN\\Administrators",
+    "AreAccessRulesProtected": true,
+    "AccessToString": "NT AUTHORITY\\SYSTEM Allow  FullControl\nBUILTIN\\Administrators Allow  FullControl\nBUILTIN\\Users Allow  ReadAndExecute, Synchronize"
+  }
+]

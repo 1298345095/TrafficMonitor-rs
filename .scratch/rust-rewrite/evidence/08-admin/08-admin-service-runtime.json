@@ -1,0 +1,13 @@
+{
+  "service_pid": 10552,
+  "state": "Running",
+  "session": 0,
+  "owner": {
+    "Domain": null,
+    "ReturnValue": 2,
+    "User": null,
+    "PSComputerName": null
+  },
+  "command_line": null,
+  "executable": null
+}

@@ -1,0 +1,9 @@
+   Compiling TrafficMonitor-rs v0.1.0 (E:\RIIR\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.93s
+     Running unittests src\main.rs (E:/RIIR/TrafficMonitor-rs-notes/build-integration\debug\deps\TrafficMonitor_rs-e44ccb0a7983632b.exe)
+
+running 1 test
+test service_panel::tests::refresh_preserves_real_collection_lease_and_retries_after_failure ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.83s
+
