@@ -144,3 +144,22 @@ fn public_ip_response_is_validated_and_is_never_an_interface_address() {
     assert!(PublicIp::from_response(r#"{"ip":"not an IP"}"#, false).is_err());
     assert!(PublicIp::from_response(r#"{"location":"missing"}"#, false).is_err());
 }
+
+#[test]
+fn changed_address_invalidates_late_queries_even_when_luid_is_unchanged() {
+    let mut details = NetworkDetails::default();
+    let request = details.observe(
+        &base(
+            NetworkSelection::Interface(10),
+            vec![interface(10, "Ethernet", true)],
+            vec![10],
+        ),
+        Duration::ZERO,
+    );
+    details.complete(&request, Ok(vec![properties(10)]));
+    let mut changed = properties(10);
+    changed.ipv4 = vec![("198.51.100.5".parse().unwrap(), 24)];
+    details.complete(&request, Ok(vec![changed]));
+    assert!(!details.complete(&request, Ok(vec![properties(10)])));
+    assert!(details.display_text().contains("198.51.100.5"));
+}

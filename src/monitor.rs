@@ -9,7 +9,7 @@ use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTAT
 mod system;
 pub use system::SystemCounters;
 mod worker;
-pub use worker::MonitorWorker;
+pub use worker::{HistoryEvent, HistorySnapshot, MonitorWorker};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MemoryReading {

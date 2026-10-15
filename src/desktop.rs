@@ -3,6 +3,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 use crate::help_window::{HelpWindow, OPEN_HELP};
+use crate::history_window::{HistoryWindow, OPEN_HISTORY};
 use crate::network_details_window::{NetworkDetailsWindow, OPEN_NETWORK_DETAILS};
 use std::{
     cell::{Cell, RefCell},
@@ -11,6 +12,7 @@ use std::{
     rc::Rc,
 };
 use traffic_monitor_rs::{
+    crashes::{self, CrashConfig},
     diagnostics::{BUILD_ID, Event, Level},
     monitor::{BaseSnapshot, MemoryReading, MonitorWorker, NetworkSelection, Reading},
     taskbar::{TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TaskbarDisplay},
@@ -60,6 +62,7 @@ const OPEN_COMMAND: u16 = 40001;
 const EXIT_COMMAND: u16 = 40002;
 const DEBUG_CONTROL: u16 = 1003;
 const LOGS_CONTROL: u16 = 1004;
+const CRASHES_CONTROL: u16 = 1300;
 const SAMPLE_TIMER: usize = 1;
 const CONNECTION_CHOICE: u16 = 1200;
 
@@ -86,6 +89,8 @@ impl Drop for DesktopWindow {
 }
 
 struct WindowState {
+    history: RefCell<Option<HistoryWindow>>,
+    history_error: RefCell<Option<String>>,
     help: RefCell<Option<HelpWindow>>,
     network_details: RefCell<Option<NetworkDetailsWindow>>,
     run_log: Rc<RefCell<RunLog>>,
@@ -107,6 +112,40 @@ struct WindowState {
 }
 
 impl WindowState {
+    fn refresh_history(&self) {
+        for event in self.monitor.history_events() {
+            self.record_event(Event {
+                level: if event.error.is_some() {
+                    Level::Error
+                } else {
+                    Level::Info
+                },
+                module: "host_history",
+                operation: event.operation,
+                result: if event.error.is_some() {
+                    "failed"
+                } else {
+                    "ok"
+                },
+                windows_error: None,
+                details: event.error.as_deref().unwrap_or("native history ready"),
+            });
+        }
+        if let Some(snapshot) = self.monitor.history_snapshot() {
+            if snapshot.error != *self.history_error.borrow() {
+                if snapshot.error.is_some() {
+                    show_error(&snapshot.status);
+                }
+                self.history_error.replace(snapshot.error.clone());
+            }
+            if let Some(history) = self.history.borrow().as_ref() {
+                if let Err(error) = history.refresh(&snapshot) {
+                    self.windows_failure("refresh history", &error);
+                }
+            }
+        }
+    }
+
     fn poll_updates(&self) {
         let Some(help) = self.help.borrow().as_ref().map(HelpWindow::poll) else {
             return;
@@ -289,11 +328,32 @@ impl WindowState {
         }
     }
 
+    fn show_crash_details(&self, hwnd: HWND) {
+        let log = self.run_log.borrow();
+        let directory = log
+            .path()
+            .parent()
+            .expect("log has a directory")
+            .join("crashes");
+        let message = wide(&format!(
+            "本次运行：{}\r\n构建：{BUILD_ID}\r\n本次日志：{}\r\n异常材料：{}\r\n\r\n最多保留 16 次事件及对应转储。每个 event.txt 记录转储路径和结果，以最后一条 dump_status 为准。\r\nwritten：已写入；failed：失败；incomplete：未完成。\r\nRust panic 包含来源；原生异常包含故障线程上下文。强制终止、fail-fast、严重损坏不保证捕获。",
+            log.run_id(),
+            log.path().display(),
+            directory.display()
+        ));
+        drop(log);
+        // SAFETY: owned UTF-16 message lives across the synchronous dialog; no state borrow crosses it.
+        unsafe {
+            MessageBoxW(Some(hwnd), PCWSTR(message.as_ptr()), TITLE, MB_OK);
+        }
+    }
+
     #[allow(
         clippy::too_many_lines,
         reason = "keep one snapshot refresh and its native control updates together"
     )]
     fn refresh_memory(&self, hwnd: HWND) {
+        self.refresh_history();
         let Some(snapshot) = self.monitor.snapshot() else {
             return;
         };
@@ -491,6 +551,33 @@ impl WindowState {
 pub fn run() -> Result<(), Box<dyn Error>> {
     let data = UserData::open()?;
     let run_log = Rc::new(RefCell::new(RunLog::start(&data)?));
+    {
+        let mut log = run_log.borrow_mut();
+        let result = crashes::install(CrashConfig::new(
+            data.root().join("logs").join("crashes"),
+            "desktop",
+            log.run_id(),
+            log.path().to_owned(),
+        ));
+        log.record(Event {
+            level: if result.is_ok() {
+                Level::Info
+            } else {
+                Level::Error
+            },
+            module: "crashes",
+            operation: "install",
+            result: if result.is_ok() { "ok" } else { "failed" },
+            windows_error: result.as_ref().err().and_then(std::io::Error::raw_os_error),
+            details: &result.map_or_else(
+                |error| error.to_string(),
+                |()| {
+                    "panic/native handlers ready; artifacts=logs/crashes; retention=16 events"
+                        .into()
+                },
+            ),
+        })?;
+    }
     let result = run_desktop(&data, &run_log);
     if let Err(error) = &result {
         let windows_error = error
@@ -576,6 +663,12 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             usize::from(OPEN_NETWORK_DETAILS),
             w!("网络详细信息"),
         )?;
+        AppendMenuW(
+            popup.0,
+            MF_STRING,
+            usize::from(OPEN_HISTORY),
+            w!("历史流量"),
+        )?;
     }
     // SAFETY: registration copies the stable message string.
     let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
@@ -583,13 +676,15 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         return Err(windows::core::Error::from_thread().into());
     }
     let state = Box::new(WindowState {
+        history: RefCell::new(None),
+        history_error: RefCell::new(None),
         help: RefCell::new(None),
         network_details: RefCell::new(None),
         run_log: Rc::clone(run_log),
         debug_checkbox: Cell::new(HWND::default()),
         memory_label: Cell::new(HWND::default()),
         memory_reading: Cell::new(MemoryReading::Unavailable { error_code: 0 }),
-        monitor: MonitorWorker::start()?,
+        monitor: MonitorWorker::start_with_history(data.root().to_path_buf())?,
         snapshot: RefCell::new(None),
         connection_choice: Cell::new(HWND::default()),
         connection_items: RefCell::new(Vec::new()),
@@ -667,6 +762,9 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     state
         .network_details
         .replace(Some(NetworkDetailsWindow::create(window.0)?));
+    state
+        .history
+        .replace(Some(HistoryWindow::create(window.0)?));
     state.record_event(Event {
         level: Level::Info,
         module: "desktop",
@@ -744,6 +842,20 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             Some(instance),
             None,
         )?;
+        CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            w!("BUTTON"),
+            w!("运行与崩溃材料"),
+            WS_CHILD | WS_VISIBLE,
+            440,
+            390,
+            180,
+            30,
+            Some(window.0),
+            Some(HMENU(usize::from(CRASHES_CONTROL) as *mut _)),
+            Some(instance),
+            None,
+        )?;
         let build = wide(&format!("构建：{BUILD_ID}"));
         CreateWindowExW(
             WINDOW_EX_STYLE::default(),
@@ -785,6 +897,11 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             .as_ref()
             .is_some_and(|details| details.navigate(&message));
         if !details_navigation
+            && !state
+                .history
+                .borrow()
+                .as_ref()
+                .is_some_and(|history| history.navigate(&message))
             && !state
                 .help
                 .borrow()
@@ -1043,8 +1160,15 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                             });
                         }
                     }
+                    OPEN_HISTORY => {
+                        state.refresh_history();
+                        if let Some(history) = state.history.borrow().as_ref() {
+                            history.show();
+                        }
+                    }
                     DEBUG_CONTROL => state.toggle_debug(hwnd),
                     LOGS_CONTROL => state.open_logs(hwnd),
+                    CRASHES_CONTROL => state.show_crash_details(hwnd),
                     EXIT_COMMAND => {
                         state.record_event(Event {
                             level: Level::Info,

@@ -67,13 +67,27 @@ fn measured_intervals_survive_restart_without_recounting_reads_or_baselines() {
         (400, 70, 470)
     );
     drop(history);
-    let history = HistoryRecorder::open(&root).unwrap();
+    let mut history = HistoryRecorder::open(&root).unwrap();
     assert_eq!(
         (
             history.rows()[0].download_bytes,
             history.rows()[0].upload_bytes
         ),
         (400, 70)
+    );
+    let mut restarted = BaseMonitor::new(NetworkSelection::Automatic);
+    history
+        .observe(&restarted.observe(sample(0, 90_000, 80_000)), day)
+        .unwrap();
+    history
+        .observe(&restarted.observe(sample(1, 90_020, 80_005)), day)
+        .unwrap();
+    assert_eq!(
+        (
+            history.rows()[0].download_bytes,
+            history.rows()[0].upload_bytes
+        ),
+        (420, 75)
     );
     drop(history);
     fs::remove_dir_all(root).unwrap();
@@ -109,7 +123,7 @@ fn reset_selection_resume_and_gaps_only_record_new_valid_intervals() {
         .observe(&monitor.observe(sample(24, 99999, 99999)), day)
         .unwrap();
     history
-        .observe(&monitor.observe(sample(25, 100039, 100012)), day)
+        .observe(&monitor.observe(sample(25, 100_039, 100_012)), day)
         .unwrap();
     assert_eq!(
         (
@@ -167,7 +181,7 @@ fn unreadable_history_is_not_replaced_and_failed_save_is_retryable_once() {
     fs::create_dir(&path).unwrap();
     let day = LocalDate::new(2026, 10, 15).unwrap();
     let mut monitor = BaseMonitor::new(NetworkSelection::Automatic);
-    monitor.observe(sample(0, 0, 0));
+    let _ = monitor.observe(sample(0, 0, 0));
     let measured = monitor.observe(sample(1, 100, 50));
     assert!(history.observe(&measured, day).is_err());
     fs::remove_dir(&path).unwrap();
@@ -182,7 +196,7 @@ fn unreadable_history_is_not_replaced_and_failed_save_is_retryable_once() {
 #[test]
 fn interface_session_bytes_survive_selection_changes_but_skip_resets_and_gaps() {
     let mut monitor = BaseMonitor::new(NetworkSelection::Interface(999));
-    monitor.observe(sample(0, 1000, 500));
+    let _ = monitor.observe(sample(0, 1000, 500));
     let first = monitor.observe(sample(1, 1100, 520));
     assert_eq!(first.interface_session_traffic[0].download_bytes, 100);
     monitor.select(NetworkSelection::All);
@@ -190,8 +204,8 @@ fn interface_session_bytes_survive_selection_changes_but_skip_resets_and_gaps() 
     assert_eq!(changed.interface_session_traffic[0].download_bytes, 150);
     assert!(changed.measured_traffic.is_none());
     monitor.reset();
-    monitor.observe(sample(3, 9999, 9999));
-    monitor.observe(sample(20, 20000, 20000));
+    let _ = monitor.observe(sample(3, 9999, 9999));
+    let _ = monitor.observe(sample(20, 20000, 20000));
     let latest = monitor.observe(sample(21, 20010, 20003));
     assert_eq!(
         (
@@ -200,4 +214,51 @@ fn interface_session_bytes_survive_selection_changes_but_skip_resets_and_gaps() 
         ),
         (160, 33)
     );
+}
+
+#[test]
+fn desktop_sampling_worker_persists_history_without_any_display_polling() {
+    let root = root();
+    let worker =
+        traffic_monitor_rs::monitor::MonitorWorker::start_with_history(root.clone()).unwrap();
+    std::thread::sleep(Duration::from_millis(2300));
+    drop(worker);
+    let history = HistoryRecorder::open(&root).unwrap();
+    assert!(
+        !history.rows().is_empty(),
+        "valid live intervals must persist without UI polling"
+    );
+    drop(history);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn worker_exposes_actionable_load_failure_for_ui_and_diagnostics() {
+    let root = root();
+    let path = root.join("host-traffic.json");
+    fs::write(&path, b"keep damaged history for repair").unwrap();
+    let worker =
+        traffic_monitor_rs::monitor::MonitorWorker::start_with_history(root.clone()).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    let state = loop {
+        if let Some(state) = worker.history_snapshot() {
+            break state;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "history startup state was not published"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    };
+    assert!(state.error.unwrap().contains("host-traffic.json"));
+    assert!(state.status.contains("重启"));
+    let events = worker.history_events();
+    assert!(
+        events
+            .iter()
+            .any(|event| event.operation == "load" && event.error.is_some())
+    );
+    drop(worker);
+    assert_eq!(fs::read(&path).unwrap(), b"keep damaged history for repair");
+    fs::remove_dir_all(root).unwrap();
 }

@@ -79,8 +79,8 @@ impl NetworkDetails {
         self.session_traffic
             .clone_from(&base.interface_session_traffic);
         self.base_error = match &base.network {
-                Reading::Unavailable(error) => Some(error.clone()),
-                _ => None,
+            Reading::Unavailable(error) => Some(error.clone()),
+            _ => None,
         };
         self.request()
     }
@@ -102,6 +102,11 @@ impl NetworkDetails {
         if *request != self.request() {
             return false;
         }
+        if let (Some(Reading::Available(previous)), Ok(current)) = (&self.properties, &result) {
+            if previous != current {
+                self.generation = self.generation.wrapping_add(1);
+            }
+        }
         self.properties = Some(match result {
             Ok(rows) => Reading::Available(rows),
             Err(error) => Reading::Unavailable(error),
@@ -110,7 +115,10 @@ impl NetworkDetails {
     }
 
     #[must_use]
-    #[allow(clippy::too_many_lines, reason = "keep the fixed Lite field mapping in display order")]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "keep the fixed Lite field mapping in display order"
+    )]
     pub fn display_text(&self) -> String {
         use std::fmt::Write;
         let mode = match self.selection {
@@ -131,14 +139,18 @@ impl NetworkDetails {
                 text.push_str("没有当前可用的所选接口。\r\n");
             }
         }
-        if let Some(error) = &self.base_error { let _ = writeln!(text, "基础采集不可用：{error}\r"); }
+        if let Some(error) = &self.base_error {
+            let _ = writeln!(text, "基础采集不可用：{error}\r");
+        }
         for interface in &self.interfaces {
             let _ = write!(
                 text,
                 "\r\n{} [LUID {}] — {}\r\n连接状态：{}\r\n",
                 interface.name,
                 interface.id,
-                if self.effective.contains(&interface.id) {
+                if self.base_error.is_some() {
+                    "采集不可用"
+                } else if self.effective.contains(&interface.id) {
                     "当前采集"
                 } else {
                     "未参与当前采集"

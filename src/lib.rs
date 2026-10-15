@@ -1,3 +1,4 @@
+pub mod crashes;
 pub mod diagnostics;
 pub mod history;
 pub mod monitor;
