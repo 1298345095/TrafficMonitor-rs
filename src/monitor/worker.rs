@@ -13,6 +13,7 @@ use std::{
 
 enum Command {
     Select(NetworkSelection),
+    RefreshInterval(Duration),
     Reset,
     Stop,
 }
@@ -67,6 +68,7 @@ impl MonitorWorker {
             .spawn(move || {
                 let mut source = SystemCounters::new();
                 let mut monitor = BaseMonitor::new(NetworkSelection::Automatic);
+                let mut refresh_interval = Duration::from_secs(1);
                 let mut recorder = root.as_ref().and_then(|root| {
                     let result = HistoryRecorder::open(root);
                     let windows_error = result.as_ref().err().and_then(crate::history::windows_error);
@@ -103,8 +105,9 @@ impl MonitorWorker {
                     if let Ok(mut slot) = output.lock() {
                         *slot = Some((observed_at, snapshot));
                     }
-                    match receiver.recv_timeout(Duration::from_secs(1)) {
+                    match receiver.recv_timeout(refresh_interval) {
                         Ok(Command::Select(selection)) => monitor.select(selection),
+                        Ok(Command::RefreshInterval(interval)) => refresh_interval = interval,
                         Ok(Command::Reset) => monitor.reset(),
                         Err(RecvTimeoutError::Timeout) => {}
                         Ok(Command::Stop) | Err(RecvTimeoutError::Disconnected) => break,
@@ -127,6 +130,17 @@ impl MonitorWorker {
         let _ = self.commands.send(Command::Reset);
     }
 
+    /// Change the actual sampler cadence. Display settings validate 250–3000 ms.
+    /// # Errors
+    /// Rejects intervals outside the supported range without altering collection.
+    pub fn set_refresh_interval(&self, interval: Duration) -> Result<(), String> {
+        if !(Duration::from_millis(250)..=Duration::from_millis(3000)).contains(&interval) {
+            return Err("刷新间隔必须为 250–3000 毫秒。".into());
+        }
+        self.commands
+            .send(Command::RefreshInterval(interval))
+            .map_err(|_| "基础采样线程已停止。".into())
+    }
     #[must_use]
     pub fn history_snapshot(&self) -> Option<HistorySnapshot> {
         self.history.try_lock().ok()?.clone()
