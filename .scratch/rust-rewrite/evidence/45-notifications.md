@@ -43,4 +43,6 @@
 
 ## 集成检查
 
-交付前合并最新 `codex/rust-rewrite` 并重新执行 fmt/check/全 tests/严格 Clippy；最终提交与日志由后续记录补齐。
+实现提交 `1e87032`，先以 `fe858e6` 合入网络详情集成 `18997ed`，再以 `d731474` 合入显示设置集成 `fc92b2b`。主窗口接线冲突全部保留双方意图：显示设置、网络详情、历史和提醒各自入口及 modeless 导航均保留。未改任务 18 的历史写入/合并代码。
+
+合后 [fmt](45-integration-fmt.log)、[check](45-integration-check.log)、[全 tests](45-integration-tests.log)、[严格 Clippy](45-integration-clippy.log) 均 exit 0；`git diff --check` 通过。可见通知证据复用此前一次，不重复通知；后续验证全为不可见/fixture/loopback。独立 merger 仍负责候选复核与最终合入。
