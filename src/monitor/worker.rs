@@ -27,6 +27,7 @@ pub struct HistorySnapshot {
 pub struct HistoryEvent {
     pub operation: &'static str,
     pub error: Option<String>,
+    /// Native filesystem error; format and validation failures have no Windows code.
     pub windows_error: Option<i32>,
 }
 

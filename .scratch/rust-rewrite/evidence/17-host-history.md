@@ -41,3 +41,11 @@
 命令局部 `CARGO_TARGET_DIR=E:/RIIR/TrafficMonitor-rs-notes/build-17`，没有改全局配置。完整结果见同目录 `17-fmt.log`、`17-check.log`、`17-tests.log`、`17-clippy.log`；TDD 初始红灯为 `17-red.log`、`17-red-session.log`，分别确认缺少 history 边界和每接口精确累计边界。
 
 本次没有休眠机器、改系统网络或 DPI、重启 Explorer、安装服务、启动原版程序或执行额外外网下载；实际系统休眠/物理网络切换仍由相应稳定性任务覆盖。
+
+## 独立审查补正：保留实际 Windows 错误码
+
+审查发现原先的路径包装只保留错误字符串，导致 `HistoryEvent` 和桌面结构化日志丢失了原始文件 I/O 的 `raw_os_error`。修复 `0945fa8` 在具体的 `HistoryFileError` 中保留路径与原始 `io::Error` source；load/save 事件携带从该原始错误取得的 `windows_error`，桌面日志直接透传该字段。格式错误没有对应 Windows 码，仍为 None。
+
+新增公开 worker 行为测试使用两种真实文件错误：历史路径是目录导致读取失败；临时文件路径被目录占用导致保存失败。预期错误码由同一失败文件操作的 `fs` 错误读取，没有硬编码或伪造数值；两条事件同时验证具体历史路径及实际 OS 码，保存状态仍明确为失败。TDD 红灯记录 `17-error-code-red.log`。
+
+合并最新集成 `23672f4`（包含 `53384443` 与 03）为 `9b5d20a`，保留 `reconcile_taskbar` 和 `refresh_history` 两方法。必要检查通过：`cargo fmt --check`、`cargo check --all-targets`、8 项 `host_history` + 1 项原生 `history_window`、`cargo clippy --all-targets -- -D warnings`。结果见 `17-error-code-{fmt,check,tests,clippy}.log`。没有重复外网传输或实机恢复操作。

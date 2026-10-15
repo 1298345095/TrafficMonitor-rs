@@ -18,6 +18,7 @@
 
 - 2026-10-15：任务 04 已合入并完成验收；认领到独立分支 `codex/ticket-17-history`，由 GPT-6.1 Sol 实现。
 - 2026-10-15：精确字节累计置于后台采样 worker，历史单独保存；原生列表关闭/重开、无 UI 轮询保存、重启、午夜/日期变化、reset/选择/中断和真实文件失败重试验证通过。完整集成检查通过，详情见 [证据](../evidence/17-host-history.md)。
+- 2026-10-15：独立审查补正：历史文件错误保留原始 `io::Error` source，load/save 事件与桌面日志透传真实 Windows 错误码；真实读/写失败公开行为测试通过。已合 `23672f4`（含 03）并保留任务栏 reconcile 与历史 refresh，针对性测试及集成 check/strictClippy 通过，见 [补正证据](../evidence/17-host-history.md#独立审查补正保留实际-windows-错误码)。
 
 ## 验收条件
 
