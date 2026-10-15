@@ -1,6 +1,7 @@
 param(
     [string]$Executable = "$PSScriptRoot/../target/debug/TrafficMonitor-rs.exe",
-    [string]$OutputDirectory = "$PSScriptRoot/../target/settings-smoke"
+    [string]$OutputDirectory = "$PSScriptRoot/../target/settings-smoke",
+    [switch]$VerifyHistory
 )
 $ErrorActionPreference = 'Stop'
 $null = New-Item -ItemType Directory -Path $OutputDirectory -Force
@@ -38,6 +39,11 @@ public static class SettingsSmoke {
         IntPtr found = IntPtr.Zero;
         EnumProc locate = (window, _) => { uint pid; GetWindowThreadProcessId(window,out pid); if (pid != process) return true; var name = new StringBuilder(256); GetClassName(window,name,256); if (name.ToString() == (taskbar ? "TrafficMonitorRs.Taskbar.v1" : "TrafficMonitorRs.Desktop.v1")) { found=window; return false; } return true; };
         if (taskbar) EnumChildWindows(FindWindow("Shell_TrayWnd",null),locate,IntPtr.Zero); else EnumWindows(locate,IntPtr.Zero);
+        return found;
+    }
+    public static IntPtr History(int process) {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((window, _) => { uint pid; GetWindowThreadProcessId(window,out pid); if (pid != process) return true; var name = new StringBuilder(256); GetClassName(window,name,256); if (name.ToString() == "TrafficMonitorRs.History.v1") { found=window; return false; } return true; },IntPtr.Zero);
         return found;
     }
     static void Own(IntPtr window, int expected) { uint pid; GetWindowThreadProcessId(window,out pid); if (pid != expected) throw new Exception("Refusing unrelated window"); }
@@ -80,6 +86,8 @@ function Observe([string]$phase) {
     return $entry
 }
 function Capture([IntPtr]$target,[string]$name) {
+    $captureDpi = [IntPtr]::Zero
+    if ($name -notlike 'taskbar*') { $captureDpi = [SettingsSmoke]::SetThreadDpiAwarenessContext([IntPtr](-1)) }
     $rect = New-Object SettingsSmoke+Rect
     if (-not [SettingsSmoke]::GetWindowRect($target,[ref]$rect)) { throw 'Capture geometry missing' }
     $bitmap = [Drawing.Bitmap]::new($rect.Right-$rect.Left,$rect.Bottom-$rect.Top)
@@ -99,6 +107,7 @@ function Capture([IntPtr]$target,[string]$name) {
         }
         $bitmap.Save((Join-Path $output $name),[Drawing.Imaging.ImageFormat]::Png)
     } finally { $bitmap.Dispose() }
+    if ($captureDpi -ne [IntPtr]::Zero) { $null = [SettingsSmoke]::SetThreadDpiAwarenessContext($captureDpi) }
 }
 function Stop-App {
     $null = [SettingsSmoke]::SendOwn($window,$process.Id,273,40002)
@@ -140,14 +149,27 @@ try {
     foreach ($pair in @(@(1500,3),@(1501,0),@(1502,0),@(1503,0),@(1504,3),@(1505,2))) {
         if ([SettingsSmoke]::SendOwn([SettingsSmoke]::GetDlgItem($window,$pair[0]),$process.Id,327,0) -ne $pair[1]) { throw "Restored combo$($pair[0]) differs" }
     }
-    Capture $window 'settings-restored.png'
+    $historyCheck = $null
+    if ($VerifyHistory) {
+        $null = [SettingsSmoke]::SendOwn($window,$process.Id,273,40500)
+        Start-Sleep -Milliseconds 350
+        $history = [SettingsSmoke]::History($process.Id)
+        if ($history -eq [IntPtr]::Zero) { throw 'Combined history window missing' }
+        $historyStatus = [SettingsSmoke]::Text([SettingsSmoke]::GetDlgItem($history,1601))
+        $historyRows = [SettingsSmoke]::SendOwn([SettingsSmoke]::GetDlgItem($history,1600),$process.Id,4100,0)
+        if ($historyStatus -notmatch '历史记录正常' -or $historyRows -lt 1) { throw 'Configured sampler did not feed real daily history' }
+        $null = [SettingsSmoke]::SendOwn($history,$process.Id,16,0)
+        Start-Sleep -Milliseconds 600
+        $null = Observe 'history-hidden-sampling-continues'
+        $historyCheck = [ordered]@{status=$historyStatus; rows=$historyRows; cadence_ms=500; main_window_responsive=((Read-Control 1506) -eq '500')}
+    }
     Stop-App
     $events = @($logs | ForEach-Object { Get-Content -LiteralPath $_ -Encoding UTF8 } | Where-Object { $_ -match 'module=settings' })
     foreach ($expected in @('operation=save_display event=save_display result=ok','operation=save_display event=save_display result=failed','operation=validate_display event=validate_display result=rejected','operation=load_display event=load_display result=ok')) {
         if (-not ($events -match [regex]::Escape($expected))) { throw "Missing event:$expected" }
     }
     if (-not ($events -match 'operation=save_display .*result=failed windows_error=(?!none)\S+')) { throw 'Save OS error not structured' }
-    $report = [ordered]@{binary_sha256=(Get-FileHash -LiteralPath $Executable -Algorithm SHA256).Hash; ordinary_permissions=$true; observations=$observations; settings_events=$events; log_paths=$logs; observed_utc=[DateTime]::UtcNow.ToString('o')}
+    $report = [ordered]@{binary_sha256=(Get-FileHash -LiteralPath $Executable -Algorithm SHA256).Hash; ordinary_permissions=$true; observations=$observations; settings_events=$events; log_paths=$logs; combined_history=$historyCheck; observed_utc=[DateTime]::UtcNow.ToString('o')}
 } finally {
     if ($process) {
         if (-not $process.HasExited) {

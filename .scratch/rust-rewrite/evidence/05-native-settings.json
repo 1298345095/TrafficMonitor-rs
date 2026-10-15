@@ -1,0 +1,70 @@
+{
+  "binary_sha256": "D1FC2DB111772346223E302A9FC68B2AD1D0936133EDE038897E3C821E801935",
+  "ordinary_permissions": true,
+  "observations": [
+    {
+      "phase": "memory-download-750ms",
+      "taskbar_text": "内存 39.5/63.6 GiB    下载 1.9 Mbit/s",
+      "width": 193,
+      "status": "已应用并保存。\r\nC:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\display-settings.json",
+      "interval": "采样目标：750 毫秒；本次间隔：0.76 秒；1 KiB = 1024 字节"
+    },
+    {
+      "phase": "invalid-interval",
+      "taskbar_text": "内存 39.4/63.6 GiB    下载 3.1 Mbit/s",
+      "width": 193,
+      "status": "刷新间隔必须为 250–3000 毫秒的整数。",
+      "interval": "采样目标：750 毫秒；本次间隔：0.76 秒；1 KiB = 1024 字节"
+    },
+    {
+      "phase": "save-failed",
+      "taskbar_text": "内存 39.3/63.6 GiB    下载 496.4 kbit/s",
+      "width": 193,
+      "status": "未应用、未保存。\r\n无法保存 C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\display-settings.json：文件存在。 (os error 80)",
+      "interval": "采样目标：750 毫秒；本次间隔：0.76 秒；1 KiB = 1024 字节"
+    },
+    {
+      "phase": "cpu-only-500ms",
+      "taskbar_text": "CPU 33.9%",
+      "width": 121,
+      "status": "已应用并保存。\r\nC:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\display-settings.json",
+      "interval": "采样目标：500 毫秒；本次间隔：0.51 秒；1 KiB = 1024 字节"
+    },
+    {
+      "phase": "restart-restored",
+      "taskbar_text": "CPU 25.9%",
+      "width": 121,
+      "status": "已恢复保存的显示设置。",
+      "interval": "采样目标：500 毫秒；本次间隔：0.51 秒；1 KiB = 1024 字节"
+    },
+    {
+      "phase": "history-hidden-sampling-continues",
+      "taskbar_text": "CPU 51.0%",
+      "width": 121,
+      "status": "已恢复保存的显示设置。",
+      "interval": "采样目标：500 毫秒；本次间隔：0.51 秒；1 KiB = 1024 字节"
+    }
+  ],
+  "settings_events": [
+    "timestamp_unix_ms=1792058550077 level=INFO version=0.1.0 build=0.1.0-db75f77d3d3a-1792058452051 run_id=1792058550074-3484-0 pid=3484 tid=19376 module=settings operation=load_display event=load_display result=defaults windows_error=none details=\"C:\\\\Users\\\\ctrls\\\\AppData\\\\Local\\\\TrafficMonitor-rs\\\\display-settings.json\" truncated=false",
+    "timestamp_unix_ms=1792058550705 level=INFO version=0.1.0 build=0.1.0-db75f77d3d3a-1792058452051 run_id=1792058550074-3484-0 pid=3484 tid=19376 module=settings operation=save_display event=save_display result=ok windows_error=none details=\"C:\\\\Users\\\\ctrls\\\\AppData\\\\Local\\\\TrafficMonitor-rs\\\\display-settings.json\" truncated=false",
+    "timestamp_unix_ms=1792058552977 level=WARN version=0.1.0 build=0.1.0-db75f77d3d3a-1792058452051 run_id=1792058550074-3484-0 pid=3484 tid=19376 module=settings operation=validate_display event=validate_display result=rejected windows_error=none details=\"刷新间隔必须为 250–3000 毫秒的整数。\" truncated=false",
+    "timestamp_unix_ms=1792058553340 level=WARN version=0.1.0 build=0.1.0-db75f77d3d3a-1792058452051 run_id=1792058550074-3484-0 pid=3484 tid=19376 module=settings operation=validate_display event=validate_display result=rejected windows_error=none details=\"监控项“内存”重复；每项只能显示一次。\" truncated=false",
+    "timestamp_unix_ms=1792058553709 level=ERROR version=0.1.0 build=0.1.0-db75f77d3d3a-1792058452051 run_id=1792058550074-3484-0 pid=3484 tid=19376 module=settings operation=save_display event=save_display result=failed windows_error=80 details=\"无法保存 C:\\\\Users\\\\ctrls\\\\AppData\\\\Local\\\\TrafficMonitor-rs\\\\display-settings.json：文件存在。 (os error 80)\" truncated=false",
+    "timestamp_unix_ms=1792058554116 level=INFO version=0.1.0 build=0.1.0-db75f77d3d3a-1792058452051 run_id=1792058550074-3484-0 pid=3484 tid=19376 module=settings operation=save_display event=save_display result=ok windows_error=none details=\"C:\\\\Users\\\\ctrls\\\\AppData\\\\Local\\\\TrafficMonitor-rs\\\\display-settings.json\" truncated=false",
+    "timestamp_unix_ms=1792058555767 level=INFO version=0.1.0 build=0.1.0-db75f77d3d3a-1792058452051 run_id=1792058555764-47396-0 pid=47396 tid=30012 module=settings operation=load_display event=load_display result=ok windows_error=none details=\"C:\\\\Users\\\\ctrls\\\\AppData\\\\Local\\\\TrafficMonitor-rs\\\\display-settings.json\" truncated=false"
+  ],
+  "log_paths": [
+    "C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\logs\\desktop-1792058550074-3484-0.log",
+    "C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\logs\\desktop-1792058555764-47396-0.log"
+  ],
+  "combined_history": {
+    "status": "历史记录正常；有效采样自动保存。文件：C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\host-traffic.json",
+    "rows": 1,
+    "cadence_ms": 500,
+    "main_window_responsive": true
+  },
+  "observed_utc": "2026-10-15T10:02:38.5364376Z",
+  "original_config_existed": false,
+  "original_config_restored": true
+}
