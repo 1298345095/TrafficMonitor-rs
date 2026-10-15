@@ -29,6 +29,19 @@ pub struct InterfaceDetails {
     pub gateways: Vec<Ipv4Addr>,
 }
 
+impl InterfaceDetails {
+    // Link speeds may change during an unchanged connection. They must refresh
+    // the display without invalidating an in-flight public IP lookup.
+    fn same_connection(&self, other: &Self) -> bool {
+        self.id == other.id
+            && self.interface_name == other.interface_name
+            && self.physical_address == other.physical_address
+            && self.status == other.status
+            && self.ipv4 == other.ipv4
+            && self.gateways == other.gateways
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DetailsRequest {
     generation: u64,
@@ -103,7 +116,12 @@ impl NetworkDetails {
             return false;
         }
         if let (Some(Reading::Available(previous)), Ok(current)) = (&self.properties, &result) {
-            if previous != current {
+            if previous.len() != current.len()
+                || previous
+                    .iter()
+                    .zip(current)
+                    .any(|(old, new)| !old.same_connection(new))
+            {
                 self.generation = self.generation.wrapping_add(1);
             }
         }

@@ -163,3 +163,27 @@ fn changed_address_invalidates_late_queries_even_when_luid_is_unchanged() {
     assert!(!details.complete(&request, Ok(vec![properties(10)])));
     assert!(details.display_text().contains("198.51.100.5"));
 }
+
+#[test]
+fn link_speed_refresh_preserves_the_connection_request() {
+    let mut details = NetworkDetails::default();
+    let request = details.observe(
+        &base(
+            NetworkSelection::Interface(10),
+            vec![interface(10, "Wi-Fi", true)],
+            vec![10],
+        ),
+        Duration::ZERO,
+    );
+    assert!(details.complete(&request, Ok(vec![properties(10)])));
+    let mut changed = properties(10);
+    changed.receive_bps = 585_000_000;
+    changed.transmit_bps = 650_000_000;
+    assert!(details.complete(&request, Ok(vec![changed])));
+    assert_eq!(details.request(), request);
+    assert!(
+        details
+            .display_text()
+            .contains("接收 585 Mbps / 发送 650 Mbps")
+    );
+}

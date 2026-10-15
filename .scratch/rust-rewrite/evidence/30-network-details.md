@@ -39,3 +39,10 @@ Windows API 文档先经 Context7 查询；该次未检索到对应 IP Helper �
 ## 验证范围
 
 原生断开选择使用系统中本来已断开的接口；移除、接口切换竞争、读取失败和同身份地址变化使用已批准的公共边界受控数据。没有禁用用户网卡、修改路由、改变 DPI、重启 Explorer、安装服务或产生测试下载。公网来源只通过解析边界验证，没有请求外部服务；不宣称外部服务当前可达。真实网络切换/拔除/恢复和休眠仍属于协调后的整体验证与 7 天试用。此票没有实现服务、ETW、进程连接或网络配置修改。
+
+## 独立审查与集成验证（2026-10-15）
+
+- 固定审查范围为 `d1d3688100438c4c958516dff3f54c1044ec4eda...b4739101aea8591f8a0c04c6e0c85cbb4c256d5e`，独立规范轴无发现；独立需求轴发现一项 P2：整个属性行变化都会递增连接代号，正常 Wi-Fi 链路速度变化可能取消手动公网查询。已将失效条件限定为 LUID、接口身份、物理地址、运行状态、IPv4/掩码与网关变化，速度仍实时刷新。需求审查者复核修复通过，无剩余问题。另移除合并产生的重复 `Win32_UI_Controls` feature。
+- 新增 `link_speed_refresh_preserves_the_connection_request` 回归：保留原比较时退出 101，明确失败于同一连接的 generation 从 1 变成 2（`30-integration-red-link-speed.log`）；修复后断言代号不变且新链路速度可见。原有地址变化拒绝旧结果测试继续通过。最终 `cargo fmt --all -- --check`、`cargo check --all-targets`、`cargo test --all-targets`、`cargo clippy --all-targets -- -D warnings` 均通过，共 52 个测试通过，1 个既有 crash 子进程入口 ignored。日志为 `30-integration-fmt.log` / `30-integration-check.log` / `30-integration-tests.log` / `30-integration-clippy.log`。
+- `--no-ff` 合并提交为 `376a109e5d60066a3854bcf42b1af7fe1df80290`。以集成树构建的普通权限 PID `32872` 独立运行 own-PID 原生 smoke：自动→全部→既有断开接口→自动、全部视图刷新后首行 30/选区 5..15 保持、关闭后速率继续、重开和正常退出全部通过。结果为 [30-integration-native.json](30-integration-native.json) 与 [截图](30-integration-native.png)，截图经目视检查可读。该原生 smoke 在上述纯模型 P2 修复前执行；修复后重跑完整测试与严格 Clippy，未重复无关原生交互。
+- 本次所有 Cargo 命令仅通过进程局部 `CARGO_TARGET_DIR=E:/RIIR/TrafficMonitor-rs-notes/build-integration` 使用集成构建目录。独立集成未产生公网请求或物理网卡变化。票据 30 的切换/失效要求由真实选择切换及受控模型证据覆盖；真实系统网络切换和休眠专项继续留在整体验证中，未宣称其完成。
