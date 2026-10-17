@@ -708,7 +708,7 @@ impl WindowState {
             }
             if imported.skins_applied {
                 match self.skin_store.load().map_err(|e|e.to_string()).and_then(|settings|self.apply_skin(settings,false)) {
-                    Ok(())=>{},Err(error)=>{imported.has_failures=true;let _=write!(imported.summary,"\r\n皮肤设置已保存，资源尚未应用：{error}。可从 INI 皮肤设置选择现有资源目录。");}
+                    Ok(())=>{},Err(error)=>{imported.has_failures=true;let _=write!(imported.summary,"\r\n皮肤设置已保存，资源尚未应用：{error}。可从皮肤设置选择现有资源目录。");}
                 }
             }
             if imported.floating_applied {
@@ -1706,7 +1706,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             (MOUSE_THROUGH_FLOATING, w!("悬浮窗鼠标穿透")),
             (FULLSCREEN_FLOATING, w!("全屏时隐藏悬浮窗")),
             (SHOW_TASKBAR, w!("显示任务栏监控")),
-            (CHOOSE_SKIN, w!("INI 皮肤设置…")),
+            (CHOOSE_SKIN, w!("皮肤设置…")),
             (LARGE_SKIN, w!("切换皮肤大小布局")),
         ] {
             AppendMenuW(popup.0, MF_STRING, usize::from(command), label)?;

@@ -77,7 +77,7 @@ pub struct LegacySkin {
     item_labels: BTreeMap<String, String>,
 }
 impl LegacySkin {
-    /// Reads the original INI and fixed BMP resource names without modifying any skin bytes.
+    /// Reads the original XML/INI and fixed PNG/BMP resources without modifying any skin bytes.
     /// # Errors
     /// Identifies missing/unsupported resources and invalid configuration values.
     #[allow(

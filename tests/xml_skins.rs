@@ -165,7 +165,7 @@ fn original_ini_png_and_xml_choice_restart_with_unchanged_resources_and_four_ove
     let settings = SkinSettings {
         directory: Some(selected.directory.clone()),
         large: true,
-        colors: Some([255, 65280, 16711680, 0]),
+        colors: Some([255, 65280, 16_711_680, 0]),
         labels: Some(["TX ".into(), "RX ".into(), "CPU ".into(), "RAM ".into()]),
         ..Default::default()
     };

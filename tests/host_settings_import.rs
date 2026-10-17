@@ -672,7 +672,7 @@ fn preview_names_the_actual_source_changes_and_repeat_policy_without_writing() {
         "{preview}"
     );
     assert!(
-        preview.contains("INI 皮肤") && preview.contains("skin_selected"),
+        preview.contains("皮肤") && preview.contains("skin_selected"),
         "{preview}"
     );
     assert!(SettingsStore::new(&data).load().unwrap().used_defaults);
