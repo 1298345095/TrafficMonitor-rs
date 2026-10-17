@@ -3,10 +3,12 @@
 Implementation branch `codex/ticket44-ranking-interactions` starts exactly at
 `33f7997d17b5494f4b2f3a2678eab547ccd300ba` in the separate managed worktree
 `C:/Users/ctrls/.codex/worktrees/ticket44-ranking-interactions/TrafficMonitor-rs`.
-The ticket remains in progress pending complete runtime evidence. Source
-convergence and independent finding closures are complete; see the
-[dedicated merger record](44-merger-review.md). Historical checkpoints below
-retain their own source and execution identities.
+The ticket is resolved after the coordinator independently accepted the v3
+current-144-DPI edge result. The [final six-criterion mapping](44-ranking/final-acceptance.md)
+combines public/private regressions, valid v2 checks and the corrected v3 actual
+tooltip coexistence. Source convergence and independent finding closures are
+recorded in the [dedicated merger record](44-merger-review.md). Historical
+checkpoints below retain their own source and execution identities.
 
 ## Pinned contracts
 
@@ -249,3 +251,14 @@ measures/clamps the native tooltip to its anchor work area and preserves existin
 popup avoidance. [Correction and future-step boundary](44-ranking/tip-edge-fix.md)
 records the exact private red/green and unexecuted edge-only v3 helper. No further
 live action has occurred; v2's valid checks and raw clipped evidence stay separate.
+
+## Final coordinated v3 acceptance
+
+The subsequent explicitly authorized hover-only v3 ran once from exact frozen
+`83ef463` at actual 144 DPI, after hash/fresh-store verification. Root independently
+viewed both complete PNGs and accepted tooltip/ranking containment and avoidance.
+Input took 2.0678729 seconds; normal Exit0, pointer/context restoration, native
+window removal and read-only PID11260-absent confirmation passed. Unmodified raw
+records, input hashes, six acceptance mappings and limitations are preserved in
+[final acceptance](44-ranking/final-acceptance.md). V2's raw failed tooltip and
+valid other checks remain separate. No OS scaling or live collection was tested.

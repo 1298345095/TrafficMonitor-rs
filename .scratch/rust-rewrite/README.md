@@ -29,7 +29,7 @@
 
 - 用户要求继续，原版由用户自行退出。两次余下的授权 Explorer 重启分别在首次观测新任务栏后 248 ms / 419 ms 恢复，退出码均为 0；用户明确暂缓真实缩放，03 仍未完成。见 [03 本轮证据](evidence/03-resume-verification.md)。
 - 09 / 21 完成真实受控 IPv4 TCP、普通权限 GUI、静态 ZIP、跨构建服务更新及卸载，均经独立复核 resolved。受控端点 4 MiB / 2 MiB 与 ETW 观察相等，速率独立重算通过；固定服务已卸载，无测试进程残留，四个原版数据文件哈希未变。见 [09 / 21 实际验收](evidence/09-21-real-verification.md)。
-- 当前 22 / 48 resolved；12、16、24、25、26、28、29 均已合入并完成相关独立复核。27 的 CPU 频率导入/保存重开已验证，仍保留真实空闲比较。最新 XML/PNG 合流 `6332742` 复用精确 `ef2ef99b` 的 72 项针对性 / 214 项全目标通过（2 个既有专用探针 ignored）、格式 / strict Clippy / bins 结果；最终字面量修正另有 6 项 XML red/green 和 build，见 [26 合流复核](evidence/26-merger-review.md)。首版 22、七天试用 23 及最终 48 尚未完成。
+- 当前 23 / 48 resolved；12、16、24、25、26、28、29、44 均已合入源码并完成相关独立复核/验收，44 最终证据尾部待专属合并者核对。27 的 CPU 频率导入/保存重开已验证，仍保留真实空闲比较。最新 XML/PNG 合流 `6332742` 复用精确 `ef2ef99b` 的 72 项针对性 / 214 项全目标通过（2 个既有专用探针 ignored）、格式 / strict Clippy / bins 结果；最终字面量修正另有 6 项 XML red/green 和 build，见 [26 合流复核](evidence/26-merger-review.md)。首版 22、七天试用 23 及最终 48 尚未完成。
 - 正在推进 10 / 11 / 12 / 14 / 15 已解除 09 阻塞的首版任务；任何新的服务安装、注销或系统显示操作仍须先协调实机时段。当前不保留服务安装以等待后续开发。
 - 10 / 11 / 14 / 15 在 `439af8a` 的两轴独立审查为规范 0、规格 2 个 P2；短命进程保留和最终 Automatic / reconnect 选择栅栏已分别在 `12cf8d3` / `5d04a21` 获独立窄复核 PASS。12 规格 0，规范 P3 fixture 清理在 `88899f8` 修复并复核 PASS；已与共同基础合流并 resolved。原始发现、首个栅栏部分修复报告与最终关闭依据均完整保留于 [合流复核](evidence/10-15-merger-review.md)。10 / 11 / 14 / 15 仍保留实际 ETW/TUN、用户延后的 DPI、真实故障和登录/注销验收，维持 in-progress；25 的后续 INI 合流另见下方。
 - 28 已在 `84fe476` 合入并经独立复核 resolved：真实普通权限 GPU 采样/不可用状态/原生 UI 证据保留，ticket 16 导入与当前设备选择保护已贯通；合并后 123 项通过、2 个既有探针 ignored，格式与严格 Clippy 通过。见 [28 合并复核](evidence/28-merger-review.md)；物理热插拔、真实 OS 休眠及多块同时可采样 GPU 等未测范围仍明确保留。
@@ -39,6 +39,7 @@
 - 44 已在 `f694e17` 合入源码，仍为 in-progress：原规格 P2 尺寸 / 规范 P3 字体所有权修正获各自窄复核 PASS；最终私有全目标 207 项通过、2 个既有 ignored，严格 Clippy / fmt 通过，合流无冲突。旧 `17a2dbe` 实机提示检查失败与未执行的固定 / 深色 / 右键步骤均保留，修正 fixture 未实际运行，见 [44 合流复核](evidence/44-merger-review.md)。本次不增加 resolved 数量。
 - 26 已在 `6332742` 合入并 resolved：原 XML/PNG、不可用项保留、alpha/FILL/mask、选择 / 覆盖保存均有公共 / 私有原生回归；16 个 96/144-DPI 参考帧和一次当前 144-DPI 被动实际合成保留独立产物身份，见 [26 合流复核](evidence/26-merger-review.md)。真实 OS DPI 过渡、多屏及七天试用仍未宣称通过。当前已认领前沿为 03 / 10 / 11 / 14 / 15 / 27 / 44；26 完成未单独解除新的未认领 pending 票。
 - 44 后续第二次实测保留固定 / 取消、保存浅深色及右键通过，但 tooltip 下缘超出物理屏幕，完整提示共存仍未通过。两轴各 0 发现的 edge 源修正已在 `f5df723` 合流，全目标 224 项通过、2 个既有 ignored，严格 Clippy / fmt 通过；旧 raw 乐观判定已用单独 qualification 明确限定，未覆盖改写。见 [edge 修正合流](evidence/44-ranking/tip-edge-fix.md)。修正源码新的窄实际验收尚待协调，44 仍 in-progress，合计 22 / 48 不变。
+- 44 最终当前144DPI的 v3 hover-only 窄实测已由用户另行批准并只执行一次；2.0678729秒输入，tooltip完整处于work/物理屏内，popup旁移且footer完整，协调器独立读报告/查看两张PNG接受。指针/线程上下文恢复、正常Exit0、PID消失通过；旧v2裁切raw原样保留。公共/私有96/144与小工作区布局、保留导入、v2有效交互和v3修正边缘结果逐项覆盖44，现 resolved，合计23/48；见 [最终验收映射](evidence/44-ranking/final-acceptance.md)。未改真实系统DPI/主题或测试真实进程采集，不将私有DPI消息冒称OS过渡；此后仅docs/evidence收尾。
 
 ## 范围与阅读依据
 

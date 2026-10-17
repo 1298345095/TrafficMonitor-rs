@@ -1,0 +1,2 @@
+# Preserve executed raw records and their recorded byte hashes across checkouts.
+* -text whitespace=cr-at-eol

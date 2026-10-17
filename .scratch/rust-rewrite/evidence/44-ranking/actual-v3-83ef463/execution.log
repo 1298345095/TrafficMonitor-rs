@@ -1,0 +1,40 @@
+Owned edge fixture PID=11260 executable=E:/RIIR/TrafficMonitor-rs-notes/ticket44-artifacts/83ef463/ranking_acceptance.exe store=E:/RIIR/TrafficMonitor-rs-notes/ticket44-v3-edge-store
+{
+  "executable": "E:/RIIR/TrafficMonitor-rs-notes/ticket44-artifacts/83ef463/ranking_acceptance.exe",
+  "sha256": "485FBBC08186FFDB263E78FD3A00B93A8EF5BC2A294C06D1DEC1ECAC4CB261B5",
+  "store": "E:/RIIR/TrafficMonitor-rs-notes/ticket44-v3-edge-store",
+  "input_limit_seconds": 30,
+  "scope": "fixed bottom-edge native tooltip and ranking coexistence/placement only",
+  "pid": 11260,
+  "anchor_point": {
+    "x": 2103,
+    "y": 1570
+  },
+  "anchor_work_area": {
+    "left": 0,
+    "top": 0,
+    "right": 2560,
+    "bottom": 1540
+  },
+  "dpi": 144,
+  "popup": {
+    "left": 1126,
+    "top": 604,
+    "right": 2101,
+    "bottom": 1534
+  },
+  "native_tip": {
+    "left": 2119,
+    "top": 1484,
+    "right": 2539,
+    "bottom": 1536
+  },
+  "qualified_coexistence": "both visible owner-qualified windows fully inside anchor work area and physical monitor, with disjoint bounds and five owned capture points each",
+  "pointer_restore": true,
+  "input_elapsed_seconds": 2.0678729,
+  "normal_exit": true,
+  "exit_code": 0,
+  "area_removed": true,
+  "tip_removed": true,
+  "elapsed_seconds": 2.1060454
+}
