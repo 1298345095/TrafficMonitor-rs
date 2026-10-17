@@ -241,3 +241,11 @@ the unclamped pointer+16/+20 tracking coordinates. Report/screenshots/log/receip
 hashes and explicit qualification are preserved under
 `44-ranking/actual-v2-9e4652b/`. No retry or source change followed. Ticket 44
 remains in progress; old failed `17a2dbe` evidence is unchanged.
+
+The subsequent narrow source correction is reviewed at `41fef0ac` against exact
+`c17c803f`: both independent reviews PASS0, with 224 passing all-target tests,
+two intentional ignored probes and strict Clippy/fmt/diff checks passing. It
+measures/clamps the native tooltip to its anchor work area and preserves existing
+popup avoidance. [Correction and future-step boundary](44-ranking/tip-edge-fix.md)
+records the exact private red/green and unexecuted edge-only v3 helper. No further
+live action has occurred; v2's valid checks and raw clipped evidence stay separate.
