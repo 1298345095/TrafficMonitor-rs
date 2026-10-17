@@ -10,9 +10,9 @@
 
 **依据：** [已确认规格](../spec.md)、[领域术语](../../../GLOSSARY.md)及规格引用的现行 ADR。ADR 0004 已被 ADR 0007 替代。
 
-**Progress:** pending
+**Progress:** in-progress
 
-**执行状态：** 2026-10-15 用户已授权按 implement-spec 开始实施；本票等待其阻塞任务完成后进入执行前沿。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
+**执行状态：** 2026-10-17 按用户明确允许的实施开工例外，在独立 `codex/ticket13-connections` 工作树认领，从已实现并审查的 11 开始贯通连接详情。11 的阻塞链接和未完成人工条件保持不变；正式 closure 仍须满足这些条件及本票全部验收。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
 
 ## 验收条件
 
