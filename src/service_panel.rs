@@ -333,7 +333,7 @@ fn worker_with_service(
                                 previous.clone()
                             } else {
                                 format!(
-                                    "服务可用：{}（应用请求数 {}）。TCP IPv4/IPv6；UDP 尚不支持。",
+                                    "服务可用：{}（应用请求数 {}）。TCP IPv4；IPv6 尚未验收；UDP 尚不支持。",
                                     if status.state == CollectionState::Idle {
                                         "空闲"
                                     } else {
