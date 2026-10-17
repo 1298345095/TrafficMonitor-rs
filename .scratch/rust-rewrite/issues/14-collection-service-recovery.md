@@ -25,9 +25,21 @@
 
 ## Comments
 
+以下实施、静态准备及等待安排段落是本批次前历史，保留来源；本文末“最新实际批次”部分取代其尚未执行状态，但不宣称整个恢复契约通过。
+
 2026-10-17：实现本机异步 controller 的断连/超时/重复快照检测及普通权限重连/已安装服务启动；真实 ETW 消费回调心跳、10 秒停滞检测、采集重试退避、独立 30 秒服务循环 watchdog、SCM 2/10/60 秒恢复动作、进程创建时间及精确会话 GUID 所有权记录。私有真实命名管道、native callback fixture、重试预算与 owner lifetime 测试已执行。生产进程未加入 crash/hang 测试命令。
 
 尚未执行实际 SCM/ETW 故障批次，不把 synthetic callback 或 EventWrite 成功当作目标机器实际心跳投递证明。本票继续 in-progress；实际消费者线程暂停、watchdog/SCM 重启、孤儿会话回收、基础 UI 连续性与耗时记录等待根代理协调。工具、原理及有界实测步骤见 [collection-recovery.md](../../../docs/collection-recovery.md)。
 
 2026-10-17：冻结 `33f7997d` 的产品 / 独立工具包与六次分别 UAC 的运行计划已通过独立静态复核；产品 / helper 的实际 manifest、EXE/PDB 身份、旧版本基线及新鲜解压记录见 [静态准备证据](../evidence/process-validation-static.md)。故障脚本仅完成解析 / 声明编译，未调用故障方法；真实升级策略迁移、心跳、停滞 / 退出 / 断连恢复仍待协调器组织新实测。没有在本次准备中执行服务、GUI、网络或故障操作，也没有记录新的用户许可；Progress 保持 in-progress。
+
+### 最新实际批次（2026-10-17）
+
+协调器使用冻结 `33f7997d` 完成新批次，限定和绝对原始记录见 [runtime evidence](../evidence/process-runtime-33f7997d.md)。旧策略 2/2/2、拒绝 Update 保持原身份 / 策略、批准 Update 迁移至 2/10/60 已实测；初次心跳观察只有 19.218 秒，独立延长观察 30.966 秒才满足该项。Scoped SuspendConsumer / watchdog 恢复通过，包含不可用清除与响应基础界面的记录。
+
+ExitProcess 的新 PID 在辅助器 elapsed 335 ms 已 Running，未满足预期 10 秒延迟；桌面日志还记录普通自动启动尝试。辅助器 completed 不证明该恢复延迟或原因。logger 观察仅建立前后 owner / GUID 对应，直接 dead-owner orphan 与回收操作证据仍缺失。本票此契约保持 failed / pending，Progress 与验收框不变；后续源码修复尚属独立跟进，未在此合流或验证，不能回填冻结包通过。
+
+实际正常退出、短期历史停写、维护重开短暂自动恢复、Release 后 Idle 和最终卸载 / 零受控进程均已保留；四个原始配置 / 历史与 Run 未变，原生日历史保留已有贡献而活动日正常增长，不声称活动历史字节完全不变。当前服务已移除；本次记录者仅整理文档，没有执行新的运行时动作。
+
+2026-10-17 后续源码合流：`6c8a360` 已无冲突合入为 `6fea8748c97538d8f6d3dd9dc158b9d261e48863`，源码与独立窄复核 PASS 的 `f574f226` 完全一致。失败停止保留 SCM 原生错误并由普通客户端等待恢复策略；runtime 致命 Err 在尝试刷新诊断后 abort，不再报告会绕过当前启动周期 crash actions 的错误 STOPPED。原始规格 0 发现 / 规范 P2 与最终源码关闭依据均保留于 [runtime failure closure](../evidence/14-runtime-failure-closure.md)。已有 25 个 library 测试、3 个 finish 回归、严格全目标 Clippy / fmt 已核对；专属合并者的 source equality、diff whitespace 与 fmt 通过，未因无源码差异的尾部重复全套。本段取代先前“源码修复尚待合流”的状态，冻结 `33f7997d` 的真实延迟失败不变；新的实际 SCM 时间 / orphan 验收尚未执行，Progress 与复选框不变。
 

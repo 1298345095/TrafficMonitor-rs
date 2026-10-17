@@ -1,5 +1,7 @@
 # Frozen process-validation package: static evidence
 
+后续 2026-10-17 协调器已执行实际批次；结果与限制见 [runtime evidence](process-runtime-33f7997d.md)。本文“未来 / 待执行”描述保留为当时静态准备的历史状态；实际批次既有通过项也有失败项，不构成总体验收通过。
+
 2026-10-17. Package source is deliberately pinned to
 `33f7997d17b5494f4b2f3a2678eab547ccd300ba`, clean tree
 `539e96bc54ab18cb7e8dece1d7e0542d0f90ce0c`; it is not the later integration
