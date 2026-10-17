@@ -392,12 +392,31 @@ fn worker_with_service(
                     let result = recover(ServiceAction::Start);
                     let delay = retry.failed(origin.elapsed());
                     updates.send(Update {
-                        text: format!("服务进程退出；自动启动尝试 {attempt}：{result:?}；下次检查 {} 秒。基础监控继续运行。", delay.as_secs()),
-                        operation: "service_exited", error: result.err().and_then(|error| error.raw_os_error()), tcp: None,
+                        text: format!("服务尚未运行；自动启动尝试 {attempt}：{result:?}；下次检查 {} 秒。基础监控继续运行。", delay.as_secs()),
+                        operation: "service_start", error: result.err().and_then(|error| error.raw_os_error()), tcp: None,
                     });
                     previous.clear();
                 }
                 "服务已停止；进程数据不可用。".into()
+            }
+            Ok(ServiceState::StoppedAfterFailure {
+                windows_error,
+                service_error,
+            }) => {
+                client = None;
+                let text = format!(
+                    "服务异常停止（Windows {windows_error}，服务错误 {service_error}）；等待 Windows 服务恢复策略，进程数据不可用。基础监控继续运行。"
+                );
+                if previous != text {
+                    updates.send(Update {
+                        text: text.clone(),
+                        operation: "service_recovery_pending",
+                        error: i32::try_from(windows_error).ok(),
+                        tcp: None,
+                    });
+                    previous.clone_from(&text);
+                }
+                continue;
             }
             Ok(ServiceState::Starting) => "服务启动中…".into(),
             Ok(ServiceState::Stopping) => "服务停止中…".into(),
@@ -1136,6 +1155,143 @@ mod tests {
     }
 
     #[test]
+    fn unexpected_service_exit_leaves_restart_to_scm_with_two_active_clients() {
+        assert_failure_waits_for_scm(1, true);
+        assert_failure_waits_for_scm(2, true);
+    }
+
+    #[test]
+    fn new_controller_during_failure_delay_waits_for_scm() {
+        assert_failure_waits_for_scm(1, false);
+    }
+
+    fn assert_failure_waits_for_scm(client_count: usize, initially_running: bool) {
+        use std::sync::atomic::AtomicUsize;
+
+        let expected_leases = u32::try_from(client_count).unwrap();
+        let name = format!(
+            r"\\.\pipe\TrafficMonitor-scm-recovery-{}-{client_count}-{initially_running}",
+            std::process::id()
+        );
+        let mut server = PipeServer::bind(&name).unwrap();
+        let running = Arc::new(AtomicBool::new(initially_running));
+        let stopped_queries = Arc::new(AtomicUsize::new(0));
+        let starts = Arc::new(AtomicUsize::new(0));
+        let controllers: Vec<_> = (0..client_count)
+            .map(|_| {
+                let running = Arc::clone(&running);
+                let stopped_queries = Arc::clone(&stopped_queries);
+                let starts = Arc::clone(&starts);
+                ProcessMonitorController::spawn(
+                    name.clone(),
+                    move || {
+                        Ok(if running.load(Ordering::Acquire) {
+                            ServiceState::Running {
+                                pid: std::process::id(),
+                            }
+                        } else {
+                            stopped_queries.fetch_add(1, Ordering::AcqRel);
+                            ServiceState::StoppedAfterFailure {
+                                windows_error: 1067,
+                                service_error: 0,
+                            }
+                        })
+                    },
+                    |_| panic!("unexpected exit must not invoke elevation"),
+                    move |action| {
+                        assert_eq!(action, ServiceAction::Start);
+                        starts.fetch_add(1, Ordering::AcqRel);
+                        Ok(())
+                    },
+                )
+            })
+            .collect();
+        for controller in &controllers {
+            controller.handle().request_collection(true);
+        }
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while initially_running && server.status().requests != expected_leases {
+            assert!(Instant::now() < deadline, "real-pipe leases must be active");
+            server.poll().unwrap();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        running.store(false, Ordering::Release);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while stopped_queries.load(Ordering::Acquire) < client_count * 2 {
+            assert!(
+                Instant::now() < deadline,
+                "workers must observe stopped repeatedly"
+            );
+            server.poll().unwrap();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(
+            starts.load(Ordering::Acquire),
+            0,
+            "ordinary clients must not bypass SCM failure-action delay after an observed running service exits"
+        );
+        for controller in &controllers {
+            assert!(controller.handle().snapshot().requested);
+            assert!(controller.handle().snapshot().tcp.is_none());
+        }
+        running.store(true, Ordering::Release);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while server.status().requests != expected_leases {
+            assert!(
+                Instant::now() < deadline,
+                "SCM restart must reconnect requested leases"
+            );
+            server.poll().unwrap();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(starts.load(Ordering::Acquire), 0);
+    }
+
+    #[test]
+    fn enabling_collection_after_observing_running_idle_can_start_a_clean_stopped_service() {
+        use std::sync::atomic::AtomicUsize;
+
+        let name = format!(
+            r"\\.\pipe\TrafficMonitor-clean-activation-{}",
+            std::process::id()
+        );
+        let mut server = PipeServer::bind(&name).unwrap();
+        let running = Arc::new(AtomicBool::new(true));
+        let observed = Arc::clone(&running);
+        let started = Arc::clone(&running);
+        let starts = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&starts);
+        let controller = ProcessMonitorController::spawn(
+            name,
+            move || {
+                Ok(if observed.load(Ordering::Acquire) {
+                    ServiceState::Running {
+                        pid: std::process::id(),
+                    }
+                } else {
+                    ServiceState::Stopped
+                })
+            },
+            |_| panic!("ordinary activation must not invoke elevation"),
+            move |action| {
+                assert_eq!(action, ServiceAction::Start);
+                counted.fetch_add(1, Ordering::AcqRel);
+                started.store(true, Ordering::Release);
+                Ok(())
+            },
+        );
+        let handle = controller.handle();
+        handle.request_collection(false);
+        wait(&mut server, &handle, |view| view.text.contains("空闲"));
+        running.store(false, Ordering::Release);
+        handle.request_collection(true);
+        wait(&mut server, &handle, |view| {
+            view.text.contains("应用请求数 1")
+        });
+        assert_eq!(starts.load(Ordering::Acquire), 1);
+    }
+
+    #[test]
     fn stopped_service_recovery_uses_the_noninteractive_start_boundary() {
         let name = format!(
             r"\\.\pipe\TrafficMonitor-recovery-start-{}",
@@ -1172,7 +1328,7 @@ mod tests {
         assert!(
             controller
                 .events()
-                .any(|view| view.operation == "service_exited")
+                .any(|view| view.operation == "service_start")
         );
     }
 
