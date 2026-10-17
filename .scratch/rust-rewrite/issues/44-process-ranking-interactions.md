@@ -12,7 +12,7 @@
 
 **Progress:** in-progress
 
-**执行状态：** 2026-10-17：独立工作树已完成实现、私有原生回归及两项审查修正；两项窄复核 PASS，源码已合流。一次经授权的当前 144-DPI 桌面验证保留了部分悬停通过与提示检查失败；实际固定/取消、深色和右键验收未执行，原生提示共存尚未合格，因此保持 in-progress，未完成的验收不勾选。
+**执行状态：** 2026-10-17：实现及两项审查修正已合流；第二次经授权的当前 144-DPI 桌面验证通过固定/取消、浅深色切换、右键及弹窗/底部控件布局，但视觉检查发现原生提示越过物理屏幕下缘，完整可读提示共存尚未合格。因此保持 in-progress，未完成的验收不勾选。
 
 ## 验收条件
 
@@ -30,4 +30,6 @@
 2026-10-17：已合并集成 `99f5b640`；207 个全目标测试、严格 Clippy、格式与差异检查通过。源修正 `3157334` 保证部分布局失败时字体仍被所有，`04116b6` 保证较小工作区中的整个固定布局与底部按钮可达。实际旧样本 `17a2dbe` 的失败、截图、退出及鼠标恢复证明与私有提示 HWND 选择复现分别保留。见 [验证记录](../evidence/44-ranking-interactions-verification.md)。此记录不表示所有实际交互已经验收。
 
 2026-10-17：最终 `a46d1f2` 已由专属合并者无冲突合入为 `f694e179afa58935ce648866390b84c4d244888d`；生产源码等于独立审查的 `aff675a`，诊断测试等于已验证 `e3ec1d1`。原始规格 P2 / 规范 P3 与各自源码关闭 PASS 均原样保留；合并者核对 207 项通过 / 2 个既有 ignored 日志，source equality、diff whitespace 与 fmt 通过，未重复全套或执行实际 UI/input。见 [合流记录](../evidence/44-merger-review.md)。私有提示复现仅建立 helper lookup 歧义，未将旧失败变为共存通过；修正 fixture 仍未执行。Progress 与验收框保持未完成。
+
+2026-10-17 提示下缘修正合流：两轴各 0 发现的 `41fef0ac` 经证据尾部 `83ef463` 无冲突合入为 `f5df7237c317a276cf9c9589f5183689825535bb`，生产 / examples / tests / build 身份一致。全目标 224 passed / 0 failed / 2 个既有 ignored、strict Clippy / fmt 及私有 tooltip red/green 已核对；合并者 identity / whitespace / fmt 通过，无重复全套或实际输入。V2 的固定 / 取消、保存浅深色、右键及 popup/footer 事实有效，但 raw `qualified_coexistence` 因 tooltip 超出物理屏幕而不接受为完整共存通过；原始材料与 qualification 不改写。见 [edge 修正及合流记录](../evidence/44-ranking/tip-edge-fix.md)。修正源码新的实际 edge 验收尚待协调，Progress / 验收框不变。
 

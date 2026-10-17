@@ -1,0 +1,10 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket44-ranking-interactions\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.82s
+     Running tests\process_ranking_window.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\process_ranking_window-bb2880794d1c51f6.exe)
+
+running 1 test
+native tracking tooltip is visible immediately; last of 2 class matches is hidden
+test top_five_window_keeps_width_closes_and_saves_its_name_preference ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s
+

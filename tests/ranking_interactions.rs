@@ -223,3 +223,49 @@ fn tooltip_avoidance_freezes_the_button_approach_then_waits_for_clearance() {
     assert!(avoidance.update(1_800, false, false));
     assert!(!avoidance.update(2_400, false, false));
 }
+
+#[test]
+fn measured_native_tooltip_fits_recorded_taskbar_edge_and_popup_avoids_it() {
+    let work = RECT {
+        left: 0,
+        top: 0,
+        right: 2560,
+        bottom: 1540,
+    };
+    let (x, y) = traffic_monitor_rs::ranking_interactions::native_tooltip_position(
+        (2103, 1570),
+        (420, 52),
+        work,
+    );
+    assert!(x >= work.left && y >= work.top);
+    assert!(
+        x + 420 <= work.right && y + 52 <= work.bottom,
+        "({x},{y})–({},{})",
+        x + 420,
+        y + 52
+    );
+    let tip = RECT {
+        left: x,
+        top: y,
+        right: x + 420,
+        bottom: y + 52,
+    };
+    let popup = popup_position(
+        RECT {
+            left: 2013,
+            top: 1540,
+            right: 2193,
+            bottom: 1600,
+        },
+        work,
+        (975, 930),
+        144,
+        &[tip],
+    );
+    assert!(
+        popup.right <= tip.left
+            || popup.left >= tip.right
+            || popup.bottom <= tip.top
+            || popup.top >= tip.bottom
+    );
+}

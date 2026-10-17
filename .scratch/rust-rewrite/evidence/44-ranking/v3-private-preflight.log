@@ -1,0 +1,13 @@
+{
+  "private_desktop": true,
+  "physical_input": false,
+  "same_selector_used": true,
+  "parent_uid_verified_in_process": true,
+  "visible_tracking_selected": true,
+  "hidden_listview_siblings": 1,
+  "tooltip_window_from_point_matches": true,
+  "recorded_off_monitor_rectangle_rejected": true,
+  "owned_windows_destroyed": true,
+  "thread_desktop_restored": true,
+  "private_desktop_closed": true
+}

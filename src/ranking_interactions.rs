@@ -17,6 +17,20 @@ fn inflated(mut rect: RECT, margin: i32) -> RECT {
     rect.bottom += margin;
     rect
 }
+/// Physical tracking-tooltip placement next to an already observed pointer.
+#[must_use]
+pub fn native_tooltip_position(point: (i32, i32), size: (i32, i32), work: RECT) -> (i32, i32) {
+    (
+        point
+            .0
+            .saturating_add(16)
+            .clamp(work.left + 4, (work.right - size.0 - 4).max(work.left + 4)),
+        point
+            .1
+            .saturating_add(20)
+            .clamp(work.top + 4, (work.bottom - size.1 - 4).max(work.top + 4)),
+    )
+}
 /// Avoid movement while the pointer approaches the popup; return only after
 /// tooltips have stayed clear for 500 ms (pinned source `tooltip_popup.cpp`).
 #[derive(Default)]

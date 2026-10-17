@@ -38,6 +38,7 @@
 - 25 已在 `0849ad2` 合入并 resolved：原 INI/BMP、mask、四项共享指标、持久化 / 保留导入及失败恢复完成；实际单屏 144 DPI 渲染 / 切换 / 重启与两轴 0 发现报告见 [25 合流复核](evidence/25-merger-review.md)。26 已认领等待专属实现者；XML/PNG、真实系统 DPI 过渡、多屏与七天试用均未提前宣称通过。冻结的服务验证包仍为 `33f7997d`，不因本次皮肤合流改变。
 - 44 已在 `f694e17` 合入源码，仍为 in-progress：原规格 P2 尺寸 / 规范 P3 字体所有权修正获各自窄复核 PASS；最终私有全目标 207 项通过、2 个既有 ignored，严格 Clippy / fmt 通过，合流无冲突。旧 `17a2dbe` 实机提示检查失败与未执行的固定 / 深色 / 右键步骤均保留，修正 fixture 未实际运行，见 [44 合流复核](evidence/44-merger-review.md)。本次不增加 resolved 数量。
 - 26 已在 `6332742` 合入并 resolved：原 XML/PNG、不可用项保留、alpha/FILL/mask、选择 / 覆盖保存均有公共 / 私有原生回归；16 个 96/144-DPI 参考帧和一次当前 144-DPI 被动实际合成保留独立产物身份，见 [26 合流复核](evidence/26-merger-review.md)。真实 OS DPI 过渡、多屏及七天试用仍未宣称通过。当前已认领前沿为 03 / 10 / 11 / 14 / 15 / 27 / 44；26 完成未单独解除新的未认领 pending 票。
+- 44 后续第二次实测保留固定 / 取消、保存浅深色及右键通过，但 tooltip 下缘超出物理屏幕，完整提示共存仍未通过。两轴各 0 发现的 edge 源修正已在 `f5df723` 合流，全目标 224 项通过、2 个既有 ignored，严格 Clippy / fmt 通过；旧 raw 乐观判定已用单独 qualification 明确限定，未覆盖改写。见 [edge 修正合流](evidence/44-ranking/tip-edge-fix.md)。修正源码新的窄实际验收尚待协调，44 仍 in-progress，合计 22 / 48 不变。
 
 ## 范围与阅读依据
 

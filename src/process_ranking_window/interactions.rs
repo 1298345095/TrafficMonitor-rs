@@ -1,34 +1,28 @@
 //! Owned-window observations adapt the small ranking interaction model to Win32.
 use super::{
-    CreateWindowExW, DestroyWindow, Direction, DpiContext, GetWindowRect, HWND, IsWindow, LPARAM,
-    ProcessRankingWindow, RECT, SW_HIDE, SendMessageW, ShowWindow, WINDOW_STYLE, WPARAM,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP, scale, w,
+    Direction, DpiContext, GetWindowRect, HWND, ProcessRankingWindow, RECT, SW_HIDE, ShowWindow,
+    scale,
 };
+#[path = "native_tip.rs"]
+mod native_tip;
+pub(super) use native_tip::NativeTip;
 use std::fmt::Write as _;
 use traffic_monitor_rs::ranking_interactions::{
     PointerRegion, PopupAvoidance, RankingAction, RankingTarget,
 };
-use windows::{
-    Win32::{
-        Foundation::POINT,
-        System::{
-            SystemInformation::GetTickCount64,
-            Threading::{GetCurrentProcessId, GetCurrentThreadId},
-        },
-        UI::{
-            Controls::{
-                ICC_WIN95_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx, TOOLTIPS_CLASS,
-                TTF_ABSOLUTE, TTF_TRACK, TTM_ADDTOOLW, TTM_SETMAXTIPWIDTH, TTM_TRACKACTIVATE,
-                TTM_TRACKPOSITION, TTM_UPDATETIPTEXTW, TTS_ALWAYSTIP, TTS_NOPREFIX, TTTOOLINFOW,
-            },
-            WindowsAndMessaging::{
-                FindWindowExW, GUI_INMENUMODE, GUI_POPUPMENUMODE, GUITHREADINFO, GetCursorPos,
-                GetGUIThreadInfo, GetWindowThreadProcessId, IsChild, IsWindowVisible,
-                WS_EX_TOPMOST, WindowFromPoint,
-            },
+use windows::Win32::{
+    Foundation::POINT,
+    System::{
+        SystemInformation::GetTickCount64,
+        Threading::{GetCurrentProcessId, GetCurrentThreadId},
+    },
+    UI::{
+        Controls::TOOLTIPS_CLASS,
+        WindowsAndMessaging::{
+            FindWindowExW, GUI_INMENUMODE, GUI_POPUPMENUMODE, GUITHREADINFO, GetCursorPos,
+            GetGUIThreadInfo, GetWindowThreadProcessId, IsChild, IsWindowVisible, WindowFromPoint,
         },
     },
-    core::PWSTR,
 };
 
 #[derive(Clone, Copy)]
@@ -56,146 +50,6 @@ pub(super) fn native_tooltips() -> Vec<RECT> {
         }
     }
     tips
-}
-pub(super) struct NativeTip {
-    hwnd: HWND,
-    parent: HWND,
-    text: Vec<u16>,
-    hovering: Option<(HWND, u64)>,
-}
-impl NativeTip {
-    pub(super) fn create(parent: HWND) -> windows::core::Result<Self> {
-        // SAFETY: initializes the standard native controls and creates only an owned tooltip.
-        unsafe {
-            InitCommonControlsEx(&INITCOMMONCONTROLSEX {
-                dwSize: u32::try_from(std::mem::size_of::<INITCOMMONCONTROLSEX>()).unwrap_or(0),
-                dwICC: ICC_WIN95_CLASSES,
-            })
-            .ok()?;
-            let hwnd = CreateWindowExW(
-                WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
-                TOOLTIPS_CLASS,
-                w!(""),
-                WS_POPUP | WINDOW_STYLE(TTS_ALWAYSTIP | TTS_NOPREFIX),
-                0,
-                0,
-                0,
-                0,
-                Some(parent),
-                None,
-                None,
-                None,
-            )?;
-            let mut tip = Self {
-                hwnd,
-                parent,
-                text: vec![0],
-                hovering: None,
-            };
-            let info = tip.info();
-            if SendMessageW(
-                hwnd,
-                TTM_ADDTOOLW,
-                None,
-                Some(LPARAM((&raw const info) as isize)),
-            )
-            .0 == 0
-            {
-                return Err(windows::core::Error::new(
-                    windows::Win32::Foundation::E_FAIL,
-                    "native tooltip TTM_ADDTOOLW failed",
-                ));
-            }
-            SendMessageW(hwnd, TTM_SETMAXTIPWIDTH, None, Some(LPARAM(480)));
-            Ok(tip)
-        }
-    }
-    fn info(&mut self) -> TTTOOLINFOW {
-        // Use the v2 layout through lParam: the existing application does not request
-        // version 6 common controls, and no lpReserved/version 6 feature is needed.
-        TTTOOLINFOW {
-            cbSize: u32::try_from(std::mem::offset_of!(TTTOOLINFOW, lpReserved)).unwrap_or(0),
-            uFlags: TTF_TRACK | TTF_ABSOLUTE,
-            hwnd: self.parent,
-            uId: 1,
-            lpszText: PWSTR(self.text.as_mut_ptr()),
-            ..Default::default()
-        }
-    }
-    pub(super) fn hide(&mut self) {
-        self.hovering = None;
-        let info = self.info();
-        // SAFETY: synchronous native tooltip message reads this local structure only.
-        unsafe {
-            SendMessageW(
-                self.hwnd,
-                TTM_TRACKACTIVATE,
-                Some(WPARAM(0)),
-                Some(LPARAM((&raw const info) as isize)),
-            );
-        }
-    }
-    fn observe(&mut self, now: u64, anchor: Option<HWND>, point: POINT, text: &str) {
-        let Some(anchor) = anchor else {
-            self.hide();
-            return;
-        };
-        let since = match self.hovering {
-            Some((old, since)) if old == anchor => since,
-            _ => {
-                self.hovering = Some((anchor, now));
-                now
-            }
-        };
-        if now.saturating_sub(since) < 500 {
-            return;
-        }
-        let mut next = Vec::new();
-        for ch in text.chars() {
-            if next.len() + ch.len_utf16() > 499 {
-                break;
-            }
-            let mut encoded = [0; 2];
-            next.extend_from_slice(ch.encode_utf16(&mut encoded));
-        }
-        next.push(0);
-        self.text = next;
-        let info = self.info();
-        // SAFETY: text buffer remains owned until the next synchronous update or destruction;
-        // tracking coordinates are scalar screen positions clamped by the native tooltip.
-        unsafe {
-            SendMessageW(
-                self.hwnd,
-                TTM_UPDATETIPTEXTW,
-                None,
-                Some(LPARAM((&raw const info) as isize)),
-            );
-            let x = point.x.saturating_add(16);
-            let y = point.y.saturating_add(20);
-            SendMessageW(
-                self.hwnd,
-                TTM_TRACKPOSITION,
-                None,
-                Some(LPARAM(((y & 0xffff) << 16 | (x & 0xffff)) as isize)),
-            );
-            SendMessageW(
-                self.hwnd,
-                TTM_TRACKACTIVATE,
-                Some(WPARAM(1)),
-                Some(LPARAM((&raw const info) as isize)),
-            );
-        }
-    }
-}
-impl Drop for NativeTip {
-    fn drop(&mut self) {
-        // SAFETY: the owner destroys its tooltip before the retained text buffer is dropped.
-        unsafe {
-            if IsWindow(Some(self.hwnd)).as_bool() {
-                let _ = DestroyWindow(self.hwnd);
-            }
-        }
-    }
 }
 impl ProcessRankingWindow {
     pub fn dismiss(&self) {
@@ -349,7 +203,7 @@ impl ProcessRankingWindow {
                     })
                     .map(|(_, window)| window)
             };
-            tip.observe(now, if menu { None } else { tip_anchor }, point, &tip_text);
+            tip.observe(now, if menu { None } else { tip_anchor }, point, &tip_text)?;
         }
         if self.state.visible.get() {
             if let Some(mut anchor) = self.state.anchor.get() {
