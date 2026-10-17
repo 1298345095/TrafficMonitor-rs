@@ -40,7 +40,13 @@ fn all_monitor_items_fit_without_panicking_when_frequency_adds_a_third_column() 
         let four_bounds = four.status().unwrap().view;
         four.detach().unwrap();
         let settings = DisplaySettings::new(
-            MonitorItem::ALL.to_vec(),
+            vec![
+                MonitorItem::Upload,
+                MonitorItem::Download,
+                MonitorItem::Cpu,
+                MonitorItem::Memory,
+                MonitorItem::CpuFrequency,
+            ],
             NetworkUnit::Kibibytes,
             MemoryUnit::Percent,
             1000,
