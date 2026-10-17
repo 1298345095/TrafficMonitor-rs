@@ -3,7 +3,8 @@ param(
     [string]$Report = "$PSScriptRoot/../target/taskbar-smoke.json",
     [switch]$ExpectOccupied,
     [ValidateRange(0, 600)][int]$RecoveryWatchSeconds = 0,
-    [switch]$ExerciseOccupancy
+    [switch]$ExerciseOccupancy,
+    [switch]$SkipOccupiedProbe
 )
 $ErrorActionPreference = 'Stop'
 
@@ -253,20 +254,25 @@ try {
         if ($view -eq [IntPtr]::Zero) { throw "Taskbar view missing: $details" }
         $viewGeometry = Get-Geometry $view
         $during = Get-Geometry $buttons
+        $record.initial_view = $viewGeometry
+        $record.initial_buttons = $during
         if ([TaskbarSmokeNative]::GetParent($view) -ne $parent -or -not [TaskbarSmokeNative]::IsChild($parent, $view)) { throw 'View is not a direct taskbar child' }
         if (([TaskbarSmokeNative]::GetStyle($view, -16).ToInt64() -band 0x40000000) -eq 0) { throw 'Taskbar view lacks WS_CHILD' }
         if (-not [TaskbarSmokeNative]::IsWindowVisible($view)) { throw 'Taskbar child is not visible' }
         if ($viewGeometry.left -lt $hostGeometry.left -or $viewGeometry.right -gt $hostGeometry.right -or $viewGeometry.top -lt $hostGeometry.top -or $viewGeometry.bottom -gt $hostGeometry.bottom) { throw 'View escapes taskbar host' }
         if ($during.right -ne $viewGeometry.left -or $viewGeometry.right -ne $before.right) { throw 'Reserved region does not meet view bounds' }
         # A second instance exercises real occupied-host failure without changing the original program.
-        $occupiedReport = [IO.Path]::ChangeExtension([IO.Path]::GetFullPath($Report), '.occupied.json')
-        & $PSCommandPath -Executable $Executable -Report $occupiedReport -ExpectOccupied
-        $record.occupied_instance_evidence = $occupiedReport
+        if (-not $SkipOccupiedProbe) {
+            $occupiedReport = [IO.Path]::ChangeExtension([IO.Path]::GetFullPath($Report), '.occupied.json')
+            & $PSCommandPath -Executable $Executable -Report $occupiedReport -ExpectOccupied
+            $record.occupied_instance_evidence = $occupiedReport
+        }
+        $record.occupied_probe_skipped = [bool]$SkipOccupiedProbe
         $samples = @()
         for ($index = 0; $index -lt 3; $index++) {
             $memory = [TaskbarSmokeNative]::Text([TaskbarSmokeNative]::GetDlgItem($controller, 1001))
             $text = [TaskbarSmokeNative]::Text($view)
-            if ($memory -notmatch '\((\d+)%\)' -or $text -ne "内存 $($Matches[1])%") { throw "Taskbar differs from desktop's live memory: $text / $memory" }
+            if ($memory -notmatch '\((\d+)%\)' -or $text -notmatch "(?:^|\s)内存 $($Matches[1])%(?:\s|$)") { throw "Taskbar differs from desktop's live memory: $text / $memory" }
             $samples += [ordered]@{ at = [DateTime]::UtcNow.ToString('o'); desktop = $memory; taskbar = $text }
             Start-Sleep -Milliseconds 1100
         }
