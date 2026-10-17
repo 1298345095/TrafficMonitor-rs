@@ -25,6 +25,7 @@ unsafe fn text(hwnd: HWND, list: i32, row: i32, column: i32) -> String {
     let mut buffer = [0_u16; 1024];
     let mut request = NMLVDISPINFOW {
         hdr: NMHDR {
+            // SAFETY: hwnd is the fixture-owned live parent; its child is borrowed on this UI thread.
             hwndFrom: unsafe { GetDlgItem(Some(hwnd), list).unwrap() },
             idFrom: usize::try_from(list).unwrap(),
             code: LVN_GETDISPINFOW,
@@ -52,6 +53,7 @@ unsafe fn text(hwnd: HWND, list: i32, row: i32, column: i32) -> String {
 unsafe fn expand(hwnd: HWND, row: i32) {
     let mut notification = NMITEMACTIVATE {
         hdr: NMHDR {
+            // SAFETY: the fixture keeps the parent and member list alive through this synchronous notification.
             hwndFrom: unsafe { GetDlgItem(Some(hwnd), 2800).unwrap() },
             idFrom: 2800,
             code: NM_DBLCLK,
