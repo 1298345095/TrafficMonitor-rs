@@ -23,3 +23,7 @@
 - [ ] 不支持或暂不可用的采集组合在状态与日志中明确呈现，不显示为真实零流量。
 - [ ] 保留覆盖双协议、双地址族及 TUN 重复计数的针对性验证；这些语义继续用于后续历史统计。
 
+## Implementation evidence
+
+2026-10-17：实现已进入独立分支 `codex/ticket10-network-protocols`，包含经典 ETW TCP/UDP × IPv4/IPv6 解码、按连接传递自动/指定/全部网络选择、有界连接快照和地址归属不明状态。TUN 不采用按名称一律屏蔽的策略；保留不同进程/协议/连接的 socket transport 计量，排除已知 Copy/Retransmit 等非计量事件。见 [实现与证据](../evidence/10-verification.md)及 [实测步骤](../../../docs/testing/process-network.md)。尚未执行本票真实 ETW 四组合及 TUN/网络切换验收，Progress 保持 in-progress。
+

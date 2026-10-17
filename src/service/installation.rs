@@ -591,10 +591,10 @@ fn configure(service: &ServiceHandle) -> io::Result<()> {
     // SAFETY: live owned service and valid descriptor; IU gets query/start/stop, never reconfiguration.
     unsafe { SetServiceObjectSecurity(service.0, DACL_SECURITY_INFORMATION, descriptor.0) }
         .map_err(win)?;
-    let mut actions = [SC_ACTION {
+    let mut actions = [2000, 10_000, 60_000].map(|delay| SC_ACTION {
         Type: SC_ACTION_RESTART,
-        Delay: 2000,
-    }; 3];
+        Delay: delay,
+    });
     let recovery = SERVICE_FAILURE_ACTIONSW {
         dwResetPeriod: 86400,
         cActions: 3,

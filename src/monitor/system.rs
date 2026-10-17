@@ -57,7 +57,7 @@ impl Drop for InterfaceTable {
     }
 }
 
-fn interfaces() -> Result<(Vec<InterfaceCounters>, Option<u64>), SamplingError> {
+pub(crate) fn interfaces() -> Result<(Vec<InterfaceCounters>, Option<u64>), SamplingError> {
     let mut table = std::ptr::null_mut();
     // SAFETY: pointer output is writable; Windows allocates the returned table.
     unsafe { GetIfTable2(&raw mut table) }

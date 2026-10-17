@@ -93,6 +93,10 @@ impl RunLog {
         Self::start_at(machine_root, "maintenance", LogLimits::default())
     }
 
+    pub(crate) fn start_watchdog(machine_root: &Path) -> io::Result<Self> {
+        Self::start_at(machine_root, "service_watchdog", LogLimits::default())
+    }
+
     fn start_at(root: &Path, role: &'static str, limits: LogLimits) -> io::Result<Self> {
         static SEQUENCE: AtomicU64 = AtomicU64::new(0);
         if limits.max_bytes < 4096 || limits.max_files == 0 {
