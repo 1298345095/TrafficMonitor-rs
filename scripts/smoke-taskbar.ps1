@@ -368,7 +368,14 @@ try {
                     }
                     $layout = "$($actualParent | ConvertTo-Json -Compress):$($actualView | ConvertTo-Json -Compress):$($actualButtons | ConvertTo-Json -Compress)"
                     if ($layout -ne $lastLayout) {
-                        $events.Add([ordered]@{ event = 'visible_layout'; utc = [DateTime]::UtcNow.ToString('o'); elapsed_ms = $watch.ElapsedMilliseconds; parent = $actualParent; view = $actualView; task_buttons = $actualButtons; text = [TaskbarSmokeNative]::Text($observedView) })
+                        $notify = [TaskbarSmokeNative]::FindWindowEx($observedRoot, [IntPtr]::Zero, 'TrayNotifyWnd', [NullString]::Value)
+                        $notifyGeometry = $null
+                        if ($notify -ne [IntPtr]::Zero) {
+                            try { $notifyGeometry = Get-Geometry $notify } catch {
+                                $events.Add([ordered]@{ event = 'notification_query_raced_destruction'; utc = [DateTime]::UtcNow.ToString('o'); elapsed_ms = $watch.ElapsedMilliseconds; reason = $_.Exception.Message })
+                            }
+                        }
+                        $events.Add([ordered]@{ event = 'visible_layout'; utc = [DateTime]::UtcNow.ToString('o'); elapsed_ms = $watch.ElapsedMilliseconds; parent = $actualParent; view = $actualView; task_buttons = $actualButtons; notification_area = $notifyGeometry; text = [TaskbarSmokeNative]::Text($observedView) })
                         if ($ExerciseOccupancy) {
                             $phaseScreenshot = [IO.Path]::ChangeExtension([IO.Path]::GetFullPath($Report), ".phase-$occupancyPhase.png")
                             Save-TaskbarScreenshot $observedRoot $phaseScreenshot
