@@ -248,6 +248,21 @@ fn record_maintenance(
     })?;
     log.normal_exit()
 }
+fn record_recovery_policy(machine_root: &Path, result: &io::Result<()>) -> io::Result<()> {
+    let mut log = crate::diagnostics::RunLog::start_maintenance(machine_root)?;
+    log.record(crate::diagnostics::Event {
+        level: if result.is_ok() { crate::diagnostics::Level::Info } else { crate::diagnostics::Level::Error },
+        module: "maintenance", operation: "recovery_policy",
+        result: if result.is_ok() { "applied" } else { "failed" },
+        windows_error: result.as_ref().err().and_then(io::Error::raw_os_error),
+        details: if result.is_ok() {
+            "service=TrafficMonitorRsCollector; restart_delays_ms=[2000,10000,60000]; last_action_repeats=true; retained_on_binary_rollback=true"
+        } else {
+            "service=TrafficMonitorRsCollector; requested_restart_delays_ms=[2000,10000,60000]; policy_update_not_confirmed=true"
+        },
+    })?;
+    log.normal_exit()
+}
 fn stop(service: &ServiceHandle) -> io::Result<()> {
     let state = status(service)?;
     if state == ServiceState::Stopped {
@@ -493,6 +508,10 @@ fn update() -> io::Result<()> {
             .expect("fixed executable parent"),
     )?;
     reject_reparse_ancestors(&location.executable)?;
+    // Older registered versions used a repeated two-second failure action. Migrate the
+    // installed service's policy before replacing its binary, with existing update consent.
+    // A later binary rollback deliberately retains this safer bounded restart policy.
+    configure_recovery(&service)?;
     update_binary(
         &std::env::current_exe()?,
         &location.executable,
@@ -591,10 +610,14 @@ fn configure(service: &ServiceHandle) -> io::Result<()> {
     // SAFETY: live owned service and valid descriptor; IU gets query/start/stop, never reconfiguration.
     unsafe { SetServiceObjectSecurity(service.0, DACL_SECURITY_INFORMATION, descriptor.0) }
         .map_err(win)?;
-    let mut actions = [SC_ACTION {
+    configure_recovery(service)
+}
+
+fn configure_recovery(service: &ServiceHandle) -> io::Result<()> {
+    let mut actions = [2000, 10_000, 60_000].map(|delay| SC_ACTION {
         Type: SC_ACTION_RESTART,
-        Delay: 2000,
-    }; 3];
+        Delay: delay,
+    });
     let recovery = SERVICE_FAILURE_ACTIONSW {
         dwResetPeriod: 86400,
         cActions: 3,
@@ -602,14 +625,18 @@ fn configure(service: &ServiceHandle) -> io::Result<()> {
         ..Default::default()
     };
     // SAFETY: SCM copies the descriptor and action array synchronously.
-    unsafe {
+    let result = unsafe {
         ChangeServiceConfig2W(
             service.0,
             SERVICE_CONFIG_FAILURE_ACTIONS,
             Some((&raw const recovery).cast()),
         )
     }
-    .map_err(win)
+    .map_err(win);
+    if let Ok(location) = ServiceLocation::resolve() {
+        let _ = record_recovery_policy(&location.diagnostics, &result);
+    }
+    result
 }
 
 /// Launches this distribution's service executable for explicit install/update/uninstall consent.
@@ -668,6 +695,7 @@ mod tests {
         let original = std::fs::read(&marker).unwrap();
         let collector_id = collector.run_id().to_owned();
         for result in [Ok(()), Err(io::Error::from_raw_os_error(1053))] {
+            record_recovery_policy(&directory, &result).unwrap();
             record_maintenance(
                 &directory,
                 ServiceAction::Update,
@@ -693,7 +721,21 @@ mod tests {
             })
             .map(|entry| std::fs::read_to_string(entry.path()).unwrap())
             .collect();
-        assert_eq!(records.len(), 2);
+        assert_eq!(records.len(), 4);
+        assert!(
+            records
+                .iter()
+                .any(|text| text.contains("operation=recovery_policy")
+                    && text.contains("result=applied")
+                    && text.contains("restart_delays_ms=[2000,10000,60000]")
+                    && text.contains("retained_on_binary_rollback=true"))
+        );
+        assert!(
+            records
+                .iter()
+                .any(|text| text.contains("operation=recovery_policy")
+                    && text.contains("result=failed windows_error=1053"))
+        );
         assert!(records.iter().any(
             |text| text.contains("module=maintenance operation=maintenance")
                 && text.contains("result=completed")

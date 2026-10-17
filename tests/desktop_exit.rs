@@ -14,10 +14,14 @@ mod history_import_window;
 mod history_window;
 #[path = "../src/host_settings_window.rs"]
 mod host_settings_window;
+#[path = "../src/login_window.rs"]
+mod login_window;
 #[path = "../src/network_details_window.rs"]
 mod network_details_window;
 #[path = "../src/notification_window.rs"]
 mod notification_window;
+#[path = "../src/process_details_window.rs"]
+mod process_details_window;
 #[path = "../src/service_panel.rs"]
 mod service_panel;
 #[path = "../src/settings_controls.rs"]
@@ -103,17 +107,17 @@ fn log_text(directory: &std::path::Path) -> String {
 
 #[test]
 fn menu_exit_succeeds_after_notification_icon_recovers() {
-    run_exit_scenario(false, false, false);
+    run_exit_scenario(false, false, false, false);
 }
 
 #[test]
 fn menu_exit_reports_failure_when_the_normal_exit_marker_cannot_be_written() {
-    run_exit_scenario(true, false, false);
+    run_exit_scenario(true, false, false, false);
 }
 
 #[test]
 fn floating_and_taskbar_commands_preserve_collection_and_tray_recovery() {
-    run_exit_scenario(false, true, false);
+    run_exit_scenario(false, true, false, false);
 }
 
 fn run_hidden_fixture(name: &str) {
@@ -187,7 +191,12 @@ fn run_hidden_fixture(name: &str) {
 
 #[test]
 fn successful_import_logs_completed_when_source_and_value_contain_failure_word() {
-    run_exit_scenario(false, false, true);
+    run_exit_scenario(false, false, true, false);
+}
+
+#[test]
+fn committed_session_message_stops_desktop_after_cancelled_query_kept_it_running() {
+    run_exit_scenario(false, false, false, true);
 }
 
 #[test]
@@ -197,7 +206,7 @@ fn failed_retained_activation_survives_shutdown_and_applies_on_next_start() {
         host_settings::{HostSettingsImport, HostSettingsStore, ReimportPolicy},
     };
     if std::env::var_os("TM_EXIT_CHILD").is_some() {
-        run_exit_scenario(false, false, false);
+        run_exit_scenario(false, false, false, false);
         return;
     }
     let root = std::env::temp_dir().join(format!("tm-floating-restart-{}", std::process::id()));
@@ -251,7 +260,16 @@ fn failed_retained_activation_survives_shutdown_and_applies_on_next_start() {
     clippy::too_many_lines,
     reason = "keep native desktop, shell and UI lifetimes together"
 )]
-fn run_exit_scenario(fail_exit_marker: bool, exercise_floating: bool, exercise_import: bool) {
+#[allow(
+    clippy::fn_params_excessive_bools,
+    reason = "private fixture selects independent UI scenarios"
+)]
+fn run_exit_scenario(
+    fail_exit_marker: bool,
+    exercise_floating: bool,
+    exercise_import: bool,
+    session_ending: bool,
+) {
     if std::env::var_os("TM_EXIT_CHILD").is_none() {
         let current = thread::current();
         if exercise_floating {
@@ -606,13 +624,27 @@ fn run_exit_scenario(fail_exit_marker: bool, exercise_floating: bool, exercise_i
             SendMessageW(hwnd, created, None, None);
         }
         wait_until(|| log_text(&log_root).contains("operation=tray_recovery "));
+        // SAFETY: synthetic messages exercise only the runner's invisible desktop.
+        // This verifies cancellation semantics; it is not evidence of a real logout.
+        unsafe {
+            assert_eq!(SendMessageW(hwnd, WM_QUERYENDSESSION, None, None).0, 1);
+            SendMessageW(hwnd, WM_ENDSESSION, Some(WPARAM(0)), None);
+            assert!(IsWindow(Some(hwnd)).as_bool());
+        }
+        assert!(!log_text(&log_root).contains("result=stop_requested "));
         if fail_exit_marker {
             let marker = log_root.parent().unwrap().join("last-desktop-run");
             fs::remove_file(&marker).unwrap();
             fs::create_dir(marker).unwrap();
         }
         // SAFETY: this menu command destroys only the runner's private controller.
-        unsafe { SendMessageW(hwnd, WM_COMMAND, Some(WPARAM(40002)), None) };
+        unsafe {
+            if session_ending {
+                SendMessageW(hwnd, WM_ENDSESSION, Some(WPARAM(1)), None)
+            } else {
+                SendMessageW(hwnd, WM_COMMAND, Some(WPARAM(40002)), None)
+            }
+        };
     });
     let result = desktop::run_with_data(&data);
     driver.join().unwrap();
@@ -661,7 +693,15 @@ fn run_exit_scenario(fail_exit_marker: bool, exercise_floating: bool, exercise_i
     }
     assert!(log.contains("operation=tray_tooltip "), "{log}");
     assert!(log.contains("operation=tray_recovery "), "{log}");
-    assert!(log.contains("operation=exit_requested "), "{log}");
+    assert!(
+        log.contains(if session_ending {
+            "operation=session_ending "
+        } else {
+            "operation=exit_requested "
+        }),
+        "{log}"
+    );
+    assert!(log.contains("result=stop_requested "), "{log}");
     assert!(log.contains("operation=normal_exit "), "{log}");
     if retry_phase.as_deref() == Some("failed") {
         assert!(

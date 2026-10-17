@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "source_commit": "38098d636e3472b8fb8a38c9e6c9714c178ce336",
+  "review_source_commit": "439af8a8777c18717c8641f1af08b855ae127da7",
+  "build_id": "0.1.0-38098d636e34-1792237372053",
+  "profile": "debug",
+  "target": "x86_64-pc-windows-msvc",
+  "observer_executed": false,
+  "service_mutation_performed": false,
+  "faults_injected": false,
+  "pdb_guid": "{28BA14DB-A039-4D02-B204-4CABDC67A2CC}",
+  "pdb_age": 1,
+  "files": [
+    {
+      "name": "collection-recovery.md",
+      "bytes": 9472,
+      "sha256": "353CF96A62582459D7B458E6C71961D4C19A51F06E2625548DE0F2E2C519B5FF"
+    },
+    {
+      "name": "inject-collection-fault.ps1",
+      "bytes": 14375,
+      "sha256": "D210D586F4D4AFA1F75C01F2AC5771EF52BE463CDE84D7434043967B24CE72F1"
+    },
+    {
+      "name": "observe_recovery.exe",
+      "bytes": 1648128,
+      "sha256": "2B83CD2E0287F6FD266BE17D7A0F78C4A97AD21FC50B8549F59E8A1847BB4635"
+    },
+    {
+      "name": "observe_recovery.pdb",
+      "bytes": 38072320,
+      "sha256": "200C8AC0F7D0B070BFD6FD28AA343FB053FF27DEC083D7FE7B69896DC14C07AA"
+    },
+    {
+      "name": "observer-imports.txt",
+      "bytes": 6214,
+      "sha256": "6C5D64996CBF96BCA31D740CA7E1F1CBA090C9EEEEDDE69255AAFAD5B698684B"
+    },
+    {
+      "name": "ticket14-observer-pdb.txt",
+      "bytes": 492,
+      "sha256": "91A109EAF84A4DBEC20215046E6DC93B268BBFB1DCEF89F3CF7D8758DEBF840E"
+    },
+    {
+      "name": "ticket14-observer-pe.txt",
+      "bytes": 4700,
+      "sha256": "375741A554820F0C415701A6EE4E943D1961D1DC80CDC88167F6AD5984402CCF"
+    }
+  ]
+}

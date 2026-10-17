@@ -1,0 +1,12 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.32s
+     Running unittests src\lib.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket11\debug\deps\traffic_monitor_rs-c78a316fd0e66bb1.exe)
+
+running 5 tests
+test process_monitor::controller::tests::shared_snapshot_and_desktop_shutdown_remain_responsive_with_pending_pipe ... ok
+test process_monitor::controller::tests::desktop_lease_survives_view_close_refresh_and_cancelled_management ... ok
+test process_monitor::controller::tests::stopped_service_recovery_uses_the_noninteractive_start_boundary ... ok
+test process_monitor::controller::tests::disconnect_clears_rates_and_reconnection_never_replays_a_consumed_interval ... ok
+test process_monitor::controller::tests::unpolled_ui_retains_each_completed_process_interval_without_replay ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 6.09s
+

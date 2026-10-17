@@ -44,7 +44,8 @@ fn requested_desktop_receives_session_tcp_snapshot_over_real_pipe() {
         direction: Direction::Upload,
         bytes: 8_192,
     });
-    let expected = sampler.sample(Duration::from_secs(2), 1234);
+    let mut expected = sampler.sample(Duration::from_secs(2), 1234);
+    expected.selection = traffic_monitor_rs::monitor::NetworkSelection::Automatic;
     server.publish_snapshot(expected.clone());
     client.request_snapshot().unwrap();
     server.poll().unwrap();

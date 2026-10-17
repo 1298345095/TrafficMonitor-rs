@@ -158,6 +158,10 @@ impl MonitorWorker {
         self.gpu.reset();
         let _ = self.commands.send(Command::Reset);
     }
+    /// Ends desktop-owned sampling/history without blocking the UI on worker teardown.
+    pub fn request_stop(&self) {
+        let _ = self.commands.send(Command::Stop);
+    }
 
     /// Applies the saved device preference without querying any driver on the caller.
     pub fn select_gpu(&self, device: Option<String>) {

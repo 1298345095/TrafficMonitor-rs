@@ -2,6 +2,7 @@
 use crate::{
     display_settings::{DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit, SettingsStore},
     floating::{FloatingSettings, FloatingSettingsStore},
+    login::{LoginSettings, LoginStartup},
     notifications::{NotificationSettings, TrafficUnit},
     updates::UpdateSettings,
     user_data::UserData,
@@ -41,7 +42,7 @@ pub enum ReimportPolicy {
 
 #[allow(
     clippy::struct_excessive_bools,
-    reason = "independent feature application outcomes and aggregate failure state"
+    reason = "independent feature groups report their application outcomes"
 )]
 pub struct SettingsImportResult {
     pub floating_applied: bool,
@@ -49,6 +50,7 @@ pub struct SettingsImportResult {
     pub display: Option<DisplaySettings>,
     pub notifications_applied: bool,
     pub updates_applied: bool,
+    pub login_applied: bool,
     pub windows_error: Option<i32>,
     /// Actual validation/save/application failures, independent of source names and values.
     pub has_failures: bool,
@@ -549,7 +551,17 @@ impl HostSettingsStore {
         let update = import
             .get("general", "check_update_when_start")
             .and_then(parse_bool);
+        let login = LoginSettings::load(&self.root)?;
+        let auto_run = import.get("general", "auto_run").and_then(parse_bool);
         let groups = [
+            (
+                "登录自启（当前用户；确认后应用注册）",
+                "login_baseline",
+                json!(login.login_startup_enabled),
+                login.login_startup_enabled.to_string(),
+                auto_run.unwrap_or(login.login_startup_enabled).to_string(),
+                auto_run.map_or_else(Vec::new, |_| vec![("general", "auto_run")]),
+            ),
             (
                 "主悬浮窗",
                 "floating_baseline",
@@ -598,6 +610,9 @@ impl HostSettingsStore {
             }
             let preserve = prior.is_some()
                 && policy == ReimportPolicy::PreserveChanges
+                && !(key == "login_baseline"
+                    && prior.as_ref().and_then(|v| v.get(key)).is_none()
+                    && !self.root.join("login-settings.json").exists())
                 && prior
                     .as_ref()
                     .and_then(|v| v.get(key))
@@ -692,6 +707,8 @@ impl HostSettingsStore {
     }
 
     /// Commits only a user-confirmed snapshot. Later native changes are kept by default.
+    /// Login startup is saved as a desired preference with registration pending;
+    /// the native confirmed-import entry point supplies `commit_with_login_registration`.
     /// # Errors
     /// Retention/save failures identify source and destination; original data is never written.
     pub fn commit(
@@ -699,16 +716,38 @@ impl HostSettingsStore {
         import: &HostSettingsImport,
         policy: ReimportPolicy,
     ) -> io::Result<SettingsImportResult> {
-        self.commit_snapshot(import, policy).map_err(|error| {
-            at_context(
-                format!(
-                    "配置来源 {}；目标 {}",
-                    import.source.display(),
-                    self.root.display()
-                ),
-                error,
-            )
-        })
+        self.commit_inner(import, policy, None)
+    }
+    /// Commits a confirmed native import and applies its login group at the same
+    /// explicit registration boundary as the native login settings action.
+    /// # Errors
+    /// Reports read/retention errors; per-group application failures remain in the receipt.
+    pub fn commit_with_login_registration(
+        &self,
+        import: &HostSettingsImport,
+        policy: ReimportPolicy,
+        startup: &LoginStartup,
+        executable: &Path,
+    ) -> io::Result<SettingsImportResult> {
+        self.commit_inner(import, policy, Some((startup, executable)))
+    }
+    fn commit_inner(
+        &self,
+        import: &HostSettingsImport,
+        policy: ReimportPolicy,
+        registration: Option<(&LoginStartup, &Path)>,
+    ) -> io::Result<SettingsImportResult> {
+        self.commit_snapshot(import, policy, registration)
+            .map_err(|error| {
+                at_context(
+                    format!(
+                        "配置来源 {}；目标 {}",
+                        import.source.display(),
+                        self.root.display()
+                    ),
+                    error,
+                )
+            })
     }
     #[allow(
         clippy::too_many_lines,
@@ -718,6 +757,7 @@ impl HostSettingsStore {
         &self,
         import: &HostSettingsImport,
         policy: ReimportPolicy,
+        registration: Option<(&LoginStartup, &Path)>,
     ) -> io::Result<SettingsImportResult> {
         let data = UserData::open_at(&self.root)?;
         let store = SettingsStore::new(&data);
@@ -745,6 +785,13 @@ impl HostSettingsStore {
             update_keys.push(("general", "check_update_when_start"));
         }
         let prior = self.document()?;
+        let login = LoginSettings::load(&self.root)?;
+        let mut login_candidate = login;
+        let mut login_keys = Vec::new();
+        if let Some(enabled) = import.get("general", "auto_run").and_then(parse_bool) {
+            login_candidate.login_startup_enabled = enabled;
+            login_keys.push(("general", "auto_run"));
+        }
         let baseline = prior
             .as_ref()
             .and_then(|v| v.get("display_baseline"))
@@ -764,6 +811,17 @@ impl HostSettingsStore {
             }
         }
         let mut value = json!({"version":1,"source":import.source.to_string_lossy(),"encoding":import.encoding,"source_bytes":import.source_bytes,"entries":entries_value(&entries), "display_baseline":baseline.cloned().unwrap_or_else(||display_value(&current)), "notifications_baseline":prior.as_ref().and_then(|v| v.get("notifications_baseline")).cloned().unwrap_or_else(||notification_value(&notifications)), "updates_baseline":prior.as_ref().and_then(|v| v.get("updates_baseline")).cloned().unwrap_or_else(||json!(updates.check_at_startup))});
+        value["login_baseline"] = prior
+            .as_ref()
+            .and_then(|v| v.get("login_baseline"))
+            .cloned()
+            .unwrap_or_else(|| {
+                if prior.is_some() && self.root.join("login-settings.json").exists() {
+                    Value::Null
+                } else {
+                    json!(login.login_startup_enabled)
+                }
+            });
         // A pre-floating receipt cannot authorize overwriting an existing native file.
         // Keep an unknown baseline unknown until an explicit replacement is selected.
         value["floating_baseline"] = match prior.as_ref().and_then(|v| v.get("floating_baseline")) {
@@ -837,6 +895,41 @@ impl HostSettingsStore {
         );
         self.write(&value)
             .map_err(|e| at_context("更新偏好保存已尝试，但导入状态未能保存".into(), e))?;
+        let (login_applied, login_error) = apply_group(
+            &mut value,
+            &mut entries,
+            "login_baseline",
+            &login_keys,
+            prior.is_some(),
+            policy,
+            &json!(login.login_startup_enabled),
+            json!(login_candidate.login_startup_enabled),
+            || {
+                if let Some((startup, executable)) = registration {
+                    login_candidate.apply(&self.root, startup, executable)
+                } else {
+                    login_candidate.save(&self.root)
+                }
+            },
+        );
+        if login_applied {
+            let status = if let Some((startup, executable)) = registration {
+                startup.status(login_candidate, executable).map_or_else(
+                    |error| format!("已保存选择：实际登录注册状态待确认，读取失败：{error}"),
+                    |status| format!("已应用并保存：{}", status.description()),
+                )
+            } else {
+                "已保存选择：登录启动注册待在登录设置中明确应用；尚未写入 Run 项".to_owned()
+            };
+            for entry in &mut entries {
+                if entry.effective() && entry.section == "general" && entry.key == "auto_run" {
+                    entry.status.clone_from(&status);
+                }
+            }
+            value["entries"] = entries_value(&entries);
+        }
+        self.write(&value)
+            .map_err(|e| at_context("登录选择保存已尝试，但导入状态未能保存".into(), e))?;
         let (floating_applied, floating_error) = apply_group(
             &mut value,
             &mut entries,
@@ -880,9 +973,53 @@ impl HostSettingsStore {
             display: (!preserve && !mapped.is_empty()).then_some(candidate),
             notifications_applied,
             updates_applied,
-            windows_error: notification_error.or(update_error).or(floating_error),
+            login_applied,
+            windows_error: notification_error
+                .or(update_error)
+                .or(login_error)
+                .or(floating_error),
             has_failures,
         })
+    }
+    /// Promotes an older retained `auto_run` value when no native login choice exists.
+    /// This ordinary-startup path only saves the desired choice, never a Run registration.
+    /// # Errors
+    /// Reports unreadable receipts/settings or failed durable writes; preserves original source.
+    pub fn promote_retained_login(&self) -> io::Result<bool> {
+        let Some(mut value) = self.document()? else {
+            return Ok(false);
+        };
+        if value.get("login_baseline").is_some() {
+            return Ok(false);
+        }
+        let Some(mut import) = self.retained()? else {
+            return Ok(false);
+        };
+        let Some(enabled) = import.get("general", "auto_run").and_then(parse_bool) else {
+            return Ok(false);
+        };
+        let native_exists = self.root.join("login-settings.json").exists();
+        let mut settings = LoginSettings::load(&self.root)?;
+        let status = if native_exists {
+            "未生效：保留新版登录选择；可勾选覆盖后再次导入"
+        } else {
+            settings.login_startup_enabled = enabled;
+            settings.save(&self.root)?;
+            "已保存选择：登录启动注册待在登录设置中明确应用；尚未写入 Run 项"
+        };
+        for entry in &mut import.entries {
+            if entry.effective() && entry.section == "general" && entry.key == "auto_run" {
+                entry.status = status.into();
+            }
+        }
+        value["login_baseline"] = json!(if native_exists {
+            enabled
+        } else {
+            settings.login_startup_enabled
+        });
+        value["entries"] = entries_value(&import.entries);
+        self.write(&value)?;
+        Ok(!native_exists)
     }
     fn write(&self, value: &Value) -> io::Result<()> {
         let temporary = self
@@ -1125,7 +1262,7 @@ fn pending_status(section: &str, key: &str, value: &str) -> &'static str {
         {
             Some("失败：刷新间隔须为 250–3000 毫秒；保留当前设置与原值")
         }
-        ("general", "check_update_when_start")
+        ("general", "check_update_when_start" | "auto_run")
         | ("task_bar", "unit_byte")
         | ("notify_tip", "traffic_tip_enable" | "memory_usage_tip_enable")
         | (

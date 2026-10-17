@@ -10,7 +10,7 @@ mod disk;
 mod frequency;
 pub use disk::{DiskCounters, DiskDevice, DiskIdleCounter, DiskSnapshot, SystemDiskCounters};
 mod gpu;
-mod system;
+pub(crate) mod system;
 pub use gpu::{GpuCounters, GpuDevice, GpuEngineCounter, GpuSnapshot, SystemGpuCounters};
 pub use system::SystemCounters;
 mod worker;
@@ -23,7 +23,7 @@ pub enum MemoryReading {
 }
 
 /// Shared connection choice for base monitoring and future history/ process consumers.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum NetworkSelection {
     #[default]
     Automatic,

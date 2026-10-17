@@ -1,0 +1,36 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket10-network-protocols\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.96s
+     Running tests\network_protocols.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket10\debug\deps\network_protocols-91a96160e3ce4ec4.exe)
+
+running 5 tests
+test auto_and_specific_keep_tun_and_all_reports_unproven_same_process_tun_duplication ... FAILED
+test unique_tun_traffic_survives_an_unrelated_physical_path_and_proxy_pid ... FAILED
+test a_lease_never_replays_a_snapshot_published_before_its_request ... ok
+test network_changes_discard_the_previous_published_interval_for_each_lease ... ok
+test four_native_protocol_families_preserve_payload_owner_direction_and_endpoints ... ok
+
+failures:
+
+---- auto_and_specific_keep_tun_and_all_reports_unproven_same_process_tun_duplication stdout ----
+
+thread 'auto_and_specific_keep_tun_and_all_reports_unproven_same_process_tun_duplication' (31792) panicked at tests\network_protocols.rs:176:5:
+assertion `left == right` failed
+  left: 1700
+ right: 2700
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- unique_tun_traffic_survives_an_unrelated_physical_path_and_proxy_pid stdout ----
+
+thread 'unique_tun_traffic_survives_an_unrelated_physical_path_and_proxy_pid' (9504) panicked at tests\network_protocols.rs:195:5:
+assertion `left == right` failed
+  left: 1
+ right: 2
+
+
+failures:
+    auto_and_specific_keep_tun_and_all_reports_unproven_same_process_tun_duplication
+    unique_tun_traffic_survives_an_unrelated_physical_path_and_proxy_pid
+
+test result: FAILED. 3 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.90s
+
+error: test failed, to rerun pass `--test network_protocols`

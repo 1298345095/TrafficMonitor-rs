@@ -1,0 +1,18 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket10-network-protocols\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.49s
+     Running tests\service.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket10\debug\deps\service-be8381fb85cde218.exe)
+
+running 10 tests
+test desktop_rejects_a_pipe_not_owned_by_the_expected_service_process ... ok
+test a_peer_without_interactive_membership_cannot_request_collection ... ok
+test application_request_is_released_when_its_pipe_disconnects ... ok
+test client_exit_before_accept_does_not_stop_the_service_endpoint ... ok
+test status_queries_do_not_start_collection_and_explicit_release_is_immediate ... ok
+test separate_applications_own_independent_collection_requests ... ok
+test requested_desktop_receives_session_tcp_snapshot_over_real_pipe ... ok
+test invalid_protocol_messages_are_disconnected_without_affecting_other_clients ... ok
+test service_location_is_machine_owned_and_registration_is_quoted ... ok
+test machine_log_works_without_desktop_user_data ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
