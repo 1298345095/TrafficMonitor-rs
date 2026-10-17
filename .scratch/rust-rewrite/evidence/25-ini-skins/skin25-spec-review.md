@@ -1,0 +1,12 @@
+# Ticket 25 Spec review — bf2ee34875de92cc1ad0ab33333a3e785f614f59
+
+Reviewed `git diff 8ba04ae7979820addb1c71a38e7a1453db2e123a...bf2ee34875de92cc1ad0ab33333a3e785f614f59`, its five commits, ticket 25, the rewrite specification, retained-import contracts from 16/24, and the pinned Lite INI/GDI implementation at `930f1753`.
+
+**No actionable Spec findings established: 0 missing/incorrect requirements and 0 scope-creep findings.**
+
+- Ticket 25:24–25 requires original INI resources and representative background/layout/font/color/size behavior. `src/skins.rs:75-205` matches the pinned four-item large/small defaults, visibility, alignment, no-label, fonts, colors and labels; `src/floating/skin.rs` loads original BMP resources, renders their layout, and handles optional BMP masks. XML/PNG is explicitly deferred to 26.
+- Ticket 25:26 requires “皮肤中的监控项显示真实共享指标，切换皮肤不改变采集或历史累计.” `src/desktop.rs:179-195` requests the skin's four concrete metrics from the existing shared snapshot. The typed `DisplayContent` refactor preserves disk formatting, process-ranking rates/labels and taskbar item identities; skin selection changes view resources rather than collection ownership.
+- Ticket 25:27 requires persisted selection/overrides and restored applicable imports. Native preferences persist independently; relative directories are canonicalized before persistence, and the restart regression uses a different child working directory. Retained activation consumes the authorized receipt, protects existing native skin choices, and rolls back a newly created native file if receipt persistence fails. Reimport uses the existing group-baseline protection; original resource/config bytes are not rewritten.
+- Ticket 25:28 requires understandable errors and an operable window. Missing/invalid resources fail before native replacement, unknown items produce feedback, and startup failure retains the settings/recovery route. The PMv2 correction scopes floating creation and public physical-geometry operations and restores the caller's context without changing the global manifest.
+
+Evidence honestly identifies pre-integration actual runs, independent temporary data, current 144-DPI observations, and private/synthetic checks. I inspected retained skin11-large and restarted skin03-override captures; they support the recorded rendering cases. Actual multi-monitor/system-DPI transitions remain unclaimed and are not source blockers. No builds, tests, desktop, service, ETW, registry, network or DPI actions were executed during this review.
