@@ -1,8 +1,10 @@
 //! Desktop-owned process-monitor lease and asynchronous service communication.
 use super::{CaptureState, ProcessSnapshot};
 use crate::monitor::NetworkSelection;
+use crate::process_details::ProcessDetailsModel;
 use crate::service::{self, CollectionState, PIPE_NAME, PipeClient, ServiceAction, ServiceState};
 use std::{
+    cell::RefCell,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -40,6 +42,13 @@ pub struct ProcessMonitorView {
     pub windows_error: Option<i32>,
     pub tcp: Option<Arc<ProcessSnapshot>>,
     pub requested: bool,
+    pub details: Arc<ProcessDetailsModel>,
+}
+impl ProcessMonitorView {
+    #[must_use]
+    pub fn retained_activity(&self) -> crate::process_details::ProcessDetailsModel {
+        (*self.details).clone()
+    }
 }
 #[derive(Clone)]
 pub struct ProcessMonitorHandle {
@@ -117,9 +126,11 @@ impl ProcessMonitorController {
             windows_error: None,
             tcp: None,
             requested: false,
+            details: Arc::new(ProcessDetailsModel::default()),
         })));
         let stopped = Arc::new(AtomicBool::new(false));
         let publisher = Publisher {
+            activity: RefCell::new(ProcessDetailsModel::default()),
             view: Arc::clone(&view),
             events,
             stopped: Arc::clone(&stopped),
@@ -150,12 +161,20 @@ impl Drop for ProcessMonitorController {
     }
 }
 struct Publisher {
+    activity: RefCell<ProcessDetailsModel>,
     view: Arc<Mutex<Arc<ProcessMonitorView>>>,
     events: Sender<ProcessMonitorView>,
     stopped: Arc<AtomicBool>,
 }
 impl Publisher {
     fn send(&self, update: Update) {
+        // Every accepted interval is consumed before latest-view coalescing. Copy-on-write
+        // retained-state work stays on this worker, outside the UI's short view lock.
+        let details = {
+            let mut activity = self.activity.borrow_mut();
+            activity.update(update.tcp.as_ref());
+            Arc::new(activity.clone())
+        };
         let mut current = self
             .view
             .lock()
@@ -167,6 +186,7 @@ impl Publisher {
             windows_error: update.error,
             tcp: update.tcp.map(Arc::new),
             requested: current.requested,
+            details,
         };
         if next.operation != "tcp_sample" {
             let _ = self.events.send(next.clone());
@@ -174,6 +194,11 @@ impl Publisher {
         *current = Arc::new(next);
     }
     fn requested(&self, requested: bool) {
+        let details = {
+            let mut activity = self.activity.borrow_mut();
+            activity.update(None);
+            Arc::new(activity.clone())
+        };
         let mut current = self
             .view
             .lock()
@@ -181,6 +206,7 @@ impl Publisher {
         let mut next = (**current).clone();
         next.requested = requested;
         next.tcp = None;
+        next.details = details;
         next.revision = next.revision.wrapping_add(1);
         *current = Arc::new(next);
     }
@@ -791,6 +817,226 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(server.status().requests, 0);
+    }
+
+    #[test]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one real pipe exercises retained lifetimes across idle, outage and retired sessions"
+    )]
+    fn unpolled_ui_retains_each_completed_process_interval_without_replay() {
+        use crate::process_details::ProcessSort;
+        let name = format!(
+            r"\\.\pipe\TrafficMonitor-unpolled-details-{}",
+            std::process::id()
+        );
+        let mut server = PipeServer::bind(&name).unwrap();
+        let controller = ProcessMonitorController::spawn(
+            name,
+            || {
+                Ok(ServiceState::Running {
+                    pid: std::process::id(),
+                })
+            },
+            |_| panic!("fixture must not elevate"),
+            |_| panic!("fixture must not start a service"),
+        );
+        let handle = controller.handle();
+        handle.request_collection(true);
+        wait(&mut server, &handle, |view| {
+            view.text.contains("应用请求数 1")
+        });
+        let mut sampler = TcpSampler::new(1101);
+        sampler.record(TcpTraffic {
+            identity: ProcessIdentity {
+                pid: 42,
+                started_at_100ns: Some(100),
+                name: "short-lived.exe".into(),
+            },
+            direction: Direction::Upload,
+            bytes: 4096,
+        });
+        server.publish_snapshot(sampler.sample(Duration::from_secs(1), 1000));
+        // Fixture receipt observation does not feed a desktop display model.
+        wait(&mut server, &handle, |view| {
+            view.tcp
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.sequence == 1)
+        });
+        server.publish_snapshot(sampler.sample(Duration::from_secs(2), 2000));
+        wait(&mut server, &handle, |view| {
+            view.tcp
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.sequence == 2)
+        });
+        // The desktop resumes only now, after the sole latest transport view is already empty.
+        let resumed = handle.snapshot().retained_activity();
+        let rows = resumed.rows(
+            ProcessSort::Name,
+            false,
+            &std::collections::BTreeSet::default(),
+        );
+        assert_eq!(
+            rows.len(),
+            1,
+            "the short-lived interval must survive an unpolled UI"
+        );
+        assert_eq!(rows[0].name, "short-lived.exe");
+        assert_eq!(rows[0].upload_total, 4096);
+        assert_eq!(rows[0].upload_rate, Some(0.0));
+
+        // PID reuse is a different retained lifetime, and incomplete identities remain current only.
+        sampler.record(TcpTraffic {
+            identity: ProcessIdentity {
+                pid: 42,
+                started_at_100ns: Some(200),
+                name: "replacement.exe".into(),
+            },
+            direction: Direction::Upload,
+            bytes: 2048,
+        });
+        sampler.record(TcpTraffic {
+            identity: ProcessIdentity {
+                pid: 77,
+                started_at_100ns: None,
+                name: "protected.exe".into(),
+            },
+            direction: Direction::Upload,
+            bytes: 8,
+        });
+        server.publish_snapshot(sampler.sample(Duration::from_secs(3), 3000));
+        wait(&mut server, &handle, |view| {
+            view.tcp
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.sequence == 3)
+        });
+        let held = handle.snapshot();
+        assert_eq!(
+            held.retained_activity()
+                .rows(
+                    ProcessSort::Name,
+                    false,
+                    &std::collections::BTreeSet::default()
+                )
+                .len(),
+            3
+        );
+        server.publish_snapshot(sampler.sample(Duration::from_secs(4), 4000));
+        wait(&mut server, &handle, |view| {
+            view.tcp
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.sequence == 4)
+        });
+        let rows = handle.snapshot().retained_activity().rows(
+            ProcessSort::Name,
+            false,
+            &std::collections::BTreeSet::default(),
+        );
+        assert_eq!(
+            rows.len(),
+            2,
+            "unverified observations must not accumulate into retained lifetimes"
+        );
+        assert!(rows.iter().all(|row| row.upload_rate == Some(0.0)));
+        assert_eq!(rows[0].upload_total, 2048);
+        assert_eq!(rows[1].upload_total, 4096);
+        assert_eq!(
+            held.retained_activity()
+                .rows(
+                    ProcessSort::Name,
+                    false,
+                    &std::collections::BTreeSet::default()
+                )
+                .len(),
+            3,
+            "published activity stays immutable"
+        );
+
+        let mut interrupted = sampler.sample(Duration::from_secs(5), 5000);
+        interrupted.state = CaptureState::Interrupted;
+        server.publish_snapshot(interrupted);
+        wait(&mut server, &handle, |view| {
+            view.tcp.is_none() && view.text.contains("采样中断")
+        });
+        let rows = handle.snapshot().retained_activity().rows(
+            ProcessSort::Name,
+            false,
+            &std::collections::BTreeSet::default(),
+        );
+        assert_eq!(rows.iter().map(|row| row.upload_total).sum::<u64>(), 6144);
+        assert!(rows.iter().all(|row| row.upload_rate.is_none()));
+        handle.refresh();
+        let deadline = Instant::now() + Duration::from_millis(700);
+        while Instant::now() < deadline {
+            server.poll().unwrap();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(
+            handle
+                .snapshot()
+                .retained_activity()
+                .rows(
+                    ProcessSort::Name,
+                    false,
+                    &std::collections::BTreeSet::default()
+                )
+                .iter()
+                .map(|row| row.upload_total)
+                .sum::<u64>(),
+            6144
+        );
+
+        // A new service session can add new intervals for a confirmed lifetime; retired sessions cannot replay.
+        let mut newer = TcpSampler::new(1102);
+        newer.record(TcpTraffic {
+            identity: ProcessIdentity {
+                pid: 42,
+                started_at_100ns: Some(200),
+                name: "replacement.exe".into(),
+            },
+            direction: Direction::Upload,
+            bytes: 512,
+        });
+        server.publish_snapshot(newer.sample(Duration::from_secs(1), 6000));
+        wait(&mut server, &handle, |view| {
+            view.tcp
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.session_id == 1102)
+        });
+        server.publish_snapshot(newer.sample(Duration::from_secs(2), 7000));
+        wait(&mut server, &handle, |view| {
+            view.tcp
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.session_id == 1102 && snapshot.sequence == 2)
+        });
+        let mut retired = sampler.sample(Duration::from_secs(6), 8000);
+        retired.sequence = 999;
+        retired.processes.push(super::super::ProcessTraffic {
+            identity: ProcessIdentity {
+                pid: 42,
+                started_at_100ns: Some(100),
+                name: "short-lived.exe".into(),
+            },
+            upload_bytes: 999_999,
+            download_bytes: 0,
+        });
+        server.publish_snapshot(retired);
+        let deadline = Instant::now() + Duration::from_millis(700);
+        while Instant::now() < deadline {
+            server.poll().unwrap();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let resumed = handle.snapshot();
+        assert_eq!(resumed.tcp.as_ref().unwrap().session_id, 1102);
+        let rows = resumed.retained_activity().rows(
+            ProcessSort::Name,
+            false,
+            &std::collections::BTreeSet::default(),
+        );
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].upload_total, 2560);
+        assert_eq!(rows[1].upload_total, 4096);
+        assert!(rows.iter().all(|row| row.upload_rate == Some(0.0)));
     }
 
     #[test]
