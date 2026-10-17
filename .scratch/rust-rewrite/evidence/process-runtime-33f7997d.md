@@ -84,3 +84,10 @@ The batch supersedes earlier waiting-for-runtime statements only for the
 observations above. TUN, actual system DPI transitions, Run registration, real
 login/logout, seven-day stability and other unperformed scenarios remain pending.
 Tickets 10 / 14 / 15 / 22 are not resolved by this batch; total remains **21 / 48**.
+
+Subsequent source follow-up: ticket 14's independently reviewed correction is
+merged at `6fea8748c97538d8f6d3dd9dc158b9d261e48863`; see
+[source closure and merge evidence](14-runtime-failure-closure.md). This
+supersedes the earlier pending-source-follow-up status only. No new frozen
+artifact or live delay/orphan reacceptance is recorded; all source-33 runtime
+verdicts above remain unchanged.

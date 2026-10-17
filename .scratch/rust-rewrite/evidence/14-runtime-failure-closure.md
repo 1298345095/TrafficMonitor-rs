@@ -19,3 +19,24 @@ The existing clean0/never-started1077 activation and failed-stop client behavior
 ## Independent closure and final convergence
 
 The [narrow Standards re-review](14-recovery/recovery14-runtime-failure-closure-review.md) passed exact `5b009d2..f574f226c7cf420e133a5bf25c49d476bdb08462`, resolving the preserved P2 with no new findings. Merge `250b9701a54ab5f5f29f4f1f07dab0716986408f` includes exact root `6f2b5436c667ab5cb3307722a3b9e20ec6960842` runtime evidence. `git diff --exit-code f574f22 HEAD -- src tests examples` confirmed source equality; no suite was repeated for this documentation-only merge. The frozen correction's three focused runtime regressions, all 25 library tests, strict all-target Clippy and formatting check pass. Live timing and orphan reacceptance are still pending and the historical source-33 failure is preserved.
+
+## Dedicated integration merge — 2026-10-17
+
+Handoff `6c8a360270a97afbd792cadb176e81cb78a36619` merged without conflicts into
+`codex/rust-rewrite` as `6fea8748c97538d8f6d3dd9dc158b9d261e48863`, preserving
+root `6f2b543` and existing skin/ranking ancestry. The entire merge tree equals
+the handoff; source/tests/examples/manifests/build files equal independently
+reviewed `f574f226`. The handoff tail adds evidence only. The original Spec
+review's 0 findings, original Standards P2, and final narrow PASS remain
+unchanged; the final closure copy was hash-compared with its external original.
+
+The merger inspected the existing 25-library-test, three focused runtime
+regression, strict all-target Clippy and formatting logs. Its own source
+whitespace, exact-source/tree equality and `cargo fmt --all -- --check` passed.
+No test suite was repeated for a conflict-free merge with no new integration
+source. This closes the reported source P2, not machine recovery acceptance.
+
+Ticket 14 remains in-progress; the frozen `33f7997d` ExitProcess delay failure
+and direct orphan-reclamation gap remain unchanged. No new package, live SCM,
+UI, UAC, ETW, fault or other runtime action occurred in this merger pass.
+Resolved total remains 21 / 48.

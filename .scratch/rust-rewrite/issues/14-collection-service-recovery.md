@@ -41,3 +41,5 @@ ExitProcess 的新 PID 在辅助器 elapsed 335 ms 已 Running，未满足预期
 
 实际正常退出、短期历史停写、维护重开短暂自动恢复、Release 后 Idle 和最终卸载 / 零受控进程均已保留；四个原始配置 / 历史与 Run 未变，原生日历史保留已有贡献而活动日正常增长，不声称活动历史字节完全不变。当前服务已移除；本次记录者仅整理文档，没有执行新的运行时动作。
 
+2026-10-17 后续源码合流：`6c8a360` 已无冲突合入为 `6fea8748c97538d8f6d3dd9dc158b9d261e48863`，源码与独立窄复核 PASS 的 `f574f226` 完全一致。失败停止保留 SCM 原生错误并由普通客户端等待恢复策略；runtime 致命 Err 在尝试刷新诊断后 abort，不再报告会绕过当前启动周期 crash actions 的错误 STOPPED。原始规格 0 发现 / 规范 P2 与最终源码关闭依据均保留于 [runtime failure closure](../evidence/14-runtime-failure-closure.md)。已有 25 个 library 测试、3 个 finish 回归、严格全目标 Clippy / fmt 已核对；专属合并者的 source equality、diff whitespace 与 fmt 通过，未因无源码差异的尾部重复全套。本段取代先前“源码修复尚待合流”的状态，冻结 `33f7997d` 的真实延迟失败不变；新的实际 SCM 时间 / orphan 验收尚未执行，Progress 与复选框不变。
+
