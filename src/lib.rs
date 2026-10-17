@@ -7,6 +7,7 @@ pub mod monitor;
 pub mod network_details;
 pub mod notifications;
 pub mod process_monitor;
+pub mod process_ranking;
 pub mod service;
 pub mod taskbar;
 pub mod updates;

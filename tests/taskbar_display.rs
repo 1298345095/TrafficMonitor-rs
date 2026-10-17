@@ -6,7 +6,7 @@
 use traffic_monitor_rs::{
     display_settings::{DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit},
     monitor::{BaseSnapshot, MemoryReading, NetworkSelection, Reading},
-    taskbar::{TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TaskbarDisplay},
+    taskbar::{TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TASKBAR_PROCESS_MESSAGE, TaskbarDisplay},
 };
 
 fn memory_content(memory: MemoryReading) -> traffic_monitor_rs::display_settings::DisplayContent {
@@ -416,6 +416,37 @@ fn taskbar_mouse_actions_reach_the_existing_desktop_controller() {
                 .as_bool()
             );
             assert_eq!(message.lParam.0, 0x0010_0020);
+        }
+    });
+}
+
+#[test]
+fn process_rows_keep_width_for_long_names_and_post_the_clicked_direction() {
+    use traffic_monitor_rs::{process_monitor::{ProcessSnapshot, ProcessIdentity, ProcessTraffic, CaptureState}, process_ranking::ProcessRanking};
+    on_host(|host| {
+        let settings = DisplaySettings::new(vec![MonitorItem::ProcessUpload, MonitorItem::ProcessDownload], NetworkUnit::Kibibytes, MemoryUnit::Percent, 1000).unwrap();
+        let mut ranking = ProcessRanking::default();
+        let mut snapshot = ProcessSnapshot::idle();
+        snapshot.session_id = 1; snapshot.sequence = 1; snapshot.interval_ns = 1_000_000_000; snapshot.state = CaptureState::Available;
+        snapshot.processes.push(ProcessTraffic { identity: ProcessIdentity { pid: 10, started_at_100ns: Some(1), name: "short.exe".into() }, upload_bytes: 4096, download_bytes: 8192 });
+        ranking.observe(Some(&snapshot));
+        let mut display = TaskbarDisplay::attach(host.root, settings.content_with_processes(None, &ranking, true)).unwrap();
+        let before = display.status().unwrap();
+        snapshot.sequence = 2;
+        snapshot.processes[0].identity.name = "非常长的进程名称-long-name-with-no-spaces-".repeat(15);
+        ranking.observe(Some(&snapshot));
+        display.update(settings.content_with_processes(None, &ranking, true)).unwrap();
+        display.reconcile().unwrap();
+        let after = display.status().unwrap();
+        assert_eq!(before.view, after.view, "process names must not resize the taskbar");
+        // SAFETY: private desktop windows and stack message storage belong to this thread.
+        unsafe {
+            for (y, direction) in [(1, 0), ((after.view.bottom - after.view.top) / 2 + 1, 1)] {
+                SendMessageW(after.window, WM_LBUTTONUP, Some(WPARAM(0)), Some(LPARAM((y << 16 | 1) as isize)));
+                let mut message = MSG::default();
+                assert!(PeekMessageW(&raw mut message, Some(host.root), TASKBAR_PROCESS_MESSAGE, TASKBAR_PROCESS_MESSAGE, PM_REMOVE).as_bool());
+                assert_eq!(message.wParam.0, direction);
+            }
         }
     });
 }

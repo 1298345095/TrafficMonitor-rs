@@ -1,0 +1,79 @@
+use traffic_monitor_rs::{
+    display_settings::{DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit, SettingsStore},
+    process_monitor::{CaptureState, Direction, ProcessIdentity, ProcessSnapshot, ProcessTraffic},
+    process_ranking::ProcessRanking,
+};
+
+fn sample(sequence: u64, entries: &[(u32, u64, &str, u64, u64)]) -> ProcessSnapshot {
+    ProcessSnapshot {
+        session_id: 1, sequence, sampled_at_unix_ms: sequence * 1000, interval_ns: 1_000_000_000,
+        state: CaptureState::Available, error: None, events_lost: 0, buffers_lost: 0,
+        processes: entries.iter().map(|&(pid, birth, name, upload_bytes, download_bytes)| ProcessTraffic {
+            identity: ProcessIdentity { pid, started_at_100ns: Some(birth), name: name.into() },
+            upload_bytes, download_bytes,
+        }).collect(),
+    }
+}
+
+#[test]
+fn ranking_retains_recent_identity_but_displays_current_zero_in_idle_intervals() {
+    let mut ranking = ProcessRanking::default();
+    ranking.observe(Some(&sample(1, &[(10, 1, "same.exe", 4096, 1024), (11, 2, "same.exe", 1024, 8192)])));
+    assert_eq!(ranking.top(Direction::Upload)[0].identity.pid, 10);
+    assert_eq!(ranking.top(Direction::Download)[0].identity.pid, 11);
+    ranking.observe(Some(&sample(2, &[])));
+    let upload = ranking.top(Direction::Upload);
+    assert_eq!(upload.len(), 2);
+    assert_eq!(upload[0].identity.pid, 10);
+    assert_eq!(upload[0].upload_bytes_per_second, 0.0);
+    assert_eq!(upload[1].upload_bytes_per_second, 0.0);
+}
+
+#[test]
+fn interruptions_never_replay_rates_and_valid_intervals_expire_after_thirty_idle_rounds() {
+    let mut ranking = ProcessRanking::default();
+    let first = sample(1, &[(10, 1, "download.exe", 0, 8192)]);
+    ranking.observe(Some(&first));
+    let mut interrupted = sample(2, &[]);
+    interrupted.state = CaptureState::Interrupted;
+    ranking.observe(Some(&interrupted));
+    assert_eq!(ranking.state(), CaptureState::Interrupted);
+    assert!(ranking.top(Direction::Download).is_empty());
+    ranking.observe(None);
+    assert!(ranking.top(Direction::Download).is_empty());
+    for sequence in 3..=32 {
+        let idle = sample(sequence, &[]);
+        ranking.observe(Some(&idle));
+        ranking.observe(Some(&idle)); // UI refreshes must not age history twice.
+    }
+    assert_eq!(ranking.top(Direction::Download).len(), 1);
+    ranking.observe(Some(&sample(33, &[])));
+    assert!(ranking.top(Direction::Download).is_empty());
+    ranking.observe(Some(&sample(34, &[(10, 2, "reused.exe", 1024, 0)])));
+    assert_eq!(ranking.top(Direction::Upload)[0].identity.started_at_100ns, Some(2));
+    let mut restarted = sample(1, &[]);
+    restarted.session_id = 2;
+    ranking.observe(Some(&restarted));
+    assert!(ranking.top(Direction::Upload).is_empty());
+}
+
+#[test]
+fn process_items_save_in_order_and_taskbar_formats_same_valid_ranking() {
+    let root = std::env::temp_dir().join(format!("traffic-monitor-ranking-settings-{}", std::process::id()));
+    let data = traffic_monitor_rs::user_data::UserData::open_at(&root).unwrap();
+    let store = SettingsStore::new(&data);
+    let settings = DisplaySettings::new(vec![MonitorItem::ProcessDownload, MonitorItem::ProcessUpload], NetworkUnit::Kibibytes, MemoryUnit::Percent, 750).unwrap();
+    store.save(&settings).unwrap();
+    assert_eq!(store.load().unwrap().settings, settings);
+    let mut ranking = ProcessRanking::default();
+    ranking.observe(Some(&sample(1, &[(10, 1, "a-very-long-process-name.exe", 4096, 8192)])));
+    let content = settings.content_with_processes(None, &ranking, true);
+    assert_eq!(content.process_parts(0).unwrap().1, "8.0 KiB/s");
+    assert_eq!(content.process_parts(1).unwrap().1, "4.0 KiB/s");
+    assert_eq!(content.item(0), Some(MonitorItem::ProcessDownload));
+    ranking.observe(Some(&sample(2, &[])));
+    assert!(settings.content_with_processes(None, &ranking, false).lines()[0].ends_with("0.0 KiB/s"));
+    ranking.observe(None);
+    assert!(settings.content_with_processes(None, &ranking, true).lines()[0].ends_with("不可用"));
+    std::fs::remove_dir_all(root).unwrap();
+}
