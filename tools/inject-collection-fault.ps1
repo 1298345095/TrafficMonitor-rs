@@ -35,6 +35,8 @@ public static class CollectionFaultNative {
     [DllImport("kernel32.dll", SetLastError=true)] public static extern IntPtr OpenThread(uint access, bool inherit, uint tid);
     [DllImport("kernel32.dll", SetLastError=true)] public static extern bool CloseHandle(IntPtr handle);
     [DllImport("kernel32.dll", SetLastError=true)] public static extern uint GetProcessIdOfThread(IntPtr thread);
+    [DllImport("kernel32.dll")] static extern int GetThreadDescription(IntPtr thread, out IntPtr description);
+    [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr memory);
     [DllImport("kernel32.dll", SetLastError=true)] public static extern uint SuspendThread(IntPtr thread);
     [DllImport("kernel32.dll", SetLastError=true)] public static extern uint ResumeThread(IntPtr thread);
     [DllImport("kernel32.dll", SetLastError=true)] public static extern bool TerminateProcess(IntPtr process, uint code);
@@ -60,6 +62,12 @@ public static class CollectionFaultNative {
     public static string Image(IntPtr process) {
         var path = new StringBuilder(32768); uint size = (uint)path.Capacity;
         Check(QueryFullProcessImageName(process, 0, path, ref size)); return path.ToString();
+    }
+    public static string ThreadName(IntPtr thread) {
+        IntPtr value;
+        Marshal.ThrowExceptionForHR(GetThreadDescription(thread, out value));
+        try { return Marshal.PtrToStringUni(value) ?? ""; }
+        finally { LocalFree(value); }
     }
     public static bool Alive(IntPtr process) {
         uint value = WaitForSingleObject(process, 0);
@@ -143,6 +151,8 @@ try {
         $threadHandle = [CollectionFaultNative]::OpenThread(0x802, $false, $ConsumerThreadId)
         [CollectionFaultNative]::Check($threadHandle -ne [IntPtr]::Zero)
         if ([CollectionFaultNative]::GetProcessIdOfThread($threadHandle) -ne $ExpectedSCMPid) { throw 'Pinned consumer thread belongs to a different process.' }
+        $report.consumer_thread_name = [CollectionFaultNative]::ThreadName($threadHandle)
+        if ($report.consumer_thread_name -ne 'network-etw-consumer') { throw 'Pinned thread is not the named ETW consumer; no fault was injected.' }
     }
     # Recheck SCM and the pinned lifetime immediately before the sole fault mutation.
     $status = [CollectionFaultNative]::Status()
