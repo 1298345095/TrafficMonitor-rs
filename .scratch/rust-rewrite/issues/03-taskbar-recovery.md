@@ -26,6 +26,8 @@
 
 - 2026-10-17 DPI 工具合流：最终冻结 `7d0da952` 已无冲突合入为 `2b9bac657fdaf6a3e5956b85adbbb0b63497d65d`，仅五个 tooling / 文档文件，无生产 / manifest 改动。原 Spec 0、Standards P2 同步 PrintWindow 与其删除后的 closure PASS / final Spec 0 均保留；原 224 pass / 3 intentional ignored、strict Clippy / fmt 和最终静态解析 / 声明编译已核对，没有重复全套或执行观察脚本 / 构建冻结产物 / UI / scaling。见 [03/11 工具合流](../evidence/03-11-dpi-tooling-merger.md)。它只准备后续真实 120→144 及独立像素验收，不关闭缩放或通知区宽度缺口；Progress / 验收框不变。
 
+- 2026-10-17 observer 启动窄合流：候选 `a9c5bd4d` 已无冲突合入为 `67d06c1f7e297bfd53119081ab901845c522203d`，四个 tooling / 私有回归 / 文档文件与两轴 PASS 0 的审查源相同；保留先前 27 合流与冻结双 EXE / service 来源，未重建。私有 actual-function 延迟 737 ms、错误归属 30 ms、有效 hung 433 ms / error 1460 覆盖启动边界；原 GBK 实机失败未保留 child HWND，不能证明 live child 为零，原中断详情 exit 1 / 未真实 DPI 过渡及清理限制均保留。见 [启动合流记录](../evidence/03-dpi-startup-merger.md)。合并者未执行 build / suite / native / UI / scaling / SCM；Progress、未完成框及 23/48 不变，后续实际缩放由根另行协调。
+
 ## 验收条件
 
 - [ ] 在首版目标环境调整任务栏按钮占用、通知区域及显示缩放后，监控内容保持可见可操作，不把持续重叠、裁切或仅托盘运行视为通过。

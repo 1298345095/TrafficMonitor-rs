@@ -25,6 +25,8 @@
 
 ## Comments
 
+- 2026-10-17：03/11 观察器启动窄修复 `a9c5bd4d` 已经两轴 PASS 0 并合入 `67d06c1f7e297bfd53119081ab901845c522203d`；仅 PS / 私有回归 / 文档，无生产详情或冻结 EXE 改动。私有 actual-function green 不替代实际系统 DPI 过渡；原失败 attempt 的详情 exit 1 / manual-unverified、无 READY / scale / pixels、清理状态及 live child 身份未证限制均保留。见 [启动合流记录](../evidence/03-dpi-startup-merger.md)。未新增 build / suite / native / UI / scaling，Progress 和未完成框不变；下一轮实际缩放由根另协调。
+
 - 2026-10-17 手动 DPI 工具已由专属合并者将冻结 `7d0da952` 合入为 `2b9bac657fdaf6a3e5956b85adbbb0b63497d65d`；两轴及 P2 修正最终窄复核通过，工具只记录同一真实 HWND 的稳定 120→144 序列和 native/store 验证，像素需在观察线程外单独协调。原私有 green 的 actual_120_to_144_observed 仍为 false，不能冒称真实系统过渡。见 [03/11 工具合流](../evidence/03-11-dpi-tooling-merger.md)。未在合并中构建 / 执行示例、改变缩放或完成实际验收，Progress / 未完成框不变。
 
 - 2026-10-17：独立规格审查在 `439af8a` 确认 P2：桌面同步导入阻塞消息循环时，latest-only 快照会丢失已收取的短命进程区间。`12cf8d3` 将 retained activity 累计移至后台 controller，桌面只读取不可变累计投影；未新增原始快照队列或进程历史持久化。真实私有管道 red/green 验证暂停 UI 消费后 A → 空区间仍保留 4,096 字节一次，另覆盖 PID 重用、未知身份边界、无效速率、刷新与 retired-session 防重放。5 个 controller 与 3 个 model 回归、全目标严格 Clippy、fmt 通过；见 [review correction](../evidence/11-process-details.md)。实际 DPI 验收仍按用户要求延后。
