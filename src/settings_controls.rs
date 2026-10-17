@@ -120,6 +120,35 @@ impl SettingsControls {
             status,
         })
     }
+    pub fn set_settings(&self, settings: &DisplaySettings) {
+        for (index, combo) in self.items.iter().enumerate() {
+            select(
+                *combo,
+                settings
+                    .items()
+                    .get(index)
+                    .and_then(|choice| MonitorItem::ALL.iter().position(|item| item == choice))
+                    .map_or(0, |index| index + 1),
+            );
+        }
+        select(
+            self.network,
+            NetworkUnit::ALL
+                .iter()
+                .position(|unit| *unit == settings.network_unit())
+                .unwrap_or(0),
+        );
+        select(
+            self.memory,
+            MemoryUnit::ALL
+                .iter()
+                .position(|unit| *unit == settings.memory_unit())
+                .unwrap_or(0),
+        );
+        let interval = wide(&settings.refresh_ms().to_string());
+        // SAFETY: the live edit control copies the borrowed UTF-16 value synchronously.
+        let _ = unsafe { SetWindowTextW(self.interval, PCWSTR(interval.as_ptr())) };
+    }
     pub fn read(&self) -> Result<DisplaySettings, String> {
         let mut items = Vec::new();
         for combo in self.items {

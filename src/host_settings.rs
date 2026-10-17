@@ -1,0 +1,894 @@
+//! Explicit, read-only snapshots of the original host's config.ini.
+use crate::{
+    display_settings::{DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit, SettingsStore},
+    notifications::{NotificationSettings, TrafficUnit},
+    updates::UpdateSettings,
+    user_data::UserData,
+};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
+};
+
+#[derive(Clone, Debug)]
+pub struct ImportedPreference {
+    pub section: String,
+    pub key: String,
+    pub value: String,
+    pub status: String,
+}
+impl ImportedPreference {
+    fn effective(&self) -> bool {
+        !self.status.starts_with("未生效：重复")
+    }
+}
+
+pub struct HostSettingsImport {
+    pub source: PathBuf,
+    pub source_bytes: Vec<u8>,
+    pub encoding: String,
+    pub entries: Vec<ImportedPreference>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReimportPolicy {
+    PreserveChanges,
+    ReplaceChanges,
+}
+
+pub struct SettingsImportResult {
+    pub summary: String,
+    pub display: Option<DisplaySettings>,
+    pub notifications_applied: bool,
+    pub updates_applied: bool,
+    pub windows_error: Option<i32>,
+    /// Actual validation/save/application failures, independent of source names and values.
+    pub has_failures: bool,
+}
+
+impl HostSettingsImport {
+    /// # Errors
+    /// Reports the selected source and read/parse reason; never opens it for writing.
+    pub fn read(source: &Path) -> io::Result<Self> {
+        let read = || -> io::Result<Self> {
+            let source = fs::canonicalize(source)?;
+            let bytes = fs::read(&source)?;
+            let (text, encoding) = if let Some(bytes) = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]) {
+                (
+                    std::str::from_utf8(bytes)
+                        .map_err(io::Error::other)?
+                        .to_owned(),
+                    "UTF-8 BOM".into(),
+                )
+            } else if bytes.is_ascii() {
+                (
+                    String::from_utf8(bytes.clone()).map_err(io::Error::other)?,
+                    "ASCII (ACP compatible)".into(),
+                )
+            } else {
+                decode_ansi(&bytes)?
+            };
+            let mut entries = Vec::new();
+            let mut section = String::new();
+            let mut offset = 0;
+            for (index, raw_line) in text.split_inclusive('\n').enumerate() {
+                let line_offset = offset;
+                offset += raw_line.len();
+                let line = raw_line.trim();
+                if line.is_empty() || line.starts_with(';') || line.starts_with('#') {
+                    continue;
+                }
+                if line.starts_with('[') && line.ends_with(']') {
+                    section = line[1..line.len() - 1].trim().into();
+                    continue;
+                }
+                let Some((key, value)) = line.split_once('=') else {
+                    return Err(io::Error::other(format!(
+                        "第 {} 行不是 section 或 key=value",
+                        index + 1
+                    )));
+                };
+                if section.is_empty() || key.trim().is_empty() {
+                    return Err(io::Error::other(format!("第 {} 行缺少节或键名", index + 1)));
+                }
+                let duplicate = legacy_key_line(&text, &section, key.trim()) != Some(line_offset);
+                let value = value.trim();
+                let value = value.strip_prefix(['\"', '$']).unwrap_or(value);
+                let value = value.strip_suffix(['\"', '$']).unwrap_or(value);
+                entries.push(ImportedPreference {
+                    section: section.clone(),
+                    key: key.trim().into(),
+                    value: value.into(),
+                    status: if duplicate {
+                        "未生效：重复节/键或原版键格式未匹配；遵循原版空格优先查找，原文保留"
+                    } else {
+                        pending_status(&section, key.trim(), value)
+                    }
+                    .into(),
+                });
+            }
+            if entries.is_empty() {
+                return Err(io::Error::other("配置没有可导入的设置"));
+            }
+            Ok(Self {
+                source,
+                source_bytes: bytes,
+                encoding,
+                entries,
+            })
+        };
+        read().map_err(|error| at_context(source.display().to_string(), error))
+    }
+
+    #[must_use]
+    pub fn summary(&self) -> String {
+        format!(
+            "来源：{}\r\n编码：{}；{} 个设置。\r\n一次性导入；原版文件保持不变。历史流量使用独立的历史导入入口。",
+            self.source.display(),
+            self.encoding,
+            self.entries.len()
+        )
+    }
+    #[must_use]
+    pub fn report(&self) -> String {
+        format!(
+            "{}\r\n{}",
+            self.summary(),
+            self.entries
+                .iter()
+                .map(|e| format!("[{}] {} = {} — {}", e.section, e.key, e.value, e.status))
+                .collect::<Vec<_>>()
+                .join("\r\n")
+        )
+    }
+
+    fn get(&self, section: &str, key: &str) -> Option<&str> {
+        self.entries
+            .iter()
+            .find(|entry| entry.effective() && entry.section == section && entry.key == key)
+            .map(|entry| entry.value.as_str())
+    }
+
+    fn display_candidate(
+        &self,
+        current: &DisplaySettings,
+    ) -> (DisplaySettings, Vec<(&'static str, &'static str)>) {
+        let mut mapped = Vec::new();
+        let mut items = current.items().to_vec();
+        if let Some(mask) = self
+            .get("task_bar", "tbar_display_item")
+            .and_then(|v| v.parse::<u32>().ok())
+        {
+            let selected: Vec<_> = MonitorItem::ALL
+                .into_iter()
+                .filter(|item| legacy_item(*item).is_some_and(|(bit, _)| mask & (1 << bit) != 0))
+                .collect();
+            if !selected.is_empty() {
+                items = selected;
+                mapped.push(("task_bar", "tbar_display_item"));
+            }
+        }
+        if let Some(order) = self.get("task_bar", "item_order") {
+            if let Ok(mut order) = order
+                .split(',')
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| s.trim().parse::<usize>())
+                .collect::<Result<Vec<_>, _>>()
+            {
+                // Source bit IDs and Lite ordering ordinals differ after GPU. Map only
+                // built-in items actually implemented by this application version.
+                order.extend(
+                    MonitorItem::ALL
+                        .into_iter()
+                        .filter_map(|item| legacy_item(item).map(|(_, ordinal)| ordinal)),
+                );
+                let mut ordered = Vec::new();
+                for ordinal in order {
+                    if let Some(item) = MonitorItem::ALL.into_iter().find(|item| {
+                        legacy_item(*item)
+                            .is_some_and(|(_, source_ordinal)| source_ordinal == ordinal)
+                    }) {
+                        if items.contains(&item) && !ordered.contains(&item) {
+                            ordered.push(item);
+                        }
+                    }
+                }
+                items = ordered;
+                mapped.push(("task_bar", "item_order"));
+            }
+        }
+        let mut network = current.network_unit();
+        let bytes = self
+            .get("task_bar", "unit_byte")
+            .map_or(Some(true), parse_bool);
+        let speed = self.get("task_bar", "task_bar_speed_unit").unwrap_or("0");
+        if self.get("task_bar", "unit_byte").is_some()
+            || self.get("task_bar", "task_bar_speed_unit").is_some()
+        {
+            if let Some(value) = match (bytes, speed) {
+                (Some(true), "0") => Some(NetworkUnit::AutomaticBytes),
+                (Some(true), "1") => Some(NetworkUnit::Kibibytes),
+                (Some(true), "2") => Some(NetworkUnit::Mibibytes),
+                (Some(false), "0") => Some(NetworkUnit::AutomaticBits),
+                _ => None,
+            } {
+                network = value;
+                mapped.extend([
+                    ("task_bar", "unit_byte"),
+                    ("task_bar", "task_bar_speed_unit"),
+                ]);
+            }
+        }
+        let mut memory = current.memory_unit();
+        if self.get("task_bar", "memory_display") == Some("0") {
+            memory = MemoryUnit::Percent;
+            mapped.push(("task_bar", "memory_display"));
+        }
+        let mut refresh = current.refresh_ms();
+        if let Some(ms) = self
+            .get("general", "monitor_time_span")
+            .and_then(|v| v.parse::<u32>().ok())
+            .filter(|ms| (250..=3000).contains(ms))
+        {
+            refresh = ms;
+            mapped.push(("general", "monitor_time_span"));
+        }
+        (
+            DisplaySettings::new(items, network, memory, refresh).expect("validated candidate"),
+            mapped,
+        )
+    }
+
+    fn notification_candidate(
+        &self,
+        current: &NotificationSettings,
+    ) -> (NotificationSettings, Vec<(&'static str, &'static str)>) {
+        let mut value = current.clone();
+        let mut mapped = Vec::new();
+        for (key, target) in [
+            ("traffic_tip_enable", &mut value.traffic_tip_enable),
+            (
+                "memory_usage_tip_enable",
+                &mut value.memory_usage_tip_enable,
+            ),
+        ] {
+            if let Some(v) = self.get("notify_tip", key).and_then(parse_bool) {
+                *target = v;
+                mapped.push(("notify_tip", key));
+            }
+        }
+        if let Some(v) = self
+            .get("notify_tip", "traffic_tip_value")
+            .and_then(|v| v.parse::<u16>().ok())
+            .filter(|v| (1..=32767).contains(v))
+        {
+            value.traffic_tip_value = v;
+            mapped.push(("notify_tip", "traffic_tip_value"));
+        }
+        if let Some(v) = self
+            .get("notify_tip", "memory_tip_value")
+            .and_then(|v| v.parse::<u8>().ok())
+            .filter(|v| (1..=100).contains(v))
+        {
+            value.memory_tip_value = v;
+            mapped.push(("notify_tip", "memory_tip_value"));
+        }
+        if let Some(v) = match self.get("notify_tip", "traffic_tip_unit") {
+            Some("0") => Some(TrafficUnit::Mb),
+            Some("1") => Some(TrafficUnit::Gb),
+            _ => None,
+        } {
+            value.traffic_tip_unit = v;
+            mapped.push(("notify_tip", "traffic_tip_unit"));
+        }
+        (value, mapped)
+    }
+}
+
+#[allow(
+    unsafe_code,
+    reason = "bounded Windows ANSI-to-UTF16 decoding matches the original reader"
+)]
+fn decode_ansi(bytes: &[u8]) -> io::Result<(String, String)> {
+    use windows::Win32::Globalization::{GetACP, MB_ERR_INVALID_CHARS, MultiByteToWideChar};
+    // SAFETY: the OS query has no pointer parameters; both conversion calls borrow live,
+    // bounded slices. The first computes the exact destination length before allocation.
+    unsafe {
+        let codepage = GetACP();
+        let length = MultiByteToWideChar(codepage, MB_ERR_INVALID_CHARS, bytes, None);
+        if length == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let mut wide = vec![0; usize::try_from(length).map_err(io::Error::other)?];
+        if MultiByteToWideChar(codepage, MB_ERR_INVALID_CHARS, bytes, Some(&mut wide)) != length {
+            return Err(io::Error::last_os_error());
+        }
+        Ok((
+            String::from_utf16(&wide).map_err(io::Error::other)?,
+            format!("Windows ACP {codepage}（无 BOM，与原版读取规则一致）"),
+        ))
+    }
+}
+
+fn parse_bool(value: &str) -> Option<bool> {
+    match value {
+        "true" => Some(true),
+        "false" => Some(false),
+        value => value.parse::<i64>().ok().map(|n| n != 0),
+    }
+}
+
+pub struct HostSettingsStore {
+    root: PathBuf,
+}
+impl HostSettingsStore {
+    #[must_use]
+    pub fn new(data: &UserData) -> Self {
+        Self {
+            root: data.root().to_owned(),
+        }
+    }
+    fn path(&self) -> PathBuf {
+        self.root.join("host-settings-import.json")
+    }
+
+    /// Describes actual source values and affected settings without modifying either store.
+    /// # Errors
+    /// Reports unreadable native settings or import receipts before confirmation.
+    pub fn preview(
+        &self,
+        import: &HostSettingsImport,
+        policy: ReimportPolicy,
+    ) -> io::Result<String> {
+        let prior = self.document()?;
+        let data = UserData::open_at(&self.root)?;
+        let current = SettingsStore::new(&data)
+            .load()
+            .map_err(io::Error::other)?
+            .settings;
+        let (candidate, display_keys) = import.display_candidate(&current);
+        let notifications = NotificationSettings::load(&self.root)?;
+        let (notification_candidate, notification_keys) =
+            import.notification_candidate(&notifications);
+        let updates = UpdateSettings::load(&self.root)?;
+        let update = import
+            .get("general", "check_update_when_start")
+            .and_then(parse_bool);
+        let groups = [
+            (
+                "显示设置",
+                "display_baseline",
+                display_value(&current),
+                display_description(&current),
+                display_description(&candidate),
+                display_keys,
+            ),
+            (
+                "流量与内存提醒",
+                "notifications_baseline",
+                notification_value(&notifications),
+                notification_description(&notifications),
+                notification_description(&notification_candidate),
+                notification_keys,
+            ),
+            (
+                "启动检查更新",
+                "updates_baseline",
+                json!(updates.check_at_startup),
+                format!("{}", updates.check_at_startup),
+                format!("{}", update.unwrap_or(updates.check_at_startup)),
+                update.map_or_else(Vec::new, |_| vec![("general", "check_update_when_start")]),
+            ),
+        ];
+        let mut entries = import.entries.clone();
+        let mut lines = vec![
+            import.summary(),
+            if prior.is_some() {
+                "再次导入：默认保留自上次导入后修改的设置组。".into()
+            } else {
+                "首次导入：确认后将替换下面列出的新版设置；未列出的设置保留。".into()
+            },
+        ];
+        for (name, key, current, before, after, keys) in groups {
+            if keys.is_empty() {
+                continue;
+            }
+            let preserve = prior.is_some()
+                && policy == ReimportPolicy::PreserveChanges
+                && prior
+                    .as_ref()
+                    .and_then(|v| v.get(key))
+                    .filter(|v| !v.is_null())
+                    != Some(&current);
+            lines.push(if preserve {
+                format!("{name}：保留新版修改；当前 {before}；来源建议 {after}")
+            } else {
+                format!("{name}：当前 {before} → 确认后 {after}")
+            });
+            for entry in &mut entries {
+                if entry.effective() && keys.contains(&(entry.section.as_str(), entry.key.as_str()))
+                {
+                    entry.status = if preserve {
+                        "未生效：保留新版修改"
+                    } else {
+                        "确认后应用可用值；其余值保留为未生效"
+                    }
+                    .into();
+                }
+            }
+        }
+        if policy == ReimportPolicy::ReplaceChanges {
+            lines.push("已选择覆盖：再次导入将替换上述新版修改。".into());
+        }
+        lines.extend(entries.iter().map(|entry| {
+            format!(
+                "[{}] {} = {} — {}",
+                entry.section, entry.key, entry.value, entry.status
+            )
+        }));
+        Ok(lines.join("\r\n"))
+    }
+
+    /// # Errors
+    /// Returns the retained source snapshot or reports damaged/unsupported import metadata.
+    pub fn retained(&self) -> io::Result<Option<HostSettingsImport>> {
+        let Some(value) = self.document()? else {
+            return Ok(None);
+        };
+        let invalid =
+            || io::Error::other(format!("{}：保留的配置导入格式无效", self.path().display()));
+        let bytes = value["source_bytes"]
+            .as_array()
+            .ok_or_else(invalid)?
+            .iter()
+            .map(|v| {
+                v.as_u64()
+                    .and_then(|v| u8::try_from(v).ok())
+                    .ok_or_else(invalid)
+            })
+            .collect::<io::Result<Vec<_>>>()?;
+        let entries = value["entries"]
+            .as_array()
+            .ok_or_else(invalid)?
+            .iter()
+            .map(|v| {
+                Ok(ImportedPreference {
+                    section: v["section"].as_str().ok_or_else(invalid)?.into(),
+                    key: v["key"].as_str().ok_or_else(invalid)?.into(),
+                    value: v["value"].as_str().ok_or_else(invalid)?.into(),
+                    status: v["status"].as_str().ok_or_else(invalid)?.into(),
+                })
+            })
+            .collect::<io::Result<Vec<_>>>()?;
+        Ok(Some(HostSettingsImport {
+            source: PathBuf::from(value["source"].as_str().ok_or_else(invalid)?),
+            source_bytes: bytes,
+            encoding: value["encoding"].as_str().ok_or_else(invalid)?.into(),
+            entries,
+        }))
+    }
+    fn document(&self) -> io::Result<Option<Value>> {
+        let bytes = match fs::read(self.path()) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(at_context(format!("无法读取 {}", self.path().display()), e)),
+        };
+        let value: Value = serde_json::from_slice(&bytes).map_err(|e| {
+            at_context(
+                format!("无法解析 {}", self.path().display()),
+                io::Error::other(e),
+            )
+        })?;
+        if value["version"] != 1 {
+            return Err(io::Error::other(format!(
+                "{}：不支持的配置导入版本",
+                self.path().display()
+            )));
+        }
+        Ok(Some(value))
+    }
+
+    /// Commits only a user-confirmed snapshot. Later native changes are kept by default.
+    /// # Errors
+    /// Retention/save failures identify source and destination; original data is never written.
+    pub fn commit(
+        &self,
+        import: &HostSettingsImport,
+        policy: ReimportPolicy,
+    ) -> io::Result<SettingsImportResult> {
+        self.commit_snapshot(import, policy).map_err(|error| {
+            at_context(
+                format!(
+                    "配置来源 {}；目标 {}",
+                    import.source.display(),
+                    self.root.display()
+                ),
+                error,
+            )
+        })
+    }
+    #[allow(
+        clippy::too_many_lines,
+        reason = "retain one selected snapshot before sequential feature saves and their durable outcomes"
+    )]
+    fn commit_snapshot(
+        &self,
+        import: &HostSettingsImport,
+        policy: ReimportPolicy,
+    ) -> io::Result<SettingsImportResult> {
+        let data = UserData::open_at(&self.root)?;
+        let store = SettingsStore::new(&data);
+        let current = store.load().map_err(io::Error::other)?.settings;
+        let (candidate, mapped) = import.display_candidate(&current);
+        let notifications = NotificationSettings::load(&self.root)?;
+        let (notification_candidate, notification_keys) =
+            import.notification_candidate(&notifications);
+        let updates = UpdateSettings::load(&self.root)?;
+        let mut update_candidate = updates.clone();
+        let mut update_keys = Vec::new();
+        if let Some(v) = import
+            .get("general", "check_update_when_start")
+            .and_then(parse_bool)
+        {
+            update_candidate.check_at_startup = v;
+            update_keys.push(("general", "check_update_when_start"));
+        }
+        let prior = self.document()?;
+        let baseline = prior
+            .as_ref()
+            .and_then(|v| v.get("display_baseline"))
+            .filter(|v| !v.is_null());
+        let preserve = prior.is_some()
+            && policy == ReimportPolicy::PreserveChanges
+            && baseline != Some(&display_value(&current));
+        let mut entries = import.entries.clone();
+        for entry in &mut entries {
+            if entry.effective() && mapped.contains(&(entry.section.as_str(), entry.key.as_str())) {
+                entry.status = if preserve {
+                    "未生效：保留新版修改（显示设置组）；可勾选覆盖后再次导入"
+                } else {
+                    "待应用：显示设置"
+                }
+                .into();
+            }
+        }
+        let mut value = json!({"version":1,"source":import.source.to_string_lossy(),"encoding":import.encoding,"source_bytes":import.source_bytes,"entries":entries_value(&entries), "display_baseline":baseline.cloned().unwrap_or_else(||display_value(&current)), "notifications_baseline":prior.as_ref().and_then(|v| v.get("notifications_baseline")).cloned().unwrap_or_else(||notification_value(&notifications)), "updates_baseline":prior.as_ref().and_then(|v| v.get("updates_baseline")).cloned().unwrap_or_else(||json!(updates.check_at_startup))});
+        self.write(&value)?;
+        if !preserve && !mapped.is_empty() {
+            store.save(&candidate).map_err(|e| {
+                at_context(
+                    format!("来源 {} 已保留，但显示设置未应用", import.source.display()),
+                    io::Error::other(e),
+                )
+            })?;
+            value["display_baseline"] = display_value(&candidate);
+            for entry in &mut entries {
+                if entry.status == "待应用：显示设置" {
+                    let partial = entry.section == "task_bar"
+                        && match entry.key.as_str() {
+                            "tbar_display_item" => entry
+                                .value
+                                .parse::<u32>()
+                                .is_ok_and(|mask| mask & !supported_mask() != 0),
+                            "item_order" => entry
+                                .value
+                                .split(',')
+                                .filter_map(|s| s.trim().parse::<usize>().ok())
+                                .any(|ordinal| {
+                                    !MonitorItem::ALL.into_iter().any(|item| {
+                                        legacy_item(item).is_some_and(|(_, known)| known == ordinal)
+                                    })
+                                }),
+                            _ => false,
+                        };
+                    entry.status = if partial {
+                        "部分应用：可用监控项已应用；其余项目或序号未生效，原值已保留"
+                    } else {
+                        "已应用：显示设置"
+                    }
+                    .into();
+                }
+            }
+            value["entries"] = entries_value(&entries);
+            self.write(&value)
+                .map_err(|e| at_context("显示设置已保存，但导入状态未能保存".into(), e))?;
+        }
+        let (notifications_applied, notification_error) = apply_group(
+            &mut value,
+            &mut entries,
+            "notifications_baseline",
+            &notification_keys,
+            prior.is_some(),
+            policy,
+            &notification_value(&notifications),
+            notification_value(&notification_candidate),
+            || notification_candidate.save(&self.root),
+        );
+        self.write(&value)
+            .map_err(|e| at_context("提醒保存已尝试，但导入状态未能保存".into(), e))?;
+        let (updates_applied, update_error) = apply_group(
+            &mut value,
+            &mut entries,
+            "updates_baseline",
+            &update_keys,
+            prior.is_some(),
+            policy,
+            &json!(updates.check_at_startup),
+            json!(update_candidate.check_at_startup),
+            || update_candidate.save(&self.root),
+        );
+        self.write(&value)
+            .map_err(|e| at_context("更新偏好保存已尝试，但导入状态未能保存".into(), e))?;
+        let has_failures = entries
+            .iter()
+            .any(|entry| entry.status.starts_with("失败："));
+        Ok(SettingsImportResult {
+            summary: format!(
+                "{}导入完成{}。\r\n{}\r\n{}",
+                if prior.is_some() { "再次" } else { "" },
+                if has_failures {
+                    "（有失败项）"
+                } else {
+                    ""
+                },
+                import.summary(),
+                entries
+                    .iter()
+                    .map(|e| format!("[{}] {} = {} — {}", e.section, e.key, e.value, e.status))
+                    .collect::<Vec<_>>()
+                    .join("\r\n")
+            ),
+            display: (!preserve && !mapped.is_empty()).then_some(candidate),
+            notifications_applied,
+            updates_applied,
+            windows_error: notification_error.or(update_error),
+            has_failures,
+        })
+    }
+    fn write(&self, value: &Value) -> io::Result<()> {
+        let temporary = self
+            .root
+            .join(format!("host-settings-import.{}.tmp", std::process::id()));
+        let mut created = false;
+        let mut write = || -> io::Result<()> {
+            let mut file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temporary)?;
+            created = true;
+            file.write_all(&serde_json::to_vec_pretty(value)?)?;
+            file.sync_all()?;
+            drop(file);
+            fs::rename(&temporary, self.path())
+        };
+        write().map_err(|e| {
+            if created {
+                let _ = fs::remove_file(&temporary);
+            }
+            at_context(format!("无法保存 {}", self.path().display()), e)
+        })
+    }
+}
+
+/// Fixed Lite `IniHelper::_GetString` searches the first matching section for
+/// newline+key+' ' before trying newline+key+'=', regardless of their line order.
+fn legacy_key_line(text: &str, section: &str, key: &str) -> Option<usize> {
+    let marker = format!("[{section}]");
+    let start = text.find(&marker)?;
+    let after_header = start + marker.len();
+    let end = text[after_header..]
+        .find("\n[")
+        .map_or(text.len(), |offset| after_header + offset + 1);
+    for separator in [' ', '='] {
+        if let Some(offset) = text[start..].find(&format!("\n{key}{separator}")) {
+            let newline = start + offset;
+            if newline < end {
+                return Some(newline + 1);
+            }
+        }
+    }
+    None
+}
+
+#[derive(Debug)]
+struct ImportFileError {
+    context: String,
+    source: io::Error,
+}
+impl std::fmt::Display for ImportFileError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}：{}", self.context, self.source)
+    }
+}
+impl std::error::Error for ImportFileError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.source)
+    }
+}
+fn at_context(context: String, source: io::Error) -> io::Error {
+    io::Error::new(source.kind(), ImportFileError { context, source })
+}
+
+/// Recovers the OS reason through the source/destination context used by this importer.
+#[must_use]
+pub fn windows_error(error: &io::Error) -> Option<i32> {
+    error.raw_os_error().or_else(|| {
+        let inner = error.get_ref()?;
+        if let Some(context) = inner.downcast_ref::<ImportFileError>() {
+            windows_error(&context.source)
+        } else if let Some(settings) =
+            inner.downcast_ref::<crate::display_settings::SettingsError>()
+        {
+            settings.windows_error
+        } else {
+            None
+        }
+    })
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one import group and its explicit persistence boundary"
+)]
+fn apply_group(
+    value: &mut Value,
+    entries: &mut [ImportedPreference],
+    baseline_key: &str,
+    keys: &[(&str, &str)],
+    repeated: bool,
+    policy: ReimportPolicy,
+    current: &Value,
+    candidate: Value,
+    save: impl FnOnce() -> io::Result<()>,
+) -> (bool, Option<i32>) {
+    if keys.is_empty() {
+        return (false, None);
+    }
+    let preserve = repeated
+        && policy == ReimportPolicy::PreserveChanges
+        && value.get(baseline_key).filter(|v| !v.is_null()) != Some(current);
+    let (status, applied, error_code) = if preserve {
+        (
+            "未生效：保留新版修改；可勾选覆盖后再次导入".into(),
+            false,
+            None,
+        )
+    } else {
+        match save() {
+            Ok(()) => {
+                value[baseline_key] = candidate;
+                ("已应用并保存".into(), true, None)
+            }
+            Err(error) => (
+                format!("失败：{error}；原值已保留"),
+                false,
+                error.raw_os_error(),
+            ),
+        }
+    };
+    for entry in entries.iter_mut() {
+        if entry.effective() && keys.contains(&(entry.section.as_str(), entry.key.as_str())) {
+            entry.status.clone_from(&status);
+        }
+    }
+    value["entries"] = entries_value(entries);
+    (applied, error_code)
+}
+
+fn notification_value(value: &NotificationSettings) -> Value {
+    json!([
+        value.traffic_tip_enable,
+        value.traffic_tip_value,
+        u8::from(value.traffic_tip_unit == TrafficUnit::Gb),
+        value.memory_usage_tip_enable,
+        value.memory_tip_value
+    ])
+}
+
+fn display_description(value: &DisplaySettings) -> String {
+    format!(
+        "{}；{}；{}；{} 毫秒",
+        value
+            .items()
+            .iter()
+            .map(|item| item.label())
+            .collect::<Vec<_>>()
+            .join("、"),
+        value.network_unit().label(),
+        value.memory_unit().label(),
+        value.refresh_ms()
+    )
+}
+fn notification_description(value: &NotificationSettings) -> String {
+    format!(
+        "流量提醒 {} / {} {}；内存提醒 {} / {}%",
+        value.traffic_tip_enable,
+        value.traffic_tip_value,
+        value.traffic_tip_unit.label(),
+        value.memory_usage_tip_enable,
+        value.memory_tip_value
+    )
+}
+
+fn entries_value(entries: &[ImportedPreference]) -> Value {
+    json!(
+        entries
+            .iter()
+            .map(|e| json!({"section":e.section,"key":e.key,"value":e.value,"status":e.status}))
+            .collect::<Vec<_>>()
+    )
+}
+
+fn display_value(settings: &DisplaySettings) -> Value {
+    json!({"items":settings.items().iter().map(|item| item.key()).collect::<Vec<_>>(), "network":match settings.network_unit() { NetworkUnit::AutomaticBytes => "auto_bytes", NetworkUnit::AutomaticBits => "auto_bits", NetworkUnit::Kibibytes => "kibibytes", NetworkUnit::Mibibytes => "mibibytes" }, "memory":match settings.memory_unit() { MemoryUnit::Percent => "percent",MemoryUnit::Mebibytes => "mebibytes",MemoryUnit::Gibibytes => "gibibytes" }, "refresh_ms":settings.refresh_ms()})
+}
+
+fn legacy_item(item: MonitorItem) -> Option<(u32, usize)> {
+    match item.key() {
+        "upload" => Some((0, 0)),
+        "download" => Some((1, 1)),
+        "cpu" => Some((2, 2)),
+        "memory" => Some((3, 3)),
+        "gpu" => Some((4, 4)),
+        "cpu-frequency" => Some((11, 7)),
+        _ => None,
+    }
+}
+fn supported_mask() -> u32 {
+    MonitorItem::ALL
+        .into_iter()
+        .filter_map(legacy_item)
+        .fold(0, |mask, (bit, _)| mask | (1 << bit))
+}
+
+fn pending_status(section: &str, key: &str, value: &str) -> &'static str {
+    let reason = match (section, key) {
+        ("general", "monitor_time_span")
+            if !value
+                .parse::<u32>()
+                .is_ok_and(|v| (250..=3000).contains(&v)) =>
+        {
+            Some("失败：刷新间隔须为 250–3000 毫秒；保留当前设置与原值")
+        }
+        ("general", "check_update_when_start")
+        | ("task_bar", "unit_byte")
+        | ("notify_tip", "traffic_tip_enable" | "memory_usage_tip_enable")
+            if parse_bool(value).is_none() =>
+        {
+            Some("失败：须为 true、false 或整数；保留当前设置与原值")
+        }
+        ("task_bar", "tbar_display_item") if value.parse::<u32>().is_err() => {
+            Some("失败：监控项掩码须为非负整数；保留当前设置与原值")
+        }
+        ("task_bar", "item_order")
+            if value
+                .split(',')
+                .filter(|v| !v.trim().is_empty())
+                .any(|v| v.trim().parse::<usize>().is_err()) =>
+        {
+            Some("失败：监控项顺序须为逗号分隔的非负整数；保留当前设置与原值")
+        }
+        ("task_bar", "task_bar_speed_unit" | "memory_display")
+            if !matches!(value, "0" | "1" | "2") =>
+        {
+            Some("失败：原版单位枚举值须为 0、1 或 2；保留当前设置与原值")
+        }
+        ("notify_tip", "traffic_tip_unit") if !matches!(value, "0" | "1") => {
+            Some("失败：流量提醒单位须为 0 (MB) 或 1 (GB)；保留当前设置与原值")
+        }
+        ("notify_tip", "traffic_tip_value")
+            if !value.parse::<u16>().is_ok_and(|v| (1..=32767).contains(&v)) =>
+        {
+            Some("失败：流量提醒阈值须为 1–32767；保留当前设置与原值")
+        }
+        ("notify_tip", "memory_tip_value")
+            if !value.parse::<u8>().is_ok_and(|v| (1..=100).contains(&v)) =>
+        {
+            Some("失败：内存提醒阈值须为 1–100%；保留当前设置与原值")
+        }
+        _ => None,
+    };
+    reason.unwrap_or("未生效：此值或格式尚未映射；原值已保留")
+}

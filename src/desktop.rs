@@ -7,12 +7,16 @@ use crate::history_import_window::{
     HistoryImportWindow, OPEN_HISTORY_IMPORT, PREVIEW_HISTORY_IMPORT,
 };
 use crate::history_window::{HistoryWindow, OPEN_HISTORY};
+use crate::host_settings_window::{
+    HostSettingsWindow, OPEN_HOST_SETTINGS_IMPORT, PREVIEW_HOST_SETTINGS_IMPORT,
+};
 use crate::network_details_window::{NetworkDetailsWindow, OPEN_NETWORK_DETAILS};
 use crate::notification_window::{NotificationWindow, OPEN_NOTIFICATIONS};
 use crate::settings_controls::{APPLY_DISPLAY_SETTINGS, SettingsControls};
 use std::{
     cell::{Cell, RefCell},
     error::Error,
+    fmt::Write as _,
     mem::size_of,
     rc::Rc,
 };
@@ -21,6 +25,7 @@ use traffic_monitor_rs::{
     diagnostics::{BUILD_ID, Event, Level},
     display_settings::{DisplayContent, DisplaySettings, SettingsStore},
     history::LocalDate,
+    host_settings::HostSettingsStore,
     monitor::{BaseSnapshot, MemoryReading, MonitorWorker, NetworkSelection, Reading},
     notifications::Notification,
     taskbar::{ReconcileOutcome, TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TaskbarDisplay},
@@ -101,6 +106,8 @@ impl Drop for DesktopWindow {
 struct WindowState {
     notifications: RefCell<Option<NotificationWindow>>,
     history_import: RefCell<Option<HistoryImportWindow>>,
+    host_settings_import: RefCell<Option<HostSettingsWindow>>,
+    host_settings_store: HostSettingsStore,
     display_settings: RefCell<DisplaySettings>,
     settings_store: SettingsStore,
     settings_controls: RefCell<Option<SettingsControls>>,
@@ -285,6 +292,88 @@ impl WindowState {
         });
         self.refresh_memory(hwnd);
         self.reconcile_taskbar(hwnd);
+    }
+    fn import_host_settings(&self, hwnd: HWND) {
+        let import_window = self.host_settings_import.borrow();
+        let Some(window) = import_window.as_ref() else {
+            return;
+        };
+        let result = (|| -> std::io::Result<Option<traffic_monitor_rs::host_settings::SettingsImportResult>> {
+            let Some((import, policy)) = window.confirmed_snapshot(&self.host_settings_store)?
+            else {
+                return Ok(None);
+            };
+            let mut imported = self.host_settings_store.commit(&import, policy)?;
+            if let Some(settings) = imported.display.take() {
+                if let Err(error) = self
+                    .monitor
+                    .set_refresh_interval(settings.refresh_interval())
+                {
+                    imported.has_failures=true;
+                    let _ = write!(imported.summary, "\r\n显示设置已保存，但采样间隔未生效：{error}");
+                }
+                self.display_settings.replace(settings.clone());
+                if let Some(controls) = self.settings_controls.borrow().as_ref() {
+                    controls.set_settings(&settings);
+                    controls.status("已应用导入的显示设置并保存。");
+                }
+                self.refresh_memory(hwnd);
+                self.reconcile_taskbar(hwnd);
+            }
+            if imported.notifications_applied {
+                if let Some(notifications) = self.notifications.borrow().as_ref() {
+                    if let Err(error) = notifications.reload() {
+                        imported.has_failures=true;
+                        imported.windows_error = imported.windows_error.or_else(|| error.raw_os_error());
+                        let _ = write!(imported.summary, "\r\n提醒设置已保存，但本次读取失败：{error}");
+                    }
+                }
+            }
+            if imported.updates_applied {
+                if let Some(help) = self.help.borrow().as_ref() {
+                    if let Err(error) = help.reload() {
+                        imported.has_failures=true;
+                        imported.windows_error = imported.windows_error.or_else(|| error.raw_os_error());
+                        let _ = write!(imported.summary, "\r\n更新设置已保存，但本次读取失败：{error}");
+                    }
+                }
+            }
+            Ok(Some(imported))
+        })();
+        match result {
+            Ok(Some(imported)) => {
+                window.set_result(&imported.summary);
+                self.record_event(Event {
+                    level: if imported.has_failures {
+                        Level::Warning
+                    } else {
+                        Level::Info
+                    },
+                    module: "host_settings",
+                    operation: "import",
+                    result: if imported.has_failures {
+                        "partial_failure"
+                    } else {
+                        "completed"
+                    },
+                    windows_error: imported.windows_error,
+                    details: &imported.summary,
+                });
+            }
+            Ok(None) => window.set_result("已取消；没有提交这个配置快照。"),
+            Err(error) => {
+                let message = format!("配置导入失败；原版文件保持不变。{error}");
+                window.set_result(&message);
+                self.record_event(Event {
+                    level: Level::Error,
+                    module: "host_settings",
+                    operation: "import",
+                    result: "failed",
+                    windows_error: traffic_monitor_rs::host_settings::windows_error(&error),
+                    details: &message,
+                });
+            }
+        }
     }
     fn refresh_history(&self) {
         if let Some(result) = self.monitor.take_import_result() {
@@ -1016,6 +1105,12 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             usize::from(OPEN_HISTORY_IMPORT),
             w!("导入原版历史流量…"),
         )?;
+        AppendMenuW(
+            popup.0,
+            MF_STRING,
+            usize::from(OPEN_HOST_SETTINGS_IMPORT),
+            w!("导入原版配置…"),
+        )?;
     }
     // SAFETY: registration copies the stable message string.
     let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
@@ -1025,6 +1120,8 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     let state = Box::new(WindowState {
         notifications: RefCell::new(None),
         history_import: RefCell::new(None),
+        host_settings_import: RefCell::new(None),
+        host_settings_store: HostSettingsStore::new(data),
         display_settings: RefCell::new(display_settings),
         settings_store,
         settings_controls: RefCell::new(None),
@@ -1127,6 +1224,19 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     state
         .history_import
         .replace(Some(HistoryImportWindow::create(window.0)?));
+    state
+        .host_settings_import
+        .replace(Some(HostSettingsWindow::create(window.0)?));
+    if let Some(import_window) = state.host_settings_import.borrow().as_ref() {
+        match state.host_settings_store.retained() {
+            Ok(Some(snapshot)) => import_window.set_result(&format!(
+                "上次导入记录（独立快照，不会自动同步）：\r\n{}",
+                snapshot.report()
+            )),
+            Ok(None) => {}
+            Err(error) => import_window.set_result(&format!("无法读取上次配置导入记录：{error}")),
+        }
+    }
     state.record_event(Event {
         level: Level::Info,
         module: "desktop",
@@ -1265,6 +1375,11 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         if !details_navigation
             && !state
                 .notifications
+                .borrow()
+                .as_ref()
+                .is_some_and(|window| window.navigate(&message))
+            && !state
+                .host_settings_import
                 .borrow()
                 .as_ref()
                 .is_some_and(|window| window.navigate(&message))
@@ -1581,6 +1696,12 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                             window.show();
                         }
                     }
+                    OPEN_HOST_SETTINGS_IMPORT => {
+                        if let Some(window) = state.host_settings_import.borrow().as_ref() {
+                            window.show();
+                        }
+                    }
+                    PREVIEW_HOST_SETTINGS_IMPORT => state.import_host_settings(hwnd),
                     PREVIEW_HISTORY_IMPORT => {
                         if let Some(window) = state.history_import.borrow().as_ref() {
                             match window.confirmed_snapshot() {
