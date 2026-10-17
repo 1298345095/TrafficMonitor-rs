@@ -17,16 +17,18 @@ pub enum MonitorItem {
     Memory,
     CpuFrequency,
     Gpu,
+    Disk,
 }
 
 impl MonitorItem {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Upload,
         Self::Download,
         Self::Cpu,
         Self::Memory,
         Self::CpuFrequency,
         Self::Gpu,
+        Self::Disk,
     ];
     #[must_use]
     pub const fn label(self) -> &'static str {
@@ -36,6 +38,7 @@ impl MonitorItem {
             Self::Cpu => "CPU",
             Self::Memory => "内存",
             Self::Gpu => "GPU",
+            Self::Disk => "磁盘",
             Self::CpuFrequency => "CPU频率",
         }
     }
@@ -46,6 +49,7 @@ impl MonitorItem {
             Self::Cpu => "cpu",
             Self::Memory => "memory",
             Self::Gpu => "gpu",
+            Self::Disk => "disk",
             Self::CpuFrequency => "cpu-frequency",
         }
     }
@@ -116,6 +120,7 @@ pub struct DisplaySettings {
     memory_unit: MemoryUnit,
     refresh_ms: u32,
     gpu_device: Option<String>,
+    disk_device: Option<String>,
 }
 
 /// Formatted taskbar rows. The taskbar owns native measurement and layout.
@@ -164,6 +169,7 @@ impl Default for DisplaySettings {
             memory_unit: MemoryUnit::Percent,
             refresh_ms: 1000,
             gpu_device: None,
+            disk_device: None,
         }
     }
 }
@@ -193,6 +199,7 @@ impl DisplaySettings {
             memory_unit,
             refresh_ms,
             gpu_device: None,
+            disk_device: None,
         })
     }
     #[must_use]
@@ -207,6 +214,15 @@ impl DisplaySettings {
     #[must_use]
     pub fn gpu_device(&self) -> Option<&str> {
         self.gpu_device.as_deref()
+    }
+    #[must_use]
+    pub fn with_disk_device(mut self, device: Option<String>) -> Self {
+        self.disk_device = device;
+        self
+    }
+    #[must_use]
+    pub fn disk_device(&self) -> Option<&str> {
+        self.disk_device.as_deref()
     }
     #[must_use]
     pub const fn network_unit(&self) -> NetworkUnit {
@@ -254,7 +270,7 @@ impl DisplaySettings {
                             NetworkUnit::Mibibytes => "9999.9 MiB/s",
                             NetworkUnit::AutomaticBits => "9999.9 Gbit/s",
                         },
-                        MonitorItem::Cpu | MonitorItem::Gpu => "100.0%",
+                        MonitorItem::Cpu | MonitorItem::Gpu | MonitorItem::Disk => "100.0%",
                         MonitorItem::CpuFrequency => "99.99 GHz",
                         MonitorItem::Memory => match self.memory_unit {
                             MemoryUnit::Percent => "100%",
@@ -293,6 +309,11 @@ impl DisplaySettings {
             },
             MonitorItem::Gpu => match snapshot.map(|s| &s.gpu.percent) {
                 Some(Reading::Available(value)) => format!("{value:.1}%"),
+                Some(Reading::Unavailable(_)) => "不可用".into(),
+                _ => "采样中".into(),
+            },
+            MonitorItem::Disk => match snapshot.map(|s| &s.disk.percent) {
+                Some(Reading::Available(value)) => format!("{value:.0}%"),
                 Some(Reading::Unavailable(_)) => "不可用".into(),
                 _ => "采样中".into(),
             },
@@ -437,13 +458,19 @@ impl SettingsStore {
             Value::String(id) if !id.is_empty() => Some(id.clone()),
             _ => return Err("无法识别 GPU 设备选择。".into()),
         };
-        DisplaySettings::new(items, network, memory, refresh).map(|s| s.with_gpu_device(gpu_device))
+        let disk_device = match &value["disk_device"] {
+            Value::Null => None,
+            Value::String(id) if !id.is_empty() => Some(id.clone()),
+            _ => return Err("无法识别磁盘设备选择。".into()),
+        };
+        DisplaySettings::new(items, network, memory, refresh)
+            .map(|s| s.with_gpu_device(gpu_device).with_disk_device(disk_device))
     }
     /// Replaces only this feature's file after the complete new document has been written.
     /// # Errors
     /// Reports the destination path and OS reason. Failed writes do not report success.
     pub fn save(&self, settings: &DisplaySettings) -> Result<(), SettingsError> {
-        let value = json!({"version": 1, "items": settings.items.iter().map(|i| i.key()).collect::<Vec<_>>(), "network_unit": settings.network_unit.key(), "memory_unit": settings.memory_unit.key(), "refresh_ms": settings.refresh_ms, "gpu_device": settings.gpu_device});
+        let value = json!({"version": 1, "items": settings.items.iter().map(|i| i.key()).collect::<Vec<_>>(), "network_unit": settings.network_unit.key(), "memory_unit": settings.memory_unit.key(), "refresh_ms": settings.refresh_ms, "gpu_device": settings.gpu_device, "disk_device": settings.disk_device});
         let temporary = self
             .path
             .with_extension(format!("{}.tmp", std::process::id()));

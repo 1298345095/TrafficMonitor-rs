@@ -33,4 +33,10 @@
 
 同一归档 EXE 在当前实际任务栏完成一次普通基线检查：PID 1956，首个双向样本一致，菜单和打开入口通过，退出码 0、child 移除及预留空间清理通过；[原始记录](03-resume/stable-geometry-baseline.json)及[截图](03-resume/stable-geometry-baseline.png)。本次明确跳过嵌套占用实例，未重启 Explorer，未改变 DPI、通知区策略或安装服务。脚本通过 PowerShell 语法解析及 diff 检查，03 继续保持 in-progress。
 
+## 按钮占用实测与通知区观察
+
+同一归档 EXE 的 PID 21008 完成 15 秒观察。脚本临时创建 12 个具有独立 AppUserModelID 的最小化窗口及 3 个通知图标，创建至移除为 11,733 ms；占用期间保持唯一、可见且预留边界正确的监控窗口，[稳态截图](03-resume/03-notification-occupancy.occupants-steady.png)显示 12 个测试按钮及完整的四项监控文字。测试窗口与图标已清理，应用正常退出码 0、child 移除且按钮矩形恢复。菜单与双击入口检查发生于移除测试占用之后，不冒称已检查占用期间的菜单交互。见[原始记录](03-resume/03-notification-occupancy.json)及[独立复核](03-resume/occupancy-review.md)。
+
+实际 TrayNotifyWnd 的范围始终为 x=2193..2560，宽 367 像素；3 个已创建图标没有造成通知区宽度变化，不能据此完成通知区域调整的验收。未修改通知可见性策略，未改变 DPI，未重启 Explorer，未安装服务；嵌套占用实例仍显式跳过。03 保持 in-progress，真实通知区宽度变化与用户暂缓的缩放仍待完成。
+
 候选 `2ff2d10748d45b917a0958f24c7579fb647581af` 在 24 之后通过 `593b215442f114cb48f9c9d39021be5276b61aa0` 合入。独立 merger 复核仅有 smoke 脚本和上述证据变化，合入后 PowerShell Parser 及接受原始 JSON CRLF 的 diff 检查通过；未重新操作实际桌面，也未据此修改 03 的未完成验收。

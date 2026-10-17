@@ -2,7 +2,7 @@
 #![allow(unsafe_code, reason = "audited UI-thread native child controls")]
 use std::cell::RefCell;
 use traffic_monitor_rs::display_settings::{DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit};
-use traffic_monitor_rs::monitor::GpuSnapshot;
+use traffic_monitor_rs::monitor::{DiskSnapshot, GpuSnapshot};
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, WPARAM},
@@ -24,6 +24,11 @@ struct GpuChoice {
     session_only: bool,
     label: String,
 }
+#[derive(Clone, PartialEq, Eq)]
+struct DiskChoice {
+    device: Option<String>,
+    label: String,
+}
 pub struct SettingsControls {
     items: [HWND; MonitorItem::ALL.len()],
     network: HWND,
@@ -33,6 +38,9 @@ pub struct SettingsControls {
     gpu: HWND,
     gpu_status: HWND,
     gpu_items: RefCell<Vec<GpuChoice>>,
+    disk: HWND,
+    disk_status: HWND,
+    disk_items: RefCell<Vec<DiskChoice>>,
 }
 impl SettingsControls {
     #[allow(
@@ -53,17 +61,7 @@ impl SettingsControls {
         for (index, item) in items.iter_mut().enumerate() {
             let y = 80 + i32::try_from(index).expect("monitor rows") * 32;
             label(parent, &format!("第 {} 项", index + 1), 680, y, 70, 28)?;
-            *item = combo(
-                parent,
-                if index == 5 {
-                    2600
-                } else {
-                    item_control_id(index)
-                },
-                760,
-                y,
-                305,
-            )?;
+            *item = combo(parent, item_control_id(index), 760, y, 305)?;
             add(*item, "不显示");
             for choice in MonitorItem::ALL {
                 add(*item, choice.label());
@@ -158,12 +156,43 @@ impl SettingsControls {
             (680, 430 + extra_height, 390, 64),
             WS_VSCROLL | WINDOW_STYLE((ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL) as u32),
         )?;
+        label(
+            parent,
+            "磁盘（_Total 使用 Windows 总计数器）",
+            680,
+            500 + extra_height,
+            390,
+            24,
+        )?;
+        let disk = combo(parent, 3301, 680, 526 + extra_height, 390)?;
+        let mut disk_items = vec![DiskChoice {
+            device: None,
+            label: "_Total：全部物理磁盘".into(),
+        }];
+        if let Some(key) = settings.disk_device() {
+            disk_items.push(DiskChoice {
+                device: Some(key.into()),
+                label: "已保存磁盘（等待发现硬件标识）".into(),
+            });
+        }
+        for choice in &disk_items {
+            add(disk, &choice.label);
+        }
+        select(disk, usize::from(settings.disk_device().is_some()));
+        let disk_status = control(
+            parent,
+            w!("EDIT"),
+            "磁盘：采样中",
+            3302,
+            (680, 560 + extra_height, 390, 64),
+            WS_VSCROLL | WINDOW_STYLE((ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL) as u32),
+        )?;
         control(
             parent,
             w!("BUTTON"),
             "应用并保存",
             usize::from(APPLY_DISPLAY_SETTINGS),
-            (760, 505 + extra_height, 180, 32),
+            (760, 645 + extra_height, 180, 32),
             WS_TABSTOP,
         )?;
         let status = control(
@@ -171,7 +200,7 @@ impl SettingsControls {
             w!("EDIT"),
             status,
             1507,
-            (680, 550 + extra_height, 390, 100),
+            (680, 690 + extra_height, 390, 100),
             WS_TABSTOP
                 | WS_VSCROLL
                 | WINDOW_STYLE((ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL) as u32),
@@ -185,6 +214,9 @@ impl SettingsControls {
             gpu,
             gpu_status,
             gpu_items: RefCell::new(gpu_items),
+            disk,
+            disk_status,
+            disk_items: RefCell::new(disk_items),
         })
     }
     pub fn set_settings(&self, settings: &DisplaySettings) {
@@ -215,6 +247,20 @@ impl SettingsControls {
         let interval = wide(&settings.refresh_ms().to_string());
         // SAFETY: the live edit control copies the borrowed UTF-16 value synchronously.
         let _ = unsafe { SetWindowTextW(self.interval, PCWSTR(interval.as_ptr())) };
+        let mut choices = self.disk_items.borrow_mut();
+        let choice = settings.disk_device().map(str::to_owned);
+        let index = choices
+            .iter()
+            .position(|item| item.device == choice)
+            .unwrap_or_else(|| {
+                choices.push(DiskChoice {
+                    device: choice,
+                    label: "已保存磁盘（等待发现硬件标识）".into(),
+                });
+                add(self.disk, &choices.last().expect("inserted choice").label);
+                choices.len() - 1
+            });
+        select(self.disk, index);
     }
     pub fn read(&self) -> Result<DisplaySettings, String> {
         let mut items = Vec::new();
@@ -249,7 +295,15 @@ impl SettingsControls {
             .ok_or("请选择有效的 GPU。")?
             .device
             .clone();
-        DisplaySettings::new(items, network, memory, refresh).map(|s| s.with_gpu_device(device))
+        let disk = self
+            .disk_items
+            .borrow()
+            .get(selected(self.disk)?)
+            .ok_or("请选择有效的磁盘。")?
+            .device
+            .clone();
+        DisplaySettings::new(items, network, memory, refresh)
+            .map(|s| s.with_gpu_device(device).with_disk_device(disk))
     }
     pub fn gpu_current_luid(&self) -> Option<String> {
         let items = self.gpu_items.borrow();
@@ -329,10 +383,73 @@ impl SettingsControls {
         // SAFETY: owned child and UTF-16 string live for the synchronous call.
         let _ = unsafe { SetWindowTextW(self.status, PCWSTR(text.as_ptr())) };
     }
+    pub fn update_disk(&self, snapshot: &DiskSnapshot) {
+        let old = self.disk_items.borrow();
+        let previous = selected(self.disk)
+            .ok()
+            .and_then(|index| old.get(index))
+            .cloned();
+        let mut items = vec![DiskChoice {
+            device: None,
+            label: "_Total：全部物理磁盘".into(),
+        }];
+        items.extend(snapshot.devices.iter().map(|device| {
+            DiskChoice {
+                device: Some(
+                    device
+                        .key
+                        .clone()
+                        .unwrap_or_else(|| format!("unidentified:{}", device.instance)),
+                ),
+                label: if device.key.is_some() {
+                    device.instance.clone()
+                } else {
+                    format!(
+                        "{}（无法恢复硬件标识：{}）",
+                        device.instance,
+                        device
+                            .identity_error
+                            .as_ref()
+                            .map_or_else(|| "未知原因".into(), ToString::to_string)
+                    )
+                },
+            }
+        }));
+        let index = previous.as_ref().map_or(0, |previous| {
+            items
+                .iter()
+                .position(|item| item.device == previous.device)
+                .unwrap_or_else(|| {
+                    items.push(DiskChoice {
+                        device: previous.device.clone(),
+                        label: "所选磁盘已移除或硬件标识不可用；保留选择".into(),
+                    });
+                    items.len() - 1
+                })
+        });
+        let changed = *old != items;
+        drop(old);
+        if changed {
+            // SAFETY: synchronous message to an owned child; strings below are copied.
+            unsafe { SendMessageW(self.disk, CB_RESETCONTENT, None, None) };
+            for choice in &items {
+                add(self.disk, &choice.label);
+            }
+            select(self.disk, index);
+            self.disk_items.replace(items);
+        }
+        let text = wide(&snapshot.status_text());
+        // SAFETY: child and terminated UTF-16 text live for this synchronous update.
+        let _ = unsafe { SetWindowTextW(self.disk_status, PCWSTR(text.as_ptr())) };
+    }
 }
 
 fn item_control_id(index: usize) -> usize {
-    if index < 4 {
+    if MonitorItem::ALL[index] == MonitorItem::Gpu {
+        2600
+    } else if MonitorItem::ALL[index] == MonitorItem::Disk {
+        3300
+    } else if index < 4 {
         1500 + index
     } else {
         2400 + index - 4

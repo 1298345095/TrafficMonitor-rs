@@ -1,0 +1,41 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket11-process-details\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.44s
+     Running tests\desktop_exit.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket11\debug\deps\desktop_exit-57217baf5ebc099b.exe)
+
+running 4 tests
+test committed_session_message_stops_desktop_after_cancelled_query_kept_it_running ... ok
+test menu_exit_reports_failure_when_the_normal_exit_marker_cannot_be_written ... ok
+test menu_exit_succeeds_after_notification_icon_recovers ... ok
+test successful_import_logs_completed_when_source_and_value_contain_failure_word ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.99s
+
+     Running tests\login_lifecycle.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket11\debug\deps\login_lifecycle-85ba34f3c304276c.exe)
+
+running 7 tests
+test explicit_login_registration_round_trips_only_in_an_isolated_non_startup_key ... ok
+test login_command_quotes_the_entire_executable_path ... ok
+test newer_settings_are_preserved_before_any_login_registration_change ... ok
+test collection_choice_survives_restart_without_registering_login_startup ... ok
+test failed_settings_save_restores_existing_login_command ... ok
+test confirmed_host_import_registers_login_and_preserves_later_native_choice ... ok
+test old_receipt_promotes_desired_login_without_registration_and_keeps_newer_choice ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests\process_details.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket11\debug\deps\process_details-40827420422d7ee6.exe)
+
+running 3 tests
+test retained_activity_distinguishes_pid_reuse_and_never_double_counts_a_snapshot ... ok
+test incomplete_identity_never_transfers_bytes_to_a_later_lifetime_or_grows_per_interval ... ok
+test same_name_group_is_a_single_sum_and_retains_the_name_after_short_lived_lookup_fails ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\process_details_window.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket11\debug\deps\process_details_window-1f3c7c47c544f0db.exe)
+
+running 1 test
+test native_virtual_table_sorts_expands_scrolls_and_restores_without_owning_collection ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.80s
+

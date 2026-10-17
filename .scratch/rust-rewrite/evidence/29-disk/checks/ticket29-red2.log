@@ -1,0 +1,46 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket29-disk\TrafficMonitor-rs)
+error[E0599]: no variant, associated function, or constant named `Disk` found for enum `MonitorItem` in the current scope
+  --> tests\disk_monitor.rs:27:59
+   |
+27 | ...ings::new(vec![MonitorItem::Disk], NetworkUnit::Kibibytes, MemoryUnit::Percent, 750).unwrap().with_disk_device(Some("serial-A".in...
+   |                                ^^^^ variant, associated function, or constant not found in `MonitorItem`
+
+error[E0599]: no method named `with_disk_device` found for struct `DisplaySettings` in the current scope
+  --> tests\disk_monitor.rs:27:125
+   |
+27 | ...workUnit::Kibibytes, MemoryUnit::Percent, 750).unwrap().with_disk_device(Some("serial-A".into()));
+   |                                                            ^^^^^^^^^^^^^^^^
+   |
+help: there is a method `with_gpu_device` with a similar name
+   |
+27 -     let settings = DisplaySettings::new(vec![MonitorItem::Disk], NetworkUnit::Kibibytes, MemoryUnit::Percent, 750).unwrap().with_disk_device(Some("serial-A".into()));
+27 +     let settings = DisplaySettings::new(vec![MonitorItem::Disk], NetworkUnit::Kibibytes, MemoryUnit::Percent, 750).unwrap().with_gpu_device(Some("serial-A".into()));
+   |
+
+error[E0599]: no method named `disk_device` found for struct `DisplaySettings` in the current scope
+  --> tests\disk_monitor.rs:31:22
+   |
+31 |     assert_eq!(saved.disk_device(), Some("serial-A"));
+   |                      ^^^^^^^^^^^ method not found in `DisplaySettings`
+
+error[E0599]: no variant, associated function, or constant named `Disk` found for enum `MonitorItem` in the current scope
+  --> tests\disk_monitor.rs:32:45
+   |
+32 |     assert_eq!(saved.items(), [MonitorItem::Disk]);
+   |                                             ^^^^ variant, associated function, or constant not found in `MonitorItem`
+
+error[E0599]: no method named `disk_device` found for struct `DisplaySettings` in the current scope
+  --> tests\disk_monitor.rs:35:49
+   |
+35 |     assert!(matches!(replacement.snapshot(saved.disk_device()).percent, Reading::Unavailable(_)));
+   |                                                 ^^^^^^^^^^^ method not found in `DisplaySettings`
+
+error[E0599]: no method named `disk_device` found for struct `DisplaySettings` in the current scope
+  --> tests\disk_monitor.rs:39:40
+   |
+39 |     assert_eq!(returned.snapshot(saved.disk_device()).percent, Reading::Available(64.0));
+   |                                        ^^^^^^^^^^^ method not found in `DisplaySettings`
+
+For more information about this error, try `rustc --explain E0599`.
+error: could not compile `TrafficMonitor-rs` (test "disk_monitor") due to 6 previous errors
+warning: build failed, waiting for other jobs to finish...

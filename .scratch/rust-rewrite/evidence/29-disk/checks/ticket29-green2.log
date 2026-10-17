@@ -1,0 +1,10 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket29-disk\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.33s
+     Running tests\disk_monitor.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket29\debug\deps\disk_monitor-64182dd1d963bb5f.exe)
+
+running 2 tests
+test disk_display_matches_lite_idle_complement_rounding_and_total_counter ... ok
+test named_disk_choice_survives_restart_and_never_follows_reused_disk_number ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

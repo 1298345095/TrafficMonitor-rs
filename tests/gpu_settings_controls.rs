@@ -4,6 +4,7 @@
     reason = "owned hidden native fixture and synchronous combo messages"
 )]
 #[path = "../src/settings_controls.rs"]
+#[allow(dead_code, reason = "disk controls have their own native fixture")]
 mod settings_controls;
 
 use settings_controls::SettingsControls;

@@ -1,0 +1,36 @@
+//! Full native desktop against an explicit independent evidence root.
+#[allow(
+    dead_code,
+    reason = "fixture bypasses the default user-data entrypoint"
+)]
+#[path = "../src/desktop.rs"]
+mod desktop;
+#[path = "../src/help_window.rs"]
+mod help_window;
+#[path = "../src/history_import_window.rs"]
+mod history_import_window;
+#[path = "../src/history_window.rs"]
+mod history_window;
+#[path = "../src/host_settings_window.rs"]
+mod host_settings_window;
+#[path = "../src/login_window.rs"]
+mod login_window;
+#[path = "../src/network_details_window.rs"]
+mod network_details_window;
+#[path = "../src/notification_window.rs"]
+mod notification_window;
+#[path = "../src/process_details_window.rs"]
+mod process_details_window;
+#[path = "../src/service_panel.rs"]
+mod service_panel;
+#[path = "../src/settings_controls.rs"]
+mod settings_controls;
+#[path = "../src/skin_window.rs"]
+mod skin_window;
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let root = std::env::args_os()
+        .nth(1)
+        .ok_or("explicit independent data root required")?;
+    let data = traffic_monitor_rs::user_data::UserData::open_at(root)?;
+    desktop::run_with_data(&data)
+}

@@ -27,6 +27,7 @@ fn base(
         network: Reading::Sampling,
         cpu_percent: Reading::Sampling,
         gpu: traffic_monitor_rs::monitor::GpuSnapshot::default(),
+        disk: traffic_monitor_rs::monitor::DiskSnapshot::default(),
         cpu_frequency_ghz: Reading::Sampling,
         memory: MemoryReading::Unavailable { error_code: 0 },
         interfaces,
