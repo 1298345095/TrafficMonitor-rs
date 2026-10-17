@@ -1,0 +1,12 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket14-collection-recovery\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.47s
+     Running unittests src\lib.rs (E:/notes/build-ticket14\debug\deps\traffic_monitor_rs-99418b71f274fcbe.exe)
+
+running 5 tests
+test process_monitor::etw::ownership::tests::durable_record_never_displaces_a_live_owner_or_deletes_foreign_record ... ok
+test process_monitor::etw::ownership::tests::lifetime_refusals_never_query_or_stop_a_logger ... ok
+test process_monitor::etw::ownership::tests::reclaim_native_result_is_logged_after_flushed_proof_and_attempt ... ok
+test process_monitor::etw::ownership::tests::failed_start_cleanup_records_native_result_without_changing_clear_policy ... ok
+test process_monitor::etw::ownership::tests::absent_denied_zero_and_foreign_queries_never_claim_reclamation ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 24 filtered out; finished in 0.02s

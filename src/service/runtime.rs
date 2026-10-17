@@ -188,6 +188,7 @@ fn run() {
                 match TcpCollector::start_owned(
                     session_id,
                     &location.diagnostics.join("collector-session.json"),
+                    log,
                 ) {
                     Ok(value) => {
                         collector = Some(value);
