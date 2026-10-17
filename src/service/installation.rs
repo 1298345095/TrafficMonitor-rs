@@ -212,7 +212,10 @@ pub fn manage(action: ServiceAction) -> io::Result<()> {
     ) {
         // Elevated helper errors otherwise disappear with its hidden console. Retain the exact stage
         // and rollback result beside service diagnostics; desktop users do not need write access here.
-        if let Ok(location) = ServiceLocation::resolve() {
+        if let Some(location) = ServiceLocation::resolve()
+            .ok()
+            .filter(|location| location.diagnostics.join("logs").is_dir())
+        {
             if let Ok(mut log) = crate::diagnostics::RunLog::start_service(&location.diagnostics) {
                 let details = format!(
                     "action={action:?} result={result:?} actual_state={:?}",
