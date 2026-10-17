@@ -1,0 +1,44 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket44-ranking-interactions\TrafficMonitor-rs)
+   Compiling windows v0.62.2
+   Compiling roxmltree v0.21.1
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 40.16s
+     Running tests\process_ranking_window.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\process_ranking_window-bb2880794d1c51f6.exe)
+
+running 1 test
+test top_five_window_keeps_width_closes_and_saves_its_name_preference ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.48s
+
+     Running tests\ranking_interactions.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\ranking_interactions-0adf40d071524ecb.exe)
+
+running 6 tests
+test hover_waits_keeps_the_popup_and_leaves_with_a_grace_period ... ok
+test popup_complete_layout_fits_a_small_work_area_at_high_dpi ... ok
+test popup_uses_anchor_monitor_and_steps_sideways_around_native_tooltip ... ok
+test exact_plugin_options_migrate_without_guessing_unknown_keys ... ok
+test taskbar_pin_toggles_and_menu_or_disabled_popup_resets_hover ... ok
+test tooltip_avoidance_freezes_the_button_approach_then_waits_for_clearance ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\taskbar_display.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\taskbar_display-58f1dd67cd56995c.exe)
+
+running 15 tests
+test all_monitor_items_fit_without_panicking_when_frequency_adds_a_third_column ... ok
+test cleanup_does_not_restore_a_reservation_after_its_child_was_destroyed ... ok
+test chosen_content_changes_reserved_width_once_and_survives_child_recovery ... ok
+test destroyed_view_reuses_the_existing_strip_and_latest_snapshot ... ok
+test layout_changes_keep_one_visible_region_without_repeated_width_loss ... ok
+test live_memory_is_a_child_inside_the_taskbar_reserved_region ... ok
+test another_visible_taskbar_occupant_prevents_a_competing_reservation ... ok
+test reparented_owned_child_is_destroyed_without_restoring_its_previous_host ... ok
+test normal_detach_removes_its_child_and_restores_the_original_task_button_area ... ok
+test repeated_taskbar_reconstruction_recovers_latest_contents_and_mouse_actions_once ... ok
+test process_rows_keep_width_for_long_names_and_post_the_clicked_direction ... ok
+test taskbar_mouse_actions_reach_the_existing_desktop_controller ... ok
+test updated_memory_and_unavailability_replace_content_without_another_reservation ... ok
+test stale_generation_cleanup_leaves_a_rebuilt_hosts_buttons_untouched ... ok
+test transparent_entry_reserves_configured_width_and_remains_clickable_without_process_rows ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.45s
+
