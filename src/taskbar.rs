@@ -2,8 +2,9 @@
 #![allow(unsafe_code, reason = "audited UI-thread Win32 taskbar boundary")]
 #![deny(unsafe_op_in_unsafe_fn)]
 
-use crate::display_settings::DisplayContent;
+use crate::display_settings::{DisplayContent, MonitorItem};
 use std::cell::{Cell, RefCell};
+const DISPLAY_COLUMNS: usize = MonitorItem::ALL.len().div_ceil(2);
 use windows::{
     Win32::{
         Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM},
@@ -106,7 +107,7 @@ struct ViewState {
     controller: HWND,
     font: Font,
     content: RefCell<DisplayContent>,
-    column_widths: Cell<[i32; 2]>,
+    column_widths: Cell<[i32; DISPLAY_COLUMNS]>,
 }
 
 /// This UI-thread-owned view never owns Explorer or its windows.
@@ -651,7 +652,7 @@ fn measure(
     font: HFONT,
     dpi: u32,
     content: &DisplayContent,
-) -> Result<[i32; 2], String> {
+) -> Result<[i32; DISPLAY_COLUMNS], String> {
     // SAFETY: DC belongs to the live parent; selection is restored before releasing it.
     unsafe {
         let dc = GetDC(Some(parent));
@@ -659,7 +660,7 @@ fn measure(
             return Err("get taskbar measurement DC failed".into());
         }
         let previous = SelectObject(dc, font.into());
-        let mut columns = [0; 2];
+        let mut columns = [0; DISPLAY_COLUMNS];
         let mut success = true;
         for (index, (text, hint)) in content
             .lines()
@@ -737,11 +738,7 @@ unsafe extern "system" fn view_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                         let column = index / 2;
                         let row = i32::try_from(index % 2).expect("two rows");
                         let height = (client.bottom - client.top) / rows;
-                        let left = if column == 0 {
-                            client.left
-                        } else {
-                            client.left + columns[0]
-                        };
+                        let left = client.left + columns[..column].iter().sum::<i32>();
                         let mut bounds = RECT {
                             left,
                             right: left + columns[column],

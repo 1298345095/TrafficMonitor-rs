@@ -14,6 +14,7 @@ use windows::Win32::{
 
 pub struct SystemCounters {
     started: Instant,
+    frequency: super::frequency::CpuFrequency,
 }
 
 impl Default for SystemCounters {
@@ -27,6 +28,7 @@ impl SystemCounters {
     pub fn new() -> Self {
         Self {
             started: Instant::now(),
+            frequency: super::frequency::CpuFrequency::default(),
         }
     }
 
@@ -41,6 +43,7 @@ impl SystemCounters {
             interfaces,
             automatic_interface,
             cpu: cpu(),
+            cpu_frequency_ghz: self.frequency.sample(),
             memory: MemoryReading::sample(),
         }
     }
@@ -149,4 +152,50 @@ fn cpu() -> Result<CpuCounters, SamplingError> {
         kernel: ticks(kernel),
         user: ticks(user),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        display_settings::{DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit},
+        monitor::{BaseMonitor, NetworkSelection, Reading},
+    };
+
+    #[test]
+    fn removed_native_counter_reports_failure_and_reopens_before_displaying_fresh_frequency() {
+        let mut source = SystemCounters::new();
+        let mut monitor = BaseMonitor::new(NetworkSelection::Automatic);
+        let settings = DisplaySettings::new(
+            vec![MonitorItem::CpuFrequency],
+            NetworkUnit::Kibibytes,
+            MemoryUnit::Percent,
+            1000,
+        )
+        .unwrap();
+        let _ = source.sample();
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        assert!(matches!(
+            source.sample().cpu_frequency_ghz,
+            Reading::Available(_)
+        ));
+        source.frequency.invalidate_counter();
+        let failed = monitor.observe(source.sample());
+        println!("removed-counter: {:?}", failed.cpu_frequency_ghz);
+        assert!(
+            matches!(&failed.cpu_frequency_ghz, Reading::Unavailable(error) if error.windows_error.is_some()),
+            "{:?}",
+            failed.cpu_frequency_ghz
+        );
+        assert_eq!(settings.content(Some(&failed)).text(), "CPU频率 不可用");
+        let baseline = monitor.observe(source.sample());
+        assert_eq!(settings.content(Some(&baseline)).text(), "CPU频率 采样中");
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        let recovered = monitor.observe(source.sample());
+        println!("fresh-recovery: {:?}", recovered.cpu_frequency_ghz);
+        assert!(
+            matches!(recovered.cpu_frequency_ghz, Reading::Available(value) if value.is_finite() && value >= 0.0)
+        );
+        assert!(settings.content(Some(&recovered)).text().contains("GHz"));
+    }
 }

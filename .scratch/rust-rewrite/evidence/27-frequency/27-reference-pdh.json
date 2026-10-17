@@ -1,0 +1,74 @@
+[
+  {
+    "Timestamp": "2026-10-17T18:37:23.8653403-07:00",
+    "Path": "\\\\laptop-9d2in3nl\\processor information(_total)\\% processor performance",
+    "CookedValue": 113.32224408234335,
+    "Status": 0
+  },
+  {
+    "Timestamp": "2026-10-17T18:37:24.8797022-07:00",
+    "Path": "\\\\laptop-9d2in3nl\\processor information(_total)\\% processor performance",
+    "CookedValue": 124.54597893904494,
+    "Status": 0
+  },
+  {
+    "Timestamp": "2026-10-17T18:37:25.8910623-07:00",
+    "Path": "\\\\laptop-9d2in3nl\\processor information(_total)\\% processor performance",
+    "CookedValue": 125.33490238700263,
+    "Status": 0
+  },
+  {
+    "Timestamp": "2026-10-17T18:37:26.9065264-07:00",
+    "Path": "\\\\laptop-9d2in3nl\\processor information(_total)\\% processor performance",
+    "CookedValue": 129.29043685292737,
+    "Status": 0
+  },
+  {
+    "Timestamp": "2026-10-17T18:37:27.9175603-07:00",
+    "Path": "\\\\laptop-9d2in3nl\\processor information(_total)\\% processor performance",
+    "CookedValue": 130.01255060091867,
+    "Status": 0
+  },
+  {
+    "Timestamp": "2026-10-17T18:37:28.9260771-07:00",
+    "Path": "\\\\laptop-9d2in3nl\\processor information(_total)\\% processor performance",
+    "CookedValue": 108.97146887784692,
+    "Status": 0
+  },
+  {
+    "Timestamp": "2026-10-17T18:37:29.9396011-07:00",
+    "Path": "\\\\laptop-9d2in3nl\\processor information(_total)\\% processor performance",
+    "CookedValue": 112.41787309327061,
+    "Status": 0
+  },
+  {
+    "Timestamp": "2026-10-17T18:37:30.9551569-07:00",
+    "Path": "\\\\laptop-9d2in3nl\\processor information(_total)\\% processor performance",
+    "CookedValue": 100.62507882970658,
+    "Status": 0
+  },
+  {
+    "Timestamp": "2026-10-17T18:37:31.9670434-07:00",
+    "Path": "\\\\laptop-9d2in3nl\\processor information(_total)\\% processor performance",
+    "CookedValue": 70.1415831745226,
+    "Status": 0
+  },
+  {
+    "Timestamp": "2026-10-17T18:37:32.981076-07:00",
+    "Path": "\\\\laptop-9d2in3nl\\processor information(_total)\\% processor performance",
+    "CookedValue": 71.50651505112916,
+    "Status": 0
+  },
+  {
+    "Timestamp": "2026-10-17T18:37:33.9932964-07:00",
+    "Path": "\\\\laptop-9d2in3nl\\processor information(_total)\\% processor performance",
+    "CookedValue": 84.7366013862721,
+    "Status": 0
+  },
+  {
+    "Timestamp": "2026-10-17T18:37:34.9945217-07:00",
+    "Path": "\\\\laptop-9d2in3nl\\processor information(_total)\\% processor performance",
+    "CookedValue": 116.59818201148204,
+    "Status": 0
+  }
+]
