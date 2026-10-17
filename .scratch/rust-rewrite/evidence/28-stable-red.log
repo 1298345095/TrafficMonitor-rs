@@ -1,0 +1,24 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\resume28-gpu\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.11s
+     Running tests\gpu_monitor.rs (E:/RIIR/TrafficMonitor-rs-notes/build-resume28\debug\deps\gpu_monitor-76021b427fd4bec4.exe)
+
+running 1 test
+test saved_gpu_descriptor_rebinds_changed_luid_but_never_guesses_ambiguous_hardware ... FAILED
+
+failures:
+
+---- saved_gpu_descriptor_rebinds_changed_luid_but_never_guesses_ambiguous_hardware stdout ----
+
+thread 'saved_gpu_descriptor_rebinds_changed_luid_but_never_guesses_ambiguous_hardware' (41148) panicked at tests\gpu_monitor.rs:67:5:
+assertion `left == right` failed: same saved hardware descriptor must work after Windows assigns a new LUID
+  left: Unavailable(SamplingError { message: "所选 GPU 已移除或不可用；保留选择并等待设备恢复", windows_error: None })
+ right: Available(35.0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    saved_gpu_descriptor_rebinds_changed_luid_but_never_guesses_ambiguous_hardware
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--test gpu_monitor`

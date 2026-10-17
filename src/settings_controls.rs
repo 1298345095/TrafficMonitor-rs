@@ -7,16 +7,22 @@ use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, WPARAM},
         UI::WindowsAndMessaging::{
-            CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, CBS_DROPDOWNLIST,
-            CreateWindowExW, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY,
-            GetWindowTextW, HMENU, SendMessageW, SetWindowTextW, WINDOW_EX_STYLE, WINDOW_STYLE,
-            WS_CHILD, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+            CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, CB_SETDROPPEDWIDTH,
+            CBS_DROPDOWNLIST, CreateWindowExW, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE,
+            ES_READONLY, GetWindowTextW, HMENU, SendMessageW, SetWindowTextW, WINDOW_EX_STYLE,
+            WINDOW_STYLE, WS_CHILD, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
         },
     },
     core::{PCWSTR, w},
 };
 
 pub const APPLY_DISPLAY_SETTINGS: u16 = 40400;
+#[derive(Clone, PartialEq, Eq)]
+struct GpuChoice {
+    device: Option<String>,
+    luid: Option<String>,
+    label: String,
+}
 pub struct SettingsControls {
     items: [HWND; MonitorItem::ALL.len()],
     network: HWND,
@@ -25,7 +31,7 @@ pub struct SettingsControls {
     status: HWND,
     gpu: HWND,
     gpu_status: HWND,
-    gpu_items: RefCell<Vec<(Option<String>, String)>>,
+    gpu_items: RefCell<Vec<GpuChoice>>,
 }
 impl SettingsControls {
     #[allow(
@@ -119,12 +125,22 @@ impl SettingsControls {
             24,
         )?;
         let gpu = combo(parent, 2601, 680, 396 + extra_height, 390)?;
-        let mut gpu_items = vec![(None, "自动：全部硬件 GPU".into())];
+        // SAFETY: width-only message to the owned popup makes duplicate-name IDs readable.
+        unsafe { SendMessageW(gpu, CB_SETDROPPEDWIDTH, Some(WPARAM(650)), None) };
+        let mut gpu_items = vec![GpuChoice {
+            device: None,
+            luid: None,
+            label: "自动：全部硬件 GPU".into(),
+        }];
         if let Some(id) = settings.gpu_device() {
-            gpu_items.push((Some(id.into()), format!("已保存 GPU ({id})")));
+            gpu_items.push(GpuChoice {
+                device: Some(id.into()),
+                luid: None,
+                label: "已保存 GPU（等待发现设备）".into(),
+            });
         }
-        for (_, text) in &gpu_items {
-            add(gpu, text);
+        for choice in &gpu_items {
+            add(gpu, &choice.label);
         }
         select(gpu, usize::from(settings.gpu_device().is_some()));
         let gpu_status = control(
@@ -195,43 +211,76 @@ impl SettingsControls {
             .borrow()
             .get(selected(self.gpu)?)
             .ok_or("请选择有效的 GPU。")?
-            .0
+            .device
             .clone();
         DisplaySettings::new(items, network, memory, refresh).map(|s| s.with_gpu_device(device))
     }
+    pub fn gpu_current_luid(&self) -> Option<String> {
+        let items = self.gpu_items.borrow();
+        let choice = items.get(selected(self.gpu).ok()?)?;
+        // Persist only the descriptor. An explicit LUID disambiguates duplicate
+        // hardware for this process, and is forgotten when the application exits.
+        (choice.device.is_some()
+            && items
+                .iter()
+                .filter(|item| item.device == choice.device)
+                .count()
+                > 1)
+        .then(|| choice.luid.clone())
+        .flatten()
+    }
     pub fn update_gpu(&self, snapshot: &GpuSnapshot) {
         let old = self.gpu_items.borrow();
-        let selected = selected(self.gpu)
+        let previous = selected(self.gpu)
             .ok()
             .and_then(|index| old.get(index))
-            .and_then(|(id, _)| id.clone());
-        let mut items = vec![(None, "自动：全部硬件 GPU".into())];
-        items.extend(
-            snapshot
-                .devices
+            .cloned();
+        let mut items = vec![GpuChoice {
+            device: None,
+            luid: None,
+            label: "自动：全部硬件 GPU".into(),
+        }];
+        items.extend(snapshot.devices.iter().map(|d| GpuChoice {
+            device: Some(d.key.clone()),
+            luid: Some(d.id.clone()),
+            label: format!("{} ({})", d.name, d.id),
+        }));
+        let selected_index = previous.as_ref().map_or(0, |previous| {
+            let exact = items
                 .iter()
-                .map(|d| (Some(d.id.clone()), format!("{} ({})", d.name, d.id))),
-        );
-        if let Some(id) = &selected {
-            if !items.iter().any(|(choice, _)| choice.as_ref() == Some(id)) {
-                items.push((Some(id.clone()), format!("已移除 GPU ({id})")));
+                .position(|item| item.device == previous.device && item.luid == previous.luid);
+            if let Some(index) = exact {
+                return index;
             }
-        }
+            let matches: Vec<_> = items
+                .iter()
+                .enumerate()
+                .filter(|(_, item)| item.device == previous.device)
+                .collect();
+            let was_ambiguous = old
+                .iter()
+                .filter(|item| item.device == previous.device)
+                .count()
+                > 1;
+            if matches.len() == 1 && !was_ambiguous {
+                return matches[0].0;
+            }
+            items.push(GpuChoice {
+                device: previous.device.clone(),
+                luid: previous.luid.clone(),
+                label: "所选 GPU 不可用或存在相同硬件；请重新选择".into(),
+            });
+            items.len() - 1
+        });
         let changed = *old != items;
         drop(old);
         if changed {
             // SAFETY: synchronous message to an owned native combo; strings are copied below.
             unsafe { SendMessageW(self.gpu, CB_RESETCONTENT, None, None) };
-            for (_, text) in &items {
-                add(self.gpu, text);
+            for choice in &items {
+                add(self.gpu, &choice.label);
             }
-            select(
-                self.gpu,
-                items
-                    .iter()
-                    .position(|(id, _)| *id == selected)
-                    .unwrap_or(0),
-            );
+            select(self.gpu, selected_index);
             self.gpu_items.replace(items);
         }
         let text = wide(&snapshot.status_text());

@@ -53,14 +53,14 @@ impl GpuWorker {
     pub fn set_interval(&self, interval: Duration) {
         let _ = self.commands.send(Command::Interval(interval));
     }
-    pub fn snapshot(&self, selected: Option<&str>) -> GpuSnapshot {
+    pub fn snapshot(&self, selected: Option<&str>, current_luid: Option<&str>) -> GpuSnapshot {
         let Some(slot) = self.latest.try_lock().ok() else {
             return GpuSnapshot::default();
         };
         let Some((at, counters)) = slot.as_ref() else {
             return GpuSnapshot::default();
         };
-        let mut snapshot = counters.snapshot(selected);
+        let mut snapshot = counters.snapshot_for_device(selected, current_luid);
         if at.elapsed() > Duration::from_secs(5) {
             snapshot.percent = Reading::Unavailable("GPU 采样已中断；其他监控继续工作".into());
         }

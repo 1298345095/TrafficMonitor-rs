@@ -10,8 +10,10 @@ pub(super) use worker::GpuWorker;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GpuDevice {
-    /// Windows adapter LUID. A missing saved adapter is never silently substituted.
+    /// Current adapter LUID, used only for PDH binding and explicit session selection.
     pub id: String,
+    /// Persistent hardware descriptor: vendor/device/subsystem/revision and description.
+    pub key: String,
     pub name: String,
 }
 
@@ -32,6 +34,7 @@ pub struct GpuCounters {
 pub struct GpuSnapshot {
     pub devices: Vec<GpuDevice>,
     pub selected_device: Option<String>,
+    pub effective_device: Option<String>,
     pub percent: Reading<f64>,
 }
 
@@ -40,6 +43,7 @@ impl Default for GpuSnapshot {
         Self {
             devices: Vec::new(),
             selected_device: None,
+            effective_device: None,
             percent: Reading::Sampling,
         }
     }
@@ -48,9 +52,34 @@ impl Default for GpuSnapshot {
 impl GpuCounters {
     #[must_use]
     pub fn snapshot(&self, selected_device: Option<&str>) -> GpuSnapshot {
-        let percent = if let Reading::Unavailable(error) = &self.engines {
+        self.snapshot_for_device(selected_device, None)
+    }
+
+    /// A current-session LUID can disambiguate identical descriptors. Never persist it:
+    /// Windows can change or reuse LUIDs on a subsequent boot.
+    #[must_use]
+    pub fn snapshot_for_device(
+        &self,
+        selected_device: Option<&str>,
+        current_luid: Option<&str>,
+    ) -> GpuSnapshot {
+        let matches: Vec<_> = self
+            .devices
+            .iter()
+            .filter(|d| Some(d.key.as_str()) == selected_device)
+            .collect();
+        let selected_id = current_luid
+            .filter(|id| matches.iter().any(|d| d.id == *id))
+            .or_else(|| {
+                (current_luid.is_none() && matches.len() == 1).then(|| matches[0].id.as_str())
+            });
+        let percent = if selected_device.is_some() && current_luid.is_none() && matches.len() > 1 {
+            Reading::Unavailable(
+                "多个 GPU 具有相同硬件描述，无法唯一恢复所选设备；请重新选择本次使用的 GPU".into(),
+            )
+        } else if let Reading::Unavailable(error) = &self.engines {
             Reading::Unavailable(error.clone())
-        } else if selected_device.is_some_and(|id| !self.devices.iter().any(|d| d.id == id)) {
+        } else if selected_device.is_some() && selected_id.is_none() {
             Reading::Unavailable("所选 GPU 已移除或不可用；保留选择并等待设备恢复".into())
         } else if self.devices.is_empty() {
             Reading::Unavailable("没有可用的硬件 GPU".into())
@@ -61,13 +90,14 @@ impl GpuCounters {
                 Reading::Available(engines) => aggregate(
                     engines
                         .iter()
-                        .filter(|e| selected_device.is_none_or(|id| e.device_id == id)),
+                        .filter(|e| selected_id.is_none_or(|id| e.device_id == id)),
                 ),
             }
         };
         GpuSnapshot {
             devices: self.devices.clone(),
             selected_device: selected_device.map(str::to_owned),
+            effective_device: selected_id.map(str::to_owned),
             percent,
         }
     }
@@ -106,9 +136,13 @@ impl GpuSnapshot {
         let device = self.selected_device.as_ref().map_or_else(
             || "自动：全部硬件 GPU".to_owned(),
             |id| {
-                self.devices.iter().find(|d| &d.id == id).map_or_else(
+                self.devices.iter().find(|d| &d.key == id).map_or_else(
                     || format!("已移除 GPU ({id})"),
-                    |d| format!("{} ({id})", d.name),
+                    |d| {
+                        self.effective_device
+                            .as_ref()
+                            .map_or_else(|| d.name.clone(), |id| format!("{} ({id})", d.name))
+                    },
                 )
             },
         );

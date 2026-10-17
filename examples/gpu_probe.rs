@@ -39,6 +39,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         thread::sleep(Duration::from_secs(1));
         record(&mut source, "baseline");
     }
+    if std::env::args().any(|arg| arg == "--recovery-only") {
+        thread::sleep(Duration::from_secs(6));
+        record(&mut source, "interrupted_interval");
+        thread::sleep(Duration::from_secs(1));
+        record(&mut source, "interval_recovered");
+        return Ok(());
+    }
     let load = thread::spawn(load);
     for _ in 0..7 {
         thread::sleep(Duration::from_secs(1));
@@ -56,14 +63,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 fn record(source: &mut SystemGpuCounters, phase: &str) {
     let counters = source.sample();
-    let values: Vec<_> = std::iter::once(None).chain(counters.devices.iter().map(|d| Some(d.id.as_str()))).map(|selected| {
-        let snapshot = counters.snapshot(selected);
+    let values: Vec<_> = std::iter::once(None).chain(counters.devices.iter().map(Some)).map(|selected| {
+        let snapshot = counters.snapshot_for_device(selected.map(|d| d.key.as_str()), selected.map(|d| d.id.as_str()));
         let reading = match &snapshot.percent { Reading::Available(value) => serde_json::json!({"available_percent":value}), Reading::Sampling => serde_json::json!({"sampling":true}), Reading::Unavailable(error) => serde_json::json!({"unavailable":error.message,"windows_error":error.windows_error}) };
-        serde_json::json!({"device":selected,"reading":reading,"status":snapshot.status_text()})
+        serde_json::json!({"device":selected.map(|d| &d.key),"current_luid":selected.map(|d| &d.id),"reading":reading,"status":snapshot.status_text()})
     }).collect();
     println!(
         "{}",
-        serde_json::json!({"phase":phase,"devices":counters.devices.iter().map(|d| serde_json::json!({"id":d.id,"name":d.name})).collect::<Vec<_>>(),"readings":values})
+        serde_json::json!({"phase":phase,"devices":counters.devices.iter().map(|d| serde_json::json!({"id":d.id,"descriptor":d.key,"name":d.name})).collect::<Vec<_>>(),"readings":values})
     );
 }
 

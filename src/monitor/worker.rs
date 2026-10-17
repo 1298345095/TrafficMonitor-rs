@@ -39,7 +39,7 @@ pub struct HistoryEvent {
 /// A single-slot snapshot mailbox. Windows queries never run while holding its lock.
 pub struct MonitorWorker {
     gpu: super::gpu::GpuWorker,
-    gpu_device: Mutex<Option<String>>,
+    gpu_device: Mutex<(Option<String>, Option<String>)>,
     commands: Sender<Command>,
     latest: Arc<Mutex<Option<(Instant, BaseSnapshot)>>>,
     history: Arc<Mutex<Option<HistorySnapshot>>>,
@@ -135,7 +135,7 @@ impl MonitorWorker {
             })?;
         Ok(Self {
             gpu,
-            gpu_device: Mutex::new(None),
+            gpu_device: Mutex::new((None, None)),
             commands,
             latest,
             history,
@@ -155,8 +155,13 @@ impl MonitorWorker {
 
     /// Applies the saved device preference without querying any driver on the caller.
     pub fn select_gpu(&self, device: Option<String>) {
+        self.select_gpu_current(device, None);
+    }
+
+    /// Session-only disambiguation for identical adapters; the LUID is never persisted.
+    pub fn select_gpu_current(&self, device: Option<String>, current_luid: Option<String>) {
         if let Ok(mut selected) = self.gpu_device.lock() {
-            *selected = device;
+            *selected = (device, current_luid);
         }
     }
 
@@ -198,13 +203,11 @@ impl MonitorWorker {
         let slot = self.latest.try_lock().ok()?;
         let (at, snapshot) = slot.as_ref()?;
         let mut snapshot = snapshot.clone();
-        snapshot.gpu = self.gpu.snapshot(
-            self.gpu_device
-                .try_lock()
-                .ok()
-                .as_deref()
-                .and_then(|id| id.as_deref()),
-        );
+        if let Ok(selected) = self.gpu_device.try_lock() {
+            snapshot.gpu = self
+                .gpu
+                .snapshot(selected.0.as_deref(), selected.1.as_deref());
+        }
         if at.elapsed() > Duration::from_secs(5) {
             snapshot.network = Reading::Unavailable("采样已中断".into());
             snapshot.cpu_percent = Reading::Unavailable("采样已中断".into());

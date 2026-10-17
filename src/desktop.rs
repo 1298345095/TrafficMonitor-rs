@@ -266,8 +266,13 @@ impl WindowState {
             });
             return;
         }
-        self.monitor
-            .select_gpu(candidate.gpu_device().map(str::to_owned));
+        self.monitor.select_gpu_current(
+            candidate.gpu_device().map(str::to_owned),
+            self.settings_controls
+                .borrow()
+                .as_ref()
+                .and_then(SettingsControls::gpu_current_luid),
+        );
         self.display_settings.replace(candidate);
         self.settings_controls
             .borrow()

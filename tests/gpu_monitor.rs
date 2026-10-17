@@ -5,10 +5,12 @@ fn counters() -> GpuCounters {
         devices: vec![
             GpuDevice {
                 id: "A".into(),
+                key: "A".into(),
                 name: "Adapter A".into(),
             },
             GpuDevice {
                 id: "B".into(),
+                key: "B".into(),
                 name: "Adapter B".into(),
             },
         ],
@@ -54,6 +56,43 @@ fn gpu_display_uses_lite_engine_type_totals_and_selected_adapter() {
             .snapshot(Some("A"))
             .status_text()
             .contains("Adapter A")
+    );
+}
+
+#[test]
+fn saved_gpu_descriptor_rebinds_changed_luid_but_never_guesses_ambiguous_hardware() {
+    let mut observation = counters();
+    observation.devices[0].id = "new-luid".into();
+    if let Reading::Available(engines) = &mut observation.engines {
+        for engine in engines.iter_mut().filter(|engine| engine.device_id == "A") {
+            engine.device_id = "new-luid".into();
+        }
+    }
+    assert_eq!(
+        observation.snapshot(Some("A")).percent,
+        Reading::Available(35.0),
+        "same saved hardware descriptor must work after Windows assigns a new LUID"
+    );
+    let mut duplicate = observation.devices[0].clone();
+    duplicate.id = "other-luid".into();
+    observation.devices.push(duplicate);
+    let ambiguous = observation.snapshot(Some("A"));
+    assert!(matches!(ambiguous.percent, Reading::Unavailable(_)));
+    assert!(ambiguous.status_text().contains("多个"));
+    assert_eq!(
+        observation
+            .snapshot_for_device(Some("A"), Some("new-luid"))
+            .percent,
+        Reading::Available(35.0)
+    );
+    assert!(
+        matches!(
+            observation
+                .snapshot_for_device(Some("B"), Some("new-luid"))
+                .percent,
+            Reading::Unavailable(_)
+        ),
+        "session LUID cannot substitute a different hardware descriptor"
     );
 }
 

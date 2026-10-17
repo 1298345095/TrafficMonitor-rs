@@ -122,6 +122,14 @@ fn devices() -> Result<Vec<GpuDevice>, SamplingError> {
                 desc.AdapterLuid.HighPart as u32, desc.AdapterLuid.LowPart
             ),
             name: String::from_utf16_lossy(&desc.Description[..end]),
+            key: format!(
+                "{:04x}:{:04x}:{:08x}:{:08x}:{}",
+                desc.VendorId,
+                desc.DeviceId,
+                desc.SubSysId,
+                desc.Revision,
+                String::from_utf16_lossy(&desc.Description[..end])
+            ),
         });
     }
     Ok(devices)
