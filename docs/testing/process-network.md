@@ -1,0 +1,42 @@
+# Process TCP/UDP and IPv4/IPv6 acceptance
+
+Ticket 10 extends the ticket-09 ETW path. Ordinary offline tests do not prove that a Windows version emits every enabled protocol/family combination. Run actual capture only in the coordinated candidate-service session; the implementation phase does not install/start a service or launch ETW.
+
+## Accounting and selection
+
+The accounting unit is the classic TCP/UDP provider's `PID` and `size` on Send/Recv events. The accepted opcodes are 10/11 for IPv4 and 26/27 for IPv6, under the exact TcpIp/UdpIp provider GUIDs. Retransmit, Copy, Connect, Accept, Disconnect and Fail are not additional byte observations. `size` is retained exactly; application payload equality is an observation to report, not a premise.
+
+These are socket transport bytes per process. An application-to-proxy transport and that proxy's outer transport have different process/socket identities and remain separate. Summing them does not measure physical NIC traffic; host history continues to use NIC counter deltas.
+
+The service queries the same interface LUID/default-route enumeration used by basic monitoring. Automatic selects that route, Specific selects the supplied connected LUID (including a TUN or loopback interface), and All selects all connected non-loopback interfaces. Selection belongs to the pipe connection. A change preserves the lease, discards the prior/crossing interval, and waits for a fresh complete sequence. An interface/address/default-route change discards the crossing interval; ETW counters are event deltas, so no cumulative counter is subtracted or replayed.
+
+Classic network events do not contain an interface LUID. Both TDH address properties are checked against current interface addresses. One unique matching interface is accepted. Unknown addresses or addresses matching multiple connected interfaces produce Interrupted with an attribution error, rather than a complete zero. Remote fake-IP subnet membership does not establish an interface. TUN names never suppress a known socket transfer.
+
+The reference at `E:/RIIR/ProcessNetMonitor`, pinned clean commit `45e192bad3ee275c5986f3a3194b2a8230a226a8`, uses a virtual-adapter address blacklist (`plugin/src/etw_capture.cpp:674-676`, `878-925`, `1023-1075`). It removes a packet if either endpoint belongs to a virtual IPv4 subnet and retains unknown addresses. Its comment assumes the same bytes also appear on the physical side, but that is not a transferable proof for distinct PIDs, sockets, protocols or user network choices. The Rust policy keeps such distinct transports; only independently identified non-accounting ETW event kinds are excluded. Actual TUN duplicate behavior remains an acceptance item until packet provenance and real service output have been compared.
+
+## Repeatable local transport fixtures (no ETW)
+
+Build `cargo build --offline --example network_acceptance`. Run each of these at ordinary permission with an absolute, separate report path:
+
+```text
+network_acceptance.exe --fixture-only --output <tcp-ipv4.json>
+network_acceptance.exe --fixture-only --udp --output <udp-ipv4.json>
+network_acceptance.exe --fixture-only --ipv6 --output <tcp-ipv6.json>
+network_acceptance.exe --fixture-only --udp --ipv6 --output <udp-ipv6.json>
+```
+
+Each creates an independent, hidden peer process, transfers 65,536 upload and 32,768 download application bytes with validated content, and cleans up only that peer. The reports say `transport_passed=true`, `capture_verified=false`. They do not query SCM, connect to the product pipe or start ETW.
+
+## Coordinated real service verification
+
+After the independent candidate package review and explicitly coordinated service install/start, run the same four commands without `--fixture-only`. The helper explicitly selects the connected loopback LUID; All and normal automatic routing intentionally exclude loopback. It reports both endpoint PIDs, protocol/address family, selected LUID, each unique session/sequence, raw flow/process bytes and measured rates. It checks nonzero asymmetric directions, opposite-endpoint agreement, actual known process births, Available intervals, explicit stop, Idle, and disconnect release. It does not install, elevate or alter SCM. Run one helper at a time with other product collection leases released.
+
+Loopback capture proves ownership and directions for those paths only. For each failed or unavailable combination, preserve its error/result and report that combination as unverified; do not replace its data with zero or infer acceptance from a decoder test.
+
+## TUN, routing and transition acceptance (still required)
+
+Use an already reviewed candidate and a controlled non-loopback endpoint under the coordinated runtime plan. Record the OS/build, existing TUN configuration, interface LUIDs/addresses, route, workload PID/process birth, proxy PID/process birth, protocol/family, both endpoints, known application byte counts and the service intervals. Do not change system routes or TUN configuration without that coordination.
+
+Compare Automatic, Specific physical, Specific TUN and All. Include a unique TUN-only workload while an unrelated physical connection is up, distinct endpoints owned by the same PID on both paths, and an application PID plus separate proxy PID. Distinct transports must survive. A suspected duplicate requires source event/provenance evidence; a similar byte count, PID or enabled physical adapter alone is not sufficient. When provenance is insufficient, report the limitation and leave acceptance open. Do not call all-process socket totals physical byte counts.
+
+During controlled route/interface/address changes, verify an Interrupted/Sampling boundary followed by fresh data, no reuse of the old sequence, and no counter-reset spike. Verify the current network choice reaches the shared desktop controller and service with one desktop lease, regardless of which consumer window is open. Preserve ordinary UI/status/log evidence separately from the transport helper report.

@@ -12,7 +12,7 @@ use std::net::SocketAddr;
 use std::{collections::BTreeMap, time::Duration};
 
 pub const MAX_PROCESSES: usize = 512;
-pub const MAX_FLOWS: usize = 512;
+pub const MAX_FLOWS: usize = 256;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Protocol {

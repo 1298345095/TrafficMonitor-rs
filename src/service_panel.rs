@@ -695,8 +695,8 @@ mod tests {
             direction: Direction::Upload,
             bytes: 8192,
         });
-        let expected = sampler.sample(Duration::from_secs(2), 5678);
-        server.publish_snapshot(expected.clone());
+        let mut expected = sampler.sample(Duration::from_secs(2), 5678);
+        expected.selection = traffic_monitor_rs::monitor::NetworkSelection::Automatic;
         let (commands, requests) = mpsc::channel();
         let (updates, responses) = mpsc::channel();
         let worker = std::thread::spawn(move || {
@@ -713,6 +713,10 @@ mod tests {
             );
         });
         commands.send(Command::Request(true)).unwrap();
+        wait_for(&mut server, &responses, None, |update| {
+            update.text.contains("应用请求数 1")
+        });
+        server.publish_snapshot(expected.clone());
         wait_for(&mut server, &responses, None, |update| {
             update.tcp.as_ref() == Some(&expected) && update.text.contains("会话 678")
         });

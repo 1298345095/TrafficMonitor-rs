@@ -160,7 +160,7 @@ fn snapshot() -> traffic_monitor_rs::process_monitor::ProcessSnapshot {
     sampler.sample(std::time::Duration::from_secs(2), 2000)
 }
 #[test]
-fn auto_specific_and_all_keep_selected_tun_but_deduplicate_inner_tun_when_physical_exists() {
+fn auto_specific_and_all_preserve_distinct_same_process_tun_and_physical_transports() {
     use traffic_monitor_rs::{
         monitor::NetworkSelection,
         process_monitor::{CaptureState, select_snapshot},
@@ -173,14 +173,52 @@ fn auto_specific_and_all_keep_selected_tun_but_deduplicate_inner_tun_when_physic
     assert_eq!(physical.processes[0].upload_bytes, 1000);
     assert_eq!(physical.flows.len(), 1);
     let all = select_snapshot(snapshot(), NetworkSelection::All, &table);
-    assert_eq!(all.processes[0].upload_bytes, 1700);
-    assert_eq!(all.flows.len(), 2);
+    assert_eq!(all.processes[0].upload_bytes, 2700);
+    assert_eq!(all.flows.len(), 3);
     assert_eq!(all.state, CaptureState::Available);
     let mut only_tun = table;
     only_tun.interfaces.retain(|i| i.id == 20);
     let only = select_snapshot(snapshot(), NetworkSelection::All, &only_tun);
     assert_eq!(only.processes[0].upload_bytes, 1000);
     assert_eq!(only.state, CaptureState::Interrupted); // other known fixture legs cannot be attributed now.
+}
+
+#[test]
+fn unique_tun_traffic_survives_an_unrelated_physical_path_and_proxy_pid() {
+    use traffic_monitor_rs::{
+        monitor::NetworkSelection,
+        process_monitor::{CaptureState, select_snapshot},
+    };
+    let mut input = snapshot();
+    input.flows.retain(|flow| flow.protocol == Protocol::Tcp);
+    input
+        .flows
+        .iter_mut()
+        .find(|flow| flow.source.ip().to_string() == "192.0.2.1")
+        .unwrap()
+        .identity
+        .pid = 77;
+    let output = select_snapshot(input, NetworkSelection::All, &topology());
+    assert_eq!(output.state, CaptureState::Available);
+    assert_eq!(output.processes.len(), 2);
+    assert_eq!(
+        output
+            .processes
+            .iter()
+            .find(|p| p.identity.pid == 42)
+            .unwrap()
+            .upload_bytes,
+        1000
+    );
+    assert_eq!(
+        output
+            .processes
+            .iter()
+            .find(|p| p.identity.pid == 77)
+            .unwrap()
+            .upload_bytes,
+        1000
+    );
 }
 
 #[test]

@@ -211,6 +211,18 @@ impl PipeServer {
         }
         self.snapshot = snapshot;
     }
+    pub(crate) fn attribution_status(&self) -> (CaptureState, Option<CaptureError>) {
+        if let Some(topology) = &self.topology {
+            for connection in self.connections.iter().filter(|c| c.requested) {
+                let snapshot =
+                    select_snapshot(self.snapshot.clone(), connection.selection, topology);
+                if snapshot.error.is_some() {
+                    return (snapshot.state, snapshot.error);
+                }
+            }
+        }
+        (self.snapshot.state, self.snapshot.error.clone())
+    }
 
     #[must_use]
     pub fn status(&self) -> CollectionStatus {
@@ -232,6 +244,10 @@ impl PipeServer {
     /// Performs a bounded nonblocking pass. Invalid/unauthorized peers are disconnected.
     /// # Errors
     /// Returns errors which prevent accepting connections.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one bounded pass owns the connection authentication, lease and reply lifetime"
+    )]
     pub fn poll(&mut self) -> io::Result<()> {
         for index in 0..self.connections.len() {
             let connection = &mut self.connections[index];
@@ -283,11 +299,12 @@ impl PipeServer {
                     if let Some(topology) = &self.topology {
                         snapshot = select_snapshot(snapshot, connection.selection, topology);
                     }
-                    if connection
-                        .after_sequence
-                        .is_some_and(|(session, sequence)| {
-                            snapshot.session_id == session && snapshot.sequence <= sequence
-                        })
+                    if snapshot.state != CaptureState::Failed
+                        && connection
+                            .after_sequence
+                            .is_some_and(|(session, sequence)| {
+                                snapshot.session_id == session && snapshot.sequence <= sequence
+                            })
                     {
                         snapshot.state = CaptureState::Starting;
                         snapshot.error = None;
@@ -315,9 +332,11 @@ impl PipeServer {
                 4 => {
                     let selection = match request[5] {
                         0 => NetworkSelection::Automatic,
-                        1 => NetworkSelection::Interface(u64::from_le_bytes(
-                            request[8..16].try_into().expect("fixed frame"),
-                        )),
+                        1 => {
+                            let mut id = [0; 8];
+                            id.copy_from_slice(&request[8..16]);
+                            NetworkSelection::Interface(u64::from_le_bytes(id))
+                        }
                         _ => NetworkSelection::All,
                     };
                     if selection != connection.selection {
@@ -347,6 +366,13 @@ impl PipeServer {
             .iter()
             .filter(|connection| connection.requested)
             .map(|connection| connection.peer_pid)
+            .collect()
+    }
+    pub(crate) fn requested_networks(&self) -> Vec<(u32, NetworkSelection)> {
+        self.connections
+            .iter()
+            .filter(|c| c.requested)
+            .map(|c| (c.peer_pid, c.selection))
             .collect()
     }
 }

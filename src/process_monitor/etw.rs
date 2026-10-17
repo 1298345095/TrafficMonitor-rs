@@ -366,6 +366,9 @@ unsafe fn on_event_with_identity(
                 .entry(pid)
                 .or_insert_with(|| resolve_identity(pid, record.EventHeader.TimeStamp))
                 .clone();
+            if identity.started_at_100ns.is_none() {
+                state.identities.remove(&pid);
+            }
             state.sampler.record_network(identity, event);
         }
         Ok(_) => {}
@@ -412,6 +415,12 @@ pub unsafe fn decode_network_event(record: &EVENT_RECORD) -> io::Result<Option<N
     let opcode = record.EventHeader.EventDescriptor.Opcode;
     if !matches!(opcode, 10 | 11 | 26 | 27) {
         return Ok(None);
+    }
+    if record.UserData.is_null() || record.UserDataLength < 8 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "truncated network event",
+        ));
     }
     let convert = |code| io::Error::from_raw_os_error(i32::try_from(code).unwrap_or(1));
     // SAFETY: caller guarantees native record storage; each read uses its schema-sized output.
@@ -493,7 +502,7 @@ unsafe fn property_bytes<const N: usize>(
         Reserved: 0,
     };
     let mut bytes = [0; N];
-    // SAFETY: descriptor names static UTF-16 memory; record is live; output is exactly the documented u32 property size.
+    // SAFETY: descriptor names static UTF-16 memory; record is live; output has the schema property's documented byte size.
     let status = unsafe { TdhGetProperty(record, None, &[descriptor], &mut bytes) };
     if status == 0 { Ok(bytes) } else { Err(status) }
 }

@@ -65,7 +65,7 @@ impl NetworkTopology {
                     .max(1)
             ];
             bytes = u32::try_from(buffer.len() * size_of::<IP_ADAPTER_ADDRESSES_LH>())
-                .expect("bounded address buffer");
+                .map_err(io::Error::other)?;
             // SAFETY: aligned owned allocation is writable for exactly the advertised size.
             let result = unsafe {
                 GetAdaptersAddresses(
@@ -157,27 +157,8 @@ impl NetworkTopology {
         if first.is_some() {
             return if exact.next().is_none() { first } else { None };
         }
-        // The reference recognizes fake-IP routes in the TUN's on-link prefix.
-        let mut tunnel = self.interfaces.iter().filter(|i| {
-            i.connected
-                && i.tunnel
-                && i.addresses.iter().any(|(a, p)| {
-                    prefix_contains(*a, *p, source) || prefix_contains(*a, *p, destination)
-                })
-        });
-        let first = tunnel.next();
-        if tunnel.next().is_none() { first } else { None }
-    }
-}
-fn prefix_contains(network: IpAddr, prefix: u8, address: IpAddr) -> bool {
-    match (network, address) {
-        (IpAddr::V4(network), IpAddr::V4(address)) if (1..=32).contains(&prefix) => {
-            (u32::from(network) >> (32 - prefix)) == (u32::from(address) >> (32 - prefix))
-        }
-        (IpAddr::V6(network), IpAddr::V6(address)) if (1..=128).contains(&prefix) => {
-            (u128::from(network) >> (128 - prefix)) == (u128::from(address) >> (128 - prefix))
-        }
-        _ => false,
+        // Remote fake-IP prefixes cannot establish the event's local interface.
+        None
     }
 }
 fn copy_address(address: SOCKET_ADDRESS) -> Option<IpAddr> {
@@ -186,12 +167,13 @@ fn copy_address(address: SOCKET_ADDRESS) -> Option<IpAddr> {
     }
     // SAFETY: family is present in every initialized Windows socket address.
     let family = unsafe { (*address.lpSockaddr).sa_family };
-    if family == AF_INET && address.iSockaddrLength as usize >= size_of::<SOCKADDR_IN>() {
+    let length = usize::try_from(address.iSockaddrLength).ok()?;
+    if family == AF_INET && length >= size_of::<SOCKADDR_IN>() {
         // SAFETY: family and advertised byte length identify a complete IPv4 address.
         let value = unsafe { address.lpSockaddr.cast::<SOCKADDR_IN>().read_unaligned() };
         // SAFETY: AF_INET initializes S_addr, in network byte order.
         Some(Ipv4Addr::from(unsafe { value.sin_addr.S_un.S_addr }.to_ne_bytes()).into())
-    } else if family == AF_INET6 && address.iSockaddrLength as usize >= size_of::<SOCKADDR_IN6>() {
+    } else if family == AF_INET6 && length >= size_of::<SOCKADDR_IN6>() {
         // SAFETY: family and advertised length identify a complete IPv6 address.
         let value = unsafe { address.lpSockaddr.cast::<SOCKADDR_IN6>().read_unaligned() };
         // SAFETY: AF_INET6 initializes the 16-byte IPv6 union member.
@@ -213,10 +195,6 @@ pub fn select_snapshot(
     if matches!(snapshot.state, CaptureState::Idle | CaptureState::Failed) {
         return snapshot;
     }
-    let physical = topology
-        .interfaces
-        .iter()
-        .any(|i| i.connected && !i.loopback && !i.tunnel);
     snapshot.flows.retain_mut(|flow| {
         let Some(interface) = topology.locate(flow.source.ip(), flow.destination.ip()) else {
             snapshot.unattributed_events = snapshot.unattributed_events.saturating_add(1);
@@ -224,7 +202,6 @@ pub fn select_snapshot(
         };
         flow.interface_id = Some(interface.id);
         snapshot.effective_interfaces.contains(&interface.id)
-            && !(selection == NetworkSelection::All && physical && interface.tunnel)
     });
     let mut rows = BTreeMap::new();
     for flow in &snapshot.flows {
