@@ -42,7 +42,10 @@ impl NetworkTopology {
     /// Returns IP Helper failures; no packet capture or network mutation occurs.
     pub fn query() -> io::Result<Self> {
         let (interfaces, automatic_interface) =
-            crate::monitor::system::interfaces().map_err(|e| io::Error::other(e.message))?;
+            crate::monitor::system::interfaces().map_err(|error| match error.windows_error {
+                Some(code) => io::Error::from_raw_os_error(code),
+                None => io::Error::other(error.message),
+            })?;
         let mut output = Self {
             interfaces: interfaces
                 .into_iter()
@@ -153,12 +156,35 @@ impl NetworkTopology {
                     .iter()
                     .any(|(a, _)| *a == source || *a == destination)
         });
-        let first = exact.next();
-        if first.is_some() {
-            return if exact.next().is_none() { first } else { None };
+        let first = exact.next()?;
+        if exact.next().is_some() {
+            return None;
         }
-        // Remote fake-IP prefixes cannot establish the event's local interface.
-        None
+        // A physical source address plus another interface's TUN fake-IP route
+        // does not establish the actual interface. Keep that interval partial.
+        if self.interfaces.iter().any(|i| {
+            i.id != first.id
+                && i.connected
+                && i.tunnel
+                && i.addresses.iter().any(|(address, prefix)| {
+                    prefix_contains(*address, *prefix, source)
+                        || prefix_contains(*address, *prefix, destination)
+                })
+        }) {
+            return None;
+        }
+        Some(first)
+    }
+}
+fn prefix_contains(network: IpAddr, prefix: u8, address: IpAddr) -> bool {
+    match (network, address) {
+        (IpAddr::V4(network), IpAddr::V4(address)) if (1..=32).contains(&prefix) => {
+            (u32::from(network) >> (32 - prefix)) == (u32::from(address) >> (32 - prefix))
+        }
+        (IpAddr::V6(network), IpAddr::V6(address)) if (1..=128).contains(&prefix) => {
+            (u128::from(network) >> (128 - prefix)) == (u128::from(address) >> (128 - prefix))
+        }
+        _ => false,
     }
 }
 fn copy_address(address: SOCKET_ADDRESS) -> Option<IpAddr> {

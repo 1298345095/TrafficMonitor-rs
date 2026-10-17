@@ -187,7 +187,9 @@ impl PipeServer {
     ) {
         match topology {
             Ok(topology) => {
-                if self.topology.as_ref().is_some_and(|old| old != &topology) {
+                if snapshot.state != CaptureState::Failed
+                    && self.topology.as_ref().is_some_and(|old| old != &topology)
+                {
                     snapshot.flows.clear();
                     snapshot.processes.clear();
                     snapshot.state = CaptureState::Interrupted;
