@@ -2,6 +2,8 @@
 
 Ticket 21 remains **in-progress**: no real UAC, SCM install/update/uninstall or visible desktop launch was performed by this implementer. The coordinated real acceptance sequence is [ZIP maintenance](../../../docs/testing/zip-maintenance.md). Ticket 08's old administrator evidence remains scoped to its frozen build; it is not evidence that this new update operation passed.
 
+Independent two-axis review, the corrected package byte verification and combined integration checks are recorded in [21 merger review](21-merger-review.md). Real maintenance acceptance remains pending.
+
 ## Current corrected candidate5
 
 Independent Standards review's P2 is fixed in clean source `19e4af44ca3e8338a502273ca2a5f94b5fbb20ea`, tree `dd5ec3f11a714083625ae2a7cdbd6182da908acd`, including root `01ca895`. Maintenance now uses `RunLog::start_maintenance`, `maintenance-*.log` and `last-maintenance-run`, with its own retention limit. It never changes `last-service-run`.
