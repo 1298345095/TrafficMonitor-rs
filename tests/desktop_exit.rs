@@ -22,6 +22,8 @@ mod notification_window;
 mod service_panel;
 #[path = "../src/settings_controls.rs"]
 mod settings_controls;
+#[path = "../src/skin_window.rs"]
+mod skin_window;
 
 use std::{
     fs,
@@ -300,6 +302,16 @@ fn run_exit_scenario(fail_exit_marker: bool, exercise_floating: bool, exercise_i
         "\u{feff}[general]\nmonitor_time_span=500\n[config]\nskin_selected=失败皮肤\nalways_on_top=false\nlock_window_pos=true\nmouse_penetrate=true\nhide_main_window=true\nshow_task_bar_wnd=false\n".as_bytes();
     if exercise_import {
         fs::write(&source, source_bytes).unwrap();
+        // The value deliberately contains “失败”, but now names a supported, valid INI skin.
+        let skin = root.join("skins/失败皮肤");
+        fs::create_dir_all(&skin).unwrap();
+        for file in ["skin.ini", "background.bmp", "background_l.bmp"] {
+            fs::copy(
+                std::path::Path::new("tests/fixtures/skins/legacy03").join(file),
+                skin.join(file),
+            )
+            .unwrap();
+        }
     }
     let driver_source = source.clone();
     let driver_retry_phase = retry_phase.clone();
@@ -419,6 +431,9 @@ fn run_exit_scenario(fail_exit_marker: bool, exercise_floating: bool, exercise_i
         if let Some(phase) = driver_retry_phase.as_deref() {
             // SAFETY: exercise DPI metadata on this private controller's floating HWND only.
             unsafe {
+                let dpi_context = windows::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(
+                    windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+                );
                 let floating = FindWindowW(w!("TrafficMonitorRs.Floating.v1"), None).unwrap();
                 if matches!(phase, "failed" | "choice") {
                     assert!(log_text(&log_root).contains("operation=activate_retained_floating event=activate_retained_floating result=failed"));
@@ -458,6 +473,7 @@ fn run_exit_scenario(fail_exit_marker: bool, exercise_floating: bool, exercise_i
                         0
                     );
                 }
+                windows::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(dpi_context);
             }
         }
         if exercise_floating {

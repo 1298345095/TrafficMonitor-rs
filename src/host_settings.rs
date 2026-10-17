@@ -3,6 +3,7 @@ use crate::{
     display_settings::{DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit, SettingsStore},
     floating::{FloatingSettings, FloatingSettingsStore},
     notifications::{NotificationSettings, TrafficUnit},
+    skins::{SkinSettings, SkinSettingsStore, import_candidate as skin_candidate},
     updates::UpdateSettings,
     user_data::UserData,
 };
@@ -44,6 +45,7 @@ pub enum ReimportPolicy {
     reason = "independent feature application outcomes and aggregate failure state"
 )]
 pub struct SettingsImportResult {
+    pub skins_applied: bool,
     pub floating_applied: bool,
     pub summary: String,
     pub display: Option<DisplaySettings>,
@@ -150,7 +152,7 @@ impl HostSettingsImport {
         )
     }
 
-    fn get(&self, section: &str, key: &str) -> Option<&str> {
+    pub(crate) fn get(&self, section: &str, key: &str) -> Option<&str> {
         self.entries
             .iter()
             .find(|entry| entry.effective() && entry.section == section && entry.key == key)
@@ -368,6 +370,41 @@ pub struct HostSettingsStore {
     root: PathBuf,
 }
 impl HostSettingsStore {
+    /// Activates only an already authorized retained snapshot, when no native skin choice exists.
+    /// # Errors
+    /// Returns validation/save failures; the source path is never reopened.
+    pub fn promote_retained_skins(&self) -> io::Result<bool> {
+        let native = SkinSettingsStore::new(&self.root);
+        if native.path().try_exists()? {
+            return Ok(false);
+        }
+        let Some(mut import) = self.retained()? else {
+            return Ok(false);
+        };
+        let (candidate, keys) = skin_candidate(&import, &SkinSettings::default());
+        if keys.is_empty() {
+            return Ok(false);
+        }
+        let mut receipt = self
+            .document()?
+            .ok_or_else(|| io::Error::other("保留的导入记录不存在"))?;
+        native.save(&candidate)?;
+        for entry in &mut import.entries {
+            if entry.effective() && keys.contains(&(entry.section.clone(), entry.key.clone())) {
+                entry.status =
+                    "已应用并保存：INI 皮肤（保留快照；资源缺失时请重新选择目录）".into();
+            }
+        }
+        receipt["skins_baseline"] = json!(candidate);
+        receipt["entries"] = entries_value(&import.entries);
+        if let Err(error) = self.write(&receipt) {
+            fs::remove_file(native.path()).map_err(|rollback| {
+                io::Error::other(format!("{error}；撤回皮肤设置失败：{rollback}"))
+            })?;
+            return Err(error);
+        }
+        Ok(true)
+    }
     /// Activates ticket16's retained floating preferences once this feature is available.
     /// An existing native file takes precedence, including newer user choices. The original
     /// source path is never reopened; only the previously authorized import snapshot is used.
@@ -455,10 +492,24 @@ impl HostSettingsStore {
             )
         })?;
         let (floating_candidate, floating_keys) = import.floating_candidate(&floating);
+        let skins = SkinSettingsStore::new(&self.root).load()?;
+        let (skin_candidate, skin_keys) = skin_candidate(import, &skins);
+        let skin_keys = skin_keys
+            .iter()
+            .map(|(s, k)| (s.as_str(), k.as_str()))
+            .collect();
         let update = import
             .get("general", "check_update_when_start")
             .and_then(parse_bool);
         let groups = [
+            (
+                "INI 皮肤",
+                "skins_baseline",
+                json!(skins),
+                format!("{skins:?}"),
+                format!("{skin_candidate:?}；资源目录不存在时须在皮肤设置重新选择"),
+                skin_keys,
+            ),
             (
                 "主悬浮窗",
                 "floating_baseline",
@@ -644,6 +695,13 @@ impl HostSettingsStore {
             )
         })?;
         let (floating_candidate, floating_keys) = import.floating_candidate(&floating);
+        let skin_store = SkinSettingsStore::new(&self.root);
+        let skins = skin_store.load()?;
+        let (skin_candidate, skin_keys) = skin_candidate(import, &skins);
+        let skin_keys: Vec<_> = skin_keys
+            .iter()
+            .map(|(s, k)| (s.as_str(), k.as_str()))
+            .collect();
         let mut update_candidate = updates.clone();
         let mut update_keys = Vec::new();
         if let Some(v) = import
@@ -679,6 +737,11 @@ impl HostSettingsStore {
             Some(baseline) => baseline.clone(),
             None if prior.is_some() && floating_store.path().try_exists()? => Value::Null,
             None => floating_value(&floating),
+        };
+        value["skins_baseline"] = match prior.as_ref().and_then(|v| v.get("skins_baseline")) {
+            Some(baseline) => baseline.clone(),
+            None if prior.is_some() && skin_store.path().try_exists()? => Value::Null,
+            None => json!(skins),
         };
         self.write(&value)?;
         if !preserve && !mapped.is_empty() {
@@ -766,10 +829,35 @@ impl HostSettingsStore {
         );
         self.write(&value)
             .map_err(|e| at_context("悬浮窗设置保存已尝试，但导入状态未能保存".into(), e))?;
+        let (skins_applied, skin_error) = apply_group(
+            &mut value,
+            &mut entries,
+            "skins_baseline",
+            &skin_keys,
+            prior.is_some(),
+            policy,
+            &json!(skins),
+            json!(skin_candidate),
+            || skin_store.save(&skin_candidate),
+        );
+        if skins_applied {
+            for entry in &mut entries {
+                if entry.effective()
+                    && skin_keys.contains(&(entry.section.as_str(), entry.key.as_str()))
+                {
+                    entry.status =
+                        "已保存：皮肤选择与覆盖；悬浮窗读取资源，缺失时可重新选择目录".into();
+                }
+            }
+            value["entries"] = entries_value(&entries);
+        }
+        self.write(&value)
+            .map_err(|e| at_context("皮肤设置保存已尝试，但导入状态未能保存".into(), e))?;
         let has_failures = entries
             .iter()
             .any(|entry| entry.status.starts_with("失败："));
         Ok(SettingsImportResult {
+            skins_applied,
             floating_applied,
             summary: format!(
                 "{}导入完成{}。\r\n{}\r\n{}",
@@ -789,7 +877,10 @@ impl HostSettingsStore {
             display: (!preserve && !mapped.is_empty()).then_some(candidate),
             notifications_applied,
             updates_applied,
-            windows_error: notification_error.or(update_error).or(floating_error),
+            windows_error: notification_error
+                .or(update_error)
+                .or(floating_error)
+                .or(skin_error),
             has_failures,
         })
     }
@@ -1017,6 +1108,31 @@ fn supported_mask() -> u32 {
 }
 
 fn pending_status(section: &str, key: &str, value: &str) -> &'static str {
+    if section.starts_with("skin_") {
+        match key {
+            "font_name" if value.is_empty() || value.contains('\0') => {
+                return "失败：皮肤字体名称无效；原值已保留";
+            }
+            "font_size" if !value.parse::<i32>().is_ok_and(|v| (1..=200).contains(&v)) => {
+                return "失败：皮肤字号须为 1–200；原值已保留";
+            }
+            "font_style" if !value.parse::<u8>().is_ok_and(|v| v <= 15) => {
+                return "失败：皮肤字体样式须为 0–15；原值已保留";
+            }
+            "text_color"
+                if value
+                    .split(',')
+                    .filter(|v| !v.trim().is_empty())
+                    .any(|v| !v.trim().parse::<u32>().is_ok_and(|v| v <= 0x00ff_ffff)) =>
+            {
+                return "失败：皮肤颜色须为 COLORREF 整数；原值已保留";
+            }
+            "specify_each_item_color" if parse_bool(value).is_none() => {
+                return "失败：皮肤颜色开关须为布尔值；原值已保留";
+            }
+            _ => {}
+        }
+    }
     let reason = match (section, key) {
         ("general", "monitor_time_span")
             if !value
@@ -1035,7 +1151,8 @@ fn pending_status(section: &str, key: &str, value: &str) -> &'static str {
             | "mouse_penetrate"
             | "show_task_bar_wnd"
             | "hide_main_wnd_when_fullscreen"
-            | "hide_main_window",
+            | "hide_main_window"
+            | "show_cpu_memory",
         ) if parse_bool(value).is_none() => {
             Some("失败：须为 true、false 或整数；保留当前设置与原值")
         }
