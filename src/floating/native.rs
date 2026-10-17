@@ -57,7 +57,7 @@ pub struct FloatingWindow {
 
 impl FloatingWindow {
     /// # Errors
-    /// Returns native allocation/layout errors; the controller and collector remain independent.
+    /// Returns native allocation/layout errors to desktop startup. This view never owns the collector.
     pub fn create(
         controller: HWND,
         settings: FloatingSettings,

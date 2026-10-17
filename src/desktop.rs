@@ -181,22 +181,29 @@ impl WindowState {
             show_error(&format!("悬浮窗设置未能保存或应用：{error}"));
         }
         if command == SHOW_TASKBAR {
-            let enabled = self
-                .floating
-                .borrow()
-                .as_ref()
-                .is_none_or(|v| v.settings().taskbar_visible);
-            if !enabled {
-                if let Some(taskbar) = self.taskbar.borrow_mut().take() {
-                    if let Err(error) = taskbar.detach() {
-                        self.failure("detach_taskbar", error);
-                    }
-                }
-                self.taskbar_unavailable_since.set(None);
+            if let Err(error) = self.apply_floating_taskbar_visibility(hwnd) {
+                self.failure("detach_taskbar", error);
             }
-            self.reconcile_taskbar(hwnd);
         }
         self.save_floating();
+    }
+    fn apply_floating_taskbar_visibility(&self, hwnd: HWND) -> Result<(), String> {
+        let enabled = self
+            .floating
+            .borrow()
+            .as_ref()
+            .is_none_or(|v| v.settings().taskbar_visible);
+        let detached = if enabled {
+            Ok(())
+        } else {
+            self.taskbar_unavailable_since.set(None);
+            self.taskbar
+                .borrow_mut()
+                .take()
+                .map_or(Ok(()), |taskbar| taskbar.detach().map(|_| ()))
+        };
+        self.reconcile_taskbar(hwnd);
+        detached
     }
     fn save_floating(&self) {
         let result = self
@@ -390,6 +397,10 @@ impl WindowState {
         self.refresh_memory(hwnd);
         self.reconcile_taskbar(hwnd);
     }
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one confirmed import applies concrete feature groups and reports their combined runtime result"
+    )]
     fn import_host_settings(&self, hwnd: HWND) {
         let import_window = self.host_settings_import.borrow();
         let Some(window) = import_window.as_ref() else {
@@ -401,6 +412,28 @@ impl WindowState {
                 return Ok(None);
             };
             let mut imported = self.host_settings_store.commit(&import, policy)?;
+            if imported.floating_applied {
+                match self.floating_store.load() {
+                    Ok(settings)=> {
+                        if let Some(view)=self.floating.borrow().as_ref() {
+                            if let Err(error)=view.apply(settings) {
+                                imported.has_failures=true;
+                                imported.windows_error=imported.windows_error.or(Some(error.code().0));
+                                let _=write!(imported.summary,"\r\n悬浮窗设置已保存，但当前窗口应用失败：{error}");
+                            }
+                        }
+                        if let Err(error)=self.apply_floating_taskbar_visibility(hwnd) {
+                            imported.has_failures=true;
+                            let _=write!(imported.summary,"\r\n悬浮窗设置已保存，但任务栏显示状态未能完全应用：{error}");
+                        }
+                    }
+                    Err(error)=> {
+                        imported.has_failures=true;
+                        imported.windows_error=imported.windows_error.or_else(||error.raw_os_error());
+                        let _=write!(imported.summary,"\r\n悬浮窗设置已保存，但当前读取失败：{error}");
+                    }
+                }
+            }
             if let Some(settings) = imported.display.take() {
                 if let Err(error) = self
                     .monitor
@@ -1092,6 +1125,30 @@ pub fn run_with_data(data: &UserData) -> Result<(), Box<dyn Error>> {
     reason = "native resource setup and lifetime-ordered teardown"
 )]
 fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box<dyn Error>> {
+    let host_settings_store = HostSettingsStore::new(data);
+    match host_settings_store.promote_retained_floating() {
+        Ok(true) => {
+            run_log.borrow_mut().record(Event {
+                level: Level::Info,
+                module: "host_settings",
+                operation: "activate_retained_floating",
+                result: "applied",
+                windows_error: None,
+                details: "previously authorized retained floating preferences activated",
+            })?;
+        }
+        Ok(false) => {}
+        Err(error) => {
+            run_log.borrow_mut().record(Event {
+                level: Level::Error,
+                module: "host_settings",
+                operation: "activate_retained_floating",
+                result: "failed",
+                windows_error: traffic_monitor_rs::host_settings::windows_error(&error),
+                details: &error.to_string(),
+            })?;
+        }
+    }
     let floating_store = FloatingSettingsStore::new(data.root());
     let floating_settings = floating_store.load().unwrap_or_else(|error| {
         let _ = run_log.borrow_mut().record(Event {
@@ -1255,7 +1312,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         notifications: RefCell::new(None),
         history_import: RefCell::new(None),
         host_settings_import: RefCell::new(None),
-        host_settings_store: HostSettingsStore::new(data),
+        host_settings_store,
         display_settings: RefCell::new(display_settings),
         settings_store,
         settings_controls: RefCell::new(None),

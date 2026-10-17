@@ -224,7 +224,7 @@ fn run_exit_scenario(fail_exit_marker: bool, exercise_floating: bool, exercise_i
     let data = UserData::open_at(&root).unwrap();
     let source = root.join("失败来源.ini");
     let source_bytes =
-        "\u{feff}[general]\nmonitor_time_span=500\n[config]\nskin_selected=失败皮肤\n".as_bytes();
+        "\u{feff}[general]\nmonitor_time_span=500\n[config]\nskin_selected=失败皮肤\nalways_on_top=false\nlock_window_pos=true\nmouse_penetrate=true\nhide_main_window=true\nshow_task_bar_wnd=false\n".as_bytes();
     if exercise_import {
         fs::write(&source, source_bytes).unwrap();
     }
@@ -270,7 +270,7 @@ fn run_exit_scenario(fail_exit_marker: bool, exercise_floating: bool, exercise_i
                 None,
             )
             .unwrap();
-            if exercise_floating {
+            if exercise_floating || exercise_import {
                 SetWindowPos(
                     hwnd,
                     None,
@@ -459,6 +459,25 @@ fn run_exit_scenario(fail_exit_marker: bool, exercise_floating: bool, exercise_i
                 .unwrap();
             }
             wait_until(|| log_text(&log_root).contains("module=host_settings operation=import "));
+            // SAFETY: the exact floating class belongs to this private desktop's controller.
+            unsafe {
+                let floating = FindWindowW(w!("TrafficMonitorRs.Floating.v1"), None).unwrap();
+                assert!(
+                    !IsWindowVisible(floating).as_bool(),
+                    "confirmed import hides the current floating view immediately"
+                );
+                let styles =
+                    u32::from_ne_bytes(GetWindowLongW(floating, GWL_EXSTYLE).to_ne_bytes());
+                assert_ne!(styles & WS_EX_TRANSPARENT.0, 0);
+                assert_eq!(styles & WS_EX_TOPMOST.0, 0);
+                let shell = FindWindowW(w!("Shell_TrayWnd"), None).unwrap();
+                let rebar = FindWindowExW(Some(shell), None, w!("ReBarWindow32"), None).unwrap();
+                assert!(
+                    FindWindowExW(Some(rebar), None, w!("TrafficMonitorRs.Taskbar.v1"), None)
+                        .is_err(),
+                    "confirmed import detaches the prior taskbar view"
+                );
+            }
         }
         REJECT_NOTIFICATION.store(true, Ordering::SeqCst);
         wait_until(|| log_text(&log_root).contains("Shell_NotifyIconW(NIM_MODIFY) returned false"));
