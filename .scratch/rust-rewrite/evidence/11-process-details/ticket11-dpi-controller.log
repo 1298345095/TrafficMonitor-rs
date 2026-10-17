@@ -1,0 +1,19 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket11-process-details\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.96s
+     Running unittests src\lib.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket11\debug\deps\traffic_monitor_rs-99418b71f274fcbe.exe)
+
+running 11 tests
+test process_monitor::controller::tests::new_controller_during_failure_delay_waits_for_scm ... ok
+test process_monitor::controller::tests::initially_unchanged_automatic_does_not_add_a_crossing_interval_delay ... ok
+test process_monitor::controller::tests::shared_snapshot_and_desktop_shutdown_remain_responsive_with_pending_pipe ... ok
+test process_monitor::controller::tests::desktop_lease_survives_view_close_refresh_and_cancelled_management ... ok
+test process_monitor::controller::tests::stopped_service_recovery_uses_the_noninteractive_start_boundary ... ok
+test process_monitor::controller::tests::enabling_collection_after_observing_running_idle_can_start_a_clean_stopped_service ... ok
+test process_monitor::controller::tests::unexpected_service_exit_leaves_restart_to_scm_with_two_active_clients ... ok
+test process_monitor::controller::tests::changed_automatic_choice_survives_pipe_failure_before_its_first_fresh_interval ... ok
+test process_monitor::controller::tests::disconnect_clears_rates_and_reconnection_never_replays_a_consumed_interval ... ok
+test process_monitor::controller::tests::unpolled_ui_retains_each_completed_process_interval_without_replay ... ok
+test process_monitor::controller::tests::returning_to_automatic_preserves_the_lease_and_discards_the_crossing_interval ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 7.93s
+
