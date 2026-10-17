@@ -6,6 +6,7 @@ use std::{
     fs,
     io::{self, Write},
     path::Path,
+    sync::Arc,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,14 +112,32 @@ pub struct ProcessDetailsRow {
     pub download_total: u64,
     pub active: bool,
 }
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct ProcessDetailsModel {
+    state: Arc<ActivityState>,
+}
+impl ProcessDetailsModel {
+    /// Accumulates each accepted interval on its owner; cloning a display view is inexpensive.
+    pub fn update(&mut self, snapshot: Option<&ProcessSnapshot>) {
+        Arc::make_mut(&mut self.state).update(snapshot);
+    }
+    #[must_use]
+    pub fn rows(
+        &self,
+        sort: ProcessSort,
+        descending: bool,
+        expanded: &BTreeSet<String>,
+    ) -> Vec<ProcessDetailsRow> {
+        self.state.rows(sort, descending, expanded)
+    }
+}
+#[derive(Clone, Default)]
+struct ActivityState {
     retained: BTreeMap<ProcessKey, ProcessDetailsRow>,
     latest: Option<(u64, u64)>,
 }
-impl ProcessDetailsModel {
-    /// Feed every desktop snapshot, including unavailable transitions, regardless of window visibility.
-    pub fn update(&mut self, snapshot: Option<&ProcessSnapshot>) {
+impl ActivityState {
+    fn update(&mut self, snapshot: Option<&ProcessSnapshot>) {
         let Some(snapshot) = snapshot else {
             self.invalidate();
             return;

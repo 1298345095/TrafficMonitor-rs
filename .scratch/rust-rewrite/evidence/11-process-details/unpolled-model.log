@@ -1,0 +1,11 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket11-process-details\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.71s
+     Running tests\process_details.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket11\debug\deps\process_details-40827420422d7ee6.exe)
+
+running 3 tests
+test same_name_group_is_a_single_sum_and_retains_the_name_after_short_lived_lookup_fails ... ok
+test retained_activity_distinguishes_pid_reuse_and_never_double_counts_a_snapshot ... ok
+test incomplete_identity_never_transfers_bytes_to_a_later_lifetime_or_grows_per_interval ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

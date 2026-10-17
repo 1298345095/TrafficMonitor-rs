@@ -12,7 +12,7 @@
 
 **Progress:** in-progress
 
-**执行状态：** 2026-10-15 用户已授权按 implement-spec 开始实施；本票等待其阻塞任务完成后进入执行前沿。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
+**执行状态：** 2026-10-17 已实现共享桌面进程采集 controller 和原生实时详情表，并与 10 / 14 / 15 的网络选择、恢复和登录生命周期实现汇合。模型、私有桌面和真实可见合成数据窗口证据见下方记录；用户延后的实际系统 DPI 切换尚待验证，Progress 保持 in-progress。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
 
 ## 验收条件
 
@@ -24,6 +24,8 @@
 - [ ] 验证多进程同名、短命进程、退出、PID 重用、排序恢复和窗口缩放；连接内容由 13 补齐。
 
 ## Comments
+
+- 2026-10-17：独立规格审查在 `439af8a` 确认 P2：桌面同步导入阻塞消息循环时，latest-only 快照会丢失已收取的短命进程区间。`12cf8d3` 将 retained activity 累计移至后台 controller，桌面只读取不可变累计投影；未新增原始快照队列或进程历史持久化。真实私有管道 red/green 验证暂停 UI 消费后 A → 空区间仍保留 4,096 字节一次，另覆盖 PID 重用、未知身份边界、无效速率、刷新与 retired-session 防重放。5 个 controller 与 3 个 model 回归、全目标严格 Clippy、fmt 通过；见 [review correction](../evidence/11-process-details.md)。实际 DPI 验收仍按用户要求延后。
 
 - 2026-10-17：实现与独立私有桌面 / 真实可见合成数据窗口验证见 [11 verification](../evidence/11-process-details.md)。桌面持有共享采集 controller；服务面板、详情和排行使用 handle，关闭详情不释放采集。已确认身份以 PID + 创建时间区分生命周期，无法确认身份的观测仅保留当前区间并明确标注，避免错误累计和无界条目增长。实际最小窗口 640×360 与排序 / 分组 / 双向滚动像素已核对；实际系统 DPI 切换按用户要求延后，相关验收项保持未勾选，Progress 保持 in-progress。未执行 UAC、服务安装或真实 ETW 采集。
 

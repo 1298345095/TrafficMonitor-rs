@@ -272,9 +272,7 @@ impl WindowState {
     fn refresh_process_details(&self) {
         let view = self.process_monitor.handle().snapshot();
         if self.process_details_revision.replace(view.revision) != view.revision {
-            self.process_details_model
-                .borrow_mut()
-                .update(view.tcp.as_deref());
+            self.process_details_model.replace(view.retained_activity());
             if let Some(window) = self.process_details.borrow().as_ref() {
                 window.refresh();
             }
