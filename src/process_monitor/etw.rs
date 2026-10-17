@@ -10,7 +10,7 @@ use std::{
     io,
     sync::{Arc, Mutex},
     thread::JoinHandle,
-    time::{Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use windows::{
     Win32::{
@@ -198,38 +198,63 @@ impl TcpCollector {
             .shared
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut snapshot = state.sampler.sample(self.started.elapsed(), unix_ms());
-        snapshot.events_lost = u64::from(properties.value.EventsLost);
-        snapshot.buffers_lost = u64::from(properties.value.RealTimeBuffersLost);
-        let loss = (snapshot.events_lost, snapshot.buffers_lost);
-        let loss_changed = loss != self.previous_loss;
-        self.previous_loss = loss;
-        if let Some(error) = state.error.clone() {
-            snapshot.state = CaptureState::Failed;
-            snapshot.error = Some(error);
-        } else if state.ended || query.0 != 0 {
-            snapshot.state = CaptureState::Failed;
-            snapshot.error = Some(if query.0 != 0 {
-                capture_error("ETW session query", query.0)
-            } else {
-                CaptureError {
-                    operation: "ProcessTrace".into(),
-                    windows_error: None,
-                    message: "ETW consumer ended".into(),
-                }
-            });
-        } else if loss_changed {
-            snapshot.state = CaptureState::Interrupted;
-            snapshot.error = Some(CaptureError {
-                operation: "ETW buffers".into(),
-                windows_error: None,
-                message: "ETW events or real-time buffers were lost; interval is incomplete".into(),
-            });
-        } else if state.buffers == 0 {
-            snapshot.state = CaptureState::Starting;
-        }
-        snapshot
+        assemble_snapshot(
+            &mut state,
+            self.started.elapsed(),
+            unix_ms(),
+            query.0,
+            (
+                u64::from(properties.value.EventsLost),
+                u64::from(properties.value.RealTimeBuffersLost),
+            ),
+            &mut self.previous_loss,
+        )
     }
+}
+fn assemble_snapshot(
+    state: &mut Shared,
+    elapsed: Duration,
+    unix_ms: u64,
+    query: u32,
+    loss: (u64, u64),
+    previous_loss: &mut (u64, u64),
+) -> ProcessSnapshot {
+    let mut snapshot = state.sampler.sample(elapsed, unix_ms);
+    snapshot.events_lost = loss.0;
+    snapshot.buffers_lost = loss.1;
+    let loss = (snapshot.events_lost, snapshot.buffers_lost);
+    let loss_changed = loss != *previous_loss;
+    *previous_loss = loss;
+    if loss_changed {
+        // Lost ProcessStop/ProcessStart records invalidate every cached PID lifetime.
+        // Re-resolve identities before accepting traffic in a later complete interval.
+        state.identities.clear();
+    }
+    if let Some(error) = state.error.clone() {
+        snapshot.state = CaptureState::Failed;
+        snapshot.error = Some(error);
+    } else if state.ended || query != 0 {
+        snapshot.state = CaptureState::Failed;
+        snapshot.error = Some(if query != 0 {
+            capture_error("ETW session query", query)
+        } else {
+            CaptureError {
+                operation: "ProcessTrace".into(),
+                windows_error: None,
+                message: "ETW consumer ended".into(),
+            }
+        });
+    } else if loss_changed {
+        snapshot.state = CaptureState::Interrupted;
+        snapshot.error = Some(CaptureError {
+            operation: "ETW buffers".into(),
+            windows_error: None,
+            message: "ETW events or real-time buffers were lost; interval is incomplete".into(),
+        });
+    } else if state.buffers == 0 {
+        snapshot.state = CaptureState::Starting;
+    }
+    snapshot
 }
 impl Drop for TcpCollector {
     fn drop(&mut self) {
@@ -293,6 +318,15 @@ unsafe extern "system" fn event_callback(record: *mut EVENT_RECORD) {
     }
 }
 unsafe fn on_event(record: *const EVENT_RECORD) {
+    // SAFETY: the callback supplies valid native buffers; identity performs the OS process lookup.
+    unsafe {
+        on_event_with_identity(record, identity);
+    }
+}
+unsafe fn on_event_with_identity(
+    record: *const EVENT_RECORD,
+    resolve_identity: impl FnOnce(u32, i64) -> ProcessIdentity,
+) {
     // SAFETY: callback guarantees initialized EVENT_RECORD for this call, with an Arc-backed context.
     let Some(record) = (unsafe { record.as_ref() }) else {
         return;
@@ -329,7 +363,7 @@ unsafe fn on_event(record: *const EVENT_RECORD) {
             let identity = state
                 .identities
                 .entry(pid)
-                .or_insert_with(|| identity(pid, record.EventHeader.TimeStamp))
+                .or_insert_with(|| resolve_identity(pid, record.EventHeader.TimeStamp))
                 .clone();
             state.sampler.record(TcpTraffic {
                 identity,
@@ -458,4 +492,108 @@ fn identity(pid: u32, event_time: i64) -> ProcessIdentity {
             .collect();
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::System::Diagnostics::Etw::{
+        EVENT_HEADER_FLAG_64_BIT_HEADER, EVENT_HEADER_FLAG_CLASSIC_HEADER,
+    };
+
+    #[test]
+    fn loss_does_not_reuse_an_old_process_identity_in_later_available_snapshots() {
+        // Losing either event or real-time buffer records may hide both ProcessStop
+        // and ProcessStart for a reused PID. Mock only the Windows identity query;
+        // TCP record decoding still runs through the real TDH API.
+        for loss in [(1, 0), (0, 1)] {
+            let shared = Mutex::new(Shared {
+                sampler: TcpSampler::new(55),
+                identities: BTreeMap::new(),
+                buffers: 0,
+                error: None,
+                ended: false,
+            });
+            let mut logfile = EVENT_TRACE_LOGFILEW {
+                Context: (&raw const shared).cast_mut().cast(),
+                ..Default::default()
+            };
+            // SAFETY: this owned native buffer carries a live callback context.
+            assert_eq!(unsafe { buffer_callback(&raw mut logfile) }, 1);
+            let mut payload = [0_u8; 40];
+            payload[..4].copy_from_slice(&42_u32.to_le_bytes());
+            payload[4..8].copy_from_slice(&12_288_u32.to_le_bytes());
+            let mut record = EVENT_RECORD::default();
+            record.EventHeader.ProviderId = TCP_GUID;
+            record.EventHeader.EventDescriptor.Version = 2;
+            record.EventHeader.EventDescriptor.Opcode = 10;
+            record.EventHeader.Flags =
+                u16::try_from(EVENT_HEADER_FLAG_64_BIT_HEADER | EVENT_HEADER_FLAG_CLASSIC_HEADER)
+                    .unwrap();
+            record.UserDataLength = 40;
+            record.UserData = payload.as_mut_ptr().cast();
+            record.UserContext = (&raw const shared).cast_mut().cast();
+            let old = ProcessIdentity {
+                pid: 42,
+                started_at_100ns: Some(100),
+                name: "old.exe".into(),
+            };
+            let new = ProcessIdentity {
+                pid: 42,
+                started_at_100ns: Some(200),
+                name: "new.exe".into(),
+            };
+            // SAFETY: native record/payload/context stay initialized and live during TDH decoding.
+            unsafe {
+                on_event_with_identity(&raw const record, |_, _| old.clone());
+            }
+            let mut previous_loss = (0, 0);
+            let first = assemble_snapshot(
+                &mut shared.lock().unwrap(),
+                Duration::from_secs(1),
+                1000,
+                0,
+                (0, 0),
+                &mut previous_loss,
+            );
+            assert_eq!(first.state, CaptureState::Available);
+            assert_eq!(first.processes[0].identity, old);
+            assert_eq!(first.processes[0].upload_bytes, 12_288);
+            let interrupted = assemble_snapshot(
+                &mut shared.lock().unwrap(),
+                Duration::from_secs(2),
+                2000,
+                0,
+                loss,
+                &mut previous_loss,
+            );
+            assert_eq!(interrupted.state, CaptureState::Interrupted);
+            assert_eq!((interrupted.events_lost, interrupted.buffers_lost), loss);
+            // No ProcessStop/ProcessStart is delivered: the same PID now belongs to a new process.
+            payload[4..8].copy_from_slice(&4_096_u32.to_le_bytes());
+            record.EventHeader.EventDescriptor.Opcode = 11;
+            // SAFETY: same owned buffers; the OS lookup fixture now represents the reused PID.
+            unsafe {
+                on_event_with_identity(&raw const record, |_, _| new.clone());
+            }
+            let recovered = assemble_snapshot(
+                &mut shared.lock().unwrap(),
+                Duration::from_secs(3),
+                3000,
+                0,
+                loss,
+                &mut previous_loss,
+            );
+            assert_eq!(recovered.state, CaptureState::Available);
+            assert_eq!(recovered.processes.len(), 1);
+            assert_eq!(recovered.processes[0].identity, new);
+            assert_eq!(
+                (
+                    recovered.processes[0].upload_bytes,
+                    recovered.processes[0].download_bytes
+                ),
+                (0, 4096)
+            );
+        }
+    }
 }
