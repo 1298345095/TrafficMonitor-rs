@@ -1,0 +1,12 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket44-ranking-interactions\TrafficMonitor-rs)
+error[E0432]: unresolved import `traffic_monitor_rs::ranking_interactions::popup_position`
+ --> tests\ranking_interactions.rs:5:5
+  |
+5 | use traffic_monitor_rs::ranking_interactions::popup_position;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^--------------
+  |                                               |
+  |                                               no `popup_position` in `ranking_interactions`
+
+For more information about this error, try `rustc --explain E0432`.
+error: could not compile `TrafficMonitor-rs` (test "ranking_interactions") due to 1 previous error
+warning: build failed, waiting for other jobs to finish...

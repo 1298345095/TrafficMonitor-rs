@@ -4,6 +4,7 @@ use crate::{
     floating::{FloatingSettings, FloatingSettingsStore},
     login::{LoginSettings, LoginStartup},
     notifications::{NotificationSettings, TrafficUnit},
+    process_ranking::ProcessRankingSettings,
     skins::{SkinSettings, SkinSettingsStore, import_candidate as skin_candidate},
     updates::UpdateSettings,
     user_data::UserData,
@@ -14,6 +15,19 @@ use std::{
     io::{self, Write},
     path::{Path, PathBuf},
 };
+
+fn ranking_options_value(settings: &ProcessRankingSettings) -> Value {
+    json!({"transparent_area":settings.transparent_area,"taskbar_tooltip_enabled":settings.taskbar_tooltip_enabled,"floating_tooltip_enabled":settings.floating_tooltip_enabled})
+}
+fn ranking_options_description(settings: &ProcessRankingSettings) -> String {
+    let choice = |enabled| if enabled { "开" } else { "关" };
+    format!(
+        "透明区域：{}，任务栏原生提示：{}，主悬浮窗原生提示：{}",
+        choice(settings.transparent_area),
+        choice(settings.taskbar_tooltip_enabled),
+        choice(settings.floating_tooltip_enabled)
+    )
+}
 
 #[derive(Clone, Debug)]
 pub struct ImportedPreference {
@@ -46,6 +60,7 @@ pub enum ReimportPolicy {
     reason = "independent feature groups report their application outcomes"
 )]
 pub struct SettingsImportResult {
+    pub ranking_options_applied: bool,
     pub skins_applied: bool,
     pub floating_applied: bool,
     pub summary: String,
@@ -311,6 +326,36 @@ impl HostSettingsImport {
         }
         (!items.is_empty()).then_some(items)
     }
+    fn ranking_area(&self) -> Option<bool> {
+        self.get("task_bar", "plugin_display_item")
+            .map(|selection| {
+                selection
+                    .split(',')
+                    .map(str::trim)
+                    .any(|id| id == "TransparentArea")
+            })
+    }
+    fn ranking_candidate(
+        &self,
+        current: &ProcessRankingSettings,
+    ) -> (ProcessRankingSettings, Vec<(&'static str, &'static str)>) {
+        let mut value = current.clone();
+        let mut keys = Vec::new();
+        if let Some(enabled) = self.ranking_area() {
+            value.transparent_area = enabled;
+            keys.push(("task_bar", "plugin_display_item"));
+        }
+        for (section, target) in [
+            ("task_bar", &mut value.taskbar_tooltip_enabled),
+            ("config", &mut value.floating_tooltip_enabled),
+        ] {
+            if let Some(enabled) = self.get(section, "show_tool_tip").and_then(parse_bool) {
+                *target = enabled;
+                keys.push((section, "show_tool_tip"));
+            }
+        }
+        (value, keys)
+    }
     fn floating_candidate(
         &self,
         current: &FloatingSettings,
@@ -430,6 +475,79 @@ pub struct HostSettingsStore {
     root: PathBuf,
 }
 impl HostSettingsStore {
+    /// Activate exact retained host `TransparentArea` and native tooltip switches. Native ticket 44
+    /// choices win; no original source or future plugin-settings receipt is reopened.
+    /// # Errors
+    /// Reports save failures and restores the original native bytes if the receipt fails.
+    pub fn promote_retained_ranking_options(&self) -> io::Result<bool> {
+        let Some(mut receipt) = self.document()? else {
+            return Ok(false);
+        };
+        if receipt.get("ranking_options_baseline").is_some() || self.has_ranking_area_choice()? {
+            return Ok(false);
+        }
+        let Some(mut import) = self.retained()? else {
+            return Ok(false);
+        };
+        let current = ProcessRankingSettings::load(&self.root)?;
+        let (candidate, keys) = import.ranking_candidate(&current);
+        if keys.is_empty() {
+            return Ok(false);
+        }
+        let path = self.root.join("process-ranking-settings.json");
+        let original = match fs::read(&path) {
+            Ok(bytes) => Some(bytes),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error),
+        };
+        candidate.save(&self.root)?;
+        for entry in &mut import.entries {
+            if entry.effective() && keys.contains(&(entry.section.as_str(), entry.key.as_str())) {
+                entry.status = if entry.key == "plugin_display_item" {
+                    // Preserve a pending display prefix so its separate save can retry.
+                    format!("{}；透明排行区域已应用（保留快照）", entry.status)
+                } else {
+                    "已应用：原生悬停提示（保留快照）".into()
+                };
+            }
+        }
+        receipt["ranking_options_baseline"] = ranking_options_value(&candidate);
+        receipt["entries"] = entries_value(&import.entries);
+        if let Err(error) = self.write(&receipt) {
+            let restored = if let Some(bytes) = original {
+                fs::write(&path, bytes)
+            } else {
+                fs::remove_file(&path)
+            };
+            if let Err(rollback) = restored {
+                return Err(at_context(
+                    format!("透明排行区域导入状态未保存，且原设置无法恢复：{rollback}"),
+                    error,
+                ));
+            }
+            return Err(at_context(
+                "透明排行区域导入状态未保存；原设置已恢复，可重试".into(),
+                error,
+            ));
+        }
+        Ok(true)
+    }
+    fn has_ranking_area_choice(&self) -> io::Result<bool> {
+        match fs::read(self.root.join("process-ranking-settings.json")) {
+            Ok(bytes) => {
+                let value: Value = serde_json::from_slice(&bytes)?;
+                Ok([
+                    "transparent_area",
+                    "taskbar_tooltip_enabled",
+                    "floating_tooltip_enabled",
+                ]
+                .iter()
+                .any(|key| value.get(key).is_some()))
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
     /// Activates only an already authorized retained snapshot, when no native skin choice exists.
     /// # Errors
     /// Returns validation/save failures; the source path is never reopened.
@@ -507,11 +625,13 @@ impl HostSettingsStore {
                 && entry.section == "task_bar"
                 && entry.key == "plugin_display_item"
             {
-                let partial = entry
-                    .value
-                    .split(',')
-                    .map(str::trim)
-                    .any(|id| !id.is_empty() && !matches!(id, "SpdUp01" | "SpdDn01"));
+                let partial = entry.value.split(',').map(str::trim).any(|id| match id {
+                    "" | "SpdUp01" | "SpdDn01" => false,
+                    "TransparentArea" => {
+                        receipt["ranking_options_baseline"]["transparent_area"] != true
+                    }
+                    _ => true,
+                });
                 entry.status = if partial {
                     "部分应用：进程监控项已应用；其余插件未生效，原值已保留"
                 } else {
@@ -712,6 +832,8 @@ impl HostSettingsStore {
             )
         })?;
         let (floating_candidate, floating_keys) = import.floating_candidate(&floating);
+        let ranking = ProcessRankingSettings::load(&self.root)?;
+        let (ranking_candidate, ranking_keys) = import.ranking_candidate(&ranking);
         let skins = SkinSettingsStore::new(&self.root).load()?;
         let (skin_candidate, skin_keys) = skin_candidate(import, &skins);
         let skin_keys = skin_keys
@@ -724,6 +846,14 @@ impl HostSettingsStore {
         let login = LoginSettings::load(&self.root)?;
         let auto_run = import.get("general", "auto_run").and_then(parse_bool);
         let groups = [
+            (
+                "透明排行区域与原生提示",
+                "ranking_options_baseline",
+                ranking_options_value(&ranking),
+                ranking_options_description(&ranking),
+                ranking_options_description(&ranking_candidate),
+                ranking_keys,
+            ),
             (
                 "INI 皮肤",
                 "skins_baseline",
@@ -791,6 +921,9 @@ impl HostSettingsStore {
                 && !(key == "login_baseline"
                     && prior.as_ref().and_then(|v| v.get(key)).is_none()
                     && !self.root.join("login-settings.json").exists())
+                && !(key == "ranking_options_baseline"
+                    && prior.as_ref().and_then(|v| v.get(key)).is_none()
+                    && !self.has_ranking_area_choice()?)
                 && prior
                     .as_ref()
                     .and_then(|v| v.get(key))
@@ -953,6 +1086,8 @@ impl HostSettingsStore {
             )
         })?;
         let (floating_candidate, floating_keys) = import.floating_candidate(&floating);
+        let ranking = ProcessRankingSettings::load(&self.root)?;
+        let (ranking_candidate, ranking_keys) = import.ranking_candidate(&ranking);
         let skin_store = SkinSettingsStore::new(&self.root);
         let skins = skin_store.load()?;
         let (skin_candidate, skin_keys) = skin_candidate(import, &skins);
@@ -1013,6 +1148,14 @@ impl HostSettingsStore {
             Some(baseline) => baseline.clone(),
             None if prior.is_some() && floating_store.path().try_exists()? => Value::Null,
             None => floating_value(&floating),
+        };
+        value["ranking_options_baseline"] = match prior
+            .as_ref()
+            .and_then(|v| v.get("ranking_options_baseline"))
+        {
+            Some(baseline) => baseline.clone(),
+            None if prior.is_some() && self.has_ranking_area_choice()? => Value::Null,
+            None => ranking_options_value(&ranking),
         };
         value["skins_baseline"] = match prior.as_ref().and_then(|v| v.get("skins_baseline")) {
             Some(baseline) => baseline.clone(),
@@ -1169,10 +1312,54 @@ impl HostSettingsStore {
         }
         self.write(&value)
             .map_err(|e| at_context("皮肤设置保存已尝试，但导入状态未能保存".into(), e))?;
-        let has_failures = entries
+        // This exact host item ID is a concrete ranking preference. Keep the display
+        // entry's other per-ID outcomes instead of declaring unknown plugins applied.
+        let mut ranking_entries = entries.clone();
+        let (ranking_options_applied, ranking_error) = apply_group(
+            &mut value,
+            &mut ranking_entries,
+            "ranking_options_baseline",
+            &ranking_keys,
+            prior.is_some(),
+            policy,
+            &ranking_options_value(&ranking),
+            ranking_options_value(&ranking_candidate),
+            || ranking_candidate.save(&self.root),
+        );
+        let ranking_failed = ranking_entries
             .iter()
             .any(|entry| entry.status.starts_with("失败："));
+        for entry in &mut entries {
+            if entry.effective()
+                && ranking_keys.contains(&(entry.section.as_str(), entry.key.as_str()))
+            {
+                let status = ranking_entries
+                    .iter()
+                    .find(|candidate| {
+                        candidate.section == entry.section
+                            && candidate.key == entry.key
+                            && candidate.effective()
+                    })
+                    .map_or("未生效", |candidate| candidate.status.as_str());
+                entry.status = if entry.key != "plugin_display_item" {
+                    status.to_owned()
+                } else if ranking_options_applied {
+                    format!("部分应用：透明排行区域已应用；{}", entry.status)
+                } else {
+                    format!("{}；透明排行区域：{status}", entry.status)
+                };
+            }
+        }
+        value["entries"] = entries_value(&entries);
+        self.write(&value).map_err(|error| {
+            at_context("透明排行区域保存已尝试，但导入状态未能保存".into(), error)
+        })?;
+        let has_failures = ranking_failed
+            || entries
+                .iter()
+                .any(|entry| entry.status.starts_with("失败："));
         Ok(SettingsImportResult {
+            ranking_options_applied,
             skins_applied,
             floating_applied,
             summary: format!(
@@ -1198,6 +1385,7 @@ impl HostSettingsStore {
                 .or(update_error)
                 .or(login_error)
                 .or(floating_error)
+                .or(ranking_error)
                 .or(skin_error),
             has_failures,
         })
@@ -1509,6 +1697,7 @@ fn pending_status(section: &str, key: &str, value: &str) -> &'static str {
             Some("失败：刷新间隔须为 250–3000 毫秒；保留当前设置与原值")
         }
         ("general", "check_update_when_start" | "auto_run")
+        | ("task_bar" | "config", "show_tool_tip")
         | ("task_bar", "unit_byte")
         | ("notify_tip", "traffic_tip_enable" | "memory_usage_tip_enable")
         | (

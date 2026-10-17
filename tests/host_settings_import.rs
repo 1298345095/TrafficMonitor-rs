@@ -10,6 +10,161 @@ use traffic_monitor_rs::{
 };
 
 struct Fixture(PathBuf);
+#[test]
+fn host_native_tooltip_switches_apply_and_old_retained_switches_activate_without_plugin_receipts() {
+    use traffic_monitor_rs::process_ranking::ProcessRankingSettings;
+    let fixture = Fixture::new();
+    let source = fixture.0.join("tips.ini");
+    fs::write(
+        &source,
+        "[config]\nshow_tool_tip=false\n[task_bar]\nshow_tool_tip=false\n",
+    )
+    .unwrap();
+    let data = UserData::open_at(fixture.0.join("tips-user")).unwrap();
+    let store = HostSettingsStore::new(&data);
+    store
+        .commit(
+            &HostSettingsImport::read(&source).unwrap(),
+            ReimportPolicy::PreserveChanges,
+        )
+        .unwrap();
+    let saved = ProcessRankingSettings::load(data.root()).unwrap();
+    assert!(!saved.floating_tooltip_enabled && !saved.taskbar_tooltip_enabled);
+    let receipt_path = data.root().join("host-settings-import.json");
+    let mut old: serde_json::Value =
+        serde_json::from_slice(&fs::read(&receipt_path).unwrap()).unwrap();
+    old.as_object_mut()
+        .unwrap()
+        .remove("ranking_options_baseline");
+    fs::write(&receipt_path, serde_json::to_vec(&old).unwrap()).unwrap();
+    fs::write(
+        data.root().join("process-ranking-settings.json"),
+        r#"{"version":1,"show_process_name":false}"#,
+    )
+    .unwrap();
+    fs::remove_file(source).unwrap();
+    assert!(store.promote_retained_ranking_options().unwrap());
+    let saved = ProcessRankingSettings::load(data.root()).unwrap();
+    assert!(
+        !saved.floating_tooltip_enabled
+            && !saved.taskbar_tooltip_enabled
+            && !saved.show_process_name
+    );
+    assert!(!store.promote_retained_ranking_options().unwrap());
+}
+#[test]
+fn exact_transparent_area_import_preserves_newer_choices_and_unrelated_ranking_options() {
+    use traffic_monitor_rs::process_ranking::ProcessRankingSettings;
+    let fixture = Fixture::new();
+    let source = fixture.0.join("ranking-config.ini");
+    let original = b"[task_bar]\nplugin_display_item=TransparentArea,UnknownId\n";
+    fs::write(&source, original).unwrap();
+    let data = UserData::open_at(fixture.0.join("ranking-user")).unwrap();
+    let store = HostSettingsStore::new(&data);
+    let import = HostSettingsImport::read(&source).unwrap();
+    assert!(
+        store
+            .preview(&import, ReimportPolicy::PreserveChanges)
+            .unwrap()
+            .contains("透明排行区域")
+    );
+    assert!(
+        store
+            .commit(&import, ReimportPolicy::PreserveChanges)
+            .unwrap()
+            .ranking_options_applied
+    );
+    let mut chosen = ProcessRankingSettings::load(data.root()).unwrap();
+    assert!(chosen.transparent_area);
+    chosen.transparent_area = false;
+    chosen.transparent_width = 246;
+    chosen.show_process_name = false;
+    chosen.save(data.root()).unwrap();
+    assert!(
+        !store
+            .commit(&import, ReimportPolicy::PreserveChanges)
+            .unwrap()
+            .ranking_options_applied
+    );
+    assert_eq!(ProcessRankingSettings::load(data.root()).unwrap(), chosen);
+    assert!(
+        store
+            .commit(&import, ReimportPolicy::ReplaceChanges)
+            .unwrap()
+            .ranking_options_applied
+    );
+    let applied = ProcessRankingSettings::load(data.root()).unwrap();
+    assert!(applied.transparent_area && !applied.show_process_name);
+    assert_eq!(applied.transparent_width, 246);
+    assert!(
+        store.retained().unwrap().unwrap().entries[0]
+            .status
+            .contains("未生效")
+    );
+    assert_eq!(fs::read(source).unwrap(), original);
+}
+
+#[test]
+fn retained_transparent_area_activates_once_but_never_overwrites_a_new_native_choice() {
+    use traffic_monitor_rs::process_ranking::ProcessRankingSettings;
+    for newer in [false, true] {
+        let fixture = Fixture::new();
+        let data = UserData::open_at(fixture.0.join("retained-ranking")).unwrap();
+        old_process_receipt(&data);
+        let path = data.root().join("host-settings-import.json");
+        let mut receipt: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        receipt["entries"][1]["value"] = "SpdUp01,TransparentArea,UnknownId".into();
+        receipt["source_bytes"] = serde_json::json!(b"[task_bar]\ntbar_display_item=15\nplugin_display_item=SpdUp01,TransparentArea,UnknownId\n".as_slice());
+        fs::write(&path, serde_json::to_vec(&receipt).unwrap()).unwrap();
+        fs::write(
+            data.root().join("process-ranking-settings.json"),
+            r#"{"version":1,"show_process_name":false}"#,
+        )
+        .unwrap();
+        if newer {
+            ProcessRankingSettings::load(data.root())
+                .unwrap()
+                .save(data.root())
+                .unwrap();
+        }
+        let store = HostSettingsStore::new(&data);
+        assert_eq!(store.promote_retained_ranking_options().unwrap(), !newer);
+        let saved = ProcessRankingSettings::load(data.root()).unwrap();
+        assert_eq!(saved.transparent_area, !newer);
+        assert!(!saved.show_process_name);
+        assert!(!store.promote_retained_ranking_options().unwrap());
+    }
+}
+
+#[test]
+fn retained_transparent_area_receipt_failure_restores_exact_old_preferences_for_retry() {
+    let fixture = Fixture::new();
+    let data = UserData::open_at(fixture.0.join("ranking-retry")).unwrap();
+    old_process_receipt(&data);
+    let receipt_path = data.root().join("host-settings-import.json");
+    let mut receipt: serde_json::Value =
+        serde_json::from_slice(&fs::read(&receipt_path).unwrap()).unwrap();
+    receipt["entries"][1]["value"] = "TransparentArea".into();
+    receipt["source_bytes"] = serde_json::json!(
+        b"[task_bar]\ntbar_display_item=15\nplugin_display_item=TransparentArea\n".as_slice()
+    );
+    fs::write(&receipt_path, serde_json::to_vec(&receipt).unwrap()).unwrap();
+    let native = data.root().join("process-ranking-settings.json");
+    let original = br#"{"version":1,"show_process_name":false}"#;
+    fs::write(&native, original).unwrap();
+    let before = fs::read(&receipt_path).unwrap();
+    let block = data
+        .root()
+        .join(format!("host-settings-import.{}.tmp", std::process::id()));
+    fs::write(&block, "pre-existing receipt temporary").unwrap();
+    let store = HostSettingsStore::new(&data);
+    assert!(store.promote_retained_ranking_options().is_err());
+    assert_eq!(fs::read(&native).unwrap(), original);
+    assert_eq!(fs::read(&receipt_path).unwrap(), before);
+    fs::remove_file(block).unwrap();
+    assert!(store.promote_retained_ranking_options().unwrap());
+}
 fn old_process_receipt(data: &UserData) {
     SettingsStore::new(data)
         .save(&traffic_monitor_rs::display_settings::DisplaySettings::default())

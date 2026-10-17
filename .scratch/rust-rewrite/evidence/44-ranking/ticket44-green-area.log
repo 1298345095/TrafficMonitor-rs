@@ -1,0 +1,9 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket44-ranking-interactions\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.31s
+     Running tests\taskbar_display.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\taskbar_display-27064ac82b287343.exe)
+
+running 1 test
+test transparent_entry_reserves_configured_width_and_remains_clickable_without_process_rows ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.27s
+

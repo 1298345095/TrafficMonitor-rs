@@ -71,6 +71,54 @@ fn all_monitor_items_fit_without_panicking_when_frequency_adds_a_third_column() 
 }
 
 #[test]
+fn transparent_entry_reserves_configured_width_and_remains_clickable_without_process_rows() {
+    on_host(|host| {
+        let content = DisplaySettings::default().content(None);
+        let display = TaskbarDisplay::attach(host.root, content.clone()).unwrap();
+        let before = display.status().unwrap().view;
+        display.detach().unwrap();
+        let display = TaskbarDisplay::attach(host.root, content.with_ranking_area(100)).unwrap();
+        let status = display.status().unwrap();
+        let area = display.ranking_area().unwrap();
+        let mut bounds = RECT::default();
+        // SAFETY: both windows belong to this private desktop's fixture.
+        unsafe {
+            GetWindowRect(area, &raw mut bounds).unwrap();
+        }
+        assert_eq!(
+            bounds.right - bounds.left,
+            i32::try_from(status.dpi).unwrap() * 100 / 96
+        );
+        assert_eq!(bounds.left, status.view.right);
+        assert_eq!(bounds.right, before.right);
+        assert_eq!(host.buttons_rect().right, status.view.left);
+        // Alpha 1 is visually transparent while retaining native layered hit testing.
+        unsafe {
+            let mut alpha = 0;
+            GetLayeredWindowAttributes(area, None, Some(&raw mut alpha), None).unwrap();
+            assert_eq!(alpha, 1);
+            SendMessageW(area, WM_LBUTTONUP, None, Some(LPARAM(1)));
+        }
+        let mut message = MSG::default();
+        assert!(
+            unsafe {
+                PeekMessageW(
+                    &raw mut message,
+                    Some(host.root),
+                    TASKBAR_PROCESS_MESSAGE,
+                    TASKBAR_PROCESS_MESSAGE,
+                    PM_REMOVE,
+                )
+            }
+            .as_bool()
+        );
+        assert_eq!(message.wParam.0, 2);
+        display.detach().unwrap();
+        assert!(!unsafe { IsWindow(Some(area)) }.as_bool());
+    });
+}
+
+#[test]
 fn chosen_content_changes_reserved_width_once_and_survives_child_recovery() {
     on_host(|host| {
         let original = host.buttons_rect();

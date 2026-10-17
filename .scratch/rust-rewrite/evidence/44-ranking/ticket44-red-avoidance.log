@@ -1,0 +1,10 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket44-ranking-interactions\TrafficMonitor-rs)
+error[E0432]: unresolved import `traffic_monitor_rs::ranking_interactions::PopupAvoidance`
+ --> tests\ranking_interactions.rs:5:48
+  |
+5 | use traffic_monitor_rs::ranking_interactions::{PopupAvoidance, popup_position};
+  |                                                ^^^^^^^^^^^^^^ no `PopupAvoidance` in `ranking_interactions`
+
+For more information about this error, try `rustc --explain E0432`.
+error: could not compile `TrafficMonitor-rs` (test "ranking_interactions") due to 1 previous error
+warning: build failed, waiting for other jobs to finish...

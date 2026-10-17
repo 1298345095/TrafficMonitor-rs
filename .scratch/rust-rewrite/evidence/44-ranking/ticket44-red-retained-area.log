@@ -1,0 +1,28 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket44-ranking-interactions\TrafficMonitor-rs)
+error[E0599]: no method named `promote_retained_ranking_area` found for struct `HostSettingsStore` in the current scope
+  --> tests\host_settings_import.rs:55:26
+   |
+55 |         assert_eq!(store.promote_retained_ranking_area().unwrap(),!newer);
+   |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: there is a method `promote_retained_login` with a similar name
+   |
+55 -         assert_eq!(store.promote_retained_ranking_area().unwrap(),!newer);
+55 +         assert_eq!(store.promote_retained_login().unwrap(),!newer);
+   |
+
+error[E0599]: no method named `promote_retained_ranking_area` found for struct `HostSettingsStore` in the current scope
+  --> tests\host_settings_import.rs:59:24
+   |
+59 |         assert!(!store.promote_retained_ranking_area().unwrap());
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: there is a method `promote_retained_login` with a similar name
+   |
+59 -         assert!(!store.promote_retained_ranking_area().unwrap());
+59 +         assert!(!store.promote_retained_login().unwrap());
+   |
+
+For more information about this error, try `rustc --explain E0599`.
+error: could not compile `TrafficMonitor-rs` (test "host_settings_import") due to 2 previous errors
+warning: build failed, waiting for other jobs to finish...

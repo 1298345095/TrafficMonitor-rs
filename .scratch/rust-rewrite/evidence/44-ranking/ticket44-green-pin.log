@@ -1,0 +1,10 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket44-ranking-interactions\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.41s
+     Running tests\ranking_interactions.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\ranking_interactions-90c825513222c62e.exe)
+
+running 2 tests
+test hover_waits_keeps_the_popup_and_leaves_with_a_grace_period ... ok
+test taskbar_pin_toggles_and_menu_or_disabled_popup_resets_hover ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
