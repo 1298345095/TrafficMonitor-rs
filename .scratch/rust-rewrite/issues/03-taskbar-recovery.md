@@ -12,7 +12,7 @@
 
 **Progress:** in-progress
 
-**执行状态：** 2026-10-15 用户已授权按 implement-spec 开始实施；本票等待其阻塞任务完成后进入执行前沿。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
+**执行状态：** 2026-10-17 用户已愿意配合真实系统缩放；两次授权尝试均因 observer pre-READY 条件失败而未执行缩放，当前等待已审工具修复后的独立协调执行，非用户继续延期。通知区宽度等未完成验收仍保留。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
 
 ## Comments
 
@@ -29,6 +29,8 @@
 - 2026-10-17 observer 启动窄合流：候选 `a9c5bd4d` 已无冲突合入为 `67d06c1f7e297bfd53119081ab901845c522203d`，四个 tooling / 私有回归 / 文档文件与两轴 PASS 0 的审查源相同；保留先前 27 合流与冻结双 EXE / service 来源，未重建。私有 actual-function 延迟 737 ms、错误归属 30 ms、有效 hung 433 ms / error 1460 覆盖启动边界；原 GBK 实机失败未保留 child HWND，不能证明 live child 为零，原中断详情 exit 1 / 未真实 DPI 过渡及清理限制均保留。见 [启动合流记录](../evidence/03-dpi-startup-merger.md)。合并者未执行 build / suite / native / UI / scaling / SCM；Progress、未完成框及 23/48 不变，后续实际缩放由根另行协调。
 
 ## 验收条件
+
+当前限定：`23609f7d` 完整 pre-READY 修复已两轴 PASS 0 并无冲突合入 `a95abec988f1b6f15f183a712657e6f438d59da0`。两例各三次匹配且间隔 >=1100 ms、七例失败的私有摘要/source identity 已核对，未改变产品或旧冻结双 EXE；第二次 live 是 child1002 gate 通过后 taskbar 内存不可用 / desktop1001 采样中，不能再称 both sampling。历史延期/失败记录保留，当前原因由上方执行状态及[完整 pre-READY 合流记录](../evidence/03-dpi-preready-merger.md)说明。未新增 live / scaling 验收，Progress 和以下框不变。
 
 - [ ] 在首版目标环境调整任务栏按钮占用、通知区域及显示缩放后，监控内容保持可见可操作，不把持续重叠、裁切或仅托盘运行视为通过。
 - [ ] Explorer 重启期间允许任务栏消失；从任务栏窗口重新建立起计时，5 秒内恢复嵌入显示。

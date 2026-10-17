@@ -12,7 +12,7 @@
 
 **Progress:** in-progress
 
-**执行状态：** 2026-10-17 已实现共享桌面进程采集 controller 和原生实时详情表，并与 10 / 14 / 15 的网络选择、恢复和登录生命周期实现汇合。模型、私有桌面和真实可见合成数据窗口证据见下方记录；用户延后的实际系统 DPI 切换尚待验证，Progress 保持 in-progress。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
+**执行状态：** 2026-10-17 已实现共享桌面进程采集 controller 和原生实时详情表，并与 10 / 14 / 15 的网络选择、恢复和登录生命周期实现汇合。模型、私有桌面和真实可见合成数据窗口证据见下方记录；用户已愿意配合实际系统 DPI 切换，但两次 observer pre-READY 失败阻止了真实缩放，当前待工具修复后的协调执行，非用户继续延期。Progress 保持 in-progress。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
 
 ## 验收条件
 
@@ -24,6 +24,8 @@
 - [ ] 验证多进程同名、短命进程、退出、PID 重用、排序恢复和窗口缩放；连接内容由 13 补齐。
 
 ## Comments
+
+- 2026-10-17 当前 DPI 状态更新：完整 pre-READY 工具修复 `23609f7d` 已两轴 PASS 0 并合入 `a95abec988f1b6f15f183a712657e6f438d59da0`；九例 actual-function 私有结果不替代真实系统过渡。第二次实际尝试通过诊断 child1002 gate 后，因任务栏内存不可用 / 主窗采样中而失败，未 READY / scale / pixels；原 raw 及中断详情 exit1 保留。用户已愿配合，历史“用户延期”说明不再表示当前原因。见[完整 pre-READY 合流](../evidence/03-dpi-preready-merger.md)。生产 / 旧冻结双 EXE 未变，未构建或实测，Progress / 未完成框 / 23 of 48 不变。
 
 - 2026-10-17：03/11 观察器启动窄修复 `a9c5bd4d` 已经两轴 PASS 0 并合入 `67d06c1f7e297bfd53119081ab901845c522203d`；仅 PS / 私有回归 / 文档，无生产详情或冻结 EXE 改动。私有 actual-function green 不替代实际系统 DPI 过渡；原失败 attempt 的详情 exit 1 / manual-unverified、无 READY / scale / pixels、清理状态及 live child 身份未证限制均保留。见 [启动合流记录](../evidence/03-dpi-startup-merger.md)。未新增 build / suite / native / UI / scaling，Progress 和未完成框不变；下一轮实际缩放由根另协调。
 

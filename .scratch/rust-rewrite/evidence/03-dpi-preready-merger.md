@@ -1,0 +1,20 @@
+# Complete pre-READY tooling merge — 2026-10-17
+
+Reviewed candidate `23609f7daa6f882d712192f554a0e7129065a46c`, direct child of integration `3a7e6c125ccf5a6684818788a6248e141ba4bcda`, merged without conflicts as `a95abec988f1b6f15f183a712657e6f438d59da0`. The complete merged tree initially equaled that exact candidate. Its four-file +225/-37 delta is limited to PowerShell observer/private actual-function regression, manual and [author evidence](03-dpi-preready-memory.md). Product, examples, Rust tests, manifest, Cargo files and the old dual-EXE source/bytes are unchanged; no rebuild or artifact provenance replacement occurred. Ticket 13 claim `935bae2` and the user-authorized coding exception remain intact.
+
+Both independent original reports are preserved byte-for-byte, with matching working-copy SHA256 and staged raw blob identity:
+
+| Report | Result | SHA256 |
+| --- | --- | --- |
+| [Spec](dpi-preready-spec-review.md) | PASS, zero actionable findings | `F8BF7EBA3E58B4DC137C6CD414CD5E9B494144534995BA971E42E0822D2AE03F` |
+| [Standards / FFI](dpi-preready-standards-review.md) | PASS, zero actionable findings | `798865064FD54C3F2A9E78B152E589CA33612EDEC2D3C74D8C0CBF6DD37F3C43` |
+
+Canonical originals remain under `E:/RIIR/TrafficMonitor-rs-notes/`. The merger inspected the exact PS/private-test diff and the retained [nine-case final summary](E:/RIIR/TrafficMonitor-rs-notes/dpi-preready-gate-final/summary.json), SHA256 `AE87FFE7E8681AA73F0F89CD1F54A2C9CBFBF2FA8E8868B30E331179D1574256`. Delayed and matching positives each have three accepted samples; independently calculated gaps are 1166.839/1181.6672 ms and 1179.9341/1184.1257 ms. All seven adverse cases fail with zero accepted samples. Pending/unavailable and read races never pass; unavailable's final 12-ms read/error1460 is a budget failure, not proof of a hung real worker.
+
+The actual extracted predicates retain independent-root and reservation conditions. Three consecutive exact numeric matches use the original 1100-ms spacing under the same original ten-second startup deadline; geometry retains its one-second cap and respects the smaller remaining startup budget. Stable numeric disagreement, native read errors, process exit and owner/parent/class changes remain failures. D1→V1→V2→D2 equality proves observable bracket stability, not an atomic producer snapshot. Author parser/declaration checks are preserved; no regression or native function was rerun by the merger.
+
+The second actual attempt remains separately frozen at [taskbar.json](E:/RIIR/TrafficMonitor-rs-notes/manual-dpi-runtime-a9c5bd4d/taskbar.json), SHA256 `D6755B17DED9FCF9DB401805F2210553DCBB341A5112263D3EBD1183FDDC7542`, and original [GBK stderr](E:/RIIR/TrafficMonitor-rs-notes/manual-dpi-runtime-a9c5bd4d/observer.stderr.log), SHA256 `09DD7A1C46146E635A21D137B42C5CEEE9BD5B1B0049F172775CB877EDA238C9`. Diagnostic child1002 readiness passed; initial taskbar memory was `不可用`, while desktop1001 was `采样中…`. The earlier both-sampling description was corrected, and original raw bytes remain unchanged. Neither this nor the first observer failure reached READY, changed scaling or captured pixels. The first live child identity remains unproved; interrupted details exit1/manual-unverified and cleanup qualifications remain in the original records.
+
+The user is willing to coordinate real scaling now. Current absence of actual DPI acceptance is caused by the two pre-READY observer failures and the remaining coordinated execution, not a continuing user deferral. Historical deferral notes retain their original meaning but are superseded for current status. Tickets 03/11 remain in-progress with unfinished boxes; 27's separate idle-frequency notification wait is unchanged. Resolved count remains 23/48. This merge does not authorize or claim a new actual run.
+
+Only identity/hash, retained raw inspection, source-diff and metadata whitespace checks were performed by the merger. No build, broad suite, native/private execution, current-desktop/UI/input, scaling, service or load action occurred.
