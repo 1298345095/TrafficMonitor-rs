@@ -1,6 +1,7 @@
 //! Explicit, read-only snapshots of the original host's config.ini.
 use crate::{
     display_settings::{DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit, SettingsStore},
+    floating::{FloatingSettings, FloatingSettingsStore},
     notifications::{NotificationSettings, TrafficUnit},
     updates::UpdateSettings,
     user_data::UserData,
@@ -38,7 +39,12 @@ pub enum ReimportPolicy {
     ReplaceChanges,
 }
 
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent feature application outcomes and aggregate failure state"
+)]
 pub struct SettingsImportResult {
+    pub floating_applied: bool,
     pub summary: String,
     pub display: Option<DisplaySettings>,
     pub notifications_applied: bool,
@@ -243,6 +249,42 @@ impl HostSettingsImport {
         )
     }
 
+    fn floating_candidate(
+        &self,
+        current: &FloatingSettings,
+    ) -> (FloatingSettings, Vec<(&'static str, &'static str)>) {
+        let mut value = current.clone();
+        let mut keys = Vec::new();
+        for (key, target) in [
+            ("always_on_top", &mut value.always_on_top),
+            ("lock_window_pos", &mut value.locked),
+            ("mouse_penetrate", &mut value.click_through),
+            ("show_task_bar_wnd", &mut value.taskbar_visible),
+            ("hide_main_wnd_when_fullscreen", &mut value.hide_fullscreen),
+        ] {
+            if let Some(v) = self.get("config", key).and_then(parse_bool) {
+                *target = v;
+                keys.push(("config", key));
+            }
+        }
+        if let Some(hidden) = self.get("config", "hide_main_window").and_then(parse_bool) {
+            value.visible = !hidden;
+            keys.push(("config", "hide_main_window"));
+        }
+        if let Some((x, y)) = self
+            .get("config", "position_x")
+            .and_then(|v| v.parse::<i32>().ok())
+            .zip(
+                self.get("config", "position_y")
+                    .and_then(|v| v.parse::<i32>().ok()),
+            )
+        {
+            value.position = Some((x, y));
+            keys.extend([("config", "position_x"), ("config", "position_y")]);
+        }
+        (value, keys)
+    }
+
     fn notification_candidate(
         &self,
         current: &NotificationSettings,
@@ -326,6 +368,52 @@ pub struct HostSettingsStore {
     root: PathBuf,
 }
 impl HostSettingsStore {
+    /// Activates ticket16's retained floating preferences once this feature is available.
+    /// An existing native file takes precedence, including newer user choices. The original
+    /// source path is never reopened; only the previously authorized import snapshot is used.
+    /// # Errors
+    /// Returns native/receipt persistence failures; an absent native file allows a later retry.
+    pub fn promote_retained_floating(&self) -> io::Result<bool> {
+        let native = FloatingSettingsStore::new(&self.root);
+        if native.path().try_exists()? {
+            return Ok(false);
+        }
+        let Some(mut import) = self.retained()? else {
+            return Ok(false);
+        };
+        let (candidate, keys) = import.floating_candidate(&FloatingSettings::default());
+        if keys.is_empty() {
+            return Ok(false);
+        }
+        let mut receipt = self
+            .document()?
+            .ok_or_else(|| io::Error::other("保留的配置导入记录不存在"))?;
+        native
+            .save(&candidate)
+            .map_err(|error| at_context(format!("无法激活 {}", native.path().display()), error))?;
+        for entry in &mut import.entries {
+            if entry.effective() && keys.contains(&(entry.section.as_str(), entry.key.as_str())) {
+                entry.status = "已应用并保存：主悬浮窗（保留快照）".into();
+            }
+        }
+        receipt["floating_baseline"] = floating_value(&candidate);
+        receipt["entries"] = entries_value(&import.entries);
+        if let Err(error) = self.write(&receipt) {
+            // This activation created the file only after proving it was absent. Restore
+            // that state if the receipt fails, so startup can retry the same retained snapshot.
+            if let Err(rollback) = fs::remove_file(native.path()) {
+                return Err(at_context(
+                    format!("保留设置激活状态保存失败，且新建悬浮窗文件无法撤回：{rollback}"),
+                    error,
+                ));
+            }
+            return Err(at_context(
+                "保留设置激活状态未能保存；新建悬浮窗设置已撤回，可重试".into(),
+                error,
+            ));
+        }
+        Ok(true)
+    }
     #[must_use]
     pub fn new(data: &UserData) -> Self {
         Self {
@@ -339,6 +427,10 @@ impl HostSettingsStore {
     /// Describes actual source values and affected settings without modifying either store.
     /// # Errors
     /// Reports unreadable native settings or import receipts before confirmation.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one preview compares the concrete groups and their per-entry import outcomes"
+    )]
     pub fn preview(
         &self,
         import: &HostSettingsImport,
@@ -355,10 +447,26 @@ impl HostSettingsStore {
         let (notification_candidate, notification_keys) =
             import.notification_candidate(&notifications);
         let updates = UpdateSettings::load(&self.root)?;
+        let floating_store = FloatingSettingsStore::new(&self.root);
+        let floating = floating_store.load().map_err(|error| {
+            at_context(
+                format!("无法读取 {}", floating_store.path().display()),
+                error,
+            )
+        })?;
+        let (floating_candidate, floating_keys) = import.floating_candidate(&floating);
         let update = import
             .get("general", "check_update_when_start")
             .and_then(parse_bool);
         let groups = [
+            (
+                "主悬浮窗",
+                "floating_baseline",
+                floating_value(&floating),
+                floating_description(&floating),
+                floating_description(&floating_candidate),
+                floating_keys,
+            ),
             (
                 "显示设置",
                 "display_baseline",
@@ -528,6 +636,14 @@ impl HostSettingsStore {
         let (notification_candidate, notification_keys) =
             import.notification_candidate(&notifications);
         let updates = UpdateSettings::load(&self.root)?;
+        let floating_store = FloatingSettingsStore::new(&self.root);
+        let floating = floating_store.load().map_err(|error| {
+            at_context(
+                format!("无法读取 {}", floating_store.path().display()),
+                error,
+            )
+        })?;
+        let (floating_candidate, floating_keys) = import.floating_candidate(&floating);
         let mut update_candidate = updates.clone();
         let mut update_keys = Vec::new();
         if let Some(v) = import
@@ -557,6 +673,13 @@ impl HostSettingsStore {
             }
         }
         let mut value = json!({"version":1,"source":import.source.to_string_lossy(),"encoding":import.encoding,"source_bytes":import.source_bytes,"entries":entries_value(&entries), "display_baseline":baseline.cloned().unwrap_or_else(||display_value(&current)), "notifications_baseline":prior.as_ref().and_then(|v| v.get("notifications_baseline")).cloned().unwrap_or_else(||notification_value(&notifications)), "updates_baseline":prior.as_ref().and_then(|v| v.get("updates_baseline")).cloned().unwrap_or_else(||json!(updates.check_at_startup))});
+        // A pre-floating receipt cannot authorize overwriting an existing native file.
+        // Keep an unknown baseline unknown until an explicit replacement is selected.
+        value["floating_baseline"] = match prior.as_ref().and_then(|v| v.get("floating_baseline")) {
+            Some(baseline) => baseline.clone(),
+            None if prior.is_some() && floating_store.path().try_exists()? => Value::Null,
+            None => floating_value(&floating),
+        };
         self.write(&value)?;
         if !preserve && !mapped.is_empty() {
             store.save(&candidate).map_err(|e| {
@@ -623,10 +746,31 @@ impl HostSettingsStore {
         );
         self.write(&value)
             .map_err(|e| at_context("更新偏好保存已尝试，但导入状态未能保存".into(), e))?;
+        let (floating_applied, floating_error) = apply_group(
+            &mut value,
+            &mut entries,
+            "floating_baseline",
+            &floating_keys,
+            prior.is_some(),
+            policy,
+            &floating_value(&floating),
+            floating_value(&floating_candidate),
+            || {
+                floating_store.save(&floating_candidate).map_err(|error| {
+                    at_context(
+                        format!("无法保存 {}", floating_store.path().display()),
+                        error,
+                    )
+                })
+            },
+        );
+        self.write(&value)
+            .map_err(|e| at_context("悬浮窗设置保存已尝试，但导入状态未能保存".into(), e))?;
         let has_failures = entries
             .iter()
             .any(|entry| entry.status.starts_with("失败："));
         Ok(SettingsImportResult {
+            floating_applied,
             summary: format!(
                 "{}导入完成{}。\r\n{}\r\n{}",
                 if prior.is_some() { "再次" } else { "" },
@@ -645,7 +789,7 @@ impl HostSettingsStore {
             display: (!preserve && !mapped.is_empty()).then_some(candidate),
             notifications_applied,
             updates_applied,
-            windows_error: notification_error.or(update_error),
+            windows_error: notification_error.or(update_error).or(floating_error),
             has_failures,
         })
     }
@@ -766,7 +910,7 @@ fn apply_group(
             Err(error) => (
                 format!("失败：{error}；原值已保留"),
                 false,
-                error.raw_os_error(),
+                windows_error(&error),
             ),
         }
     };
@@ -787,6 +931,26 @@ fn notification_value(value: &NotificationSettings) -> Value {
         value.memory_usage_tip_enable,
         value.memory_tip_value
     ])
+}
+
+fn floating_value(value: &FloatingSettings) -> Value {
+    // DPI is environmental metadata rather than a user preference for reimport protection.
+    json!({"visible":value.visible,"always_on_top":value.always_on_top,"locked":value.locked,
+        "click_through":value.click_through,"hide_fullscreen":value.hide_fullscreen,
+        "taskbar_visible":value.taskbar_visible,"position":value.position})
+}
+
+fn floating_description(value: &FloatingSettings) -> String {
+    format!(
+        "显示 {}；置顶 {}；锁定 {}；鼠标穿透 {}；全屏隐藏 {}；任务栏 {}；位置 {:?}",
+        value.visible,
+        value.always_on_top,
+        value.locked,
+        value.click_through,
+        value.hide_fullscreen,
+        value.taskbar_visible,
+        value.position
+    )
 }
 
 fn display_description(value: &DisplaySettings) -> String {
@@ -864,9 +1028,19 @@ fn pending_status(section: &str, key: &str, value: &str) -> &'static str {
         ("general", "check_update_when_start")
         | ("task_bar", "unit_byte")
         | ("notify_tip", "traffic_tip_enable" | "memory_usage_tip_enable")
-            if parse_bool(value).is_none() =>
-        {
+        | (
+            "config",
+            "always_on_top"
+            | "lock_window_pos"
+            | "mouse_penetrate"
+            | "show_task_bar_wnd"
+            | "hide_main_wnd_when_fullscreen"
+            | "hide_main_window",
+        ) if parse_bool(value).is_none() => {
             Some("失败：须为 true、false 或整数；保留当前设置与原值")
+        }
+        ("config", "position_x" | "position_y") if value.parse::<i32>().is_err() => {
+            Some("失败：悬浮窗坐标须为 32 位整数；保留当前位置与原值")
         }
         ("task_bar", "tbar_display_item") if value.parse::<u32>().is_err() => {
             Some("失败：监控项掩码须为非负整数；保留当前设置与原值")
