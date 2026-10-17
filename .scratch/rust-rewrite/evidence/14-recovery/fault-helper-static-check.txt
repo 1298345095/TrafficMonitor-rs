@@ -1,0 +1,1 @@
+PowerShell 7 Parser.ParseFile: passed (zero parse errors). Extracted Add-Type C# declarations compiled successfully, including ResumeGuard and native thread-name identity checks. No helper invocation, no native fault functions, and no timer instance were executed.
