@@ -91,6 +91,12 @@ fn log_text(directory: &std::path::Path) -> String {
                 .extension()
                 .is_some_and(|extension| extension == "log")
         })
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .contains(&format!("-{}-", std::process::id()))
+        })
         .map(|entry| fs::read_to_string(entry.path()).unwrap())
         .collect()
 }
@@ -184,6 +190,63 @@ fn successful_import_logs_completed_when_source_and_value_contain_failure_word()
     run_exit_scenario(false, false, true);
 }
 
+#[test]
+fn failed_retained_activation_survives_shutdown_and_applies_on_next_start() {
+    use traffic_monitor_rs::{
+        floating::FloatingSettingsStore,
+        host_settings::{HostSettingsImport, HostSettingsStore, ReimportPolicy},
+    };
+    if std::env::var_os("TM_EXIT_CHILD").is_some() {
+        run_exit_scenario(false, false, false);
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("tm-floating-restart-{}", std::process::id()));
+    let data = UserData::open_at(&root).unwrap();
+    let source = root.join("legacy.ini");
+    fs::write(&source,b"[config]\nalways_on_top=false\nlock_window_pos=true\nmouse_penetrate=true\nhide_main_window=true\nshow_task_bar_wnd=false\nposition_x=120\nposition_y=200\n").unwrap();
+    HostSettingsStore::new(&data)
+        .commit(
+            &HostSettingsImport::read(&source).unwrap(),
+            ReimportPolicy::PreserveChanges,
+        )
+        .unwrap();
+    fs::remove_file(FloatingSettingsStore::new(&root).path()).unwrap();
+    let receipt_path = root.join("host-settings-import.json");
+    let mut receipt: serde_json::Value =
+        serde_json::from_slice(&fs::read(&receipt_path).unwrap()).unwrap();
+    receipt.as_object_mut().unwrap().remove("floating_baseline");
+    for entry in receipt["entries"].as_array_mut().unwrap() {
+        entry["status"] = "未生效：窗口功能待实现".into();
+    }
+    fs::write(&receipt_path, serde_json::to_vec(&receipt).unwrap()).unwrap();
+    fs::remove_file(source).unwrap();
+    for phase in ["failed", "retry", "choice", "preserve"] {
+        if phase == "choice" {
+            fs::remove_file(FloatingSettingsStore::new(&root).path()).unwrap();
+            fs::write(&receipt_path, serde_json::to_vec(&receipt).unwrap()).unwrap();
+        }
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "failed_retained_activation_survives_shutdown_and_applies_on_next_start",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env("TM_EXIT_CHILD", "1")
+            .env("TM_FLOATING_RETRY_ROOT", &root)
+            .env("TM_FLOATING_RETRY_PHASE", phase)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "phase={phase}\n{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
 #[allow(
     clippy::too_many_lines,
     reason = "keep native desktop, shell and UI lifetimes together"
@@ -213,15 +276,25 @@ fn run_exit_scenario(fail_exit_marker: bool, exercise_floating: bool, exercise_i
         );
         return;
     }
-    let root = std::env::temp_dir().join(format!(
-        "tm-desktop-exit-{}-{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
+    let retry_phase = std::env::var("TM_FLOATING_RETRY_PHASE").ok();
+    let root = std::env::var_os("TM_FLOATING_RETRY_ROOT").map_or_else(
+        || {
+            std::env::temp_dir().join(format!(
+                "tm-desktop-exit-{}-{}",
+                std::process::id(),
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ))
+        },
+        std::path::PathBuf::from,
+    );
     let data = UserData::open_at(&root).unwrap();
+    let receipt_blocker = root.join(format!("host-settings-import.{}.tmp", std::process::id()));
+    if matches!(retry_phase.as_deref(), Some("failed" | "choice")) {
+        fs::write(&receipt_blocker, b"blocked receipt commit").unwrap();
+    }
     let source = root.join("失败来源.ini");
     let source_bytes =
         "\u{feff}[general]\nmonitor_time_span=500\n[config]\nskin_selected=失败皮肤\nalways_on_top=false\nlock_window_pos=true\nmouse_penetrate=true\nhide_main_window=true\nshow_task_bar_wnd=false\n".as_bytes();
@@ -229,6 +302,7 @@ fn run_exit_scenario(fail_exit_marker: bool, exercise_floating: bool, exercise_i
         fs::write(&source, source_bytes).unwrap();
     }
     let driver_source = source.clone();
+    let driver_retry_phase = retry_phase.clone();
     let (ready_tx, ready_rx) = mpsc::channel();
     let shell = thread::spawn(move || {
         // SAFETY: fresh fixture thread has no windows; the input desktop is never switched.
@@ -342,6 +416,50 @@ fn run_exit_scenario(fail_exit_marker: bool, exercise_floating: bool, exercise_i
         // SAFETY: the desktop is private; this exact class is the runner's controller window.
         let hwnd = unsafe { FindWindowW(w!("TrafficMonitorRs.Desktop.v1"), None).unwrap() };
         let _exit = ExitOnDrop(hwnd);
+        if let Some(phase) = driver_retry_phase.as_deref() {
+            // SAFETY: exercise DPI metadata on this private controller's floating HWND only.
+            unsafe {
+                let floating = FindWindowW(w!("TrafficMonitorRs.Floating.v1"), None).unwrap();
+                if matches!(phase, "failed" | "choice") {
+                    assert!(log_text(&log_root).contains("operation=activate_retained_floating event=activate_retained_floating result=failed"));
+                    let mut rect = windows::Win32::Foundation::RECT::default();
+                    GetWindowRect(floating, &raw mut rect).unwrap();
+                    SendMessageW(
+                        floating,
+                        WM_DPICHANGED,
+                        Some(WPARAM(144)),
+                        Some(LPARAM((&raw const rect) as isize)),
+                    );
+                    if phase == "choice" {
+                        SetWindowPos(
+                            floating,
+                            None,
+                            300,
+                            400,
+                            0,
+                            0,
+                            SWP_NOZORDER | SWP_NOSIZE | SWP_NOACTIVATE,
+                        )
+                        .unwrap();
+                        SendMessageW(floating, WM_EXITSIZEMOVE, None, None);
+                    }
+                } else if phase == "retry" {
+                    assert!(!IsWindowVisible(floating).as_bool());
+                    assert_ne!(
+                        u32::from_ne_bytes(GetWindowLongW(floating, GWL_EXSTYLE).to_ne_bytes())
+                            & WS_EX_TRANSPARENT.0,
+                        0
+                    );
+                } else {
+                    wait_until(|| IsWindowVisible(floating).as_bool());
+                    assert_eq!(
+                        u32::from_ne_bytes(GetWindowLongW(floating, GWL_EXSTYLE).to_ne_bytes())
+                            & WS_EX_TRANSPARENT.0,
+                        0
+                    );
+                }
+            }
+        }
         if exercise_floating {
             use traffic_monitor_rs::floating::*;
             // SAFETY: all handles and commands are on this test's invisible desktop.
@@ -545,5 +663,39 @@ fn run_exit_scenario(fail_exit_marker: bool, exercise_floating: bool, exercise_i
     assert!(log.contains("operation=tray_recovery "), "{log}");
     assert!(log.contains("operation=exit_requested "), "{log}");
     assert!(log.contains("operation=normal_exit "), "{log}");
-    fs::remove_dir_all(root).unwrap();
+    if retry_phase.as_deref() == Some("failed") {
+        assert!(
+            !traffic_monitor_rs::floating::FloatingSettingsStore::new(&root)
+                .path()
+                .exists(),
+            "DPI and normal shutdown must not persist defaults over a pending retained activation"
+        );
+        fs::remove_file(receipt_blocker).unwrap();
+    } else if retry_phase.as_deref() == Some("retry") {
+        let settings = traffic_monitor_rs::floating::FloatingSettingsStore::new(&root)
+            .load()
+            .unwrap();
+        assert!(
+            !settings.visible
+                && settings.locked
+                && settings.click_through
+                && !settings.taskbar_visible
+        );
+    } else if matches!(retry_phase.as_deref(), Some("choice" | "preserve")) {
+        let settings = traffic_monitor_rs::floating::FloatingSettingsStore::new(&root)
+            .load()
+            .unwrap();
+        assert!(
+            settings.visible
+                && !settings.locked
+                && !settings.click_through
+                && settings.taskbar_visible
+        );
+        assert_eq!(settings.position, Some((300, 400)));
+        if retry_phase.as_deref() == Some("choice") {
+            fs::remove_file(receipt_blocker).unwrap();
+        }
+    } else {
+        fs::remove_dir_all(root).unwrap();
+    }
 }

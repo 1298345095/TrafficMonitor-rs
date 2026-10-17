@@ -442,7 +442,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 let _ = s.layout(hwnd);
                 unsafe {
                     let _ =
-                        PostMessageW(Some(s.controller), FLOATING_CHANGED, WPARAM(0), LPARAM(0));
+                        PostMessageW(Some(s.controller), FLOATING_CHANGED, WPARAM(1), LPARAM(0));
                 }
             }
             WM_DPICHANGED => {

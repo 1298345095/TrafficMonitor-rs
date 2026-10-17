@@ -15,6 +15,7 @@ pub const MOUSE_THROUGH_FLOATING: u16 = 41403;
 pub const FULLSCREEN_FLOATING: u16 = 41404;
 pub const RECOVER_FLOATING: u16 = 41405;
 pub const SHOW_TASKBAR: u16 = 41406;
+/// WPARAM=1 identifies an explicit user drag; zero denotes DPI/environment bookkeeping.
 pub const FLOATING_CHANGED: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 24;
 
 #[derive(Clone, Debug, PartialEq, Eq)]

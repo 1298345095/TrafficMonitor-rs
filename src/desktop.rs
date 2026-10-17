@@ -111,6 +111,8 @@ impl Drop for DesktopWindow {
 struct WindowState {
     floating: RefCell<Option<FloatingWindow>>,
     floating_store: FloatingSettingsStore,
+    // Defaults/DPI bookkeeping must not turn a failed retained activation into a native choice.
+    floating_activation_pending: Cell<bool>,
     notifications: RefCell<Option<NotificationWindow>>,
     history_import: RefCell<Option<HistoryImportWindow>>,
     host_settings_import: RefCell<Option<HostSettingsWindow>>,
@@ -179,6 +181,8 @@ impl WindowState {
         if let Err(error) = result {
             self.failure("floating_settings", &error);
             show_error(&format!("悬浮窗设置未能保存或应用：{error}"));
+        } else {
+            self.floating_activation_pending.set(false);
         }
         if command == SHOW_TASKBAR {
             if let Err(error) = self.apply_floating_taskbar_visibility(hwnd) {
@@ -206,6 +210,9 @@ impl WindowState {
         detached
     }
     fn save_floating(&self) {
+        if self.floating_activation_pending.get() {
+            return;
+        }
         let result = self
             .floating
             .borrow()
@@ -427,6 +434,8 @@ impl WindowState {
                                 imported.has_failures=true;
                                 imported.windows_error=imported.windows_error.or(Some(error.code().0));
                                 let _=write!(imported.summary,"\r\n悬浮窗设置已保存，但当前窗口应用失败：{error}");
+                            } else {
+                                self.floating_activation_pending.set(false);
                             }
                         }
                         if let Err(error)=self.apply_floating_taskbar_visibility(hwnd) {
@@ -1141,7 +1150,7 @@ pub fn run_with_data(data: &UserData) -> Result<(), Box<dyn Error>> {
 )]
 fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box<dyn Error>> {
     let host_settings_store = HostSettingsStore::new(data);
-    match host_settings_store.promote_retained_floating() {
+    let floating_activation_pending = match host_settings_store.promote_retained_floating() {
         Ok(true) => {
             run_log.borrow_mut().record(Event {
                 level: Level::Info,
@@ -1151,8 +1160,9 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
                 windows_error: None,
                 details: "previously authorized retained floating preferences activated",
             })?;
+            false
         }
-        Ok(false) => {}
+        Ok(false) => false,
         Err(error) => {
             run_log.borrow_mut().record(Event {
                 level: Level::Error,
@@ -1162,8 +1172,9 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
                 windows_error: traffic_monitor_rs::host_settings::windows_error(&error),
                 details: &error.to_string(),
             })?;
+            true
         }
-    }
+    };
     let floating_store = FloatingSettingsStore::new(data.root());
     let floating_settings = floating_store.load().unwrap_or_else(|error| {
         let _ = run_log.borrow_mut().record(Event {
@@ -1325,6 +1336,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     let state = Box::new(WindowState {
         floating: RefCell::new(None),
         floating_store,
+        floating_activation_pending: Cell::new(floating_activation_pending),
         notifications: RefCell::new(None),
         history_import: RefCell::new(None),
         host_settings_import: RefCell::new(None),
@@ -1818,6 +1830,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 return LRESULT(0);
             }
             FLOATING_CHANGED => {
+                if wp.0 == 1 {
+                    state.floating_activation_pending.set(false);
+                }
                 state.save_floating();
                 return LRESULT(0);
             }
