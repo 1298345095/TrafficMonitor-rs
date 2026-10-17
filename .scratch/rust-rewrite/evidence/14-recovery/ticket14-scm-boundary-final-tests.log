@@ -27,4 +27,3 @@ test process_monitor::controller::tests::unpolled_ui_retains_each_completed_proc
 test process_monitor::controller::tests::returning_to_automatic_preserves_the_lease_and_discards_the_crossing_interval ... ok
 
 test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.93s
-
