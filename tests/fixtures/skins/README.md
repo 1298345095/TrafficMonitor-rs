@@ -21,4 +21,3 @@ original commit `930f17533d6098989ebad62f210aa97d75ef174b`.
 opaque vertical ten-pixel bands (red, green, blue, white). Its 20×20 large layout
 must keep the central green/blue bands under the original FILL rule. It is not
 an original skin and is never presented as an actual desktop or source fixture.
-

@@ -4,7 +4,8 @@ Source candidate: `1a98a299ba45799e589e2ddca6cef13e650c1f49`, refreshed through 
 `99f5b640d0deeafe607cd286ca46337d2f1aa18c`. Standards correction
 `f8471c820350e362034793553ee3ceac3ee7f189` adds only eight precise SAFETY comment
 lines to the four GDI+ resource destructors. Further integration convergence is
-recorded below before handoff. Ticket Progress remains in-progress for the independent merger.
+recorded below before handoff. Independent merger verification is complete;
+ticket 26 is resolved within the scope in [26 merger review](26-merger-review.md).
 
 ## Original contract and implementation
 
