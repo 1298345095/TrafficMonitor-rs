@@ -1,0 +1,42 @@
+{
+  "source": "83ef46316c4ae0f53d8fc9aca0afe983fff7bde2",
+  "reviewed_source": "41fef0ac0caad6e3b711151aa39bf918e75d03d7",
+  "integration_before_evidence": "6c2c58b",
+  "executable": "E:/RIIR/TrafficMonitor-rs-notes/ticket44-artifacts/83ef463/ranking_acceptance.exe",
+  "executable_sha256": "485FBBC08186FFDB263E78FD3A00B93A8EF5BC2A294C06D1DEC1ECAC4CB261B5",
+  "helper_sha256": "EAA5D290A6DB1C9DE36604A97DF6369CE62BB574F401EE006BCF69CDA0769186",
+  "native_helper_sha256": "4D41C6DEA3AB769EE6C33422DD567216A06925628E74ABC16B2DBD3BB94FC8E3",
+  "actual_executed_once": true,
+  "pid": 11260,
+  "pid_absent_after_normal_exit": true,
+  "desktop_slot_released": true,
+  "root_independent_visual_acceptance": true,
+  "ready_receipt_is_unmodified_pre_execution_record": true,
+  "files": [
+    {
+      "file": "report.json",
+      "sha256": "9DED663D1BCE2763936551280A5D9E3F4BDFD59598C456B31D5D6654A6253F9F",
+      "canonical_original": "E:/RIIR/TrafficMonitor-rs-notes/ticket44-v3-edge-store/report.json"
+    },
+    {
+      "file": "edge-native-tooltip.png",
+      "sha256": "85BBDCCE3F6378283E4CA7A5884376F5628E1987211F8E585B430D500B382D19",
+      "canonical_original": "E:/RIIR/TrafficMonitor-rs-notes/ticket44-v3-edge-store/edge-native-tooltip.png"
+    },
+    {
+      "file": "edge-ranking-popup.png",
+      "sha256": "00569751D268A37E1EB523758699B71558FF5374EC300CC31CFE25E01C7AFE52",
+      "canonical_original": "E:/RIIR/TrafficMonitor-rs-notes/ticket44-v3-edge-store/edge-ranking-popup.png"
+    },
+    {
+      "file": "execution.log",
+      "sha256": "01FC8A636B500AD056ECF286AE373FD3CFC570BF40CA07B1FB1D8D84F58913E2",
+      "canonical_original": "E:/RIIR/TrafficMonitor-rs-notes/ticket44-v3-edge-attempt.log"
+    },
+    {
+      "file": "ready.json",
+      "sha256": "4702142F120D9E6868F074362D77497877D276D68D4BB87E849AC595E211B2ED",
+      "canonical_original": "E:/RIIR/TrafficMonitor-rs-notes/ticket44-v3-ready.json"
+    }
+  ]
+}

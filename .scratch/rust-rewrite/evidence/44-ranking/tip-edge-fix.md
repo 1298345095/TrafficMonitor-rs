@@ -1,4 +1,4 @@
-# Native tooltip edge correction and pending narrow live acceptance
+# Native tooltip edge correction and narrow live acceptance
 
 Immutable reviewed source is `41fef0ac0caad6e3b711151aa39bf918e75d03d7`,
 including exact integration `c17c803f1801dd3476d6becd46ad74757d751a68`.
@@ -39,7 +39,7 @@ that ranking placement remains disjoint from the now-raised native tooltip.
 Logs: `tip-edge-red.log`, `tip-geometry-red.log`, `tip-edge-green.log`,
 `clamp-all-tests.log`, `clamp-clippy.log`.
 
-## Future step, prepared and unexecuted
+## Prepared step at the reviewed-source checkpoint
 
 `ticket44-edge-v3.ps1` / `ticket44-native-v3.cs` narrow the next coordinated step
 to the fixed bottom-edge tooltip, ranking coexistence/placement and cleanup.
@@ -86,3 +86,16 @@ corrected-source live edge acceptance. A separately identified future fixture
 and its coordinated actual edge step remain pending; no result is attributed
 to an unexecuted artifact. Ticket44 remains in-progress, boxes unchanged,
 resolved total 22 / 48.
+
+## Subsequent actual edge acceptance — 2026-10-17
+
+After new explicit user consent, exact source `83ef463` and the frozen v3 helper
+ran once on the current desktop. Actual 144-DPI tooltip bottom1536 fits work-area
+bottom1540, popup moved aside, and both complete captures passed physical monitor
+containment before copying pixels. Root independently viewed the two PNGs and
+accepted the fully readable result. Input took 2.0678729 seconds; normal Exit0,
+pointer/context restoration and PID11260 removal were confirmed. No clicks or
+other runtime action occurred. See [final acceptance](final-acceptance.md) for
+the exact artifact identities and six-criterion mapping. Earlier prepared/pending
+statements above describe their historical checkpoints; v2 raw evidence remains
+unchanged. Ticket44 is now resolved; total23/48, with no OS DPI transition claimed.
