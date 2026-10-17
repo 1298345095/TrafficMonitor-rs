@@ -204,6 +204,15 @@ impl DisplaySettings {
     pub fn items(&self) -> &[MonitorItem] {
         &self.items
     }
+    /// Changes only the validated bindings, preserving device and formatting preferences.
+    /// # Errors
+    /// Rejects empty or duplicate monitor item lists.
+    pub fn with_items(&self, items: Vec<MonitorItem>) -> Result<Self, String> {
+        let validated = Self::new(items, self.network_unit, self.memory_unit, self.refresh_ms)?;
+        let mut updated = self.clone();
+        updated.items = validated.items;
+        Ok(updated)
+    }
     #[must_use]
     pub const fn network_unit(&self) -> NetworkUnit {
         self.network_unit
@@ -336,6 +345,7 @@ impl DisplaySettings {
 }
 
 impl NetworkUnit {
+    #[must_use]
     pub fn format(self, bytes: f64) -> String {
         match self {
             Self::Kibibytes => format!("{:.1} KiB/s", bytes / 1024.0),

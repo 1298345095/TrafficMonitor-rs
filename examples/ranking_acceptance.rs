@@ -29,6 +29,8 @@ use traffic_monitor_rs::{
     display_settings::{DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit, SettingsStore},
     user_data::UserData,
 };
+#[path = "ranking_acceptance/native.rs"]
+mod acceptance;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let root = std::env::args_os()
@@ -54,5 +56,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::process::id(),
         data.root().display()
     );
-    desktop::run_with_data(&data)
+    let driver = std::env::args()
+        .any(|arg| arg == "--verify")
+        .then(|| acceptance::start(data.root().to_path_buf()));
+    let result = desktop::run_with_data(&data);
+    if let Some(driver) = driver {
+        driver.join().map_err(|_| "acceptance driver panicked")??;
+    }
+    result
 }

@@ -706,6 +706,10 @@ fn measure(
     }
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "keep child mouse dispatch and GDI paint lifetime together"
+)]
 unsafe extern "system" fn view_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if message == WM_NCCREATE {
         // SAFETY: Windows supplies CREATESTRUCTW with the stable boxed state passed at creation.
@@ -805,8 +809,7 @@ unsafe extern "system" fn view_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                                 &rate.encode_utf16().collect::<Vec<_>>(),
                                 &raw mut size,
                             );
-                            let padding =
-                                i32::try_from(client.bottom.max(1) / 8).unwrap_or(4).max(4);
+                            let padding = (client.bottom.max(1) / 8).max(4);
                             bounds.left += padding;
                             bounds.right -= padding;
                             let mut name_bounds = bounds;

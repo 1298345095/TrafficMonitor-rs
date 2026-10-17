@@ -1049,8 +1049,24 @@ pub fn run_with_data(data: &UserData) -> Result<(), Box<dyn Error>> {
     reason = "native resource setup and lifetime-ordered teardown"
 )]
 fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box<dyn Error>> {
+    let process_promotion = HostSettingsStore::new(data).promote_retained_process_display();
+    let process_promotion_status = match process_promotion {
+        Ok(true) => "已应用先前导入保留的进程任务栏选择。".to_owned(),
+        Ok(false) => String::new(),
+        Err(error) => {
+            let _ = run_log.borrow_mut().record(Event {
+                level: Level::Error,
+                module: "host_settings",
+                operation: "promote_process_display",
+                result: "failed",
+                windows_error: error.raw_os_error(),
+                details: &error.to_string(),
+            });
+            format!("保留的进程任务栏选择未能应用：{error}")
+        }
+    };
     let settings_store = SettingsStore::new(data);
-    let (display_settings, settings_status) = match settings_store.load() {
+    let (display_settings, mut settings_status) = match settings_store.load() {
         Ok(loaded) => {
             let result = if loaded.used_defaults {
                 "defaults"
@@ -1089,6 +1105,9 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             )
         }
     };
+    if !process_promotion_status.is_empty() {
+        settings_status.push_str(&format!("\r\n{process_promotion_status}"));
+    }
     let monitor = MonitorWorker::start_with_history(data.root().to_path_buf())?;
     monitor.set_refresh_interval(display_settings.refresh_interval())?;
     let mut version = OSVERSIONINFOW {
