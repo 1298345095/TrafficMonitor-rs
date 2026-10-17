@@ -45,3 +45,9 @@
 ## 09 合入后的组合验证（d702809；修正仍待独立复核）
 
 按集成方要求，`d702809` 通过 `86ba37d` 合入独立分支；没有冲突，也没有改动 `79a1eb7` 的导入/日志修正。新增的进程监控、服务及 Cargo/lib 接入通过 `cargo check --all-targets`。随后只运行受影响的导入、原生控件、实际桌面/服务面板、进程采集模型与服务管道测试，共 **30 个通过、0 个失败**：`desktop_exit` 5、`host_settings_import` 12、`host_settings_window` 1、`process_monitor` 2、`service` 10。没有重新运行不变源码的整套回归。记录为 `E:/RIIR/TrafficMonitor-rs-notes/resume16-after09-check.log` 与 `resume16-after09-focused.log`；SDK/构建 jobs 仍仅为命令进程内设置。未安装/启动/修改实际 SCM 服务，未使用真实桌面或用户数据。
+
+## 独立复核批准与集成
+
+2026-10-17，独立 merger 对固定候选 `f5baead4113e1d5671b4176a00810f3da5af7e40` 复核。初次 Standards 轴没有实质发现，Spec 轴的混合空格重复键 P2 及额外日志分类缺陷均已由 `79a1eb7` 修正，窄范围重新检查通过：字面原始行的选择符合固定 Lite 的整节空格格式优先查找；实际导入日志按 `has_failures` 标记分类，来源路径和原始值不影响成功/失败判断。所有原始字节和未采用项仍保留。复核同时检查 27 的 `MonitorItem::ALL` / `cpu-frequency` key、bit 11 / ordinal 7，以及保存重开和真实原生控件的回归覆盖。24/28 尚未合入，不计入本票验证。
+
+候选通过 `1bca08eadf2cd9bce456c5b2908322089494c0e5` 无冲突合入集成分支，保留已有 09/21/27 及其实际运行材料。集成上重新执行 `cargo fmt --all --check`、`cargo check --all-targets` 和导入相关的 **18 个测试**（`host_settings_import` 12、`host_settings_window` 1、`desktop_exit` 5），全部通过。日志为 `E:/RIIR/TrafficMonitor-rs-notes/16-merger-fmt.log`、`16-merger-check.log`、`16-merger-focused.log`；输出目录为 `E:/RIIR/TrafficMonitor-rs-notes/build-integration`，jobs 2 和 SDK RC PATH 均为命令进程内设置。合并没有引入源文件冲突或新行为修正，因此沿用上面的 108 个全套通过记录和 09 合并后 30 个受影响测试记录，没有重复整套回归。测试只使用独立数据目录和私有不可见 desktop，没有实际 SCM/用户桌面/DPI 操作。票据 16 验收完成。
