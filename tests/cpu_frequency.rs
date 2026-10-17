@@ -61,6 +61,7 @@ fn real_windows_cpu_frequency_is_available_without_service() {
     ));
     std::thread::sleep(std::time::Duration::from_secs(1));
     let sample = source.sample();
+    println!("phase=one-second frequency_ghz={:?}", sample.cpu_frequency_ghz);
     assert!(
         matches!(sample.cpu_frequency_ghz, Reading::Available(value) if value.is_finite() && value >= 0.0),
         "{:?}",
