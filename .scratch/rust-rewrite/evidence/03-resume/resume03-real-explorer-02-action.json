@@ -1,0 +1,7 @@
+{
+  "before_pid": 13832,
+  "before_path": "C:\\Windows\\Explorer.EXE",
+  "action_utc": "2026-10-17T10:23:11.0007477Z",
+  "action": "Stop only the current session shell Explorer; Windows auto-restart expected",
+  "authorized_sequence": 2
+}
