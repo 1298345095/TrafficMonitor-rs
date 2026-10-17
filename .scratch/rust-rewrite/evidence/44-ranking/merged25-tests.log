@@ -1,0 +1,539 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket44-ranking-interactions\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 45.51s
+     Running unittests src\lib.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\traffic_monitor_rs-da0d3ceccf3f6489.exe)
+
+running 18 tests
+test process_monitor::etw::tests::idle_capture_requires_consumer_receipts_and_polling_cannot_hide_a_stall ... ok
+test process_monitor::heartbeat::tests::only_fresh_native_consumer_receipt_proves_progress_even_without_network_packets ... ok
+test service::recovery::tests::capture_failures_back_off_and_only_stable_capture_resets_the_budget ... ok
+test process_monitor::etw::ownership::tests::durable_record_never_displaces_a_live_owner_or_deletes_foreign_record ... ok
+test service::installation::tests::stop_failure_keeps_installed_binary_and_does_not_start_or_leave_staged_files ... ok
+test service::installation::tests::stopped_service_update_replaces_only_its_executable_without_starting_it ... ok
+test service::installation::tests::failed_new_service_start_restores_the_previous_binary_and_restarts_it ... ok
+test service::installation::tests::successful_and_failed_maintenance_preserve_the_live_collector_marker ... ok
+test process_monitor::etw::tests::loss_does_not_reuse_an_old_process_identity_in_later_available_snapshots ... ok
+test process_monitor::controller::tests::initially_unchanged_automatic_does_not_add_a_crossing_interval_delay ... ok
+test process_monitor::controller::tests::shared_snapshot_and_desktop_shutdown_remain_responsive_with_pending_pipe ... ok
+test process_monitor::controller::tests::desktop_lease_survives_view_close_refresh_and_cancelled_management ... ok
+test process_monitor::controller::tests::stopped_service_recovery_uses_the_noninteractive_start_boundary ... ok
+test monitor::system::tests::removed_native_counter_reports_failure_and_reopens_before_displaying_fresh_frequency ... ok
+test process_monitor::controller::tests::changed_automatic_choice_survives_pipe_failure_before_its_first_fresh_interval ... ok
+test process_monitor::controller::tests::disconnect_clears_rates_and_reconnection_never_replays_a_consumed_interval ... ok
+test process_monitor::controller::tests::unpolled_ui_retains_each_completed_process_interval_without_replay ... ok
+test process_monitor::controller::tests::returning_to_automatic_preserves_the_lease_and_discards_the_crossing_interval ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.92s
+
+     Running unittests src\main.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\TrafficMonitor_rs-a982a6e490d486cd.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\bin\traffic-monitor-service.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\traffic_monitor_service-6e3b9bd38c9b9f5d.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\basic_monitor.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\basic_monitor-06d6f0a0cd9f70d4.exe)
+
+running 2 tests
+test memory_display_has_units_and_does_not_disguise_failure_as_zero ... ok
+test ordinary_user_can_read_real_physical_memory ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\cpu_frequency.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\cpu_frequency-ac3e52602b3a5c99.exe)
+
+running 3 tests
+test observe_frequency_before_during_and_after_bounded_cpu_load ... ignored, manual bounded CPU-load observation; run alone when recording acceptance evidence
+test cpu_frequency_selection_survives_restart_and_displays_fresh_failure_and_recovery ... ok
+test real_windows_cpu_frequency_is_available_without_service ... ok
+
+test result: ok. 2 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 1.44s
+
+     Running tests\crash_artifacts.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\crash_artifacts-f0b90dfe1a6e9475.exe)
+
+running 7 tests
+test crash_probe ... ignored, only launched in a disposable child by the artifact tests
+test dump_destination_failure_is_recorded_without_claiming_success ... ok
+test native_exception_artifact_preserves_fault_code_and_thread ... ok
+test healthy_startup_marks_interrupted_and_missing_dumps_explicitly ... ok
+test panic_artifact_identifies_run_build_and_successful_dump ... ok
+test service_panic_links_machine_log_and_dump_without_desktop_user_data ... ok
+test subsequent_runs_preserve_artifacts_and_retention_removes_whole_old_events ... ok
+
+test result: ok. 6 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 1.26s
+
+     Running tests\desktop_exit.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\desktop_exit-3f5357e7a3620361.exe)
+
+running 6 tests
+test committed_session_message_stops_desktop_after_cancelled_query_kept_it_running ... ok
+test floating_and_taskbar_commands_preserve_collection_and_tray_recovery ... ok
+test menu_exit_reports_failure_when_the_normal_exit_marker_cannot_be_written ... ok
+test menu_exit_succeeds_after_notification_icon_recovers ... ok
+test successful_import_logs_completed_when_source_and_value_contain_failure_word ... ok
+test failed_retained_activation_survives_shutdown_and_applies_on_next_start ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.86s
+
+     Running tests\diagnostics.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\diagnostics-39a95b5c929a81f0.exe)
+
+running 5 tests
+test callers_record_correlated_failure_and_orderly_exit ... ok
+test failed_settings_save_keeps_debug_off_and_records_native_error ... ok
+test missing_exit_is_reported_without_claiming_a_crash_and_survives_rotation ... ok
+test detailed_logging_is_opt_in_persistent_and_never_hides_failures ... ok
+test rotation_bounds_each_file_and_retention_across_runs ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests\disk_monitor.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\disk_monitor-a54fe4c913faf80b.exe)
+
+running 6 tests
+test disk_display_matches_lite_idle_complement_rounding_and_total_counter ... ok
+test disk_failure_missing_ambiguous_and_real_zero_are_distinct ... ok
+test named_disk_choice_survives_restart_and_never_follows_reused_disk_number ... ok
+test retained_pre_disk_receipt_promotes_only_without_newer_native_choices ... ok
+test legacy_disk_mask_order_and_total_choice_apply_without_guessing_named_identity ... ok
+test system_disk_reset_requires_new_rate_baseline_without_inventing_zero ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.51s
+
+     Running tests\disk_settings_controls.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\disk_settings_controls-a26e560d654e6826.exe)
+
+running 1 test
+test native_disk_choice_keeps_missing_hardware_until_explicit_reselection ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests\display_settings.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\display_settings-77910518bdfbba61.exe)
+
+running 3 tests
+test selected_content_uses_order_units_and_real_unavailable_states ... ok
+test chosen_items_order_units_and_interval_survive_restart ... ok
+test invalid_settings_are_rejected_and_failed_save_remains_visible ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\floating_import.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\floating_import-b487781ea4fc881d.exe)
+
+running 4 tests
+test retained_ticket16_preferences_activate_once_and_retry_without_reopening_the_source ... ok
+test invalid_floating_values_report_partial_failure_and_preserve_valid_native_preferences ... ok
+test a_previously_unmapped_group_protects_later_edits_and_failed_replacement_does_not_advance_it ... ok
+test fresh_import_applies_only_mapped_preferences_and_reimport_preserves_newer_native_choices ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests\floating_window.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\floating_window-36d229dc409b6d4d.exe)
+
+running 3 tests
+test maximized_work_area_and_other_monitor_do_not_count_as_fullscreen ... ok
+test floating_preferences_survive_restart_and_removed_monitor_positions_are_reachable ... ok
+test native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_through ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+
+     Running tests\gpu_monitor.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\gpu_monitor-f07a568536a2deee.exe)
+
+running 5 tests
+test saved_gpu_descriptor_rebinds_changed_luid_but_never_guesses_ambiguous_hardware ... ok
+test gpu_display_uses_lite_engine_type_totals_and_selected_adapter ... ok
+test gpu_failure_missing_counters_and_real_zero_remain_distinct ... ok
+test gpu_choice_and_display_survive_restart_and_missing_device_recovers ... ok
+test gpu_display_formats_percentage_and_never_formats_failed_read_as_zero ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.48s
+
+     Running tests\gpu_settings_controls.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\gpu_settings_controls-f391424aa180c443.exe)
+
+running 2 tests
+test native_gpu_choice_survives_empty_inventory_until_explicit_reselection ... ok
+test importing_other_preferences_preserves_saved_and_current_native_gpu_selection ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+     Running tests\history_browser.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\history_browser-cfd7c87913232643.exe)
+
+running 5 tests
+test an_inclusive_cross_year_range_uses_the_same_totals_in_daily_monthly_and_calendar_views ... ok
+test list_and_calendar_can_sort_by_total_without_changing_the_summary ... ok
+test weekly_quarterly_and_yearly_groups_share_exact_totals_and_keep_calendar_years_separate ... ok
+test view_preferences_round_trip_in_the_user_directory_without_saving_traffic ... ok
+test imported_total_only_days_keep_their_total_and_never_invent_upload_or_download ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests\history_import_window.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\history_import_window-0b96a89ca440e024.exe)
+
+running 1 test
+test source_confirmation_import_result_and_restart_use_real_native_controls ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.69s
+
+     Running tests\history_window.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\history_window-88ed7b2ef6e1f6b8.exe)
+
+running 1 test
+test closing_and_reopening_the_native_list_keeps_recording_without_duplicate_rows ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.90s
+
+     Running tests\host_history.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\host_history-068f04a59e69f36e.exe)
+
+running 8 tests
+test interface_session_bytes_survive_selection_changes_but_skip_resets_and_gaps ... ok
+test measured_intervals_survive_restart_without_recounting_reads_or_baselines ... ok
+test unreadable_history_is_not_replaced_and_failed_save_is_retryable_once ... ok
+test local_midnight_and_clock_date_changes_use_the_observed_interval_end ... ok
+test reset_selection_resume_and_gaps_only_record_new_valid_intervals ... ok
+test worker_exposes_actionable_load_failure_for_ui_and_diagnostics ... ok
+test desktop_sampling_worker_persists_history_without_any_display_polling ... ok
+test worker_history_events_preserve_real_windows_file_error_codes_and_paths ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.58s
+
+     Running tests\host_history_import.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\host_history_import-1b6acca8d3fa37a9.exe)
+
+running 5 tests
+test malformed_or_missing_sources_report_the_source_and_leave_the_store_unchanged ... ok
+test leap_days_zero_records_and_future_dates_preserve_the_source_dates ... ok
+test original_kib_dates_and_unknown_totals_survive_import_repeat_and_restart ... ok
+test replacing_a_snapshot_preserves_native_traffic_and_failed_import_is_not_committed ... ok
+test active_worker_serializes_import_with_sampling_and_reports_the_persisted_result ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.33s
+
+     Running tests\host_settings_import.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\host_settings_import-14bf0b9075dbb595.exe)
+
+running 21 tests
+test bomless_config_uses_windows_ansi_codepage_and_preserves_original_bytes ... ok
+test preview_names_the_actual_source_changes_and_repeat_policy_without_writing ... ok
+test unreadable_sources_and_unwritable_destination_report_paths_without_applying_settings ... ok
+test retained_transparent_area_receipt_failure_restores_exact_old_preferences_for_retry ... ok
+test retained_process_promotion_restores_native_choices_if_its_receipt_cannot_save ... ok
+test retained_process_selection_promotes_once_and_preserves_newer_native_choices ... ok
+test invalid_supported_values_report_failure_and_keep_current_values ... ok
+test duplicate_sections_and_keys_keep_the_original_readers_first_occurrence_rule ... ok
+test retained_transparent_area_activates_once_but_never_overwrites_a_new_native_choice ... ok
+test notifications_and_startup_update_choice_apply_without_using_old_project_release_source ... ok
+test unsupported_monitor_items_are_pending_while_available_items_apply ... ok
+test host_native_tooltip_switches_apply_and_old_retained_switches_activate_without_plugin_receipts ... ok
+test explicit_import_applies_display_and_preserves_future_preferences_after_restart ... ok
+test partial_save_failure_keeps_its_os_reason_and_can_be_retried_without_losing_native_settings ... ok
+test cpu_frequency_uses_legacy_bit_eleven_and_lite_ordinal_seven_after_restart ... ok
+test exact_process_plugin_ids_map_without_claiming_unknown_plugins_or_runtime_ordinals ... ok
+test repeated_import_keeps_later_rust_changes_unless_replacement_is_explicit ... ok
+test newer_gpu_choice_preserves_the_display_group_until_explicit_reimport_override ... ok
+test exact_transparent_area_import_preserves_newer_choices_and_unrelated_ranking_options ... ok
+test gpu_import_uses_legacy_bit_four_and_ordinal_four_without_guessing_adapter_names ... ok
+test duplicate_key_spacing_uses_lites_space_before_equals_search_precedence ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+     Running tests\host_settings_window.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\host_settings_window-08c972bec1e7f0e6.exe)
+
+running 1 test
+test native_source_confirmation_cancel_commit_and_result_preserve_original_file ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.34s
+
+     Running tests\legacy_skins.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\legacy_skins-67dbece54d7481f0.exe)
+
+running 6 tests
+test reads_original_ini_layouts_and_resources_without_conversion ... ok
+test skin_metrics_are_identified_independently_of_taskbar_selection ... ok
+test original_ini_spacing_precedence_defaults_and_unknown_items_have_explicit_results ... ok
+test invalid_imported_skin_override_preserves_source_and_other_applicable_groups ... ok
+test retained_skin_selection_and_overrides_activate_once_and_protect_native_changes ... ok
+test relative_skin_choice_loads_after_restart_from_a_different_working_directory ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests\login_lifecycle.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\login_lifecycle-b3455cab06ff2dd7.exe)
+
+running 7 tests
+test login_command_quotes_the_entire_executable_path ... ok
+test explicit_login_registration_round_trips_only_in_an_isolated_non_startup_key ... ok
+test newer_settings_are_preserved_before_any_login_registration_change ... ok
+test collection_choice_survives_restart_without_registering_login_startup ... ok
+test failed_settings_save_restores_existing_login_command ... ok
+test confirmed_host_import_registers_login_and_preserves_later_native_choice ... ok
+test old_receipt_promotes_desired_login_without_registration_and_keeps_newer_choice ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests\network_cpu.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\network_cpu-457403c1b9ec2246.exe)
+
+running 5 tests
+test all_connections_aggregate_only_connected_non_loopback_interfaces_and_rebaseline_topology ... ok
+test base_snapshot_uses_elapsed_time_and_kernel_includes_idle ... ok
+test failed_and_non_forward_samples_never_look_like_zero_or_reuse_a_stale_baseline ... ok
+test reset_gap_disconnect_and_selection_changes_require_a_new_baseline ... ok
+test real_windows_counters_deliver_cpu_and_network_without_service ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.59s
+
+     Running tests\network_details.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\network_details-6cb3225b8e76dbd8.exe)
+
+running 5 tests
+test automatic_connection_change_discards_old_address_results ... ok
+test changed_address_invalidates_late_queries_even_when_luid_is_unchanged ... ok
+test disconnected_removed_and_failed_details_never_show_previous_addresses ... ok
+test link_speed_refresh_preserves_the_connection_request ... ok
+test public_ip_response_is_validated_and_is_never_an_interface_address ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\network_protocols.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\network_protocols-7834cc5f31c4d862.exe)
+
+running 11 tests
+test a_physical_local_address_does_not_prove_interface_when_remote_uses_tun_fake_ip_prefix ... ok
+test auto_specific_and_all_preserve_distinct_same_process_tun_and_physical_transports ... ok
+test unique_tun_traffic_survives_an_unrelated_physical_path_and_proxy_pid ... ok
+test network_changes_discard_the_previous_published_interval_for_each_lease ... ok
+test a_lease_never_replays_a_snapshot_published_before_its_request ... ok
+test a_previous_sessions_selection_fence_does_not_replace_the_new_sessions_lease_fence ... ok
+test selecting_before_request_preserves_the_crossing_fence_while_another_lease_is_active ... ok
+test native_network_topology_changes_discard_crossing_interval_and_then_recover ... ok
+test selecting_on_an_active_lease_keeps_its_fence_across_a_repeated_request ... ok
+test selecting_the_initial_choice_before_request_accepts_the_next_interval ... ok
+test four_native_protocol_families_preserve_payload_owner_direction_and_endpoints ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.75s
+
+     Running tests\notification_window.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\notification_window-0453f66bed069f81.exe)
+
+running 1 test
+test saved_controls_apply_immediately_and_closing_keeps_the_reminder_state ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
+
+     Running tests\notifications.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\notifications-594f6e600ae3b4fe.exe)
+
+running 4 tests
+test disabling_stops_reminders_and_unchanged_settings_do_not_repeat_them ... ok
+test daily_traffic_uses_binary_units_and_rearms_only_for_a_new_date_or_real_recovery ... ok
+test sustained_excess_notifies_once_and_real_recovery_rearms ... ok
+test saved_and_imported_preferences_survive_restart_and_invalid_values_preserve_the_file ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\process_details.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\process_details-4e4a97016e407656.exe)
+
+running 3 tests
+test retained_activity_distinguishes_pid_reuse_and_never_double_counts_a_snapshot ... ok
+test same_name_group_is_a_single_sum_and_retains_the_name_after_short_lived_lookup_fails ... ok
+test incomplete_identity_never_transfers_bytes_to_a_later_lifetime_or_grows_per_interval ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\process_details_window.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\process_details_window-974e3dc0496c227a.exe)
+
+running 1 test
+test native_virtual_table_sorts_expands_scrolls_and_restores_without_owning_collection ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.87s
+
+     Running tests\process_icons.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\process_icons-36a77eaea4645971.exe)
+
+running 1 test
+test asynchronous_icon_cache_accepts_only_the_exact_process_birth ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests\process_monitor.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\process_monitor-539daedef6ca6876.exe)
+
+running 2 tests
+test tcp_snapshot_uses_payload_process_identity_and_actual_elapsed_time ... ok
+test native_tcp_decoder_uses_event_payload_pid_and_excludes_duplicate_event_types ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.79s
+
+     Running tests\process_ranking.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\process_ranking-33a2997c4d85fcf7.exe)
+
+running 7 tests
+test published_ranking_remains_an_immutable_interval_while_worker_accepts_the_next_one ... ok
+test interruptions_never_replay_rates_and_valid_intervals_expire_after_thirty_idle_rounds ... ok
+test recent_activity_score_decays_without_turning_the_score_into_a_displayed_rate ... ok
+test ranking_retains_recent_identity_but_displays_current_zero_in_idle_intervals ... ok
+test unverified_pid_observations_do_not_carry_recent_names_or_scores_into_another_interval ... ok
+test ranking_name_preference_survives_restart_and_invalid_version_is_reported ... ok
+test process_items_save_in_order_and_taskbar_formats_same_valid_ranking ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\process_ranking_window.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\process_ranking_window-7313968653b3177b.exe)
+
+running 1 test
+test top_five_window_keeps_width_closes_and_saves_its_name_preference ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.38s
+
+     Running tests\ranking_interactions.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\ranking_interactions-90c825513222c62e.exe)
+
+running 5 tests
+test hover_waits_keeps_the_popup_and_leaves_with_a_grace_period ... ok
+test popup_uses_anchor_monitor_and_steps_sideways_around_native_tooltip ... ok
+test exact_plugin_options_migrate_without_guessing_unknown_keys ... ok
+test tooltip_avoidance_freezes_the_button_approach_then_waits_for_clearance ... ok
+test taskbar_pin_toggles_and_menu_or_disabled_popup_resets_hover ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\service.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\service-b29c7e90aecb9b3b.exe)
+
+running 10 tests
+test desktop_rejects_a_pipe_not_owned_by_the_expected_service_process ... ok
+test a_peer_without_interactive_membership_cannot_request_collection ... ok
+test client_exit_before_accept_does_not_stop_the_service_endpoint ... ok
+test status_queries_do_not_start_collection_and_explicit_release_is_immediate ... ok
+test separate_applications_own_independent_collection_requests ... ok
+test application_request_is_released_when_its_pipe_disconnects ... ok
+test requested_desktop_receives_session_tcp_snapshot_over_real_pipe ... ok
+test invalid_protocol_messages_are_disconnected_without_affecting_other_clients ... ok
+test machine_log_works_without_desktop_user_data ... ok
+test service_location_is_machine_owned_and_registration_is_quoted ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\taskbar_display.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\taskbar_display-27064ac82b287343.exe)
+
+running 15 tests
+test another_visible_taskbar_occupant_prevents_a_competing_reservation ... ok
+test all_monitor_items_fit_without_panicking_when_frequency_adds_a_third_column ... ok
+test cleanup_does_not_restore_a_reservation_after_its_child_was_destroyed ... ok
+test layout_changes_keep_one_visible_region_without_repeated_width_loss ... ok
+test stale_generation_cleanup_leaves_a_rebuilt_hosts_buttons_untouched ... ok
+test destroyed_view_reuses_the_existing_strip_and_latest_snapshot ... ok
+test normal_detach_removes_its_child_and_restores_the_original_task_button_area ... ok
+test live_memory_is_a_child_inside_the_taskbar_reserved_region ... ok
+test reparented_owned_child_is_destroyed_without_restoring_its_previous_host ... ok
+test repeated_taskbar_reconstruction_recovers_latest_contents_and_mouse_actions_once ... ok
+test taskbar_mouse_actions_reach_the_existing_desktop_controller ... ok
+test transparent_entry_reserves_configured_width_and_remains_clickable_without_process_rows ... ok
+test chosen_content_changes_reserved_width_once_and_survives_child_recovery ... ok
+test process_rows_keep_width_for_long_names_and_post_the_clicked_direction ... ok
+test updated_memory_and_unavailability_replace_content_without_another_reservation ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.67s
+
+     Running tests\update_proxy.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\update_proxy-973b70f92fac9fc1.exe)
+
+running 3 tests
+test proxy_environment_child ... ok
+test explicit_no_proxy_reaches_configured_loopback_release_directly ... ok
+test nonexcluded_release_still_uses_configured_proxy ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+     Running tests\updates.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\updates-b6c881c974a10812.exe)
+
+running 6 tests
+test saved_disabled_startup_check_does_not_contact_configured_source ... ok
+test build_metadata_does_not_make_the_same_version_an_update ... ok
+test configured_rust_release_reports_new_version_numerically ... ok
+test pending_network_check_never_blocks_poll_or_drop ... ok
+test release_precedence_handles_current_newer_and_prerelease_versions ... ok
+test missing_source_is_distinct_from_unreachable_or_invalid_release ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.33s
+
+     Running tests\user_data.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\user_data-44dea86180332500.exe)
+
+running 1 test
+test desktop_uses_independent_local_user_data_and_records_one_run ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests examples\crash_probe.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\examples\crash_probe-4d899faab66a39a8.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples\disk_desktop_probe.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\examples\disk_desktop_probe-7d4aaefb64642d93.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples\disk_probe.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\examples\disk_probe-6d35ed5f2e4328e1.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples\floating_probe.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\examples\floating_probe-b6d1fc007fd0893e.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples\gateway_probe.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\examples\gateway_probe-1db7d7770d3dce95.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples\gpu_probe.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\examples\gpu_probe-877e3ecab0caf236.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples\local_transfer_probe.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\examples\local_transfer_probe-ae6084b160f69403.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples\monitor_probe.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\examples\monitor_probe-9826b1c226beb41a.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples\network_acceptance.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\examples\network_acceptance-e9d99a6231046647.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples\notification_probe.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\examples\notification_probe-01cfa91dc53f9e7c.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples\observe_recovery.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\examples\observe_recovery-ff8f97cdcfb84963.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples\process_details_acceptance.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\examples\process_details_acceptance-f718e27fa7a0ba62.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples\ranking_acceptance.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\examples\ranking_acceptance-74a42615813da42f.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples\skin_desktop_probe.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\examples\skin_desktop_probe-6026657627095381.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples\tcp_acceptance.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\examples\tcp_acceptance-f042215a590bd95e.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

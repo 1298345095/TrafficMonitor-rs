@@ -10,36 +10,49 @@ use traffic_monitor_rs::{
     display_settings::NetworkUnit,
     process_icons::ProcessIconCache,
     process_monitor::{CaptureState, Direction},
-    process_ranking::{ProcessRanking, ProcessRankingSettings},
+    process_ranking::{ProcessRanking, ProcessRankingSettings, RankingColorMode},
+    ranking_interactions::{PopupAvoidance, RankingInteraction, popup_layout_dpi, popup_position},
 };
 use windows::{
     Win32::{
         Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, SIZE, WPARAM},
         Graphics::Gdi::{
             BeginPaint, BitBlt, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateCompatibleBitmap,
-            CreateCompatibleDC, CreateFontW, DEFAULT_CHARSET, DT_END_ELLIPSIS, DT_LEFT, DT_RIGHT,
-            DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject, DrawTextW, EndPaint, FillRect,
-            GetStockObject, GetTextExtentPoint32W, HBRUSH, HDC, HFONT, InvalidateRect,
+            CreateCompatibleDC, CreateFontW, CreateSolidBrush, DEFAULT_CHARSET, DT_END_ELLIPSIS,
+            DT_LEFT, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject, DrawTextW,
+            EndPaint, FillRect, GetMonitorInfoW, GetTextExtentPoint32W, HDC, HFONT, InvalidateRect,
+            MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect, MonitorFromWindow,
             OUT_DEFAULT_PRECIS, PAINTSTRUCT, SRCCOPY, SelectObject, SetBkMode, SetTextColor,
-            TRANSPARENT, WHITE_BRUSH,
+            TRANSPARENT,
         },
+        System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW},
         UI::{
-            HiDpi::GetDpiForWindow,
+            HiDpi::{
+                DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
+                SetThreadDpiAwarenessContext,
+            },
             WindowsAndMessaging::{
                 BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CREATESTRUCTW, CW_USEDEFAULT,
                 CreateWindowExW, DI_NORMAL, DefWindowProcW, DestroyWindow, DrawIconEx,
-                GWLP_USERDATA, GetClientRect, GetWindowLongPtrW, HICON, HMENU, IDC_ARROW,
-                IDI_APPLICATION, IsDialogMessageW, IsWindow, LoadCursorW, LoadIconW, MSG,
-                PostMessageW, RegisterClassW, SW_HIDE, SW_RESTORE, SendMessageW,
-                SetForegroundWindow, SetWindowLongPtrW, SetWindowTextW, ShowWindow,
-                WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_ERASEBKGND, WM_NCCREATE,
-                WM_NCDESTROY, WM_PAINT, WM_SETFONT, WNDCLASSW, WS_CAPTION, WS_CHILD,
-                WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+                GWLP_USERDATA, GetClientRect, GetDlgItem, GetWindowLongPtrW, GetWindowRect, HICON,
+                HMENU, HWND_TOPMOST, IDC_ARROW, IDI_APPLICATION, IsDialogMessageW, IsWindow,
+                LoadCursorW, LoadIconW, MSG, PostMessageW, RegisterClassW, SW_HIDE,
+                SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+                SendMessageW, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
+                WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_DPICHANGED,
+                WM_ERASEBKGND, WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WM_SETFONT, WM_SETTINGCHANGE,
+                WM_THEMECHANGED, WNDCLASSW, WS_CHILD, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+                WS_TABSTOP, WS_VISIBLE,
             },
         },
     },
     core::{PCWSTR, w},
 };
+#[path = "process_ranking_window/interactions.rs"]
+mod interactions;
+#[path = "process_ranking_window/options.rs"]
+mod options;
+pub use options::OPEN_RANKING_OPTIONS;
 
 pub const OPEN_PROCESS_RANKING: u16 = 41800;
 const SHOW_NAMES: u16 = 41801;
@@ -48,6 +61,27 @@ const DETAILS: u16 = 41803;
 const CLASS: PCWSTR = w!("TrafficMonitorRs.ProcessRanking.v1");
 
 struct Font(HFONT);
+struct DpiContext(DPI_AWARENESS_CONTEXT);
+impl DpiContext {
+    fn enter() -> windows::core::Result<Self> {
+        // SAFETY: changes only this UI thread; Drop restores its exact previous context.
+        let previous =
+            unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+        if previous.0.is_null() {
+            Err(windows::core::Error::from_thread())
+        } else {
+            Ok(Self(previous))
+        }
+    }
+}
+impl Drop for DpiContext {
+    fn drop(&mut self) {
+        // SAFETY: restores the context saved on this same thread.
+        unsafe {
+            SetThreadDpiAwarenessContext(self.0);
+        }
+    }
+}
 impl Drop for Font {
     fn drop(&mut self) {
         // SAFETY: owned font is no longer selected in a DC or used by a live control.
@@ -66,20 +100,32 @@ struct State {
     icons: RefCell<Option<ProcessIconCache>>,
     default_icon: HICON,
     names: Cell<HWND>,
-    dpi: u32,
-    font: Font,
+    dpi: Cell<u32>,
+    monitor_dpi: Cell<u32>,
+    font: RefCell<Font>,
+    dark: Cell<bool>,
+    interaction: RefCell<traffic_monitor_rs::ranking_interactions::RankingInteraction>,
+    anchor: Cell<Option<interactions::Anchor>>,
+    avoidance: RefCell<traffic_monitor_rs::ranking_interactions::PopupAvoidance>,
+    native_tip: RefCell<Option<interactions::NativeTip>>,
+    options: RefCell<Option<options::RankingOptionsWindow>>,
 }
 pub struct ProcessRankingWindow {
     hwnd: HWND,
     state: Box<State>,
 }
 impl ProcessRankingWindow {
+    #[allow(
+        clippy::too_many_lines,
+        reason = "allocate native view and controls in ownership order before exposing the window"
+    )]
     pub fn create(
         parent: HWND,
         model: Rc<RefCell<ProcessRanking>>,
         preferences: Rc<RefCell<ProcessRankingSettings>>,
         root: PathBuf,
     ) -> windows::core::Result<Self> {
+        let _dpi_context = DpiContext::enter()?;
         // SAFETY: reads this UI thread's owned parent; font and shared system resources are distinct.
         let dpi = unsafe { GetDpiForWindow(parent) }.max(96);
         let font = Font(unsafe {
@@ -116,8 +162,15 @@ impl ProcessRankingWindow {
             // SAFETY: system icon is borrowed and must not be destroyed by this view.
             default_icon: unsafe { LoadIconW(None, IDI_APPLICATION)? },
             names: Cell::new(HWND::default()),
-            dpi,
-            font,
+            dpi: Cell::new(dpi),
+            monitor_dpi: Cell::new(dpi),
+            font: RefCell::new(font),
+            dark: Cell::new(false),
+            interaction: RefCell::new(RankingInteraction::default()),
+            anchor: Cell::new(None),
+            avoidance: RefCell::new(PopupAvoidance::default()),
+            native_tip: RefCell::new(None),
+            options: RefCell::new(None),
         });
         let class = WNDCLASSW {
             lpfnWndProc: Some(window_proc),
@@ -131,10 +184,10 @@ impl ProcessRankingWindow {
         // SAFETY: Box address remains stable until the owned HWND is destroyed.
         let hwnd = unsafe {
             CreateWindowExW(
-                WINDOW_EX_STYLE::default(),
+                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                 CLASS,
                 w!("TrafficMonitor Rust — 进程 Top 5"),
-                WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+                WS_POPUP,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
                 scale(650, dpi),
@@ -153,8 +206,17 @@ impl ProcessRankingWindow {
             [18, 510, 260, 30],
             dpi,
             WINDOW_STYLE(BS_AUTOCHECKBOX as u32),
-            window.state.font.0,
+            window.state.font.borrow().0,
         )?);
+        child(
+            hwnd,
+            "选项",
+            OPEN_RANKING_OPTIONS,
+            [280, 510, 75, 30],
+            dpi,
+            WINDOW_STYLE::default(),
+            window.state.font.borrow().0,
+        )?;
         child(
             hwnd,
             "查看详细",
@@ -162,7 +224,7 @@ impl ProcessRankingWindow {
             [365, 510, 115, 30],
             dpi,
             WINDOW_STYLE::default(),
-            window.state.font.0,
+            window.state.font.borrow().0,
         )?;
         child(
             hwnd,
@@ -171,7 +233,7 @@ impl ProcessRankingWindow {
             [495, 510, 115, 30],
             dpi,
             WINDOW_STYLE::default(),
-            window.state.font.0,
+            window.state.font.borrow().0,
         )?;
         // SAFETY: control belongs to this view; checked state is scalar.
         unsafe {
@@ -184,17 +246,69 @@ impl ProcessRankingWindow {
                 None,
             )
         };
+        window
+            .state
+            .layout(window.hwnd, unsafe { GetDpiForWindow(window.hwnd) }.max(96))?;
+        window
+            .state
+            .native_tip
+            .replace(Some(interactions::NativeTip::create(parent)?));
         Ok(window)
     }
     pub fn show(&self) {
+        let Ok(_dpi_context) = DpiContext::enter() else {
+            return;
+        };
         self.state.visible.set(true);
+        if !self.state.interaction.borrow().visible() {
+            self.state.interaction.borrow_mut().click(true);
+        }
         self.state.update_icons();
         // SAFETY: retained window belongs to this thread; no mutable borrow crosses these calls.
         unsafe {
-            let _ = ShowWindow(self.hwnd, SW_RESTORE);
-            let _ = SetForegroundWindow(self.hwnd);
+            let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
             let _ = InvalidateRect(Some(self.hwnd), None, false);
         }
+    }
+    /// Show beside an owned native anchor without activating an unrelated input window.
+    pub fn show_anchored(&self, anchor: HWND) -> windows::core::Result<()> {
+        let _dpi_context = DpiContext::enter()?;
+        let mut bounds = RECT::default();
+        // SAFETY: native handle and writable output; work area belongs to the anchor monitor.
+        unsafe {
+            GetWindowRect(anchor, &raw mut bounds)?;
+        }
+        self.state.anchor.set(Some(interactions::Anchor {
+            target: traffic_monitor_rs::ranking_interactions::RankingTarget::Floating,
+            hwnd: anchor,
+            bounds,
+        }));
+        self.show_at(bounds)
+    }
+    fn show_at(&self, bounds: RECT) -> windows::core::Result<()> {
+        let _dpi_context = DpiContext::enter()?;
+        // The anchor may itself be DPI-unaware. Move to its monitor first and ask
+        // this PMv2 popup for its actual DPI rather than inheriting the parent's 96.
+        unsafe {
+            if MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST)
+                != MonitorFromRect(&raw const bounds, MONITOR_DEFAULTTONEAREST)
+            {
+                SetWindowPos(
+                    self.hwnd,
+                    None,
+                    bounds.left,
+                    bounds.top,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                )?;
+            }
+        }
+        self.state
+            .layout(self.hwnd, unsafe { GetDpiForWindow(self.hwnd) }.max(96))?;
+        self.state.place(self.hwnd, bounds)?;
+        self.show();
+        Ok(())
     }
     pub fn show_direction(&self, direction: Direction) {
         let title = if direction == Direction::Upload {
@@ -207,6 +321,7 @@ impl ProcessRankingWindow {
         self.show();
     }
     pub fn refresh(&self, unit: NetworkUnit, status: &str) {
+        self.state.update_theme();
         self.state.unit.set(unit);
         self.state
             .status
@@ -218,8 +333,20 @@ impl ProcessRankingWindow {
         }
     }
     pub fn translate_dialog(&self, message: &MSG) -> bool {
+        if self
+            .state
+            .options
+            .borrow()
+            .as_ref()
+            .is_some_and(|window| window.translate_dialog(message))
+        {
+            return true;
+        }
         // SAFETY: same-thread live window and message obtained from its message queue.
         self.state.visible.get() && unsafe { IsDialogMessageW(self.hwnd, message) }.as_bool()
+    }
+    pub fn show_options(&self) -> windows::core::Result<()> {
+        self.state.show_options()
     }
 }
 impl Drop for ProcessRankingWindow {
@@ -233,6 +360,170 @@ impl Drop for ProcessRankingWindow {
     }
 }
 impl State {
+    fn place(&self, hwnd: HWND, bounds: RECT) -> windows::core::Result<()> {
+        let _dpi_context = DpiContext::enter()?;
+        let mut monitor = MONITORINFO {
+            cbSize: u32::try_from(std::mem::size_of::<MONITORINFO>()).unwrap_or(0),
+            ..Default::default()
+        };
+        // SAFETY: physical anchor/monitor metadata and this owned popup's geometry only.
+        unsafe {
+            GetMonitorInfoW(
+                MonitorFromRect(&raw const bounds, MONITOR_DEFAULTTONEAREST),
+                &raw mut monitor,
+            )
+            .ok()?;
+        }
+        let dpi = self.dpi.get();
+        let placed = popup_position(
+            bounds,
+            monitor.rcWork,
+            (scale(650, dpi), scale(620, dpi)),
+            self.monitor_dpi.get(),
+            &interactions::native_tooltips(),
+        );
+        unsafe {
+            SetWindowPos(
+                hwnd,
+                Some(HWND_TOPMOST),
+                placed.left,
+                placed.top,
+                placed.right - placed.left,
+                placed.bottom - placed.top,
+                SWP_NOACTIVATE,
+            )?;
+        }
+        Ok(())
+    }
+    fn show_options(&self) -> windows::core::Result<()> {
+        if self.options.borrow().is_none() {
+            let window = options::RankingOptionsWindow::create(
+                self.parent,
+                Rc::clone(&self.preferences),
+                self.root.clone(),
+            )?;
+            self.options.replace(Some(window));
+        }
+        if let Some(window) = self.options.borrow().as_ref() {
+            window.show();
+        }
+        Ok(())
+    }
+    fn layout(&self, hwnd: HWND, monitor_dpi: u32) -> windows::core::Result<()> {
+        let _dpi_context = DpiContext::enter()?;
+        let mut monitor = MONITORINFO {
+            cbSize: u32::try_from(std::mem::size_of::<MONITORINFO>()).unwrap_or(0),
+            ..Default::default()
+        };
+        // SAFETY: read the work area of the owned popup's current anchor monitor.
+        unsafe {
+            let handle = self.anchor.get().map_or_else(
+                || MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
+                |anchor| MonitorFromRect(&raw const anchor.bounds, MONITOR_DEFAULTTONEAREST),
+            );
+            GetMonitorInfoW(handle, &raw mut monitor).ok()?;
+        }
+        let dpi = popup_layout_dpi(monitor.rcWork, monitor_dpi);
+        // Complete fallible layout before publishing a font to any live control.
+        let font = Font(unsafe {
+            CreateFontW(
+                -scale(13, dpi),
+                0,
+                0,
+                0,
+                400,
+                0,
+                0,
+                0,
+                DEFAULT_CHARSET,
+                OUT_DEFAULT_PRECIS,
+                CLIP_DEFAULT_PRECIS,
+                CLEARTYPE_QUALITY,
+                0,
+                w!("Segoe UI"),
+            )
+        });
+        if font.0.is_invalid() {
+            return Err(windows::core::Error::from_thread());
+        }
+        let mut controls = Vec::new();
+        for (id, rect) in [
+            (SHOW_NAMES, [18, 510, 260, 30]),
+            (OPEN_RANKING_OPTIONS, [280, 510, 75, 30]),
+            (DETAILS, [365, 510, 115, 30]),
+            (CLOSE, [495, 510, 115, 30]),
+        ] {
+            let [x, y, width, height] = rect;
+            let control = unsafe { GetDlgItem(Some(hwnd), i32::from(id))? };
+            unsafe {
+                SetWindowPos(
+                    control,
+                    None,
+                    scale(x, dpi),
+                    scale(y, dpi),
+                    scale(width, dpi),
+                    scale(height, dpi),
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                )?;
+            }
+            controls.push(control);
+        }
+        unsafe {
+            SetWindowPos(
+                hwnd,
+                None,
+                0,
+                0,
+                scale(650, dpi),
+                scale(620, dpi),
+                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+            )?;
+        }
+        let handle = font.0;
+        let previous = self.font.replace(font);
+        // SAFETY: the replacement is owned before publication; no fallible operation
+        // can drop it while controls use it. The prior font lives until all switch.
+        for control in controls {
+            unsafe {
+                SendMessageW(
+                    control,
+                    WM_SETFONT,
+                    Some(WPARAM(handle.0 as usize)),
+                    Some(LPARAM(1)),
+                );
+            }
+        }
+        drop(previous);
+        self.dpi.set(dpi);
+        self.monitor_dpi.set(monitor_dpi);
+        self.update_theme();
+        Ok(())
+    }
+    fn update_theme(&self) {
+        let mode = self.preferences.borrow().color_mode;
+        let dark = match mode {
+            RankingColorMode::Dark => true,
+            RankingColorMode::Light => false,
+            RankingColorMode::System => {
+                let mut light = 1_u32;
+                let mut size = 4_u32;
+                // SAFETY: read-only current user's theme query into a DWORD-sized buffer.
+                let result = unsafe {
+                    RegGetValueW(
+                        HKEY_CURRENT_USER,
+                        w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+                        w!("AppsUseLightTheme"),
+                        RRF_RT_REG_DWORD,
+                        None,
+                        Some((&raw mut light).cast()),
+                        Some(&raw mut size),
+                    )
+                };
+                result.is_ok() && light == 0
+            }
+        };
+        self.dark.set(dark);
+    }
     fn update_icons(&self) {
         if let Some(cache) = self.icons.borrow_mut().as_mut() {
             cache.poll();
@@ -278,10 +569,23 @@ impl State {
     fn paint(&self, dc: HDC, bounds: RECT) {
         // SAFETY: caller provides a paint DC/bitmap, and all object selections are restored.
         unsafe {
-            FillRect(dc, &raw const bounds, HBRUSH(GetStockObject(WHITE_BRUSH).0));
-            let previous = SelectObject(dc, self.font.0.into());
+            let background = CreateSolidBrush(COLORREF(if self.dark.get() {
+                0x0020_2020
+            } else {
+                0x00f9_f9f9
+            }));
+            FillRect(dc, &raw const bounds, background);
+            let _ = DeleteObject(background.into());
+            let previous = SelectObject(dc, self.font.borrow().0.into());
             SetBkMode(dc, TRANSPARENT);
-            SetTextColor(dc, COLORREF(0));
+            SetTextColor(
+                dc,
+                COLORREF(if self.dark.get() {
+                    0x00f0_f0f0
+                } else {
+                    0x001e_1e1e
+                }),
+            );
             let model = self.model.borrow();
             let state_text = match model.state() {
                 CaptureState::Available => "当前有效采样；近期空闲进程显示零速率",
@@ -294,14 +598,14 @@ impl State {
                 dc,
                 state_text,
                 [18, 12, 612, 25],
-                self.dpi,
+                self.dpi.get(),
                 DT_LEFT | DT_END_ELLIPSIS,
             );
             text(
                 dc,
                 &self.status.borrow(),
                 [18, 40, 612, 24],
-                self.dpi,
+                self.dpi.get(),
                 DT_LEFT | DT_END_ELLIPSIS,
             );
             let icons = self.icons.borrow();
@@ -314,7 +618,7 @@ impl State {
                         "↓ 下载 Top 5"
                     },
                     [18, y, 612, 28],
-                    self.dpi,
+                    self.dpi.get(),
                     DT_LEFT,
                 );
                 let rows = model.top(direction);
@@ -324,7 +628,7 @@ impl State {
                     } else {
                         "— 当前无有效速率 —".to_owned()
                     };
-                    text(dc, &empty, [45, y + 34, 565, 28], self.dpi, DT_LEFT);
+                    text(dc, &empty, [45, y + 34, 565, 28], self.dpi.get(), DT_LEFT);
                 }
                 for (index, row) in rows.iter().enumerate() {
                     let row_y = y + 32 + i32::try_from(index).expect("Top 5 row") * 32;
@@ -334,11 +638,11 @@ impl State {
                         .unwrap_or(self.default_icon);
                     let _ = DrawIconEx(
                         dc,
-                        scale(18, self.dpi),
-                        scale(row_y + 6, self.dpi),
+                        scale(18, self.dpi.get()),
+                        scale(row_y + 6, self.dpi.get()),
                         icon,
-                        scale(18, self.dpi),
-                        scale(18, self.dpi),
+                        scale(18, self.dpi.get()),
+                        scale(18, self.dpi.get()),
                         0,
                         None,
                         DI_NORMAL,
@@ -350,14 +654,14 @@ impl State {
                         &rate.encode_utf16().collect::<Vec<_>>(),
                         &raw mut size,
                     );
-                    let right = scale(610, self.dpi);
-                    let name_right =
-                        (right - size.cx - scale(12, self.dpi)).max(scale(46, self.dpi));
+                    let right = scale(610, self.dpi.get());
+                    let name_right = (right - size.cx - scale(12, self.dpi.get()))
+                        .max(scale(46, self.dpi.get()));
                     let mut name_bounds = RECT {
-                        left: scale(46, self.dpi),
-                        top: scale(row_y, self.dpi),
+                        left: scale(46, self.dpi.get()),
+                        top: scale(row_y, self.dpi.get()),
                         right: name_right,
-                        bottom: scale(row_y + 30, self.dpi),
+                        bottom: scale(row_y + 30, self.dpi.get()),
                     };
                     let name = format!("[{}] {}", row.identity.pid, row.identity.name);
                     DrawTextW(
@@ -367,7 +671,7 @@ impl State {
                         DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
                     );
                     let mut rate_bounds = RECT {
-                        left: (right - size.cx).max(scale(18, self.dpi)),
+                        left: (right - size.cx).max(scale(18, self.dpi.get())),
                         top: name_bounds.top,
                         right,
                         bottom: name_bounds.bottom,
@@ -384,7 +688,7 @@ impl State {
                 dc,
                 &self.preference_error.borrow(),
                 [18, 548, 595, 24],
-                self.dpi,
+                self.dpi.get(),
                 DT_LEFT | DT_END_ELLIPSIS,
             );
             SelectObject(dc, previous);
@@ -463,6 +767,10 @@ fn child(
     };
     Ok(hwnd)
 }
+#[allow(
+    clippy::too_many_lines,
+    reason = "keep callback state, native commands, DPI updates and matched paint resources together"
+)]
 unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if message == WM_NCCREATE {
         // SAFETY: OS supplies CREATESTRUCTW containing the stable boxed state.
@@ -475,8 +783,44 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
         // SAFETY: view owner keeps Box alive; handlers use short interior borrows.
         let state = unsafe { &*pointer };
         match message {
+            WM_CONTEXTMENU => {
+                state.visible.set(false);
+                state.interaction.borrow_mut().dismiss();
+                if let Some(tip) = state.native_tip.borrow_mut().as_mut() {
+                    tip.hide();
+                }
+                // SAFETY: context menu is owned by the desktop and scalar coordinates are copied.
+                unsafe {
+                    let _ = ShowWindow(hwnd, SW_HIDE);
+                    let _ = PostMessageW(
+                        Some(state.parent),
+                        traffic_monitor_rs::taskbar::TASKBAR_MENU_MESSAGE,
+                        WPARAM(0),
+                        lp,
+                    );
+                }
+                return LRESULT(0);
+            }
+            WM_DPICHANGED => {
+                let dpi = u32::try_from(wp.0 & 0xffff).unwrap_or(96).max(96);
+                let _ = state.layout(hwnd, dpi);
+                if let Some(anchor) = state.anchor.get() {
+                    let _ = state.place(hwnd, anchor.bounds);
+                }
+                unsafe {
+                    let _ = InvalidateRect(Some(hwnd), None, false);
+                }
+                return LRESULT(0);
+            }
+            WM_SETTINGCHANGE | WM_THEMECHANGED => {
+                state.update_theme();
+                unsafe {
+                    let _ = InvalidateRect(Some(hwnd), None, false);
+                }
+            }
             WM_CLOSE => {
                 state.visible.set(false);
+                state.interaction.borrow_mut().dismiss();
                 unsafe {
                     let _ = ShowWindow(hwnd, SW_HIDE);
                 }
@@ -485,6 +829,13 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
             WM_ERASEBKGND => return LRESULT(1),
             WM_COMMAND => {
                 match u16::try_from(wp.0 & 0xffff).unwrap_or(0) {
+                    OPEN_RANKING_OPTIONS => {
+                        if let Err(error) = state.show_options() {
+                            state
+                                .preference_error
+                                .replace(format!("无法打开选项：{error}"));
+                        }
+                    }
                     SHOW_NAMES => {
                         state.save_preference();
                         unsafe {
@@ -493,11 +844,17 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     }
                     CLOSE => {
                         state.visible.set(false);
+                        state.interaction.borrow_mut().dismiss();
                         unsafe {
                             let _ = ShowWindow(hwnd, SW_HIDE);
                         }
                     }
                     DETAILS => {
+                        state.visible.set(false);
+                        state.interaction.borrow_mut().dismiss();
+                        unsafe {
+                            let _ = ShowWindow(hwnd, SW_HIDE);
+                        }
                         // SAFETY: scalar command to same-thread desktop owner; no lease changes.
                         let _ = unsafe {
                             PostMessageW(Some(state.parent), WM_COMMAND, WPARAM(41700), LPARAM(0))

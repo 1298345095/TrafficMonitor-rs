@@ -1,0 +1,52 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket44-ranking-interactions\TrafficMonitor-rs)
+error[E0609]: no field `floating_tooltip_enabled` on type `ProcessRankingSettings`
+  --> tests\host_settings_import.rs:23:20
+   |
+23 |     assert!(!saved.floating_tooltip_enabled && !saved.taskbar_tooltip_enabled);
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+   |
+help: a field with a similar name exists
+   |
+23 -     assert!(!saved.floating_tooltip_enabled && !saved.taskbar_tooltip_enabled);
+23 +     assert!(!saved.native_tooltip_enabled && !saved.taskbar_tooltip_enabled);
+   |
+
+error[E0609]: no field `taskbar_tooltip_enabled` on type `ProcessRankingSettings`
+  --> tests\host_settings_import.rs:23:55
+   |
+23 |     assert!(!saved.floating_tooltip_enabled && !saved.taskbar_tooltip_enabled);
+   |                                                       ^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+   |
+help: a field with a similar name exists
+   |
+23 -     assert!(!saved.floating_tooltip_enabled && !saved.taskbar_tooltip_enabled);
+23 +     assert!(!saved.floating_tooltip_enabled && !saved.native_tooltip_enabled);
+   |
+
+error[E0609]: no field `floating_tooltip_enabled` on type `ProcessRankingSettings`
+  --> tests\host_settings_import.rs:32:20
+   |
+32 |     assert!(!saved.floating_tooltip_enabled && !saved.taskbar_tooltip_enabled && !saved.show_process_name);
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+   |
+help: a field with a similar name exists
+   |
+32 -     assert!(!saved.floating_tooltip_enabled && !saved.taskbar_tooltip_enabled && !saved.show_process_name);
+32 +     assert!(!saved.native_tooltip_enabled && !saved.taskbar_tooltip_enabled && !saved.show_process_name);
+   |
+
+error[E0609]: no field `taskbar_tooltip_enabled` on type `ProcessRankingSettings`
+  --> tests\host_settings_import.rs:32:55
+   |
+32 |     assert!(!saved.floating_tooltip_enabled && !saved.taskbar_tooltip_enabled && !saved.show_process_name);
+   |                                                       ^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+   |
+help: a field with a similar name exists
+   |
+32 -     assert!(!saved.floating_tooltip_enabled && !saved.taskbar_tooltip_enabled && !saved.show_process_name);
+32 +     assert!(!saved.floating_tooltip_enabled && !saved.native_tooltip_enabled && !saved.show_process_name);
+   |
+
+For more information about this error, try `rustc --explain E0609`.
+error: could not compile `TrafficMonitor-rs` (test "host_settings_import") due to 4 previous errors
+warning: build failed, waiting for other jobs to finish...

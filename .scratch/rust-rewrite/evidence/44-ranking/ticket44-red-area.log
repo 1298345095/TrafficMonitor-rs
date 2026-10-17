@@ -1,0 +1,16 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket44-ranking-interactions\TrafficMonitor-rs)
+error[E0599]: no method named `with_ranking_area` found for struct `DisplayContent` in the current scope
+  --> tests\taskbar_display.rs:80:65
+   |
+80 |         let display = TaskbarDisplay::attach(host.root, content.with_ranking_area(100)).unwrap();
+   |                                                                 ^^^^^^^^^^^^^^^^^ method not found in `DisplayContent`
+
+error[E0599]: no method named `ranking_area` found for struct `TaskbarDisplay` in the current scope
+  --> tests\taskbar_display.rs:82:28
+   |
+82 |         let area = display.ranking_area().unwrap();
+   |                            ^^^^^^^^^^^^ method not found in `TaskbarDisplay`
+
+For more information about this error, try `rustc --explain E0599`.
+error: could not compile `TrafficMonitor-rs` (test "taskbar_display") due to 2 previous errors
+warning: build failed, waiting for other jobs to finish...

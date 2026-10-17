@@ -12,20 +12,107 @@ use std::{
 };
 
 /// Independent preferences also provide stable fields for legacy settings import.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RankingColorMode {
+    #[default]
+    System,
+    Dark,
+    Light,
+}
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent persisted user choices mirror separate native controls"
+)]
 pub struct ProcessRankingSettings {
     pub version: u32,
     pub show_process_name: bool,
+    #[serde(default)]
+    pub transparent_area: bool,
+    #[serde(default = "default_area_width")]
+    pub transparent_width: u16,
+    #[serde(default = "default_true")]
+    pub popup_enabled: bool,
+    #[serde(default = "default_true")]
+    pub native_tooltip_enabled: bool,
+    #[serde(default = "default_true")]
+    pub taskbar_tooltip_enabled: bool,
+    #[serde(default = "default_true")]
+    pub floating_tooltip_enabled: bool,
+    #[serde(default)]
+    pub color_mode: RankingColorMode,
+}
+const fn default_area_width() -> u16 {
+    100
+}
+const fn default_true() -> bool {
+    true
 }
 impl Default for ProcessRankingSettings {
     fn default() -> Self {
         Self {
             version: 1,
             show_process_name: true,
+            transparent_area: false,
+            transparent_width: default_area_width(),
+            popup_enabled: true,
+            native_tooltip_enabled: true,
+            taskbar_tooltip_enabled: true,
+            floating_tooltip_enabled: true,
+            color_mode: RankingColorMode::System,
         }
     }
 }
 impl ProcessRankingSettings {
+    fn validate(&self) -> io::Result<()> {
+        if self.version != 1 || self.transparent_width > 500 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "进程排行设置版本或透明区域宽度无效。",
+            ));
+        }
+        Ok(())
+    }
+    /// Convert the pinned plugin's known options. Ticket 20 owns authorization,
+    /// retaining unknown fields, and durable import; this method performs no I/O.
+    /// # Errors
+    /// Rejects malformed types and values outside the pinned source's supported range.
+    pub fn with_legacy_options(&self, bytes: &[u8]) -> io::Result<Self> {
+        #[derive(Deserialize)]
+        struct Legacy {
+            transparent_width: Option<u16>,
+            popup_enabled: Option<bool>,
+            show_speed_items: Option<bool>,
+            color_mode: Option<u8>,
+        }
+        let legacy: Legacy = serde_json::from_slice(bytes)?;
+        let mut value = self.clone();
+        if let Some(width) = legacy.transparent_width {
+            value.transparent_width = width;
+        }
+        if let Some(enabled) = legacy.popup_enabled {
+            value.popup_enabled = enabled;
+        }
+        if let Some(enabled) = legacy.show_speed_items {
+            value.native_tooltip_enabled = enabled;
+        }
+        if let Some(mode) = legacy.color_mode {
+            value.color_mode = match mode {
+                0 => RankingColorMode::System,
+                1 => RankingColorMode::Dark,
+                2 => RankingColorMode::Light,
+                _ => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "进程排行颜色模式无效。",
+                    ));
+                }
+            };
+        }
+        value.validate()?;
+        Ok(value)
+    }
     /// # Errors
     /// Reports malformed/unsupported preferences and filesystem failures.
     pub fn load(root: &Path) -> io::Result<Self> {
@@ -35,17 +122,13 @@ impl ProcessRankingSettings {
             Err(error) => return Err(error),
         };
         let value: Self = serde_json::from_slice(&bytes)?;
-        if value.version != 1 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "进程排行设置版本无效。",
-            ));
-        }
+        value.validate()?;
         Ok(value)
     }
     /// # Errors
     /// Reports the actual write/replace failure, preserving the previous file.
     pub fn save(&self, root: &Path) -> io::Result<()> {
+        self.validate()?;
         let path = root.join("process-ranking-settings.json");
         let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
         let mut created = false;

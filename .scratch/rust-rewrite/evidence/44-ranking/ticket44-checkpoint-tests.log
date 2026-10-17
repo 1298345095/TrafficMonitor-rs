@@ -1,0 +1,383 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket44-ranking-interactions\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 39.17s
+     Running unittests src\lib.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\traffic_monitor_rs-da0d3ceccf3f6489.exe)
+
+running 18 tests
+test process_monitor::heartbeat::tests::only_fresh_native_consumer_receipt_proves_progress_even_without_network_packets ... ok
+test process_monitor::etw::tests::idle_capture_requires_consumer_receipts_and_polling_cannot_hide_a_stall ... ok
+test service::recovery::tests::capture_failures_back_off_and_only_stable_capture_resets_the_budget ... ok
+test process_monitor::etw::ownership::tests::durable_record_never_displaces_a_live_owner_or_deletes_foreign_record ... ok
+test service::installation::tests::stop_failure_keeps_installed_binary_and_does_not_start_or_leave_staged_files ... ok
+test service::installation::tests::failed_new_service_start_restores_the_previous_binary_and_restarts_it ... ok
+test service::installation::tests::stopped_service_update_replaces_only_its_executable_without_starting_it ... ok
+test service::installation::tests::successful_and_failed_maintenance_preserve_the_live_collector_marker ... ok
+test process_monitor::etw::tests::loss_does_not_reuse_an_old_process_identity_in_later_available_snapshots ... ok
+test process_monitor::controller::tests::initially_unchanged_automatic_does_not_add_a_crossing_interval_delay ... ok
+test process_monitor::controller::tests::shared_snapshot_and_desktop_shutdown_remain_responsive_with_pending_pipe ... ok
+test process_monitor::controller::tests::desktop_lease_survives_view_close_refresh_and_cancelled_management ... ok
+test process_monitor::controller::tests::stopped_service_recovery_uses_the_noninteractive_start_boundary ... ok
+test monitor::system::tests::removed_native_counter_reports_failure_and_reopens_before_displaying_fresh_frequency ... ok
+test process_monitor::controller::tests::disconnect_clears_rates_and_reconnection_never_replays_a_consumed_interval ... ok
+test process_monitor::controller::tests::changed_automatic_choice_survives_pipe_failure_before_its_first_fresh_interval ... ok
+test process_monitor::controller::tests::unpolled_ui_retains_each_completed_process_interval_without_replay ... ok
+test process_monitor::controller::tests::returning_to_automatic_preserves_the_lease_and_discards_the_crossing_interval ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.96s
+
+     Running unittests src\main.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\TrafficMonitor_rs-a982a6e490d486cd.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\bin\traffic-monitor-service.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\traffic_monitor_service-6e3b9bd38c9b9f5d.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\basic_monitor.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\basic_monitor-06d6f0a0cd9f70d4.exe)
+
+running 2 tests
+test ordinary_user_can_read_real_physical_memory ... ok
+test memory_display_has_units_and_does_not_disguise_failure_as_zero ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\cpu_frequency.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\cpu_frequency-ac3e52602b3a5c99.exe)
+
+running 3 tests
+test observe_frequency_before_during_and_after_bounded_cpu_load ... ignored, manual bounded CPU-load observation; run alone when recording acceptance evidence
+test cpu_frequency_selection_survives_restart_and_displays_fresh_failure_and_recovery ... ok
+test real_windows_cpu_frequency_is_available_without_service ... ok
+
+test result: ok. 2 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 1.46s
+
+     Running tests\crash_artifacts.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\crash_artifacts-f0b90dfe1a6e9475.exe)
+
+running 7 tests
+test crash_probe ... ignored, only launched in a disposable child by the artifact tests
+test dump_destination_failure_is_recorded_without_claiming_success ... ok
+test native_exception_artifact_preserves_fault_code_and_thread ... ok
+test service_panic_links_machine_log_and_dump_without_desktop_user_data ... ok
+test panic_artifact_identifies_run_build_and_successful_dump ... ok
+test healthy_startup_marks_interrupted_and_missing_dumps_explicitly ... ok
+test subsequent_runs_preserve_artifacts_and_retention_removes_whole_old_events ... ok
+
+test result: ok. 6 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 1.05s
+
+     Running tests\desktop_exit.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\desktop_exit-3f5357e7a3620361.exe)
+
+running 6 tests
+test committed_session_message_stops_desktop_after_cancelled_query_kept_it_running ... FAILED
+test menu_exit_reports_failure_when_the_normal_exit_marker_cannot_be_written ... FAILED
+test floating_and_taskbar_commands_preserve_collection_and_tray_recovery ... FAILED
+test menu_exit_succeeds_after_notification_icon_recovers ... FAILED
+test failed_retained_activation_survives_shutdown_and_applies_on_next_start ... FAILED
+test successful_import_logs_completed_when_source_and_value_contain_failure_word ... FAILED
+
+failures:
+
+---- committed_session_message_stops_desktop_after_cancelled_query_kept_it_running stdout ----
+
+thread 'committed_session_message_stops_desktop_after_cancelled_query_kept_it_running' (38412) panicked at tests\desktop_exit.rs:291:9:
+
+running 1 test
+test committed_session_message_stops_desktop_after_cancelled_query_kept_it_running ... FAILED
+
+failures:
+
+failures:
+    committed_session_message_stops_desktop_after_cancelled_query_kept_it_running
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 2.01s
+
+
+
+thread 'committed_session_message_stops_desktop_after_cancelled_query_kept_it_running' (4344) panicked at tests\desktop_exit.rs:686:9:
+Menu Exit after recovery returned Err("ranking_observe: 拒绝访问。 (0x80070005)")
+timestamp_unix_ms=1792241486803 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=desktop operation=start event=start result=ok windows_error=none details="data_dir=C:\\Users\\ctrls\\AppData\\Local\\Temp\\tm-desktop-exit-37688-1792241486797689900" truncated=false
+timestamp_unix_ms=1792241486803 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=configuration operation=load event=load result=default windows_error=none details="detailed logging disabled by default" truncated=false
+timestamp_unix_ms=1792241486804 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=crashes operation=install event=install result=ok windows_error=none details="panic/native handlers ready; artifacts=logs/crashes; retention=16 events" truncated=false
+timestamp_unix_ms=1792241486804 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=process_ranking operation=promote_retained_area event=promote_retained_area result=unchanged windows_error=none details="previous authorized host snapshot; applied=false" truncated=false
+timestamp_unix_ms=1792241486804 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=login operation=startup_preferences event=startup_preferences result=loaded windows_error=none details="login_launch=false collection_enabled=false desired_startup=false actual_registration=实际登录启动项已关闭。; login registration is changed only by explicit settings or confirmed import" truncated=false
+timestamp_unix_ms=1792241486804 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=settings operation=promote_retained_disk_display event=promote_retained_disk_display result=unchanged windows_error=none details="仅应用保留值；新版修改按导入凭据保护" truncated=false
+timestamp_unix_ms=1792241486804 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=settings operation=load_display event=load_display result=defaults windows_error=none details="C:\\Users\\ctrls\\AppData\\Local\\Temp\\tm-desktop-exit-37688-1792241486797689900\\display-settings.json" truncated=false
+timestamp_unix_ms=1792241486805 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=desktop operation=environment event=environment result=ok windows_error=none details="Windows 10.0.26200 arch=x86_64" truncated=false
+timestamp_unix_ms=1792241487378 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=host_history operation=load event=load result=ok windows_error=none details="C:\\Users\\ctrls\\AppData\\Local\\Temp\\tm-desktop-exit-37688-1792241486797689900\\host-traffic.json" truncated=false
+timestamp_unix_ms=1792241487423 level=ERROR version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=taskbar operation=attach event=attach result=failed windows_error=none details="未附着：find classic taskbar parent root=HWND(0x4000da) pid=37688: 操作成功完成。 (0x00000000)" truncated=false
+timestamp_unix_ms=1792241488051 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=desktop operation=tray_register event=tray_register result=ok windows_error=none details="notification icon registered" truncated=false
+timestamp_unix_ms=1792241488090 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=desktop operation=ready event=ready result=ok windows_error=none details="native window, settings and timer ready" truncated=false
+timestamp_unix_ms=1792241488097 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=updates operation=check_release event=check_release result=source_unconfigured windows_error=none details="来源尚未配置：本项目尚无已确认的 Rust 发布地址。请只填写本项目维护者提供的发布清单地址。" truncated=false
+timestamp_unix_ms=1792241488247 level=ERROR version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=desktop operation=ranking_observe event=ranking_observe result=failed windows_error=-2147024891 details="拒绝访问。 (0x80070005)" truncated=false
+timestamp_unix_ms=1792241488268 level=ERROR version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=desktop operation=ranking_observe event=ranking_observe result=failed windows_error=-2147024891 details="拒绝访问。 (0x80070005)" truncated=false
+timestamp_unix_ms=1792241488296 level=WARN version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=taskbar operation=reconcile event=reconcile result=pending windows_error=none details="reconcile failed: find classic taskbar parent root=HWND(0x4000da) pid=37688: 拒绝访问。 (0x80070005)" truncated=false
+timestamp_unix_ms=1792241488297 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=service operation=state event=state result=observed windows_error=none details="连接中…" truncated=false
+timestamp_unix_ms=1792241488297 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=service operation=state event=state result=observed windows_error=none details="服务可用：已收到采集请求（应用请求数 1）。进程网络采集准备中。" truncated=false
+timestamp_unix_ms=1792241488297 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=service operation=state event=state result=observed windows_error=none details="连接中…" truncated=false
+timestamp_unix_ms=1792241488297 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=service operation=state event=state result=observed windows_error=none details="服务可用：已收到采集请求（应用请求数 1）。进程网络采集准备中。" truncated=false
+timestamp_unix_ms=1792241488321 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=base_monitor operation=disk_devices event=disk_devices result=updated windows_error=none details="0 F:; 1 C: D: E:; 2 G:: 磁盘未提供稳定序列号；不能安全恢复命名设备，请使用 _Total" truncated=false
+timestamp_unix_ms=1792241488321 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=base_monitor operation=network_selection event=network_selection result=applied windows_error=none details="当前选择：自动；生效：WLAN" truncated=false
+timestamp_unix_ms=1792241488321 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=base_monitor operation=network_sample event=network_sample result=available windows_error=none details="有效区间采样已建立" truncated=false
+timestamp_unix_ms=1792241488321 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=base_monitor operation=cpu_sample event=cpu_sample result=available windows_error=none details="有效区间采样已建立" truncated=false
+timestamp_unix_ms=1792241488321 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=base_monitor operation=gpu_sample event=gpu_sample result=available windows_error=none details="有效区间采样已建立" truncated=false
+timestamp_unix_ms=1792241488321 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=base_monitor operation=disk_sample event=disk_sample result=sampling windows_error=none details="建立新的计数器基线" truncated=false
+timestamp_unix_ms=1792241488322 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=base_monitor operation=cpu_frequency_sample event=cpu_frequency_sample result=available windows_error=none details="有效区间采样已建立" truncated=false
+timestamp_unix_ms=1792241488364 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=notifications operation=load_settings event=load_settings result=ok windows_error=none details="reminder settings applied" truncated=false
+timestamp_unix_ms=1792241488437 level=ERROR version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=desktop operation=tray_tooltip event=tray_tooltip result=failed windows_error=none details="Shell_NotifyIconW(NIM_MODIFY) returned false" truncated=false
+timestamp_unix_ms=1792241488446 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=desktop operation=taskbar_created event=taskbar_created result=observed windows_error=none details="shell announced a new taskbar" truncated=false
+timestamp_unix_ms=1792241488446 level=WARN version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=taskbar operation=reconcile event=reconcile result=pending windows_error=none details="reconcile failed: find classic taskbar parent root=HWND(0x4000da) pid=37688: 操作成功完成。 (0x00000000)" truncated=false
+timestamp_unix_ms=1792241488448 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=desktop operation=tray_recovery event=tray_recovery result=ok windows_error=none details="notification icon registered after shell reconstruction" truncated=false
+timestamp_unix_ms=1792241488457 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=process_monitor operation=session_ending event=session_ending result=stop_requested windows_error=none details="desktop lifecycle ending; collection request released; automatic recovery disabled" truncated=false
+timestamp_unix_ms=1792241488642 level=ERROR version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486802-37688-0 pid=37688 tid=4344 module=desktop operation=run event=run result=failed windows_error=none details="ranking_observe: 拒绝访问。 (0x80070005)" truncated=false
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- menu_exit_reports_failure_when_the_normal_exit_marker_cannot_be_written stdout ----
+
+thread 'menu_exit_reports_failure_when_the_normal_exit_marker_cannot_be_written' (22824) panicked at tests\desktop_exit.rs:291:9:
+
+running 1 test
+test menu_exit_reports_failure_when_the_normal_exit_marker_cannot_be_written ... FAILED
+
+failures:
+
+failures:
+    menu_exit_reports_failure_when_the_normal_exit_marker_cannot_be_written
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 2.02s
+
+
+
+thread 'menu_exit_reports_failure_when_the_normal_exit_marker_cannot_be_written' (46480) panicked at tests\desktop_exit.rs:677:9:
+failed exit persistence must remain an error: Err("ranking_observe: 拒绝访问。 (0x80070005)")
+timestamp_unix_ms=1792241486849 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=desktop operation=start event=start result=ok windows_error=none details="data_dir=C:\\Users\\ctrls\\AppData\\Local\\Temp\\tm-desktop-exit-45392-1792241486843241800" truncated=false
+timestamp_unix_ms=1792241486850 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=configuration operation=load event=load result=default windows_error=none details="detailed logging disabled by default" truncated=false
+timestamp_unix_ms=1792241486851 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=crashes operation=install event=install result=ok windows_error=none details="panic/native handlers ready; artifacts=logs/crashes; retention=16 events" truncated=false
+timestamp_unix_ms=1792241486851 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=process_ranking operation=promote_retained_area event=promote_retained_area result=unchanged windows_error=none details="previous authorized host snapshot; applied=false" truncated=false
+timestamp_unix_ms=1792241486851 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=login operation=startup_preferences event=startup_preferences result=loaded windows_error=none details="login_launch=false collection_enabled=false desired_startup=false actual_registration=实际登录启动项已关闭。; login registration is changed only by explicit settings or confirmed import" truncated=false
+timestamp_unix_ms=1792241486851 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=settings operation=promote_retained_disk_display event=promote_retained_disk_display result=unchanged windows_error=none details="仅应用保留值；新版修改按导入凭据保护" truncated=false
+timestamp_unix_ms=1792241486851 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=settings operation=load_display event=load_display result=defaults windows_error=none details="C:\\Users\\ctrls\\AppData\\Local\\Temp\\tm-desktop-exit-45392-1792241486843241800\\display-settings.json" truncated=false
+timestamp_unix_ms=1792241486852 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=desktop operation=environment event=environment result=ok windows_error=none details="Windows 10.0.26200 arch=x86_64" truncated=false
+timestamp_unix_ms=1792241487539 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=host_history operation=load event=load result=ok windows_error=none details="C:\\Users\\ctrls\\AppData\\Local\\Temp\\tm-desktop-exit-45392-1792241486843241800\\host-traffic.json" truncated=false
+timestamp_unix_ms=1792241487577 level=ERROR version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=taskbar operation=attach event=attach result=failed windows_error=none details="未附着：find classic taskbar parent root=HWND(0x550bbe) pid=45392: 操作成功完成。 (0x00000000)" truncated=false
+timestamp_unix_ms=1792241488146 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=desktop operation=tray_register event=tray_register result=ok windows_error=none details="notification icon registered" truncated=false
+timestamp_unix_ms=1792241488195 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=desktop operation=ready event=ready result=ok windows_error=none details="native window, settings and timer ready" truncated=false
+timestamp_unix_ms=1792241488201 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=updates operation=check_release event=check_release result=source_unconfigured windows_error=none details="来源尚未配置：本项目尚无已确认的 Rust 发布地址。请只填写本项目维护者提供的发布清单地址。" truncated=false
+timestamp_unix_ms=1792241488402 level=ERROR version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=desktop operation=ranking_observe event=ranking_observe result=failed windows_error=-2147024891 details="拒绝访问。 (0x80070005)" truncated=false
+timestamp_unix_ms=1792241488403 level=WARN version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=taskbar operation=reconcile event=reconcile result=pending windows_error=none details="reconcile failed: find classic taskbar parent root=HWND(0x550bbe) pid=45392: 拒绝访问。 (0x80070005)" truncated=false
+timestamp_unix_ms=1792241488403 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=service operation=state event=state result=observed windows_error=none details="连接中…" truncated=false
+timestamp_unix_ms=1792241488403 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=service operation=state event=state result=observed windows_error=none details="服务可用：已收到采集请求（应用请求数 1）。进程网络采集准备中。" truncated=false
+timestamp_unix_ms=1792241488403 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=service operation=state event=state result=observed windows_error=none details="连接中…" truncated=false
+timestamp_unix_ms=1792241488403 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=service operation=state event=state result=observed windows_error=none details="服务可用：已收到采集请求（应用请求数 1）。进程网络采集准备中。" truncated=false
+timestamp_unix_ms=1792241488422 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=base_monitor operation=disk_devices event=disk_devices result=updated windows_error=none details="0 F:; 1 C: D: E:; 2 G:: 磁盘未提供稳定序列号；不能安全恢复命名设备，请使用 _Total" truncated=false
+timestamp_unix_ms=1792241488422 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=base_monitor operation=network_selection event=network_selection result=applied windows_error=none details="当前选择：自动；生效：WLAN" truncated=false
+timestamp_unix_ms=1792241488422 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=base_monitor operation=network_sample event=network_sample result=available windows_error=none details="有效区间采样已建立" truncated=false
+timestamp_unix_ms=1792241488422 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=base_monitor operation=cpu_sample event=cpu_sample result=available windows_error=none details="有效区间采样已建立" truncated=false
+timestamp_unix_ms=1792241488422 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=base_monitor operation=gpu_sample event=gpu_sample result=available windows_error=none details="有效区间采样已建立" truncated=false
+timestamp_unix_ms=1792241488422 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=base_monitor operation=disk_sample event=disk_sample result=sampling windows_error=none details="建立新的计数器基线" truncated=false
+timestamp_unix_ms=1792241488422 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=base_monitor operation=cpu_frequency_sample event=cpu_frequency_sample result=available windows_error=none details="有效区间采样已建立" truncated=false
+timestamp_unix_ms=1792241488451 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=notifications operation=load_settings event=load_settings result=ok windows_error=none details="reminder settings applied" truncated=false
+timestamp_unix_ms=1792241488524 level=ERROR version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=desktop operation=tray_tooltip event=tray_tooltip result=failed windows_error=none details="Shell_NotifyIconW(NIM_MODIFY) returned false" truncated=false
+timestamp_unix_ms=1792241488538 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=desktop operation=taskbar_created event=taskbar_created result=observed windows_error=none details="shell announced a new taskbar" truncated=false
+timestamp_unix_ms=1792241488539 level=WARN version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=taskbar operation=reconcile event=reconcile result=pending windows_error=none details="reconcile failed: find classic taskbar parent root=HWND(0x550bbe) pid=45392: 操作成功完成。 (0x00000000)" truncated=false
+timestamp_unix_ms=1792241488541 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=desktop operation=tray_recovery event=tray_recovery result=ok windows_error=none details="notification icon registered after shell reconstruction" truncated=false
+timestamp_unix_ms=1792241488547 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=process_monitor operation=user_exit event=user_exit result=stop_requested windows_error=none details="desktop lifecycle ending; collection request released; automatic recovery disabled" truncated=false
+timestamp_unix_ms=1792241488547 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=desktop operation=exit_requested event=exit_requested result=ok windows_error=none details="user command" truncated=false
+timestamp_unix_ms=1792241488697 level=ERROR version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486849-45392-0 pid=45392 tid=46480 module=desktop operation=run event=run result=failed windows_error=none details="ranking_observe: 拒绝访问。 (0x80070005)" truncated=false
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+---- floating_and_taskbar_commands_preserve_collection_and_tray_recovery stdout ----
+
+thread 'floating_and_taskbar_commands_preserve_collection_and_tray_recovery' (41480) panicked at tests\desktop_exit.rs:190:9:
+assertion `left == right` failed: hidden-start controller fixture failed
+  left: 101
+ right: 0
+
+---- menu_exit_succeeds_after_notification_icon_recovers stdout ----
+
+thread 'menu_exit_succeeds_after_notification_icon_recovers' (44508) panicked at tests\desktop_exit.rs:291:9:
+
+running 1 test
+test menu_exit_succeeds_after_notification_icon_recovers ... FAILED
+
+failures:
+
+failures:
+    menu_exit_succeeds_after_notification_icon_recovers
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 2.02s
+
+
+
+thread 'menu_exit_succeeds_after_notification_icon_recovers' (48732) panicked at tests\desktop_exit.rs:686:9:
+Menu Exit after recovery returned Err("ranking_observe: 拒绝访问。 (0x80070005)")
+timestamp_unix_ms=1792241486917 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=desktop operation=start event=start result=ok windows_error=none details="data_dir=C:\\Users\\ctrls\\AppData\\Local\\Temp\\tm-desktop-exit-33004-1792241486906316300" truncated=false
+timestamp_unix_ms=1792241486918 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=configuration operation=load event=load result=default windows_error=none details="detailed logging disabled by default" truncated=false
+timestamp_unix_ms=1792241486919 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=crashes operation=install event=install result=ok windows_error=none details="panic/native handlers ready; artifacts=logs/crashes; retention=16 events" truncated=false
+timestamp_unix_ms=1792241486919 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=process_ranking operation=promote_retained_area event=promote_retained_area result=unchanged windows_error=none details="previous authorized host snapshot; applied=false" truncated=false
+timestamp_unix_ms=1792241486919 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=login operation=startup_preferences event=startup_preferences result=loaded windows_error=none details="login_launch=false collection_enabled=false desired_startup=false actual_registration=实际登录启动项已关闭。; login registration is changed only by explicit settings or confirmed import" truncated=false
+timestamp_unix_ms=1792241486919 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=settings operation=promote_retained_disk_display event=promote_retained_disk_display result=unchanged windows_error=none details="仅应用保留值；新版修改按导入凭据保护" truncated=false
+timestamp_unix_ms=1792241486919 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=settings operation=load_display event=load_display result=defaults windows_error=none details="C:\\Users\\ctrls\\AppData\\Local\\Temp\\tm-desktop-exit-33004-1792241486906316300\\display-settings.json" truncated=false
+timestamp_unix_ms=1792241486919 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=desktop operation=environment event=environment result=ok windows_error=none details="Windows 10.0.26200 arch=x86_64" truncated=false
+timestamp_unix_ms=1792241487680 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=host_history operation=load event=load result=ok windows_error=none details="C:\\Users\\ctrls\\AppData\\Local\\Temp\\tm-desktop-exit-33004-1792241486906316300\\host-traffic.json" truncated=false
+timestamp_unix_ms=1792241487720 level=ERROR version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=taskbar operation=attach event=attach result=failed windows_error=none details="未附着：find classic taskbar parent root=HWND(0x76024a) pid=33004: 操作成功完成。 (0x00000000)" truncated=false
+timestamp_unix_ms=1792241488244 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=desktop operation=tray_register event=tray_register result=ok windows_error=none details="notification icon registered" truncated=false
+timestamp_unix_ms=1792241488323 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=desktop operation=ready event=ready result=ok windows_error=none details="native window, settings and timer ready" truncated=false
+timestamp_unix_ms=1792241488330 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=updates operation=check_release event=check_release result=source_unconfigured windows_error=none details="来源尚未配置：本项目尚无已确认的 Rust 发布地址。请只填写本项目维护者提供的发布清单地址。" truncated=false
+timestamp_unix_ms=1792241488523 level=ERROR version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=desktop operation=ranking_observe event=ranking_observe result=failed windows_error=-2147024891 details="拒绝访问。 (0x80070005)" truncated=false
+timestamp_unix_ms=1792241488524 level=WARN version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=taskbar operation=reconcile event=reconcile result=pending windows_error=none details="reconcile failed: find classic taskbar parent root=HWND(0x76024a) pid=33004: 拒绝访问。 (0x80070005)" truncated=false
+timestamp_unix_ms=1792241488524 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=service operation=state event=state result=observed windows_error=none details="连接中…" truncated=false
+timestamp_unix_ms=1792241488524 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=service operation=state event=state result=observed windows_error=none details="服务可用：已收到采集请求（应用请求数 1）。进程网络采集准备中。" truncated=false
+timestamp_unix_ms=1792241488524 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=service operation=state event=state result=observed windows_error=none details="连接中…" truncated=false
+timestamp_unix_ms=1792241488524 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=service operation=state event=state result=observed windows_error=none details="服务可用：已收到采集请求（应用请求数 1）。进程网络采集准备中。" truncated=false
+timestamp_unix_ms=1792241488540 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=base_monitor operation=disk_devices event=disk_devices result=updated windows_error=none details="0 F:; 1 C: D: E:; 2 G:: 磁盘未提供稳定序列号；不能安全恢复命名设备，请使用 _Total" truncated=false
+timestamp_unix_ms=1792241488540 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=base_monitor operation=network_selection event=network_selection result=applied windows_error=none details="当前选择：自动；生效：WLAN" truncated=false
+timestamp_unix_ms=1792241488540 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=base_monitor operation=network_sample event=network_sample result=available windows_error=none details="有效区间采样已建立" truncated=false
+timestamp_unix_ms=1792241488540 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=base_monitor operation=cpu_sample event=cpu_sample result=available windows_error=none details="有效区间采样已建立" truncated=false
+timestamp_unix_ms=1792241488540 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=base_monitor operation=gpu_sample event=gpu_sample result=available windows_error=none details="有效区间采样已建立" truncated=false
+timestamp_unix_ms=1792241488540 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=base_monitor operation=disk_sample event=disk_sample result=sampling windows_error=none details="建立新的计数器基线" truncated=false
+timestamp_unix_ms=1792241488540 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=base_monitor operation=cpu_frequency_sample event=cpu_frequency_sample result=available windows_error=none details="有效区间采样已建立" truncated=false
+timestamp_unix_ms=1792241488568 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=notifications operation=load_settings event=load_settings result=ok windows_error=none details="reminder settings applied" truncated=false
+timestamp_unix_ms=1792241488631 level=ERROR version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=desktop operation=tray_tooltip event=tray_tooltip result=failed windows_error=none details="Shell_NotifyIconW(NIM_MODIFY) returned false" truncated=false
+timestamp_unix_ms=1792241488641 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=desktop operation=taskbar_created event=taskbar_created result=observed windows_error=none details="shell announced a new taskbar" truncated=false
+timestamp_unix_ms=1792241488641 level=WARN version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=taskbar operation=reconcile event=reconcile result=pending windows_error=none details="reconcile failed: find classic taskbar parent root=HWND(0x76024a) pid=33004: 操作成功完成。 (0x00000000)" truncated=false
+timestamp_unix_ms=1792241488644 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=desktop operation=tray_recovery event=tray_recovery result=ok windows_error=none details="notification icon registered after shell reconstruction" truncated=false
+timestamp_unix_ms=1792241488648 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=process_monitor operation=user_exit event=user_exit result=stop_requested windows_error=none details="desktop lifecycle ending; collection request released; automatic recovery disabled" truncated=false
+timestamp_unix_ms=1792241488648 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=desktop operation=exit_requested event=exit_requested result=ok windows_error=none details="user command" truncated=false
+timestamp_unix_ms=1792241488743 level=ERROR version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486916-33004-0 pid=33004 tid=48732 module=desktop operation=run event=run result=failed windows_error=none details="ranking_observe: 拒绝访问。 (0x80070005)" truncated=false
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+---- failed_retained_activation_survives_shutdown_and_applies_on_next_start stdout ----
+
+thread 'failed_retained_activation_survives_shutdown_and_applies_on_next_start' (47660) panicked at tests\desktop_exit.rs:251:9:
+phase=failed
+
+running 1 test
+test failed_retained_activation_survives_shutdown_and_applies_on_next_start ... FAILED
+
+failures:
+
+failures:
+    failed_retained_activation_survives_shutdown_and_applies_on_next_start
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 1.93s
+
+
+
+thread 'failed_retained_activation_survives_shutdown_and_applies_on_next_start' (33460) panicked at tests\desktop_exit.rs:686:9:
+Menu Exit after recovery returned Err("ranking_observe: 拒绝访问。 (0x80070005)")
+timestamp_unix_ms=1792241487056 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=desktop operation=start event=start result=ok windows_error=none details="data_dir=C:\\Users\\ctrls\\AppData\\Local\\Temp\\tm-floating-restart-24296" truncated=false
+timestamp_unix_ms=1792241487057 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=configuration operation=load event=load result=default windows_error=none details="detailed logging disabled by default" truncated=false
+timestamp_unix_ms=1792241487059 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=crashes operation=install event=install result=ok windows_error=none details="panic/native handlers ready; artifacts=logs/crashes; retention=16 events" truncated=false
+timestamp_unix_ms=1792241487060 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=process_ranking operation=promote_retained_area event=promote_retained_area result=unchanged windows_error=none details="previous authorized host snapshot; applied=false" truncated=false
+timestamp_unix_ms=1792241487061 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=login operation=startup_preferences event=startup_preferences result=loaded windows_error=none details="login_launch=false collection_enabled=false desired_startup=false actual_registration=实际登录启动项已关闭。; login registration is changed only by explicit settings or confirmed import" truncated=false
+timestamp_unix_ms=1792241487061 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=settings operation=promote_retained_disk_display event=promote_retained_disk_display result=unchanged windows_error=none details="仅应用保留值；新版修改按导入凭据保护" truncated=false
+timestamp_unix_ms=1792241487065 level=ERROR version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=host_settings operation=activate_retained_floating event=activate_retained_floating result=failed windows_error=80 details="保留设置激活状态未能保存；新建悬浮窗设置已撤回，可重试：无法保存 C:\\Users\\ctrls\\AppData\\Local\\Temp\\tm-floating-restart-24296\\host-settings-import.json：文件存在。 (os error 80)" truncated=false
+timestamp_unix_ms=1792241487065 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=settings operation=load_display event=load_display result=defaults windows_error=none details="C:\\Users\\ctrls\\AppData\\Local\\Temp\\tm-floating-restart-24296\\display-settings.json" truncated=false
+timestamp_unix_ms=1792241487065 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=desktop operation=environment event=environment result=ok windows_error=none details="Windows 10.0.26200 arch=x86_64" truncated=false
+timestamp_unix_ms=1792241487811 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=host_history operation=load event=load result=ok windows_error=none details="C:\\Users\\ctrls\\AppData\\Local\\Temp\\tm-floating-restart-24296\\host-traffic.json" truncated=false
+timestamp_unix_ms=1792241487846 level=ERROR version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=taskbar operation=attach event=attach result=failed windows_error=none details="未附着：find classic taskbar parent root=HWND(0x3b0d40) pid=50408: 操作成功完成。 (0x00000000)" truncated=false
+timestamp_unix_ms=1792241488419 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=desktop operation=tray_register event=tray_register result=ok windows_error=none details="notification icon registered" truncated=false
+timestamp_unix_ms=1792241488481 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=desktop operation=ready event=ready result=ok windows_error=none details="native window, settings and timer ready" truncated=false
+timestamp_unix_ms=1792241488485 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=updates operation=check_release event=check_release result=source_unconfigured windows_error=none details="来源尚未配置：本项目尚无已确认的 Rust 发布地址。请只填写本项目维护者提供的发布清单地址。" truncated=false
+timestamp_unix_ms=1792241488688 level=ERROR version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=desktop operation=ranking_observe event=ranking_observe result=failed windows_error=-2147024891 details="拒绝访问。 (0x80070005)" truncated=false
+timestamp_unix_ms=1792241488688 level=WARN version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=taskbar operation=reconcile event=reconcile result=pending windows_error=none details="reconcile failed: find classic taskbar parent root=HWND(0x3b0d40) pid=50408: 拒绝访问。 (0x80070005)" truncated=false
+timestamp_unix_ms=1792241488689 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=service operation=state event=state result=observed windows_error=none details="连接中…" truncated=false
+timestamp_unix_ms=1792241488689 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=service operation=state event=state result=observed windows_error=none details="服务可用：已收到采集请求（应用请求数 1）。进程网络采集准备中。" truncated=false
+timestamp_unix_ms=1792241488689 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=service operation=state event=state result=observed windows_error=none details="连接中…" truncated=false
+timestamp_unix_ms=1792241488689 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=service operation=state event=state result=observed windows_error=none details="服务可用：已收到采集请求（应用请求数 1）。进程网络采集准备中。" truncated=false
+timestamp_unix_ms=1792241488700 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=base_monitor operation=disk_devices event=disk_devices result=updated windows_error=none details="0 F:; 1 C: D: E:; 2 G:: 磁盘未提供稳定序列号；不能安全恢复命名设备，请使用 _Total" truncated=false
+timestamp_unix_ms=1792241488700 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=base_monitor operation=network_selection event=network_selection result=applied windows_error=none details="当前选择：自动；生效：WLAN" truncated=false
+timestamp_unix_ms=1792241488700 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=base_monitor operation=network_sample event=network_sample result=available windows_error=none details="有效区间采样已建立" truncated=false
+timestamp_unix_ms=1792241488700 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=base_monitor operation=cpu_sample event=cpu_sample result=available windows_error=none details="有效区间采样已建立" truncated=false
+timestamp_unix_ms=1792241488700 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=base_monitor operation=gpu_sample event=gpu_sample result=available windows_error=none details="有效区间采样已建立" truncated=false
+timestamp_unix_ms=1792241488700 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=base_monitor operation=disk_sample event=disk_sample result=sampling windows_error=none details="建立新的计数器基线" truncated=false
+timestamp_unix_ms=1792241488700 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=base_monitor operation=cpu_frequency_sample event=cpu_frequency_sample result=available windows_error=none details="有效区间采样已建立" truncated=false
+timestamp_unix_ms=1792241488719 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=notifications operation=load_settings event=load_settings result=ok windows_error=none details="reminder settings applied" truncated=false
+timestamp_unix_ms=1792241488747 level=ERROR version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=desktop operation=tray_tooltip event=tray_tooltip result=failed windows_error=none details="Shell_NotifyIconW(NIM_MODIFY) returned false" truncated=false
+timestamp_unix_ms=1792241488757 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=desktop operation=taskbar_created event=taskbar_created result=observed windows_error=none details="shell announced a new taskbar" truncated=false
+timestamp_unix_ms=1792241488757 level=WARN version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=taskbar operation=reconcile event=reconcile result=pending windows_error=none details="reconcile failed: find classic taskbar parent root=HWND(0x3b0d40) pid=50408: 操作成功完成。 (0x00000000)" truncated=false
+timestamp_unix_ms=1792241488758 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=desktop operation=tray_recovery event=tray_recovery result=ok windows_error=none details="notification icon registered after shell reconstruction" truncated=false
+timestamp_unix_ms=1792241488762 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=process_monitor operation=user_exit event=user_exit result=stop_requested windows_error=none details="desktop lifecycle ending; collection request released; automatic recovery disabled" truncated=false
+timestamp_unix_ms=1792241488762 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=desktop operation=exit_requested event=exit_requested result=ok windows_error=none details="user command" truncated=false
+timestamp_unix_ms=1792241488818 level=ERROR version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241487055-50408-0 pid=50408 tid=33460 module=desktop operation=run event=run result=failed windows_error=none details="ranking_observe: 拒绝访问。 (0x80070005)" truncated=false
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+---- successful_import_logs_completed_when_source_and_value_contain_failure_word stdout ----
+
+thread 'successful_import_logs_completed_when_source_and_value_contain_failure_word' (33164) panicked at tests\desktop_exit.rs:291:9:
+
+running 1 test
+test successful_import_logs_completed_when_source_and_value_contain_failure_word ... FAILED
+
+failures:
+
+failures:
+    successful_import_logs_completed_when_source_and_value_contain_failure_word
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 2.05s
+
+
+
+thread 'successful_import_logs_completed_when_source_and_value_contain_failure_word' (50524) panicked at tests\desktop_exit.rs:686:9:
+Menu Exit after recovery returned Err("ranking_observe: 拒绝访问。 (0x80070005)")
+timestamp_unix_ms=1792241486986 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=desktop operation=start event=start result=ok windows_error=none details="data_dir=C:\\Users\\ctrls\\AppData\\Local\\Temp\\tm-desktop-exit-31084-1792241486968322100" truncated=false
+timestamp_unix_ms=1792241486987 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=configuration operation=load event=load result=default windows_error=none details="detailed logging disabled by default" truncated=false
+timestamp_unix_ms=1792241486988 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=crashes operation=install event=install result=ok windows_error=none details="panic/native handlers ready; artifacts=logs/crashes; retention=16 events" truncated=false
+timestamp_unix_ms=1792241486988 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=process_ranking operation=promote_retained_area event=promote_retained_area result=unchanged windows_error=none details="previous authorized host snapshot; applied=false" truncated=false
+timestamp_unix_ms=1792241486988 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=login operation=startup_preferences event=startup_preferences result=loaded windows_error=none details="login_launch=false collection_enabled=false desired_startup=false actual_registration=实际登录启动项已关闭。; login registration is changed only by explicit settings or confirmed import" truncated=false
+timestamp_unix_ms=1792241486988 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=settings operation=promote_retained_disk_display event=promote_retained_disk_display result=unchanged windows_error=none details="仅应用保留值；新版修改按导入凭据保护" truncated=false
+timestamp_unix_ms=1792241486988 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=settings operation=load_display event=load_display result=defaults windows_error=none details="C:\\Users\\ctrls\\AppData\\Local\\Temp\\tm-desktop-exit-31084-1792241486968322100\\display-settings.json" truncated=false
+timestamp_unix_ms=1792241486988 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=desktop operation=environment event=environment result=ok windows_error=none details="Windows 10.0.26200 arch=x86_64" truncated=false
+timestamp_unix_ms=1792241487767 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=host_history operation=load event=load result=ok windows_error=none details="C:\\Users\\ctrls\\AppData\\Local\\Temp\\tm-desktop-exit-31084-1792241486968322100\\host-traffic.json" truncated=false
+timestamp_unix_ms=1792241487811 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=taskbar operation=attach event=attach result=ok windows_error=none details="attached: AttachmentStatus { root: HWND(0xb90f1e), host_pid: 31084, window: HWND(0x5d12de), parent: HWND(0x370ae4), view: RECT { left: 808, top: 0, right: 1000, bottom: 60 }, dpi: 96, is_child: true, visible: true, text: \"上传 采样中    下载 采样中    CPU 采样中    内存 " truncated=true
+timestamp_unix_ms=1792241488354 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=desktop operation=tray_register event=tray_register result=ok windows_error=none details="notification icon registered" truncated=false
+timestamp_unix_ms=1792241488422 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=desktop operation=ready event=ready result=ok windows_error=none details="native window, settings and timer ready" truncated=false
+timestamp_unix_ms=1792241488428 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=updates operation=check_release event=check_release result=source_unconfigured windows_error=none details="来源尚未配置：本项目尚无已确认的 Rust 发布地址。请只填写本项目维护者提供的发布清单地址。" truncated=false
+timestamp_unix_ms=1792241488752 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=base_monitor operation=disk_devices event=disk_devices result=updated windows_error=none details="0 F:; 1 C: D: E:; 2 G:: 磁盘未提供稳定序列号；不能安全恢复命名设备，请使用 _Total" truncated=false
+timestamp_unix_ms=1792241488753 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=base_monitor operation=network_selection event=network_selection result=applied windows_error=none details="当前选择：自动；生效：WLAN" truncated=false
+timestamp_unix_ms=1792241488753 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=base_monitor operation=network_sample event=network_sample result=available windows_error=none details="有效区间采样已建立" truncated=false
+timestamp_unix_ms=1792241488753 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=base_monitor operation=cpu_sample event=cpu_sample result=available windows_error=none details="有效区间采样已建立" truncated=false
+timestamp_unix_ms=1792241488753 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=base_monitor operation=gpu_sample event=gpu_sample result=available windows_error=none details="有效区间采样已建立" truncated=false
+timestamp_unix_ms=1792241488753 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=base_monitor operation=disk_sample event=disk_sample result=available windows_error=none details="有效区间采样已建立" truncated=false
+timestamp_unix_ms=1792241488753 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=base_monitor operation=cpu_frequency_sample event=cpu_frequency_sample result=available windows_error=none details="有效区间采样已建立" truncated=false
+timestamp_unix_ms=1792241488761 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=notifications operation=load_settings event=load_settings result=ok windows_error=none details="reminder settings applied" truncated=false
+timestamp_unix_ms=1792241488799 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=host_settings operation=import event=import result=completed windows_error=none details="导入完成。\r\n来源：\\\\?\\C:\\Users\\ctrls\\AppData\\Local\\Temp\\tm-desktop-exit-31084-1792241486968322100\\失败来源.ini\r\n编码：UTF-8 BOM；7 个设置。\r\n一次性导入；原版文件保持不变。历史流量使用独立的历史导入入口。\r\n[general] monitor_time_span = 500 — 已应用：显示设置\r\n[config] skin_selected = 失败皮肤 — 未生效：此值或格式尚未映射；原值已保留\r\n[co" truncated=true
+timestamp_unix_ms=1792241488849 level=ERROR version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=desktop operation=ranking_observe event=ranking_observe result=failed windows_error=-2147024891 details="拒绝访问。 (0x80070005)" truncated=false
+timestamp_unix_ms=1792241488849 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=service operation=state event=state result=observed windows_error=none details="连接中…" truncated=false
+timestamp_unix_ms=1792241488849 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=service operation=state event=state result=observed windows_error=none details="服务可用：已收到采集请求（应用请求数 1）。进程网络采集准备中。" truncated=false
+timestamp_unix_ms=1792241488849 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=service operation=state event=state result=observed windows_error=none details="连接中…" truncated=false
+timestamp_unix_ms=1792241488849 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=service operation=state event=state result=observed windows_error=none details="服务可用：已收到采集请求（应用请求数 1）。进程网络采集准备中。" truncated=false
+timestamp_unix_ms=1792241488851 level=WARN version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=base_monitor operation=gpu_sample event=gpu_sample result=unavailable windows_error=-1073738822 details="GPU engine status: 0xC0000BBA" truncated=false
+timestamp_unix_ms=1792241488853 level=ERROR version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=desktop operation=tray_tooltip event=tray_tooltip result=failed windows_error=none details="Shell_NotifyIconW(NIM_MODIFY) returned false" truncated=false
+timestamp_unix_ms=1792241488859 level=ERROR version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=desktop operation=tray_tooltip event=tray_tooltip result=failed windows_error=none details="Shell_NotifyIconW(NIM_MODIFY) returned false" truncated=false
+timestamp_unix_ms=1792241488861 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=desktop operation=taskbar_created event=taskbar_created result=observed windows_error=none details="shell announced a new taskbar" truncated=false
+timestamp_unix_ms=1792241488863 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=desktop operation=tray_recovery event=tray_recovery result=ok windows_error=none details="notification icon registered after shell reconstruction" truncated=false
+timestamp_unix_ms=1792241488864 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=process_monitor operation=user_exit event=user_exit result=stop_requested windows_error=none details="desktop lifecycle ending; collection request released; automatic recovery disabled" truncated=false
+timestamp_unix_ms=1792241488864 level=INFO version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=desktop operation=exit_requested event=exit_requested result=ok windows_error=none details="user command" truncated=false
+timestamp_unix_ms=1792241488875 level=ERROR version=0.1.0 build=0.1.0-33f7997d17b5-1792241436789 run_id=1792241486986-31084-0 pid=31084 tid=50524 module=desktop operation=run event=run result=failed windows_error=none details="ranking_observe: 拒绝访问。 (0x80070005)" truncated=false
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+
+failures:
+    committed_session_message_stops_desktop_after_cancelled_query_kept_it_running
+    failed_retained_activation_survives_shutdown_and_applies_on_next_start
+    floating_and_taskbar_commands_preserve_collection_and_tray_recovery
+    menu_exit_reports_failure_when_the_normal_exit_marker_cannot_be_written
+    menu_exit_succeeds_after_notification_icon_recovers
+    successful_import_logs_completed_when_source_and_value_contain_failure_word
+
+test result: FAILED. 0 passed; 6 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.35s
+
+error: test failed, to rerun pass `--test desktop_exit`

@@ -140,6 +140,7 @@ pub struct DisplayContent {
     width_hints: Vec<String>,
     items: Vec<DisplayValue>,
     process_parts: Vec<Option<(String, String)>>,
+    ranking_area_width: u16,
 }
 /// A formatted metric with an explicit identity; views never split combined taskbar text.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -149,6 +150,16 @@ pub struct DisplayValue {
     pub value: String,
 }
 impl DisplayContent {
+    /// A separate invisible entry keeps monitor rows and saved item order intact.
+    #[must_use]
+    pub fn with_ranking_area(mut self, logical_width: u16) -> Self {
+        self.ranking_area_width = logical_width.min(500);
+        self
+    }
+    #[must_use]
+    pub const fn ranking_area_width(&self) -> u16 {
+        self.ranking_area_width
+    }
     #[must_use]
     pub fn items(&self) -> &[DisplayValue] {
         &self.items
@@ -292,6 +303,7 @@ impl DisplaySettings {
             })
             .collect();
         DisplayContent {
+            ranking_area_width: 0,
             process_parts: vec![None; items.len()],
             width_hints: items
                 .iter()

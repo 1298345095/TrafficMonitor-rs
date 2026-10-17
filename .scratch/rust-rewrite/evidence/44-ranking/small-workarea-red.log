@@ -1,0 +1,22 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket44-ranking-interactions\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.60s
+     Running tests\ranking_interactions.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\ranking_interactions-90c825513222c62e.exe)
+
+running 1 test
+test popup_complete_layout_fits_a_small_work_area_at_high_dpi ... FAILED
+
+failures:
+
+---- popup_complete_layout_fits_a_small_work_area_at_high_dpi stdout ----
+
+thread 'popup_complete_layout_fits_a_small_work_area_at_high_dpi' (29456) panicked at tests\ranking_interactions.rs:180:5:
+RECT { left: 70, top: 8, right: 1370, bottom: 1248 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    popup_complete_layout_fits_a_small_work_area_at_high_dpi
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--test ranking_interactions`
