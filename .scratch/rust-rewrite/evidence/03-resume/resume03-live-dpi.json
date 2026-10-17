@@ -1,0 +1,107 @@
+{
+  "observed_utc": "2026-10-17T10:25:20.6182342Z",
+  "executable": "E:\\RIIR\\TrafficMonitor-rs-notes\\resume03-symbols\\0.1.0-2c14f862ab30-1792232438370\\desktop\\TrafficMonitor-rs.exe",
+  "binary_sha256": "AE51072D2FE9CEA4B7FC5EC7FAF2957226DB543AE0899FB83B07CCF666883FDF",
+  "process_id": 22312,
+  "elevated": false,
+  "platform": "10.0.26200.0",
+  "windows_build": "26200.9457",
+  "process_architecture": "X64",
+  "startallback": "3.9.27",
+  "loaded_startallback": "C:\\Users\\ctrls\\AppData\\Local\\StartAllBack\\StartAllBackX64.dll",
+  "loaded_startallback_version": "3.9.27",
+  "scale_percent": 150,
+  "taskbar": {
+    "hwnd": 265126,
+    "pid": 48232,
+    "left": 0,
+    "top": 1540,
+    "right": 2560,
+    "bottom": 1600,
+    "dpi": 144
+  },
+  "parent": {
+    "hwnd": 3082376,
+    "pid": 48232,
+    "left": 72,
+    "top": 1540,
+    "right": 2193,
+    "bottom": 1600,
+    "dpi": 144
+  },
+  "task_buttons_before": {
+    "hwnd": 395342,
+    "pid": 48232,
+    "left": 74,
+    "top": 1540,
+    "right": 2193,
+    "bottom": 1600,
+    "dpi": 144
+  },
+  "desktop_details": "诊断设置（详细调试默认关闭）\r\n数据目录：C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\r\n本次日志：C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\logs\\desktop-1792232720155-22312-0.log\r\n每个日志最多 1 MiB，共保留 8 个文件。\r\n关闭窗口后仍在运行；从任务栏或托盘可打开或退出。\r\n任务栏：已附着",
+  "initial_view": {
+    "hwnd": 656248,
+    "pid": 22312,
+    "left": 1904,
+    "top": 1540,
+    "right": 2193,
+    "bottom": 1600,
+    "dpi": 144
+  },
+  "initial_buttons": {
+    "hwnd": 395342,
+    "pid": 48232,
+    "left": 74,
+    "top": 1540,
+    "right": 1904,
+    "bottom": 1600,
+    "dpi": 144
+  },
+  "occupied_probe_skipped": true,
+  "result": "failed",
+  "failure": "Application exited during recovery observation",
+  "recovery_observations": [
+    {
+      "event": "visible_layout",
+      "utc": "2026-10-17T10:25:24.0713835Z",
+      "elapsed_ms": 44,
+      "parent": {
+        "hwnd": 3082376,
+        "pid": 48232,
+        "left": 72,
+        "top": 1540,
+        "right": 2193,
+        "bottom": 1600,
+        "dpi": 144
+      },
+      "view": {
+        "hwnd": 656248,
+        "pid": 22312,
+        "left": 1907,
+        "top": 1540,
+        "right": 2193,
+        "bottom": 1600,
+        "dpi": 144
+      },
+      "task_buttons": {
+        "hwnd": 395342,
+        "pid": 48232,
+        "left": 74,
+        "top": 1540,
+        "right": 1907,
+        "bottom": 1600,
+        "dpi": 144
+      },
+      "notification_area": {
+        "hwnd": 329796,
+        "pid": 48232,
+        "left": 2193,
+        "top": 1540,
+        "right": 2560,
+        "bottom": 1600,
+        "dpi": 144
+      },
+      "text": "上传 69.8 KiB/s    下载 830.2 KiB/s    CPU 59.1%    内存 49%"
+    }
+  ]
+}
