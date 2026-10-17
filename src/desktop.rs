@@ -104,6 +104,7 @@ impl Drop for DesktopWindow {
 }
 
 struct WindowState {
+    process_monitor: traffic_monitor_rs::process_monitor::ProcessMonitorController,
     notifications: RefCell<Option<NotificationWindow>>,
     history_import: RefCell<Option<HistoryImportWindow>>,
     host_settings_import: RefCell<Option<HostSettingsWindow>>,
@@ -1118,6 +1119,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         return Err(windows::core::Error::from_thread().into());
     }
     let state = Box::new(WindowState {
+        process_monitor: traffic_monitor_rs::process_monitor::ProcessMonitorController::start(),
         notifications: RefCell::new(None),
         history_import: RefCell::new(None),
         host_settings_import: RefCell::new(None),
@@ -1581,6 +1583,24 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 }
             }
             WM_TIMER if wp.0 == SAMPLE_TIMER => {
+                for update in state.process_monitor.events() {
+                    state.record_event(Event {
+                        level: if update.windows_error.is_some() {
+                            Level::Error
+                        } else {
+                            Level::Info
+                        },
+                        module: "service",
+                        operation: update.operation,
+                        result: if update.windows_error.is_some() {
+                            "failed"
+                        } else {
+                            "observed"
+                        },
+                        windows_error: update.windows_error,
+                        details: &update.text,
+                    });
+                }
                 state.refresh_memory(hwnd);
                 return LRESULT(0);
             }
@@ -1732,7 +1752,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     LOGS_CONTROL => state.open_logs(hwnd),
                     crate::service_panel::OPEN => {
                         if let Err(error) =
-                            crate::service_panel::show(hwnd, Rc::clone(&state.run_log))
+                            crate::service_panel::show(hwnd, state.process_monitor.handle())
                         {
                             show_error(&format!("无法打开服务设置：{error}"));
                         }
