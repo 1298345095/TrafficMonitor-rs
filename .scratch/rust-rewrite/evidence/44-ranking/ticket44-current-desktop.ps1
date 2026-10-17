@@ -104,7 +104,7 @@ function Capture([IntPtr]$Handle,[string]$Name) {
     $r=Bounds $Handle
     Assert-Time
     if (-not [Ranking44Native]::IsWindowVisible($Handle)) { throw "Capture target hidden: $Name" }
-    foreach ($xy in @(@($r.left+5,$r.top+5),@($r.right-6,$r.top+5),@($r.left+5,$r.bottom-6),@($r.right-6,$r.bottom-6),@([int](($r.left+$r.right)/2),[int](($r.top+$r.bottom)/2)))) {
+    foreach ($xy in @(@(($r.left+5),($r.top+5)),@(($r.right-6),($r.top+5)),@(($r.left+5),($r.bottom-6)),@(($r.right-6),($r.bottom-6)),@([int](($r.left+$r.right)/2),[int](($r.top+$r.bottom)/2)))) {
         Assert-Time
         $p=[Ranking44Native+Point]::new(); $p.x=$xy[0]; $p.y=$xy[1]
         $hit=[Ranking44Native]::WindowFromPoint($p)
