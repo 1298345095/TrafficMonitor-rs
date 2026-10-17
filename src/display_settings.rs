@@ -39,7 +39,7 @@ impl MonitorItem {
             Self::CpuFrequency => "CPU频率",
         }
     }
-    fn key(self) -> &'static str {
+    pub(crate) fn key(self) -> &'static str {
         match self {
             Self::Upload => "upload",
             Self::Download => "download",

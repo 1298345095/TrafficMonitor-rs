@@ -1,0 +1,26 @@
+    Blocking waiting for file lock on package cache
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\resume28-gpu\TrafficMonitor-rs)
+   Compiling windows v0.62.2
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 08s
+     Running tests\gpu_settings_controls.rs (E:/RIIR/TrafficMonitor-rs-notes/build-resume28\debug\deps\gpu_settings_controls-f32257f2368aa3fe.exe)
+
+running 1 test
+test importing_other_preferences_preserves_saved_and_current_native_gpu_selection ... FAILED
+
+failures:
+
+---- importing_other_preferences_preserves_saved_and_current_native_gpu_selection stdout ----
+
+thread 'importing_other_preferences_preserves_saved_and_current_native_gpu_selection' (50968) panicked at tests\gpu_settings_controls.rs:197:5:
+assertion `left == right` failed
+  left: None
+ right: Some("same-descriptor")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    importing_other_preferences_preserves_saved_and_current_native_gpu_selection
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.21s
+
+error: test failed, to rerun pass `--test gpu_settings_controls`

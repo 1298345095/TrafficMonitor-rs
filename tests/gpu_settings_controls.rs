@@ -8,8 +8,10 @@ mod settings_controls;
 
 use settings_controls::SettingsControls;
 use traffic_monitor_rs::{
-    display_settings::DisplaySettings,
+    display_settings::{DisplaySettings, SettingsStore},
+    host_settings::{HostSettingsImport, HostSettingsStore, ReimportPolicy},
     monitor::{GpuCounters, GpuDevice, GpuEngineCounter, Reading},
+    user_data::UserData,
 };
 use windows::{
     Win32::{
@@ -171,4 +173,61 @@ fn native_gpu_choice_survives_empty_inventory_until_explicit_reselection() {
             .percent,
         Reading::Available(35.0)
     );
+}
+
+#[test]
+fn importing_other_preferences_preserves_saved_and_current_native_gpu_selection() {
+    let parent = hidden_window();
+    let controls =
+        SettingsControls::create(parent.0, &DisplaySettings::default(), "private import test")
+            .unwrap();
+    let counters = counters();
+    controls.update_gpu(&counters.snapshot(None));
+    // SAFETY: index-only choice of B in this test's hidden GPU combo.
+    let combo = unsafe { GetDlgItem(Some(parent.0), 2601) }.unwrap();
+    unsafe { SendMessageW(combo, CB_SETCURSEL, Some(WPARAM(2)), None) };
+    controls.update_gpu(&counters.snapshot(None));
+    assert_eq!(controls.gpu_current_luid().as_deref(), Some("B"));
+    let root = std::env::temp_dir().join(format!("gpu-native-import-{}", std::process::id()));
+    let data = UserData::open_at(&root).unwrap();
+    SettingsStore::new(&data)
+        .save(&controls.read().unwrap())
+        .unwrap();
+    let source = root.join("source-config.ini");
+    let original = b"[general]\nmonitor_time_span=750\n";
+    std::fs::write(&source, original).unwrap();
+    let imported = HostSettingsStore::new(&data)
+        .commit(
+            &HostSettingsImport::read(&source).unwrap(),
+            ReimportPolicy::PreserveChanges,
+        )
+        .unwrap();
+    assert!(!imported.has_failures);
+    assert_eq!(
+        imported.display.unwrap().gpu_device(),
+        Some("same-descriptor")
+    );
+    let reopened = SettingsStore::new(&UserData::open_at(&root).unwrap())
+        .load()
+        .unwrap()
+        .settings;
+    assert_eq!(reopened.refresh_ms(), 750);
+    assert_eq!(reopened.gpu_device(), Some("same-descriptor"));
+    controls.set_settings(&reopened);
+    assert_eq!(
+        controls.read().unwrap().gpu_device(),
+        Some("same-descriptor")
+    );
+    assert_eq!(controls.gpu_current_luid().as_deref(), Some("B"));
+    assert_eq!(
+        counters
+            .snapshot_for_device(
+                reopened.gpu_device(),
+                controls.gpu_current_luid().as_deref()
+            )
+            .percent,
+        Reading::Available(50.0)
+    );
+    assert_eq!(std::fs::read(&source).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
 }

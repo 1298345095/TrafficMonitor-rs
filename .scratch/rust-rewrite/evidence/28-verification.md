@@ -37,6 +37,16 @@ After merging integration `9c6e5c8` (including ticket 27's dynamic taskbar colum
 
 The review found that explicit duplicate GPU B lost its session identity after an empty inventory. When only identical A returned, Apply could silently rebind the descriptor to A. The native-control regression now drives B → empty inventory → A → Apply arguments, requires B to remain selected/unavailable, and verifies only an explicit user selection adopts A. A session-only marker stays with the selection and its placeholder instead of being reconstructed from current inventory counts. `28-gap-red.log` records the failure and `28-gap-green.log` records the passing GPU/native-control tests. This is an invisible deterministic fixture; no GPU device was disabled or removed.
 
+## Ticket 16 import integration
+
+After merging integration `37d6ba014deee214202553c4fc1e612065d72845`, display reconstruction preserves the current native GPU descriptor because no pinned Lite adapter-choice preference maps to the new descriptor. The importer already maps GPU's legacy bit 4 and Lite order ordinal 4; including `MonitorItem::Gpu` activates those mappings. Unsupported mask bits/order ordinals remain partially applied and retained. An unrecognized source adapter name is retained as pending and never guessed into a descriptor.
+
+- `28-import-choice-red.log` reproduces a lost native descriptor (`None` rather than `same-descriptor`) when importing only the refresh interval. The green native-control test imports, reopens the store, reloads the controls through `set_settings`, and verifies the saved descriptor plus current explicit B binding still yield 50%. No actual window was shown or device changed.
+- `28-import-baseline-red.log` reproduces reimport failing to protect a newer native GPU choice. The fixed receipt baseline includes an explicit descriptor, so default reimport preserves the display group after that choice changes. Explicit overwrite applies the source interval while retaining the GPU descriptor because the source does not map a replacement. Preview reports the current choice. Automatic/default selection is omitted from the baseline so older receipts without a GPU field remain comparable.
+- `tests/host_settings_import.rs` independently verifies bit 4, ordinal 4, item order and reopened storage, unknown GPU-name retention, and existing default/explicit reimport policy. The native test is in `tests/gpu_settings_controls.rs`; combined results are in `28-import-green.log`.
+- The pinned Lite GPU collector has no adapter selection key. The test's `general.gpu_device` is deliberately an unrecognized preference, exercising retention rather than claiming it is a supported original key.
+- Final integrated checks: all targets **123 passed, 2 ignored**, strict all-target Clippy and formatting passed. See `28-final-all-tests.log`, `28-import-clippy.log`, and `28-import-green.log`. The ignored checks retain their pre-existing platform/permission requirements; no additional live GPU, UI, service or system mutation was performed for this import correction.
+
 ## API evidence
 
 - [PdhGetFormattedCounterArrayW](https://learn.microsoft.com/en-us/windows/win32/api/pdh/nf-pdh-pdhgetformattedcounterarrayw): size-then-fill allocation, successful per-item status, and timed samples for rate counters.
