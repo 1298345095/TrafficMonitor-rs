@@ -3,8 +3,9 @@
     unsafe_code,
     reason = "read-only IP Helper address table copied into owned values"
 )]
-use super::{CaptureError, CaptureState, ProcessSnapshot, ProcessTraffic};
+use super::{CaptureError, CaptureState, FlowTraffic, ProcessSnapshot, ProcessTraffic};
 use crate::monitor::NetworkSelection;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     io,
@@ -22,7 +23,122 @@ use windows::Win32::{
     },
 };
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) const MAX_DIAGNOSTIC_FLOWS: usize = 32;
+pub(crate) const MAX_DIAGNOSTIC_INTERFACES: usize = 32;
+pub(crate) const MAX_DIAGNOSTIC_ADDRESSES: usize = 32;
+pub(crate) const MAX_DIAGNOSTIC_NAME_CHARS: usize = 256;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AttributionFailure {
+    NoExactConnectedAddress,
+    MultipleExactInterfaces,
+    TunnelPrefixConflict,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RejectedFlow {
+    pub flow: FlowTraffic,
+    pub reason: AttributionFailure,
+    pub omitted_name_chars: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttributionDiagnostics {
+    pub rejected_flows: Vec<RejectedFlow>,
+    pub omitted_flows: u64,
+    /// The address table used for this snapshot's classification, not a later OS query.
+    pub topology: NetworkTopology,
+    pub omitted_interfaces: usize,
+    pub omitted_addresses: usize,
+}
+
+impl AttributionDiagnostics {
+    fn new(topology: &NetworkTopology) -> Self {
+        let omitted_interfaces = topology
+            .interfaces
+            .len()
+            .saturating_sub(MAX_DIAGNOSTIC_INTERFACES);
+        let mut omitted_addresses = topology
+            .interfaces
+            .iter()
+            .skip(MAX_DIAGNOSTIC_INTERFACES)
+            .map(|interface| interface.addresses.len())
+            .sum::<usize>();
+        let interfaces = topology
+            .interfaces
+            .iter()
+            .take(MAX_DIAGNOSTIC_INTERFACES)
+            .map(|interface| {
+                omitted_addresses = omitted_addresses.saturating_add(
+                    interface
+                        .addresses
+                        .len()
+                        .saturating_sub(MAX_DIAGNOSTIC_ADDRESSES),
+                );
+                NetworkInterface {
+                    id: interface.id,
+                    connected: interface.connected,
+                    loopback: interface.loopback,
+                    tunnel: interface.tunnel,
+                    addresses: interface
+                        .addresses
+                        .iter()
+                        .copied()
+                        .take(MAX_DIAGNOSTIC_ADDRESSES)
+                        .collect(),
+                }
+            })
+            .collect();
+        Self {
+            rejected_flows: Vec::new(),
+            omitted_flows: 0,
+            topology: NetworkTopology {
+                interfaces,
+                automatic_interface: topology.automatic_interface,
+            },
+            omitted_interfaces,
+            omitted_addresses,
+        }
+    }
+    fn reject(&mut self, flow: &FlowTraffic, reason: AttributionFailure) {
+        if self.rejected_flows.len() == MAX_DIAGNOSTIC_FLOWS {
+            self.omitted_flows = self.omitted_flows.saturating_add(1);
+            return;
+        }
+        let mut flow = flow.clone();
+        let omitted_name_chars = flow
+            .identity
+            .name
+            .chars()
+            .count()
+            .saturating_sub(MAX_DIAGNOSTIC_NAME_CHARS);
+        flow.identity.name = flow
+            .identity
+            .name
+            .chars()
+            .take(MAX_DIAGNOSTIC_NAME_CHARS)
+            .collect();
+        self.rejected_flows.push(RejectedFlow {
+            flow,
+            reason,
+            omitted_name_chars,
+        });
+    }
+    pub(crate) fn within_limits(&self) -> bool {
+        self.rejected_flows.len() <= MAX_DIAGNOSTIC_FLOWS
+            && self.topology.interfaces.len() <= MAX_DIAGNOSTIC_INTERFACES
+            && self
+                .topology
+                .interfaces
+                .iter()
+                .all(|interface| interface.addresses.len() <= MAX_DIAGNOSTIC_ADDRESSES)
+            && self.rejected_flows.iter().all(|rejected| {
+                rejected.flow.identity.name.chars().count() <= MAX_DIAGNOSTIC_NAME_CHARS
+            })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NetworkInterface {
     pub id: u64,
     pub connected: bool,
@@ -31,7 +147,11 @@ pub struct NetworkInterface {
     pub tunnel: bool,
     pub addresses: Vec<(IpAddr, u8)>,
 }
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[allow(
+    clippy::unsafe_derive_deserialize,
+    reason = "query's FFI builds a new owned table and never consumes deserialized fields"
+)]
 pub struct NetworkTopology {
     pub interfaces: Vec<NetworkInterface>,
     pub automatic_interface: Option<u64>,
@@ -149,16 +269,22 @@ impl NetworkTopology {
             .map(|i| i.id)
             .collect()
     }
-    fn locate(&self, source: IpAddr, destination: IpAddr) -> Option<&NetworkInterface> {
+    fn locate(
+        &self,
+        source: IpAddr,
+        destination: IpAddr,
+    ) -> Result<&NetworkInterface, AttributionFailure> {
         let mut exact = self.interfaces.iter().filter(|i| {
             i.connected
                 && i.addresses
                     .iter()
                     .any(|(a, _)| *a == source || *a == destination)
         });
-        let first = exact.next()?;
+        let first = exact
+            .next()
+            .ok_or(AttributionFailure::NoExactConnectedAddress)?;
         if exact.next().is_some() {
-            return None;
+            return Err(AttributionFailure::MultipleExactInterfaces);
         }
         // A physical source address plus another interface's TUN fake-IP route
         // does not establish the actual interface. Keep that interval partial.
@@ -171,9 +297,9 @@ impl NetworkTopology {
                         || prefix_contains(*address, *prefix, destination)
                 })
         }) {
-            return None;
+            return Err(AttributionFailure::TunnelPrefixConflict);
         }
-        Some(first)
+        Ok(first)
     }
 }
 fn prefix_contains(network: IpAddr, prefix: u8, address: IpAddr) -> bool {
@@ -212,23 +338,49 @@ fn copy_address(address: SOCKET_ADDRESS) -> Option<IpAddr> {
 /// Applies one desktop's connection choice to a service interval, without accumulating old intervals.
 #[must_use]
 pub fn select_snapshot(
-    mut snapshot: ProcessSnapshot,
+    snapshot: ProcessSnapshot,
     selection: NetworkSelection,
     topology: &NetworkTopology,
 ) -> ProcessSnapshot {
+    select_interval(snapshot, selection, topology, false)
+}
+
+pub(crate) fn select_snapshot_with_diagnostics(
+    snapshot: ProcessSnapshot,
+    selection: NetworkSelection,
+    topology: &NetworkTopology,
+) -> ProcessSnapshot {
+    select_interval(snapshot, selection, topology, true)
+}
+
+fn select_interval(
+    mut snapshot: ProcessSnapshot,
+    selection: NetworkSelection,
+    topology: &NetworkTopology,
+    diagnostics: bool,
+) -> ProcessSnapshot {
+    snapshot.attribution_diagnostics = None;
     snapshot.selection = selection;
     snapshot.effective_interfaces = topology.selected(selection);
     if matches!(snapshot.state, CaptureState::Idle | CaptureState::Failed) {
         return snapshot;
     }
+    let mut evidence = diagnostics.then(|| AttributionDiagnostics::new(topology));
     snapshot.flows.retain_mut(|flow| {
-        let Some(interface) = topology.locate(flow.source.ip(), flow.destination.ip()) else {
-            snapshot.unattributed_events = snapshot.unattributed_events.saturating_add(1);
-            return false;
+        let interface = match topology.locate(flow.source.ip(), flow.destination.ip()) {
+            Ok(interface) => interface,
+            Err(reason) => {
+                snapshot.unattributed_events = snapshot.unattributed_events.saturating_add(1);
+                if let Some(evidence) = &mut evidence {
+                    evidence.reject(flow, reason);
+                }
+                return false;
+            }
         };
         flow.interface_id = Some(interface.id);
         snapshot.effective_interfaces.contains(&interface.id)
     });
+    snapshot.attribution_diagnostics = evidence;
     let mut rows = BTreeMap::new();
     for flow in &snapshot.flows {
         let row = rows.entry(flow.identity.clone()).or_insert((0_u64, 0_u64));

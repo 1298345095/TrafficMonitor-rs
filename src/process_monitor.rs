@@ -3,7 +3,11 @@ mod attribution;
 mod controller;
 mod etw;
 mod heartbeat;
-pub use attribution::{NetworkInterface, NetworkTopology, select_snapshot};
+pub(crate) use attribution::select_snapshot_with_diagnostics;
+pub use attribution::{
+    AttributionDiagnostics, AttributionFailure, NetworkInterface, NetworkTopology, RejectedFlow,
+    select_snapshot,
+};
 pub use controller::{
     CollectionStopReason, ProcessMonitorController, ProcessMonitorHandle, ProcessMonitorView,
 };
@@ -119,6 +123,9 @@ pub struct ProcessSnapshot {
     pub selection: NetworkSelection,
     pub effective_interfaces: Vec<u64>,
     pub unattributed_events: u64,
+    /// Explicitly requested, bounded attribution inputs for this interval only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attribution_diagnostics: Option<AttributionDiagnostics>,
 }
 impl ProcessSnapshot {
     #[must_use]
@@ -139,6 +146,7 @@ impl ProcessSnapshot {
             selection: NetworkSelection::Automatic,
             effective_interfaces: Vec::new(),
             unattributed_events: 0,
+            attribution_diagnostics: None,
         }
     }
 }
@@ -243,6 +251,7 @@ impl TcpSampler {
             selection: NetworkSelection::All,
             effective_interfaces: Vec::new(),
             unattributed_events: 0,
+            attribution_diagnostics: None,
             processes: std::mem::take(&mut self.rows)
                 .into_iter()
                 .map(
