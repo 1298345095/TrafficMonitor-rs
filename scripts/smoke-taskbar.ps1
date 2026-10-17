@@ -226,14 +226,85 @@ function Wait-OwnedDiagnosticText($Process, [IntPtr]$Controller, [DateTime]$Dead
         return $text
     }
 }
+function Assert-IndependentDataRoot([string]$DiagnosticText, [string]$Root) {
+    $dataLog = @($DiagnosticText -split "`r?`n" | Where-Object { $_ -like '本次日志：*' })
+    if ($dataLog.Count -ne 1 -or -not [IO.Path]::GetFullPath($dataLog[0].Substring('本次日志：'.Length)).StartsWith($Root + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Desktop did not confirm its log beneath the explicit independent DataRoot' }
+}
+function Assert-TaskbarReservation($Parent, $Buttons, $View, $Before) {
+    if ($View.left -lt $Parent.left -or $View.right -gt $Parent.right -or $View.top -lt $Parent.top -or $View.bottom -gt $Parent.bottom) { throw 'View escapes taskbar host' }
+    if ($Buttons.right -ne $View.left -or $View.right -ne $Before.right) { throw 'Reserved region does not meet view bounds' }
+}
+function Get-MemoryBracketState($Bracket) {
+    if ($Bracket.desktop_before -cne $Bracket.desktop_after -or $Bracket.view_before -cne $Bracket.view_after) { return 'read_race' }
+    $desktop = [regex]::Match($Bracket.desktop_after, '\((\d+)%\)')
+    $view = [regex]::Match($Bracket.view_after, '(?:^|\s)内存 (\d+)%(?:\s|$)')
+    if (-not $desktop.Success -or -not $view.Success) { return 'await_numeric' }
+    if ($desktop.Groups[1].Value -ne $view.Groups[1].Value) { throw "Stable numeric memory mismatch: $($Bracket.view_after) / $($Bracket.desktop_after)" }
+    return 'matched_numeric'
+}
+function Read-OwnedMemoryText($Process, [IntPtr]$Window, [IntPtr]$Parent, [string]$Class, [DateTime]$Deadline) {
+    if ($Process.HasExited) { throw 'Desktop exited during numeric preflight' }
+    $actualPid = [TaskbarSmokeNative]::Pid($Window)
+    $actualParent = [TaskbarSmokeNative]::GetParent($Window)
+    if ($actualPid -ne $Process.Id -or $actualParent -ne $Parent) { throw "Memory preflight HWND owner/parent changed; hwnd=$($Window.ToInt64()) pid=$actualPid expected_pid=$($Process.Id) parent=$($actualParent.ToInt64()) expected_parent=$($Parent.ToInt64())" }
+    $name = [Text.StringBuilder]::new(256)
+    [void][TaskbarSmokeNative]::GetClassName($Window,$name,$name.Capacity)
+    if ($name.ToString() -ne $Class) { throw "Memory preflight HWND class changed; hwnd=$($Window.ToInt64()) class=$name expected_class=$Class" }
+    $remaining = [Math]::Floor(($Deadline - [DateTime]::UtcNow).TotalMilliseconds)
+    if ($remaining -le 0) { throw 'Numeric preflight exhausted original startup deadline' }
+    $text = [TaskbarSmokeNative]::TextWithin($Window,[uint32][Math]::Min(2000,$remaining))
+    if ($Process.HasExited -or [DateTime]::UtcNow -ge $Deadline -or [TaskbarSmokeNative]::Pid($Window) -ne $Process.Id -or [TaskbarSmokeNative]::GetParent($Window) -ne $Parent) { throw "Memory preflight identity/deadline changed during read; hwnd=$($Window.ToInt64()) expected_pid=$($Process.Id)" }
+    return $text
+}
+function Read-OwnedMemoryBracket($Process, [IntPtr]$Controller, [IntPtr]$View, [IntPtr]$Parent, [DateTime]$Deadline) {
+    if ($Process.HasExited) { throw 'Desktop exited during numeric preflight' }
+    if ([TaskbarSmokeNative]::Pid($Controller) -ne $Process.Id) { throw 'Memory controller no longer belongs to the original process' }
+    $label = [TaskbarSmokeNative]::GetDlgItem($Controller,1001)
+    $d1 = Read-OwnedMemoryText $Process $label $Controller 'Static' $Deadline
+    $v1 = Read-OwnedMemoryText $Process $View $Parent 'TrafficMonitorRs.Taskbar.v1' $Deadline
+    $v2 = Read-OwnedMemoryText $Process $View $Parent 'TrafficMonitorRs.Taskbar.v1' $Deadline
+    $d2 = Read-OwnedMemoryText $Process $label $Controller 'Static' $Deadline
+    if ([TaskbarSmokeNative]::GetDlgItem($Controller,1001) -ne $label) { throw 'Memory label replaced during bracket' }
+    [ordered]@{desktop_before=$d1;view_before=$v1;view_after=$v2;desktop_after=$d2;controller=$Controller.ToInt64();label=$label.ToInt64();view=$View.ToInt64();expected_pid=$Process.Id}
+}
+function Wait-OwnedNumericSamples($Process, [IntPtr]$Controller, [IntPtr]$View, [IntPtr]$Parent, [DateTime]$Deadline, $Trace) {
+    $samples = [Collections.Generic.List[object]]::new()
+    $elapsed = [Diagnostics.Stopwatch]::StartNew()
+    $phase = 'not_observed'
+    while ($samples.Count -lt 3) {
+        if ([DateTime]::UtcNow -ge $Deadline) { throw "Numeric memory preflight timed out; phase=$phase accepted=$($samples.Count)" }
+        $bracket = $null
+        try {
+            $bracket = Read-OwnedMemoryBracket $Process $Controller $View $Parent $Deadline
+            $phase = Get-MemoryBracketState $bracket
+        } catch {
+            $Trace.Add([ordered]@{utc=[DateTime]::UtcNow.ToString('o');phase='memory_preflight_failed';elapsed_ms=$elapsed.ElapsedMilliseconds;controller=$Controller.ToInt64();view=$View.ToInt64();expected_pid=$Process.Id;bracket=$bracket;error=$_.Exception.Message})
+            throw
+        }
+        $Trace.Add([ordered]@{utc=[DateTime]::UtcNow.ToString('o');phase=$phase;elapsed_ms=$elapsed.ElapsedMilliseconds;bracket=$bracket;accepted_before=$samples.Count})
+        if ($phase -eq 'matched_numeric') {
+            $samples.Add([ordered]@{at=[DateTime]::UtcNow.ToString('o');desktop=$bracket.desktop_after;taskbar=$bracket.view_after;bracket=$bracket})
+            if ($samples.Count -eq 3) { return ,$samples.ToArray() }
+            $pause = 1100
+        } else {
+            $samples.Clear() # Three consecutive exact matches; earlier accepted observations remain in Trace.
+            $pause = 50
+        }
+        $remaining = [Math]::Floor(($Deadline - [DateTime]::UtcNow).TotalMilliseconds)
+        if ($remaining -le $pause -and $phase -eq 'matched_numeric') { throw 'Insufficient original startup budget for three spaced numeric samples' }
+        if ($remaining -le 0) { throw "Numeric memory preflight timed out; phase=$phase" }
+        Start-Sleep -Milliseconds ([int][Math]::Min($pause,$remaining))
+    }
+}
 function Assert-SameRect($First, $Second) {
     foreach ($key in @('left', 'top', 'right', 'bottom')) { if ($First[$key] -ne $Second[$key]) { throw "Geometry changed at $key" } }
 }
-function Get-StableInitialGeometry([IntPtr]$Parent, [IntPtr]$Buttons, [IntPtr]$View, $Observations) {
+function Get-StableInitialGeometry([IntPtr]$Parent, [IntPtr]$Buttons, [IntPtr]$View, $Observations, [DateTime]$Deadline = [DateTime]::MaxValue) {
     # Window queries are separate calls. Read in both orders and retain every
     # attempt so a changing shell layout is distinguishable from a stable failure.
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
+        if ([DateTime]::UtcNow -ge $Deadline) { break }
         try {
             $first = [ordered]@{ parent = Get-Geometry $Parent; buttons = Get-Geometry $Buttons; view = Get-Geometry $View }
             $lastView = Get-Geometry $View
@@ -242,13 +313,15 @@ function Get-StableInitialGeometry([IntPtr]$Parent, [IntPtr]$Buttons, [IntPtr]$V
             $last = [ordered]@{ parent = $lastParent; buttons = $lastButtons; view = $lastView }
             $stable = ($first | ConvertTo-Json -Compress -Depth 4) -ceq ($last | ConvertTo-Json -Compress -Depth 4)
             $Observations.Add([ordered]@{ elapsed_ms = $timer.ElapsedMilliseconds; first = $first; last = $last; stable = $stable })
-            if ($stable -and $timer.ElapsedMilliseconds -le 1000) { return $last }
+            if ($stable -and $timer.ElapsedMilliseconds -le 1000 -and [DateTime]::UtcNow -lt $Deadline) { return $last }
         } catch {
             $Observations.Add([ordered]@{ elapsed_ms = $timer.ElapsedMilliseconds; reason = $_.Exception.Message; stable = $false })
         }
-        Start-Sleep -Milliseconds 25
+        $remaining = [Math]::Min(1000 - $timer.ElapsedMilliseconds, [Math]::Floor(($Deadline - [DateTime]::UtcNow).TotalMilliseconds))
+        if ($remaining -le 0) { break }
+        Start-Sleep -Milliseconds ([int][Math]::Min(25,$remaining))
     } while ($timer.ElapsedMilliseconds -lt 1000)
-    throw 'Initial taskbar geometry did not remain stable across window queries within 1 second'
+    throw 'Initial taskbar geometry did not remain stable within one second and the original startup deadline'
 }
 function Save-TaskbarScreenshot([IntPtr]$Taskbar, [string]$Path) {
     $bounds = [TaskbarSmokeNative]::Bounds($Taskbar)
@@ -344,8 +417,7 @@ try {
         taskbar = Get-Geometry $root; parent = $hostGeometry; task_buttons_before = $before; desktop_details = $details
     }
     if ($DataRoot) {
-        $dataLog = @($details -split "`r?`n" | Where-Object { $_ -like '本次日志：*' })
-        if ($dataLog.Count -ne 1 -or -not [IO.Path]::GetFullPath($dataLog[0].Substring('本次日志：'.Length)).StartsWith($independentRoot + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Desktop did not confirm its log beneath the explicit independent DataRoot' }
+        Assert-IndependentDataRoot $details $independentRoot
         $record.independent_data_root = $independentRoot
     }
     if ($detailsProcess) { $record.details_fixture = $detailsIdentity }
@@ -356,7 +428,7 @@ try {
     } else {
         if ($view -eq [IntPtr]::Zero) { throw "Taskbar view missing: $details" }
         $record.initial_geometry_observations = [Collections.Generic.List[object]]::new()
-        $initial = Get-StableInitialGeometry $parent $buttons $view $record.initial_geometry_observations
+        $initial = Get-StableInitialGeometry $parent $buttons $view $record.initial_geometry_observations $deadline
         $viewGeometry = $initial.view
         $during = $initial.buttons
         $hostGeometry = $initial.parent
@@ -366,8 +438,7 @@ try {
         if ([TaskbarSmokeNative]::GetParent($view) -ne $parent -or -not [TaskbarSmokeNative]::IsChild($parent, $view)) { throw 'View is not a direct taskbar child' }
         if (([TaskbarSmokeNative]::GetStyle($view, -16).ToInt64() -band 0x40000000) -eq 0) { throw 'Taskbar view lacks WS_CHILD' }
         if (-not [TaskbarSmokeNative]::IsWindowVisible($view)) { throw 'Taskbar child is not visible' }
-        if ($viewGeometry.left -lt $hostGeometry.left -or $viewGeometry.right -gt $hostGeometry.right -or $viewGeometry.top -lt $hostGeometry.top -or $viewGeometry.bottom -gt $hostGeometry.bottom) { throw 'View escapes taskbar host' }
-        if ($during.right -ne $viewGeometry.left -or $viewGeometry.right -ne $before.right) { throw 'Reserved region does not meet view bounds' }
+        Assert-TaskbarReservation $hostGeometry $during $viewGeometry $before
         # A second instance exercises real occupied-host failure without changing the original program.
         if (-not $SkipOccupiedProbe) {
             $occupiedReport = [IO.Path]::ChangeExtension([IO.Path]::GetFullPath($Report), '.occupied.json')
@@ -377,14 +448,8 @@ try {
             $record.occupied_instance_evidence = $occupiedReport
         }
         $record.occupied_probe_skipped = [bool]$SkipOccupiedProbe
-        $samples = @()
-        for ($index = 0; $index -lt 3; $index++) {
-            $memory = [TaskbarSmokeNative]::Text([TaskbarSmokeNative]::GetDlgItem($controller, 1001))
-            $text = [TaskbarSmokeNative]::Text($view)
-            if ($memory -notmatch '\((\d+)%\)' -or $text -notmatch "(?:^|\s)内存 $($Matches[1])%(?:\s|$)") { throw "Taskbar differs from desktop's live memory: $text / $memory" }
-            $samples += [ordered]@{ at = [DateTime]::UtcNow.ToString('o'); desktop = $memory; taskbar = $text }
-            Start-Sleep -Milliseconds 1100
-        }
+        $samples = Wait-OwnedNumericSamples $appProcess $controller $view $parent $deadline $startupTrace
+        $record.startup_observations = $startupTrace.ToArray()
         if ($RecoveryWatchSeconds -gt 0) {
             # Observation only: the operator coordinates actual Explorer/settings actions separately.
             # A synthetic TaskbarCreated message is never sent or counted as a shell reconstruction.
@@ -562,6 +627,7 @@ try {
     if ($null -ne $record) {
         $record.result = 'failed'
         $record.failure = $_.Exception.Message
+        $record.startup_observations = $startupTrace.ToArray()
         if ($null -ne $events) { $record.recovery_observations = $events.ToArray() }
         $record | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Report -Encoding UTF8
     }
