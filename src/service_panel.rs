@@ -20,11 +20,11 @@ use windows::{
             WindowsAndMessaging::{
                 CREATESTRUCTW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow,
                 ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, FindWindowW, GWLP_USERDATA, GetDlgItem,
-                GetWindowLongPtrW, HMENU, IDC_ARROW, KillTimer, LoadCursorW, RegisterClassW,
-                SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
-                SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WM_CLOSE, WM_COMMAND, WM_CREATE,
-                WM_NCCREATE, WM_NCDESTROY, WM_TIMER, WNDCLASSW, WS_CHILD, WS_OVERLAPPEDWINDOW,
-                WS_VISIBLE, WS_VSCROLL,
+                GetWindowLongPtrW, HMENU, IDC_ARROW, KillTimer, LoadCursorW, PostMessageW,
+                RegisterClassW, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, SetTimer,
+                SetWindowLongPtrW, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WM_CLOSE,
+                WM_COMMAND, WM_CREATE, WM_NCCREATE, WM_NCDESTROY, WM_TIMER, WNDCLASSW, WS_CHILD,
+                WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
             },
         },
     },
@@ -36,6 +36,7 @@ const TIMER: usize = 1400;
 const STATUS: usize = 1400;
 struct Panel {
     owned_by_window: Cell<bool>,
+    owner: HWND,
     monitor: ProcessMonitorHandle,
     revision: Cell<u64>,
 }
@@ -64,6 +65,7 @@ pub fn show(owner: HWND, monitor: ProcessMonitorHandle) -> windows::core::Result
         let _ = RegisterClassW(&raw const class);
         let state = Box::new(Panel {
             owned_by_window: Cell::new(false),
+            owner,
             monitor,
             revision: Cell::new(u64::MAX),
         });
@@ -248,8 +250,19 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                     1404 => panel.monitor.manage(ServiceAction::Stop),
                     1405 => panel.monitor.manage(ServiceAction::Uninstall),
                     2300 => panel.monitor.manage(ServiceAction::Update),
-                    1406 => panel.monitor.request_collection(true),
-                    1407 => panel.monitor.request_collection(false),
+                    1406 | 1407 => {
+                        let command = if wp.0 & 0xffff == 1406 {
+                            crate::login_window::ENABLE_COLLECTION
+                        } else {
+                            crate::login_window::DISABLE_COLLECTION
+                        };
+                        let _ = PostMessageW(
+                            Some(panel.owner),
+                            WM_COMMAND,
+                            WPARAM(usize::from(command)),
+                            LPARAM(0),
+                        );
+                    }
                     1409 => panel.monitor.refresh(),
                     _ => {}
                 }

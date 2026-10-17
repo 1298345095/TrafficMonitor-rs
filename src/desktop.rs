@@ -10,6 +10,9 @@ use crate::history_window::{HistoryWindow, OPEN_HISTORY};
 use crate::host_settings_window::{
     HostSettingsWindow, OPEN_HOST_SETTINGS_IMPORT, PREVIEW_HOST_SETTINGS_IMPORT,
 };
+use crate::login_window::{
+    APPLY_LOGIN_SETTINGS, DISABLE_COLLECTION, ENABLE_COLLECTION, LoginWindow, OPEN_LOGIN_SETTINGS,
+};
 use crate::network_details_window::{NetworkDetailsWindow, OPEN_NETWORK_DETAILS};
 use crate::notification_window::{NotificationWindow, OPEN_NOTIFICATIONS};
 use crate::settings_controls::{APPLY_DISPLAY_SETTINGS, SettingsControls};
@@ -26,8 +29,10 @@ use traffic_monitor_rs::{
     display_settings::{DisplayContent, DisplaySettings, SettingsStore},
     history::LocalDate,
     host_settings::HostSettingsStore,
+    login::{LoginSettings, LoginStartup},
     monitor::{BaseSnapshot, MemoryReading, MonitorWorker, NetworkSelection, Reading},
     notifications::Notification,
+    process_monitor::CollectionStopReason,
     taskbar::{ReconcileOutcome, TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TaskbarDisplay},
     updates::UpdateStatus,
     user_data::{RunLog, UserData},
@@ -58,9 +63,9 @@ use windows::{
                 SendMessageW, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowTextW,
                 ShowWindow, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WINDOW_EX_STYLE,
                 WINDOW_STYLE, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CREATE, WM_DESTROY,
-                WM_DISPLAYCHANGE, WM_DPICHANGED, WM_NCCREATE, WM_NCDESTROY, WM_NULL,
-                WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSW, WS_CHILD,
-                WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+                WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_NCCREATE, WM_NCDESTROY, WM_NULL,
+                WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSW,
+                WS_CHILD, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
             },
         },
     },
@@ -105,6 +110,10 @@ impl Drop for DesktopWindow {
 
 struct WindowState {
     process_monitor: traffic_monitor_rs::process_monitor::ProcessMonitorController,
+    login_window: RefCell<Option<LoginWindow>>,
+    login_settings: Cell<LoginSettings>,
+    data_root: std::path::PathBuf,
+    ending: Cell<bool>,
     notifications: RefCell<Option<NotificationWindow>>,
     history_import: RefCell<Option<HistoryImportWindow>>,
     host_settings_import: RefCell<Option<HostSettingsWindow>>,
@@ -137,6 +146,92 @@ struct WindowState {
 }
 
 impl WindowState {
+    fn stop_collection(&self, reason: CollectionStopReason) {
+        if self.ending.replace(true) {
+            return;
+        }
+        self.process_monitor.handle().shutdown(reason);
+        self.monitor.request_stop();
+        self.record_event(Event {level:Level::Info,module:"process_monitor",operation:match reason {CollectionStopReason::UserExit=>"user_exit",CollectionStopReason::SessionEnding=>"session_ending"},result:"stop_requested",windows_error:None,details:"desktop lifecycle ending; collection request released; automatic recovery disabled"});
+    }
+    fn apply_login_settings(&self) {
+        if self.ending.get() {
+            return;
+        }
+        let window = self.login_window.borrow();
+        let Some(window) = window.as_ref() else {
+            return;
+        };
+        let candidate = window.read();
+        let result = std::env::current_exe().and_then(|executable| {
+            candidate.apply(&self.data_root, &LoginStartup::default(), &executable)
+        });
+        match result {
+            Ok(()) => {
+                self.login_settings.set(candidate);
+                self.process_monitor
+                    .handle()
+                    .request_collection(candidate.process_monitoring_enabled);
+                window.status("已保存。登录启动为当前用户注册，无需管理员。进程监控的服务未安装或停止时会明确显示状态；请在服务面板显式安装或启动。关闭详情窗口仍继续采集；从托盘退出或注销后停止。");
+            }
+            Err(ref error) => {
+                window.status(&format!("保存失败，原文件保留，未更改采集选择：{error}"))
+            }
+        }
+        self.record_event(Event {
+            level: if result.is_ok() {
+                Level::Info
+            } else {
+                Level::Error
+            },
+            module: "login",
+            operation: "apply_settings",
+            result: if result.is_ok() { "saved" } else { "failed" },
+            windows_error: result.as_ref().err().and_then(std::io::Error::raw_os_error),
+            details: &result.as_ref().map_or_else(ToString::to_string, |()| {
+                format!(
+                    "startup={} collection={}",
+                    candidate.login_startup_enabled, candidate.process_monitoring_enabled
+                )
+            }),
+        });
+    }
+    fn set_collection_preference(&self, enabled: bool) {
+        if self.ending.get() {
+            return;
+        }
+        let candidate = LoginSettings {
+            process_monitoring_enabled: enabled,
+            ..self.login_settings.get()
+        };
+        let result = candidate.save(&self.data_root);
+        if result.is_ok() {
+            self.login_settings.set(candidate);
+            self.process_monitor.handle().request_collection(enabled);
+            if let Some(window) = self.login_window.borrow().as_ref() {
+                window.set_settings(candidate);
+                window.status("已保存进程监控选择。登录自启注册保持上次明确设置的结果。");
+            }
+        } else if let Err(ref error) = result {
+            show_error(&format!(
+                "无法保存进程监控选择，未更改当前采集请求：{error}"
+            ));
+        }
+        self.record_event(Event {
+            level: if result.is_ok() {
+                Level::Info
+            } else {
+                Level::Error
+            },
+            module: "login",
+            operation: "collection_preference",
+            result: if result.is_ok() { "saved" } else { "failed" },
+            windows_error: result.as_ref().err().and_then(std::io::Error::raw_os_error),
+            details: &result
+                .as_ref()
+                .map_or_else(ToString::to_string, |()| format!("enabled={enabled}")),
+        });
+    }
     fn refresh_notifications(&self, hwnd: HWND) {
         let Some(window) = self.notifications.borrow().as_ref().map(|window| {
             for event in window.events() {
@@ -984,6 +1079,11 @@ pub fn run_with_data(data: &UserData) -> Result<(), Box<dyn Error>> {
     reason = "native resource setup and lifetime-ordered teardown"
 )]
 fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box<dyn Error>> {
+    let (login_settings,login_status) = match LoginSettings::load(data.root()) {
+        Ok(settings)=>(settings,"设置已读取。仅按“应用并保存”更改当前用户登录启动项；移动程序后请重新保存。进程监控服务未安装时基础监控仍可使用。".to_owned()),
+        Err(error)=>{run_log.borrow_mut().record(Event {level:Level::Error,module:"login",operation:"load_settings",result:"failed",windows_error:error.raw_os_error(),details:&error.to_string()})?;(LoginSettings::default(),format!("读取失败，进程监控保持关闭，原文件保留：{error}"))}
+    };
+    run_log.borrow_mut().record(Event {level:Level::Info,module:"login",operation:"startup_preferences",result:"loaded",windows_error:None,details:&format!("login_launch={} enabled={} startup={}; login registration is changed only by explicit settings action",std::env::args_os().any(|arg|arg=="--login-startup"),login_settings.process_monitoring_enabled,login_settings.login_startup_enabled)})?;
     let settings_store = SettingsStore::new(data);
     let (display_settings, settings_status) = match settings_store.load() {
         Ok(loaded) => {
@@ -1078,6 +1178,12 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         AppendMenuW(
             popup.0,
             MF_STRING,
+            usize::from(OPEN_LOGIN_SETTINGS),
+            w!("登录与进程采集设置…"),
+        )?;
+        AppendMenuW(
+            popup.0,
+            MF_STRING,
             usize::from(crate::service_panel::OPEN),
             w!("可选采集服务…"),
         )?;
@@ -1120,6 +1226,10 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     }
     let state = Box::new(WindowState {
         process_monitor: traffic_monitor_rs::process_monitor::ProcessMonitorController::start(),
+        login_window: RefCell::new(None),
+        login_settings: Cell::new(login_settings),
+        data_root: data.root().to_path_buf(),
+        ending: Cell::new(false),
         notifications: RefCell::new(None),
         history_import: RefCell::new(None),
         host_settings_import: RefCell::new(None),
@@ -1181,6 +1291,15 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         )?
     });
     state.add_tray(window.0)?;
+    state
+        .process_monitor
+        .handle()
+        .request_collection(login_settings.process_monitoring_enabled);
+    state.login_window.replace(Some(LoginWindow::create(
+        window.0,
+        login_settings,
+        &login_status,
+    )?));
     match TaskbarDisplay::attach(window.0, state.display_content()) {
         Ok(taskbar) => {
             state
@@ -1349,7 +1468,9 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             Some(instance),
             None,
         )?;
-        let _ = ShowWindow(window.0, SW_SHOWNORMAL);
+        if !std::env::args_os().any(|argument| argument == "--login-startup") {
+            let _ = ShowWindow(window.0, SW_SHOWNORMAL);
+        }
     }
     state.record_event(Event {
         level: Level::Info,
@@ -1375,6 +1496,11 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             .as_ref()
             .is_some_and(|details| details.navigate(&message));
         if !details_navigation
+            && !state
+                .login_window
+                .borrow()
+                .as_ref()
+                .is_some_and(|window| window.navigate(&message))
             && !state
                 .notifications
                 .borrow()
@@ -1619,6 +1745,15 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 });
                 state.reconcile_taskbar(hwnd);
             }
+            WM_QUERYENDSESSION => return LRESULT(1),
+            WM_ENDSESSION => {
+                if wp.0 != 0 {
+                    state.stop_collection(CollectionStopReason::SessionEnding);
+                    // SAFETY: committed session termination destroys this UI thread's owner.
+                    let _ = unsafe { DestroyWindow(hwnd) };
+                }
+                return LRESULT(0);
+            }
             WM_POWERBROADCAST => {
                 // PBT_APMSUSPEND / PBT_APMRESUMESUSPEND / PBT_APMRESUMEAUTOMATIC.
                 if matches!(wp.0, 4 | 7 | 18) {
@@ -1680,6 +1815,14 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     return LRESULT(0);
                 }
                 match u16::try_from(wp.0 & 0xffff).expect("command ID is masked to 16 bits") {
+                    OPEN_LOGIN_SETTINGS => {
+                        if let Some(window) = state.login_window.borrow().as_ref() {
+                            window.show();
+                        }
+                    }
+                    APPLY_LOGIN_SETTINGS => state.apply_login_settings(),
+                    ENABLE_COLLECTION => state.set_collection_preference(true),
+                    DISABLE_COLLECTION => state.set_collection_preference(false),
                     APPLY_DISPLAY_SETTINGS => state.apply_display_settings(hwnd),
                     OPEN_COMMAND => restore(hwnd),
                     OPEN_HELP => {
@@ -1759,6 +1902,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     }
                     CRASHES_CONTROL => state.show_crash_details(hwnd),
                     EXIT_COMMAND => {
+                        state.stop_collection(CollectionStopReason::UserExit);
                         state.record_event(Event {
                             level: Level::Info,
                             module: "desktop",
@@ -1777,6 +1921,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 return LRESULT(0);
             }
             WM_DESTROY => {
+                state.stop_collection(CollectionStopReason::UserExit);
                 let taskbar = state.taskbar.borrow_mut().take();
                 if let Some(taskbar) = taskbar {
                     let result = taskbar.detach();

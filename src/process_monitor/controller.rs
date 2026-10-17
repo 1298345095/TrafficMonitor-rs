@@ -3,7 +3,8 @@ use super::{CaptureState, ProcessSnapshot};
 use crate::service::{self, CollectionState, PIPE_NAME, PipeClient, ServiceAction, ServiceState};
 use std::{
     sync::{
-        Arc, Mutex, atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
         mpsc::{self, Receiver, Sender},
     },
     time::{Duration, Instant},
@@ -18,7 +19,10 @@ enum Command {
 
 /// Terminal desktop lifecycle events are distinct from a capture-service failure.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CollectionStopReason { UserExit, SessionEnding }
+pub enum CollectionStopReason {
+    UserExit,
+    SessionEnding,
+}
 struct Update {
     text: String,
     operation: &'static str,
@@ -52,14 +56,18 @@ impl ProcessMonitorHandle {
         )
     }
     pub fn request_collection(&self, enabled: bool) {
-        if self.stopped.load(Ordering::Acquire) { return; }
+        if self.stopped.load(Ordering::Acquire) {
+            return;
+        }
         let _ = self.commands.send(Command::Request(enabled));
     }
     pub fn refresh(&self) {
         let _ = self.commands.send(Command::Refresh);
     }
     pub fn manage(&self, action: ServiceAction) {
-        if self.stopped.load(Ordering::Acquire) { return; }
+        if self.stopped.load(Ordering::Acquire) {
+            return;
+        }
         let _ = self.commands.send(Command::Manage(action));
     }
     /// Permanently releases this desktop's collection request; later requests cannot resume it.
@@ -105,7 +113,11 @@ impl ProcessMonitorController {
             worker_with_service(&requests, &publisher, &pipe, query, manage)
         });
         Self {
-            handle: ProcessMonitorHandle { commands, view, stopped: Arc::new(AtomicBool::new(false)) },
+            handle: ProcessMonitorHandle {
+                commands,
+                view,
+                stopped: Arc::new(AtomicBool::new(false)),
+            },
             events: receiver,
         }
     }
@@ -182,7 +194,19 @@ fn worker_with_service(
         match requests.recv_timeout(Duration::from_millis(200)) {
             Ok(Command::Quit(reason)) => {
                 updates.requested(false);
-                updates.send(Update { text: match reason { CollectionStopReason::UserExit => "应用主动退出，已释放采集请求。", CollectionStopReason::SessionEnding => "用户会话结束，已释放采集请求。" }.into(), operation: match reason { CollectionStopReason::UserExit => "user_exit", CollectionStopReason::SessionEnding => "session_ending" }, error: None, tcp: None });
+                updates.send(Update {
+                    text: match reason {
+                        CollectionStopReason::UserExit => "应用主动退出，已释放采集请求。",
+                        CollectionStopReason::SessionEnding => "用户会话结束，已释放采集请求。",
+                    }
+                    .into(),
+                    operation: match reason {
+                        CollectionStopReason::UserExit => "user_exit",
+                        CollectionStopReason::SessionEnding => "session_ending",
+                    },
+                    error: None,
+                    tcp: None,
+                });
                 break;
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => break,

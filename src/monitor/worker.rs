@@ -146,6 +146,10 @@ impl MonitorWorker {
     pub fn reset(&self) {
         let _ = self.commands.send(Command::Reset);
     }
+    /// Ends desktop-owned sampling/history without blocking the UI on worker teardown.
+    pub fn request_stop(&self) {
+        let _ = self.commands.send(Command::Stop);
+    }
 
     /// Queues the confirmed snapshot on the history owner; never opens a second writer.
     pub fn import_history(&self, import: LegacyHistoryImport) {

@@ -5,6 +5,7 @@ mod help_window;
 mod history_import_window;
 mod history_window;
 mod host_settings_window;
+mod login_window;
 mod network_details_window;
 mod notification_window;
 mod service_panel;
