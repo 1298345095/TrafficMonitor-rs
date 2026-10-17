@@ -1,6 +1,49 @@
 //! Recent process ordering shared by taskbar rows and the Top 5 window.
 use crate::process_monitor::{CaptureState, Direction, MAX_PROCESSES, ProcessIdentity, ProcessSnapshot};
 use std::collections::BTreeMap;
+use serde::{Deserialize, Serialize};
+use std::{fs, io::{self, Write}, path::Path};
+
+/// Independent preferences also provide stable fields for legacy settings import.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProcessRankingSettings {
+    pub version: u32,
+    pub show_process_name: bool,
+}
+impl Default for ProcessRankingSettings {
+    fn default() -> Self { Self { version: 1, show_process_name: true } }
+}
+impl ProcessRankingSettings {
+    /// # Errors
+    /// Reports malformed/unsupported preferences and filesystem failures.
+    pub fn load(root: &Path) -> io::Result<Self> {
+        let bytes = match fs::read(root.join("process-ranking-settings.json")) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(error) => return Err(error),
+        };
+        let value: Self = serde_json::from_slice(&bytes)?;
+        if value.version != 1 { return Err(io::Error::new(io::ErrorKind::InvalidData, "进程排行设置版本无效。")); }
+        Ok(value)
+    }
+    /// # Errors
+    /// Reports the actual write/replace failure, preserving the previous file.
+    pub fn save(&self, root: &Path) -> io::Result<()> {
+        let path = root.join("process-ranking-settings.json");
+        let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
+        let mut created = false;
+        let result = (|| {
+            let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&temporary)?;
+            created = true;
+            file.write_all(&serde_json::to_vec_pretty(self)?)?;
+            file.sync_all()?;
+            drop(file);
+            fs::rename(&temporary, &path)
+        })();
+        if result.is_err() && created { let _ = fs::remove_file(&temporary); }
+        result
+    }
+}
 
 /// Rates belong to the current valid interval; smoothing affects ordering only.
 #[derive(Clone, Debug)]

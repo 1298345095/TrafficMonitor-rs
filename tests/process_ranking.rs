@@ -1,7 +1,7 @@
 use traffic_monitor_rs::{
     display_settings::{DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit, SettingsStore},
     process_monitor::{CaptureState, Direction, ProcessIdentity, ProcessSnapshot, ProcessTraffic},
-    process_ranking::ProcessRanking,
+    process_ranking::{ProcessRanking, ProcessRankingSettings},
 };
 
 fn sample(sequence: u64, entries: &[(u32, u64, &str, u64, u64)]) -> ProcessSnapshot {
@@ -75,5 +75,19 @@ fn process_items_save_in_order_and_taskbar_formats_same_valid_ranking() {
     assert!(settings.content_with_processes(None, &ranking, false).lines()[0].ends_with("0.0 KiB/s"));
     ranking.observe(None);
     assert!(settings.content_with_processes(None, &ranking, true).lines()[0].ends_with("不可用"));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn ranking_name_preference_survives_restart_and_invalid_version_is_reported() {
+    let root = std::env::temp_dir().join(format!("traffic-monitor-ranking-preferences-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let mut settings = ProcessRankingSettings::load(&root).unwrap();
+    assert!(settings.show_process_name);
+    settings.show_process_name = false;
+    settings.save(&root).unwrap();
+    assert!(!ProcessRankingSettings::load(&root).unwrap().show_process_name);
+    std::fs::write(root.join("process-ranking-settings.json"), r#"{"version":99,"show_process_name":true}"#).unwrap();
+    assert_eq!(ProcessRankingSettings::load(&root).unwrap_err().kind(), std::io::ErrorKind::InvalidData);
     std::fs::remove_dir_all(root).unwrap();
 }
