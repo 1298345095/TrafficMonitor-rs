@@ -26,5 +26,5 @@
 
 ## Comments
 
-- 2026-10-17：独立分支 `codex/resume-21-package` 实现显式服务更新、固定目录 staged copy、停止/替换/恢复原运行状态、失败回滚及实际 SCM 状态报告；保留诊断和用户数据。三个实际临时文件事务测试及全目标测试、fmt/check/严格 Clippy 通过。提供 locked/offline x64 静态 CRT ZIP 打包、EXE/PDB 配对、完整哈希清单与干净解压验证。冻结候选的源码为 `8eb1cd5`，包和验证原始材料见 [21 verification](../evidence/21-verification.md)。未触发 UAC、未操作真实服务、未启动可见桌面；实际新包基础启动及安装/运行中更新/已停止更新/卸载仍待父代理协调，Progress 保持 in-progress。
+- 2026-10-17：独立分支 `codex/resume-21-package` 实现显式服务更新、固定目录 staged copy、停止/替换/恢复原运行状态、失败回滚及实际 SCM 状态报告；保留诊断和用户数据。三个实际临时文件事务测试及全目标 89 个测试、fmt/check/严格 Clippy 通过。提供 locked/offline x64 静态 CRT ZIP 打包、EXE/PDB 配对、完整哈希清单与干净解压验证。当前冻结候选 4 的源码为 `2d9a177`，包和验证原始材料见 [21 verification](../evidence/21-verification.md)。未触发 UAC、未操作真实服务、未启动可见桌面；新包基础启动、Update 取消、固定目录移动、安装/运行中跨构建更新/卸载仍待父代理协调，Progress 保持 in-progress。已停止状态有文件事务及 SCM 契约覆盖，额外真实已停止更新为可选覆盖；活动历史允许正常增长，验收保存已有历史贡献，原版文件仍须不变。
 
