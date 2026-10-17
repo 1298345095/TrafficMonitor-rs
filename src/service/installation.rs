@@ -216,32 +216,37 @@ pub fn manage(action: ServiceAction) -> io::Result<()> {
             .ok()
             .filter(|location| location.diagnostics.join("logs").is_dir())
         {
-            if let Ok(mut log) = crate::diagnostics::RunLog::start_service(&location.diagnostics) {
-                let details = format!(
-                    "action={action:?} result={result:?} actual_state={:?}",
-                    query()
-                );
-                let _ = log.record(crate::diagnostics::Event {
-                    level: if result.is_ok() {
-                        crate::diagnostics::Level::Info
-                    } else {
-                        crate::diagnostics::Level::Error
-                    },
-                    module: "service",
-                    operation: "maintenance",
-                    result: if result.is_ok() {
-                        "completed"
-                    } else {
-                        "failed"
-                    },
-                    windows_error: result.as_ref().err().and_then(io::Error::raw_os_error),
-                    details: &details,
-                });
-                let _ = log.normal_exit();
-            }
+            let _ = record_maintenance(&location.diagnostics, action, &result, &query());
         }
     }
     result
+}
+
+fn record_maintenance(
+    machine_root: &Path,
+    action: ServiceAction,
+    result: &io::Result<()>,
+    state: &io::Result<ServiceState>,
+) -> io::Result<()> {
+    let mut log = crate::diagnostics::RunLog::start_maintenance(machine_root)?;
+    let details = format!("action={action:?} result={result:?} actual_state={state:?}");
+    log.record(crate::diagnostics::Event {
+        level: if result.is_ok() {
+            crate::diagnostics::Level::Info
+        } else {
+            crate::diagnostics::Level::Error
+        },
+        module: "maintenance",
+        operation: "maintenance",
+        result: if result.is_ok() {
+            "completed"
+        } else {
+            "failed"
+        },
+        windows_error: result.as_ref().err().and_then(io::Error::raw_os_error),
+        details: &details,
+    })?;
+    log.normal_exit()
 }
 fn stop(service: &ServiceHandle) -> io::Result<()> {
     let state = status(service)?;
@@ -650,6 +655,69 @@ pub fn request_elevation(action: ServiceAction) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn successful_and_failed_maintenance_preserve_the_live_collector_marker() {
+        let directory = std::env::temp_dir().join(format!(
+            "traffic-monitor-maintenance-marker-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir(&directory).unwrap();
+        let collector = crate::diagnostics::RunLog::start_service(&directory).unwrap();
+        let marker = directory.join("last-service-run");
+        let original = std::fs::read(&marker).unwrap();
+        let collector_id = collector.run_id().to_owned();
+        for result in [Ok(()), Err(io::Error::from_raw_os_error(1053))] {
+            record_maintenance(
+                &directory,
+                ServiceAction::Update,
+                &result,
+                &Ok(ServiceState::Running { pid: 42 }),
+            )
+            .unwrap();
+            assert_eq!(std::fs::read(&marker).unwrap(), original);
+            assert!(
+                std::fs::read_to_string(directory.join("last-maintenance-run"))
+                    .unwrap()
+                    .starts_with("normal ")
+            );
+        }
+        let records: Vec<_> = std::fs::read_dir(directory.join("logs"))
+            .unwrap()
+            .map(Result::unwrap)
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("maintenance-")
+            })
+            .map(|entry| std::fs::read_to_string(entry.path()).unwrap())
+            .collect();
+        assert_eq!(records.len(), 2);
+        assert!(records.iter().any(
+            |text| text.contains("module=maintenance operation=maintenance")
+                && text.contains("result=completed")
+        ));
+        assert!(records.iter().any(
+            |text| text.contains("module=maintenance operation=maintenance")
+                && text.contains("result=failed windows_error=1053")
+        ));
+        assert!(
+            records
+                .iter()
+                .all(|text| !text.contains("operation=previous_exit"))
+        );
+        // No collector normal exit was recorded: maintenance must not hide this observation.
+        drop(collector);
+        let mut reopened = crate::diagnostics::RunLog::start_service(&directory).unwrap();
+        assert_eq!(
+            reopened.previous_unfinished_run(),
+            Some(collector_id.as_str())
+        );
+        reopened.normal_exit().unwrap();
+        drop(reopened);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
 
     #[test]
     fn failed_new_service_start_restores_the_previous_binary_and_restarts_it() {

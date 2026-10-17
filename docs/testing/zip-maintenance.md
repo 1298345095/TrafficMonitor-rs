@@ -8,6 +8,8 @@ From a clean source commit, run `tools/package.ps1 -OutputRoot <fresh-absolute-d
 
 Run `TrafficMonitor-rs.exe` from the extracted directory. The two EXEs must stay together so the explicit service operations can locate the maintenance helper. Open **可选采集服务…** from the tray menu. Installation and update copy the service to the Program Files known folder plus `TrafficMonitor-rs/traffic-monitor-service.exe`; moving or deleting the extracted ZIP directory later does not change the registered service path. Installation, update and uninstall request administrator consent only when chosen. Start/stop and daily collection use the already installed service without another elevation request.
 
+Maintenance results are recorded in separate `maintenance-*.log` files and a `last-maintenance-run` marker under the machine diagnostic directory. They preserve the running collector's `last-service-run` marker and its independent missing-exit observation.
+
 ## Coordinated real Windows validation
 
 This sequence changes the machine service and requires the task owner's coordination of the desktop/taskbar slot. Isolated tests and successful packaging do not establish these results. Record the package receipt, displayed service status, exact Windows error, SCM configuration, installed file hashes and desktop/service logs. Snapshot the configuration and existing history records/contributions before maintenance and verify that they remain represented afterward. An actively monitoring desktop legitimately accumulates new traffic, so live history need not be byte-identical; use an isolated fixture if an exact byte comparison is needed. Original legacy files must remain byte-identical.

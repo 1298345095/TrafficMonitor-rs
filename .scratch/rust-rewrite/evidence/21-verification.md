@@ -2,7 +2,9 @@
 
 Ticket 21 remains **in-progress**: no real UAC, SCM install/update/uninstall or visible desktop launch was performed by this implementer. The coordinated real acceptance sequence is [ZIP maintenance](../../../docs/testing/zip-maintenance.md). Ticket 08's old administrator evidence remains scoped to its frozen build; it is not evidence that this new update operation passed.
 
-## Frozen package
+## Historical candidate4 — superseded after review
+
+Independent review found that candidate4's maintenance helper used the collector's run marker. It must not be installed: a helper could overwrite an active collector's `last-service-run` and hide or misreport a missing collector exit. The corrected source uses a separate maintenance role/marker. A behavioral regression reproduced the old marker mutation, then confirmed successful/failed maintenance both preserve the collector marker byte-for-byte and later collector missing-exit detection remains intact. The old package and raw evidence below remain historical; the corrected package freeze is recorded separately after verification.
 
 - Clean source: `2d9a177f92ef6c0b4937c279df65b369471f02e2`, tree `0774885dcc410f151a268dbbdad590d2e276e2ba`, including integration `ffc0afb`.
 - BUILD_ID: `0.1.0-2d9a177f92ef-1792233194108`.
@@ -14,7 +16,7 @@ Ticket 21 remains **in-progress**: no real UAC, SCM install/update/uninstall or 
 
 The [receipt](21-package/receipt.json) inventories all twelve files including PACKAGE itself. [PACKAGE.json](21-package/PACKAGE.json) records build flags, clean source and each payload hash. Both CodeView GUID/age pairs were checked by `archive-symbols.ps1`: desktop `{9B4EE980-3F56-4517-B554-402BCAB175DD}` / 1; service `{4C6743A7-5F22-47E6-BA24-9EAF82FE91DA}` / 1. [Desktop](21-package/desktop-symbols.json) and [service](21-package/service-symbols.json) manifests identify the exact EXE/PDB pairs.
 
-Candidate1 failed because Cargo's PDB filenames use underscores, which the script now handles. Candidate2 was rejected for its actual `VCRUNTIME140.dll` import. Neither failed attempt is an installation candidate. Candidate3 passed static-CRT packaging, then candidate4 superseded it to include the clarified live-history preservation and focused real-acceptance guide. Only candidate4 is the current installation candidate. Its retained [desktop](21-package/desktop-imports.txt) / [service](21-package/service-imports.txt) import reports contain no unbundled Visual C++ runtime. It includes both product binaries, both PDBs, six symbol metadata files, README and PACKAGE. No disposable probe is distributed.
+Candidate1 failed because Cargo's PDB filenames use underscores, which the script now handles. Candidate2 was rejected for its actual `VCRUNTIME140.dll` import. Neither failed attempt is an installation candidate. Candidate3 passed static-CRT packaging, then candidate4 superseded it to include the clarified live-history preservation and focused real-acceptance guide. Candidate4 is now historical because of the maintenance-marker finding above. Its retained [desktop](21-package/desktop-imports.txt) / [service](21-package/service-imports.txt) import reports contain no unbundled Visual C++ runtime. It includes both product binaries, both PDBs, six symbol metadata files, README and PACKAGE. No disposable probe is distributed.
 
 The script verified all twelve files after fresh extraction; see [raw extraction result](21-package/extraction-verification.json). A copied ZIP with an altered README was rejected for a hash mismatch; see [negative check](21-package/21-tamper-check.json). The extracted service helper's read-only `--status` command returned Missing and exit 0; see [raw result](21-package/21-extracted-service-status.json). This establishes executable loading for the helper, not ordinary desktop/taskbar startup.
 
