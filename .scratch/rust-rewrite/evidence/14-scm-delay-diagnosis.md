@@ -25,3 +25,7 @@ Regressions cover one and two active clients, a new client first observing faile
 The API boundary follows Microsoft's [SERVICE_STATUS_PROCESS](https://learn.microsoft.com/en-us/windows/win32/api/winsvc/ns-winsvc-service_status_process) exit-code contract, [system error 1077](https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--1000-1299-) and [SERVICE_FAILURE_ACTIONSW](https://learn.microsoft.com/en-us/windows/win32/api/winsvc/ns-winsvc-service_failure_actionsw) failure ownership. Context7 was queried first; direct official documentation supplied the precise status semantics.
 
 Live reacceptance remains pending after the source fix. Neither these tests nor the earlier package's binaries satisfy actual restart timing acceptance. The 33 batch timing failure remains a failure; ticket 14 stays in progress.
+
+## Frozen fix checks
+
+Source fix `5cb1eea853ae86f750f757611b8dd150916c04e9` is based on integration `46cef420588016385fe995ee4e3376e6b9e32443`. Final source `2114c6e5d4d49f9f3b57d6066f2780f16f01cabb` also merges exact integration `f1c349cf6a19ca04bed1e2020d87ae757f72d20a` (ticket 25); no service/controller conflict required resolution. On that final source, [all 22 library tests](14-recovery/ticket14-scm-boundary-final-tests.log), [strict all-target Clippy](14-recovery/ticket14-scm-boundary-final-clippy.log) and [format check](14-recovery/ticket14-scm-boundary-final-fmt.log) pass. No real SCM/ETW/GUI operation was invoked by this diagnosis or those checks. No temporary debug instrumentation remains.

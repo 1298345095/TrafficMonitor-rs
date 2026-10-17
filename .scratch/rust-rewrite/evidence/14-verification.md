@@ -37,3 +37,7 @@
 冻结综合源 `95adba57acf6cd957d48dd46c0ab90f53e72d5a9` 已保留合并 ancestry：10 的 `491dd94` / `5d04a21` 选网 fence 与原管道 framing 修复、11 的 `12cf8d3` / `af63bd0` 后台逐 interval 累加、14 的 `4e78e0b` 升级策略和根分支 `ae34f3c` 磁盘监控。12 排名增量仍由根代理单独审查，此源不包含它。
 
 合并只需在桌面启动处保留 login 与 disk 两种 retained promotion；新 disk desktop probe 同时声明新增 login/details 窗口模块以修复综合构建缺少 import。首次综合编译暴露该 fixture import 缺失，修复后 [all-target check](14-recovery/ticket14-disk-convergence-check.log)通过。[8 个综合 controller 回归](14-recovery/ticket14-convergence-controller.log)、[strict all-target Clippy](14-recovery/ticket14-convergence-clippy.log)及 fmt check 通过。没有运行实际服务、ETW 或 GUI；最终完整 suite 仍由根代理统一执行。先前工具 ZIP 的源与哈希保持原样，它不代表此综合源的最终二进制。
+
+## 33 实测时序失败后的诊断
+
+协调器之后运行的 `33f7997d` 批次发现退出后的新 PID 在 fault stopwatch 335 ms 即出现，未满足已确认的 SCM 2/10/60 秒退避；该验收仍然失败。本作者只读取协调器复制的实际日志，没有增加实际 SCM/ETW/UAC/GUI/故障操作。先构造两客户端及最小单客户端真实私有 pipe 的 worker 红测试，记录三个排序可证伪假设，再修复 native stopped error 被丢弃所导致的普通 Start 越过 SCM 边界；保留 0/1077 正常日常启动，failed stop 全局留给 SCM，包括新建 controller。原始 UTC/stopwatch、实际 Start 日志、因果限制、红绿检查及冻结源见 [专项诊断](14-scm-delay-diagnosis.md)。实际重新验收仍待协调，既有 ZIP 不能代表该修复后的二进制。
