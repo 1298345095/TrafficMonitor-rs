@@ -1,0 +1,1 @@
+PASS: parser/native declarations, Rust GUID fixture and direct-orphan positive/negative brackets; native calls/timers/faults not invoked.
