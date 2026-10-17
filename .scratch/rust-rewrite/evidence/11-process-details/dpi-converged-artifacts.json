@@ -1,0 +1,22 @@
+{
+  "source": "d0792640ae36e4fce4ac1f46e7858541238aaac9",
+  "integration": "222f13d725c2a7daf6f4b98f7a280732962620c9",
+  "reviewed_details_source": "da489c8f1d6ec297dbc59cdcef7f8a684231eb3d",
+  "reviewed_source_and_test_equal": true,
+  "private_focused_passed": 37,
+  "controller_passed": 11,
+  "scope": "private non-input desktop native metadata only; actual OS DPI transition pending",
+  "source_archive_sha256": "e0f2f168bd0aff67745ea71bf60fa6cb4f420199e3aa7b4bd7af4259907590c9",
+  "artifacts": [
+    {
+      "name": "process_details_dpi-a3c15070f6f2eb27.exe",
+      "bytes": 2734592,
+      "sha256": "0d2c9c676e3162da80d2cd2dc1108b6d8f686eadab8083db6891a183409237ff"
+    },
+    {
+      "name": "process_details_dpi-a3c15070f6f2eb27.pdb",
+      "bytes": 56979456,
+      "sha256": "357049e69ab8e1482d3c5146d745a67fe989c0677133c6b3bd8b1d22bd25a736"
+    }
+  ]
+}

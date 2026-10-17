@@ -1,0 +1,17 @@
+{
+  "source": "da489c8f1d6ec297dbc59cdcef7f8a684231eb3d",
+  "scope": "private non-input desktop production-window test only",
+  "source_archive_sha256": "387d79dd646c8ddc067973e94e82900395c45cf6e693745485a777130b014ac4",
+  "artifacts": [
+    {
+      "name": "process_details_dpi-a3c15070f6f2eb27.exe",
+      "bytes": 2642944,
+      "sha256": "36b2e729e6310f4a115f41489416e9db0c87be85e05190e93398fa5a44310215"
+    },
+    {
+      "name": "process_details_dpi-a3c15070f6f2eb27.pdb",
+      "bytes": 56119296,
+      "sha256": "b0f47025ee6c07bb9bdee55eadb2217e4eb78c826462e771b135babbbe747e33"
+    }
+  ]
+}

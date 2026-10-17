@@ -97,12 +97,16 @@ pub struct TcpCollector {
     _logfile: Box<EVENT_TRACE_LOGFILEW>,
 }
 impl TcpCollector {
-    pub(crate) fn start_owned(session_id: u64, path: &std::path::Path) -> io::Result<Self> {
-        let owner = ownership::Owner::claim(path, session_id)?;
+    pub(crate) fn start_owned(
+        session_id: u64,
+        path: &std::path::Path,
+        log: &mut crate::diagnostics::RunLog,
+    ) -> io::Result<Self> {
+        let owner = ownership::Owner::claim(path, session_id, log)?;
         let mut collector = match Self::start(session_id) {
             Ok(collector) => collector,
             Err(error) => {
-                owner.failed_start();
+                owner.failed_start(log);
                 return Err(error);
             }
         };

@@ -1,0 +1,11 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket14-collection-recovery\TrafficMonitor-rs)
+   Compiling windows v0.62.2
+   Compiling roxmltree v0.21.1
+error[E0425]: cannot find function `reclaim_record` in this scope
+   --> src\process_monitor\etw\ownership.rs:211:26
+    |
+211 |             let result = reclaim_record(&old, &mut log, |_, _| Ok(false), |_, stop| {
+    |                          ^^^^^^^^^^^^^^ not found in this scope
+
+For more information about this error, try `rustc --explain E0425`.
+error: could not compile `TrafficMonitor-rs` (lib test) due to 1 previous error
