@@ -278,7 +278,8 @@ impl PipeServer {
                             && frame[5..].iter().all(|byte| *byte == 0))
                             || (frame[4] == 4
                                 && frame[5] <= 2
-                                && frame[6..8] == [0, 0]
+                                && frame[6] <= 1
+                                && frame[7] == 0
                                 && (frame[5] == 1 || frame[8..].iter().all(|b| *b == 0)))) =>
                 {
                     frame
@@ -354,7 +355,7 @@ impl PipeServer {
                         }
                         _ => NetworkSelection::All,
                     };
-                    if selection != connection.selection {
+                    if selection != connection.selection || request[6] == 1 {
                         connection.selection = selection;
                         connection.after_sequence = Some((
                             self.snapshot.session_id,
@@ -486,9 +487,24 @@ impl PipeClient {
     /// # Errors
     /// Returns a disconnected or busy pipe error.
     pub fn select_network(&mut self, selection: NetworkSelection) -> io::Result<()> {
+        self.send_network_selection(selection, false)
+    }
+    /// Carries an explicit changed-choice boundary across a replacement connection.
+    pub(crate) fn select_network_at_boundary(
+        &mut self,
+        selection: NetworkSelection,
+    ) -> io::Result<()> {
+        self.send_network_selection(selection, true)
+    }
+    fn send_network_selection(
+        &mut self,
+        selection: NetworkSelection,
+        changed: bool,
+    ) -> io::Result<()> {
         let mut frame = [0; FRAME];
         frame[..4].copy_from_slice(b"TMR1");
         frame[4] = 4;
+        frame[6] = u8::from(changed);
         match selection {
             NetworkSelection::Automatic => {}
             NetworkSelection::Interface(id) => {

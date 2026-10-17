@@ -211,6 +211,10 @@ fn worker_with_service(
     let origin = Instant::now();
     let mut retry = crate::service::recovery::CaptureRetry::default();
     let mut network_selection = NetworkSelection::Automatic;
+    let mut selection_epoch = 0_u64;
+    let mut sent_selection_epoch = 0_u64;
+    let mut acknowledged_selection_epoch = 0_u64;
+    let mut completed_selection_epoch = 0_u64;
     let mut connected_pid = None;
     let mut fresh_at = Instant::now();
     let mut retired_sessions = std::collections::VecDeque::new();
@@ -250,11 +254,9 @@ fn worker_with_service(
             Ok(Command::SelectNetwork(selection)) => {
                 if selection != network_selection {
                     network_selection = selection;
-                    client = None;
-                    waiting = None;
-                    awaiting_snapshot = false;
+                    selection_epoch = selection_epoch.wrapping_add(1);
                     latest_capture_state = None;
-                    latest_sequence = None;
+                    // Clear visible rates before draining the outstanding old reply.
                     updates.requested(requested);
                     previous.clear();
                     fresh_at = Instant::now();
@@ -362,7 +364,13 @@ fn worker_with_service(
                     }
                     match PipeClient::connect(pipe_name, pid) {
                         Ok(mut value) => {
-                            if value.select_network(network_selection).is_ok() {
+                            let selection = if selection_epoch == completed_selection_epoch {
+                                value.select_network(network_selection)
+                            } else {
+                                value.select_network_at_boundary(network_selection)
+                            };
+                            if selection.is_ok() {
+                                sent_selection_epoch = selection_epoch;
                                 client = Some(value);
                                 awaiting_selection = true;
                                 awaiting_snapshot = false;
@@ -392,11 +400,30 @@ fn worker_with_service(
                     }
                 }
                 if let Some(value) = client.as_mut() {
+                    if !awaiting_snapshot
+                        && !awaiting_selection
+                        && waiting.is_none()
+                        && selection_epoch != acknowledged_selection_epoch
+                    {
+                        if value.select_network_at_boundary(network_selection).is_err() {
+                            client = None;
+                            retry.failed(origin.elapsed());
+                            continue;
+                        }
+                        sent_selection_epoch = selection_epoch;
+                        awaiting_selection = true;
+                        waiting = Some(Instant::now());
+                    }
                     if awaiting_snapshot {
                         match value.receive_snapshot() {
                             Ok(Some(snapshot)) => {
                                 awaiting_snapshot = false;
                                 waiting = None;
+                                if selection_epoch != acknowledged_selection_epoch {
+                                    // The reply belongs to the choice in effect before the command.
+                                    // Drain its frame, but never publish or retain its interval.
+                                    continue;
+                                }
                                 let sequence =
                                     (snapshot.session_id, snapshot.sequence, snapshot.state);
                                 let state =
@@ -424,6 +451,7 @@ fn worker_with_service(
                                     }
                                     fresh_at = Instant::now();
                                     if snapshot.state == CaptureState::Available {
+                                        completed_selection_epoch = selection_epoch;
                                         retry.healthy(origin.elapsed());
                                     }
                                     previous = format!(
@@ -471,14 +499,16 @@ fn worker_with_service(
                                 continue;
                             }
                             result => {
-                                let text = match result {
-                                    Err(error) => format!("进程快照连接失败：{error}"),
-                                    _ => "进程快照响应超时".into(),
+                                let (text, error) = match result {
+                                    Err(error) => {
+                                        (format!("进程快照连接失败：{error}"), error.raw_os_error())
+                                    }
+                                    _ => ("进程快照响应超时".into(), Some(1460)),
                                 };
                                 updates.send(Update {
                                     text,
                                     operation: "snapshot_failed",
-                                    error: Some(1460),
+                                    error,
                                     tcp: None,
                                 });
                                 client = None;
@@ -493,6 +523,11 @@ fn worker_with_service(
                         Ok(Some(status)) => {
                             if awaiting_selection {
                                 awaiting_selection = false;
+                                acknowledged_selection_epoch = sent_selection_epoch;
+                                waiting = None;
+                                if selection_epoch != acknowledged_selection_epoch {
+                                    continue;
+                                }
                                 if value.request_collection(requested).is_err() {
                                     client = None;
                                     retry.failed(origin.elapsed());
@@ -502,6 +537,9 @@ fn worker_with_service(
                             }
                             active_requests = status.requests;
                             waiting = None;
+                            if selection_epoch != acknowledged_selection_epoch {
+                                continue;
+                            }
                             if requested && value.request_snapshot().is_ok() {
                                 awaiting_snapshot = true;
                                 waiting = Some(Instant::now());
@@ -832,5 +870,294 @@ mod tests {
                 .events()
                 .any(|view| view.operation == "service_exited")
         );
+    }
+
+    fn network_interval(sequence: u64) -> (ProcessSnapshot, super::super::NetworkTopology) {
+        use super::super::{NetworkEventBytes, NetworkInterface, NetworkTopology, Protocol};
+        let mut sampler = TcpSampler::new(901);
+        for (source, bytes) in [("192.0.2.1:5001", 1024), ("198.51.100.1:5002", 2048)] {
+            sampler.record_network(
+                ProcessIdentity {
+                    pid: 42,
+                    started_at_100ns: Some(100),
+                    name: "network.exe".into(),
+                },
+                NetworkEventBytes {
+                    pid: 42,
+                    bytes,
+                    direction: Direction::Upload,
+                    protocol: Protocol::Tcp,
+                    source: source.parse().unwrap(),
+                    destination: "203.0.113.1:443".parse().unwrap(),
+                },
+            );
+        }
+        let mut snapshot = sampler.sample(Duration::from_secs(1), 1000);
+        snapshot.sequence = sequence;
+        let topology = NetworkTopology {
+            automatic_interface: Some(1),
+            interfaces: vec![
+                NetworkInterface {
+                    id: 1,
+                    connected: true,
+                    loopback: false,
+                    tunnel: false,
+                    addresses: vec![("192.0.2.1".parse().unwrap(), 24)],
+                },
+                NetworkInterface {
+                    id: 2,
+                    connected: true,
+                    loopback: false,
+                    tunnel: false,
+                    addresses: vec![("198.51.100.1".parse().unwrap(), 24)],
+                },
+            ],
+        };
+        (snapshot, topology)
+    }
+
+    fn publish_network_interval(server: &mut PipeServer, sequence: u64) {
+        let (snapshot, topology) = network_interval(sequence);
+        server.publish_network_snapshot(snapshot, Ok(topology));
+    }
+
+    fn wait_observing_requests(
+        server: &mut PipeServer,
+        handle: &ProcessMonitorHandle,
+        condition: impl Fn(&ProcessMonitorView) -> bool,
+    ) -> u32 {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut minimum = server.status().requests;
+        while Instant::now() < deadline {
+            server.poll().unwrap();
+            minimum = minimum.min(server.status().requests);
+            if condition(&handle.snapshot()) {
+                return minimum;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!(
+            "expected network transition, got {}",
+            handle.snapshot().text
+        );
+    }
+
+    fn select_while_server_is_paused(handle: &ProcessMonitorHandle, selection: NetworkSelection) {
+        let previous = handle.snapshot().revision;
+        handle.select_network(selection);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            let view = handle.snapshot();
+            if view.revision > previous && view.tcp.is_none() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("selection must clear old rates before waiting for any pipe reply");
+    }
+
+    #[test]
+    fn returning_to_automatic_preserves_the_lease_and_discards_the_crossing_interval() {
+        use crate::service::PipeClient;
+        for (case, selection) in [
+            ("specific", NetworkSelection::Interface(2)),
+            ("all", NetworkSelection::All),
+        ] {
+            let name = format!(
+                r"\\.\pipe\TrafficMonitor-controller-return-auto-{case}-{}",
+                std::process::id()
+            );
+            let mut server = PipeServer::bind(&name).unwrap();
+            let mut keeper = PipeClient::connect(&name, std::process::id()).unwrap();
+            keeper.request_collection(true).unwrap();
+            server.poll().unwrap();
+            keeper.receive().unwrap().unwrap();
+            publish_network_interval(&mut server, 10);
+            let controller = ProcessMonitorController::spawn(
+                name,
+                || {
+                    Ok(ServiceState::Running {
+                        pid: std::process::id(),
+                    })
+                },
+                |_| panic!("network selection must not elevate"),
+                |_| panic!("running fixture must not change SCM"),
+            );
+            let handle = controller.handle();
+            handle.select_network(selection);
+            handle.request_collection(true);
+            wait(&mut server, &handle, |view| {
+                view.text.contains("应用请求数 2")
+            });
+            publish_network_interval(&mut server, 12);
+            wait(&mut server, &handle, |view| {
+                view.tcp.as_ref().is_some_and(|snapshot| {
+                    snapshot.sequence == 12 && snapshot.selection == selection
+                })
+            });
+            publish_network_interval(&mut server, 13);
+            // Leave an old status/snapshot request in flight while the server is not polled.
+            std::thread::sleep(Duration::from_millis(450));
+            select_while_server_is_paused(&handle, NetworkSelection::Automatic);
+            let minimum = wait_observing_requests(&mut server, &handle, |view| {
+                view.text.contains("快照 13") && view.text.contains("采样准备中")
+            });
+            publish_network_interval(&mut server, 14);
+            wait(&mut server, &handle, |view| view.text.contains("快照 14"));
+            assert!(
+                handle.snapshot().tcp.is_none(),
+                "crossing interval cannot be published for {case}"
+            );
+            assert_eq!(
+                minimum, 2,
+                "changing {case} must preserve the existing controller lease"
+            );
+            publish_network_interval(&mut server, 15);
+            wait(&mut server, &handle, |view| {
+                view.tcp.as_ref().is_some_and(|snapshot| {
+                    snapshot.sequence == 15 && snapshot.selection == NetworkSelection::Automatic
+                })
+            });
+            assert_eq!(
+                handle.snapshot().tcp.as_ref().unwrap().processes[0].upload_bytes,
+                1024
+            );
+            assert!(
+                !controller.events().any(|view| view
+                    .tcp
+                    .as_ref()
+                    .is_some_and(|snapshot| matches!(snapshot.sequence, 13 | 14))),
+                "old/crossing intervals cannot reach Publisher"
+            );
+            handle.shutdown(CollectionStopReason::UserExit);
+            wait_observing_requests(&mut server, &handle, |view| view.operation == "user_exit");
+        }
+    }
+
+    #[test]
+    fn changed_automatic_choice_survives_pipe_failure_before_its_first_fresh_interval() {
+        use crate::service::PipeClient;
+        let name = format!(
+            r"\\.\pipe\TrafficMonitor-controller-auto-reconnect-{}",
+            std::process::id()
+        );
+        let mut server = PipeServer::bind(&name).unwrap();
+        let mut keeper = PipeClient::connect(&name, std::process::id()).unwrap();
+        keeper.request_collection(true).unwrap();
+        server.poll().unwrap();
+        keeper.receive().unwrap().unwrap();
+        publish_network_interval(&mut server, 10);
+        let controller = ProcessMonitorController::spawn(
+            name,
+            || {
+                Ok(ServiceState::Running {
+                    pid: std::process::id(),
+                })
+            },
+            |_| panic!("network reconnect must not elevate"),
+            |_| panic!("running fixture must not change SCM"),
+        );
+        let handle = controller.handle();
+        handle.select_network(NetworkSelection::Interface(2));
+        handle.request_collection(true);
+        wait(&mut server, &handle, |view| {
+            view.text.contains("应用请求数 2")
+        });
+        publish_network_interval(&mut server, 12);
+        wait(&mut server, &handle, |view| {
+            view.tcp
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.sequence == 12)
+        });
+        publish_network_interval(&mut server, 13);
+        select_while_server_is_paused(&handle, NetworkSelection::Automatic);
+        wait(&mut server, &handle, |view| {
+            view.text.contains("快照 13") && view.text.contains("采样准备中")
+        });
+
+        // The public server boundary rejects an oversized reply by disconnecting only its requester.
+        let (mut oversized, topology) = network_interval(15);
+        oversized.flows = vec![oversized.flows[0].clone(); 8192];
+        assert!(serde_json::to_vec(&oversized).unwrap().len() > 1024 * 1024);
+        server.publish_network_snapshot(oversized, Ok(topology));
+        wait(&mut server, &handle, |view| {
+            view.operation == "snapshot_failed"
+        });
+        let native_error = handle.snapshot().windows_error;
+        keeper.request_status().unwrap();
+        server.poll().unwrap();
+        assert_eq!(keeper.receive().unwrap().unwrap().requests, 1);
+
+        publish_network_interval(&mut server, 15);
+        let minimum = wait_observing_requests(&mut server, &handle, |view| {
+            view.text.contains("快照 15") && view.text.contains("采样准备中")
+        });
+        assert!(
+            minimum >= 1,
+            "the keeper lease must survive the controller pipe failure"
+        );
+        publish_network_interval(&mut server, 16);
+        wait(&mut server, &handle, |view| view.text.contains("快照 16"));
+        assert!(
+            handle.snapshot().tcp.is_none(),
+            "a fresh connection must retain the pending Automatic boundary"
+        );
+        publish_network_interval(&mut server, 17);
+        wait(&mut server, &handle, |view| {
+            view.tcp.as_ref().is_some_and(|snapshot| {
+                snapshot.sequence == 17 && snapshot.selection == NetworkSelection::Automatic
+            })
+        });
+        assert_eq!(
+            handle.snapshot().tcp.as_ref().unwrap().processes[0].upload_bytes,
+            1024
+        );
+        assert!(
+            matches!(native_error, Some(109 | 232 | 233)),
+            "preserve the actual Windows pipe error, got {native_error:?}"
+        );
+        handle.shutdown(CollectionStopReason::UserExit);
+    }
+
+    #[test]
+    fn initially_unchanged_automatic_does_not_add_a_crossing_interval_delay() {
+        use crate::service::PipeClient;
+        let name = format!(
+            r"\\.\pipe\TrafficMonitor-controller-initial-auto-{}",
+            std::process::id()
+        );
+        let mut server = PipeServer::bind(&name).unwrap();
+        let mut keeper = PipeClient::connect(&name, std::process::id()).unwrap();
+        keeper.request_collection(true).unwrap();
+        server.poll().unwrap();
+        keeper.receive().unwrap().unwrap();
+        publish_network_interval(&mut server, 10);
+        let controller = ProcessMonitorController::spawn(
+            name,
+            || {
+                Ok(ServiceState::Running {
+                    pid: std::process::id(),
+                })
+            },
+            |_| panic!("initial selection must not elevate"),
+            |_| panic!("running fixture must not change SCM"),
+        );
+        let handle = controller.handle();
+        handle.select_network(NetworkSelection::Automatic);
+        handle.request_collection(true);
+        wait(&mut server, &handle, |view| {
+            view.text.contains("应用请求数 2")
+        });
+        publish_network_interval(&mut server, 11);
+        wait(&mut server, &handle, |view| {
+            view.tcp.as_ref().is_some_and(|snapshot| {
+                snapshot.sequence == 11 && snapshot.selection == NetworkSelection::Automatic
+            })
+        });
+        assert_eq!(
+            handle.snapshot().tcp.as_ref().unwrap().processes[0].upload_bytes,
+            1024
+        );
+        handle.shutdown(CollectionStopReason::UserExit);
     }
 }
