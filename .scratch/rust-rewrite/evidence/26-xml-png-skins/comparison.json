@@ -1,0 +1,130 @@
+[
+  {
+    "case": "png_default-large-144-default",
+    "width": 348,
+    "height": 82,
+    "pixels": 28536,
+    "different_pixels": 0,
+    "max_channel_difference": 0
+  },
+  {
+    "case": "png_default-large-144-override",
+    "width": 348,
+    "height": 82,
+    "pixels": 28536,
+    "different_pixels": 0,
+    "max_channel_difference": 0
+  },
+  {
+    "case": "png_default-large-96-default",
+    "width": 232,
+    "height": 55,
+    "pixels": 12760,
+    "different_pixels": 0,
+    "max_channel_difference": 0
+  },
+  {
+    "case": "png_default-large-96-override",
+    "width": 232,
+    "height": 55,
+    "pixels": 12760,
+    "different_pixels": 0,
+    "max_channel_difference": 0
+  },
+  {
+    "case": "png_default-small-144-default",
+    "width": 348,
+    "height": 60,
+    "pixels": 20880,
+    "different_pixels": 0,
+    "max_channel_difference": 0
+  },
+  {
+    "case": "png_default-small-144-override",
+    "width": 348,
+    "height": 60,
+    "pixels": 20880,
+    "different_pixels": 0,
+    "max_channel_difference": 0
+  },
+  {
+    "case": "png_default-small-96-default",
+    "width": 232,
+    "height": 40,
+    "pixels": 9280,
+    "different_pixels": 0,
+    "max_channel_difference": 0
+  },
+  {
+    "case": "png_default-small-96-override",
+    "width": 232,
+    "height": 40,
+    "pixels": 9280,
+    "different_pixels": 0,
+    "max_channel_difference": 0
+  },
+  {
+    "case": "xml_test-large-144-default",
+    "width": 348,
+    "height": 160,
+    "pixels": 55680,
+    "different_pixels": 0,
+    "max_channel_difference": 0
+  },
+  {
+    "case": "xml_test-large-144-override",
+    "width": 348,
+    "height": 160,
+    "pixels": 55680,
+    "different_pixels": 0,
+    "max_channel_difference": 0
+  },
+  {
+    "case": "xml_test-large-96-default",
+    "width": 232,
+    "height": 107,
+    "pixels": 24824,
+    "different_pixels": 0,
+    "max_channel_difference": 0
+  },
+  {
+    "case": "xml_test-large-96-override",
+    "width": 232,
+    "height": 107,
+    "pixels": 24824,
+    "different_pixels": 0,
+    "max_channel_difference": 0
+  },
+  {
+    "case": "xml_test-small-144-default",
+    "width": 348,
+    "height": 75,
+    "pixels": 26100,
+    "different_pixels": 0,
+    "max_channel_difference": 0
+  },
+  {
+    "case": "xml_test-small-144-override",
+    "width": 348,
+    "height": 75,
+    "pixels": 26100,
+    "different_pixels": 0,
+    "max_channel_difference": 0
+  },
+  {
+    "case": "xml_test-small-96-default",
+    "width": 232,
+    "height": 50,
+    "pixels": 11600,
+    "different_pixels": 0,
+    "max_channel_difference": 0
+  },
+  {
+    "case": "xml_test-small-96-override",
+    "width": 232,
+    "height": 50,
+    "pixels": 11600,
+    "different_pixels": 0,
+    "max_channel_difference": 0
+  }
+]

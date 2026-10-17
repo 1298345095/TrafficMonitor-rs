@@ -1,0 +1,25 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket26-xml-png-skins\TrafficMonitor-rs)
+warning: fields `width` and `height` are never read
+  --> src\skins\image.rs:23:54
+   |
+23 | pub(crate) struct Image {pub handle:*mut GpImage,pub width:i32,pub height:i32,_runtime:Runtime}
+   |                   ----- fields in this struct        ^^^^^         ^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `TrafficMonitor-rs` (lib) generated 1 warning
+error[E0599]: no method named `render_png` found for struct `LegacySkin` in the current scope
+  --> tests\xml_skins.rs:29:20
+   |
+29 |     let small=skin.render_png(&content,&SkinSettings::default(),96).unwrap();
+   |                    ^^^^^^^^^^ method not found in `LegacySkin`
+
+error[E0599]: no method named `render_png` found for struct `LegacySkin` in the current scope
+  --> tests\xml_skins.rs:35:20
+   |
+35 |     let large=skin.render_png(&content,&SkinSettings{large:true,..Default::default()},144).unwrap();
+   |                    ^^^^^^^^^^ method not found in `LegacySkin`
+
+For more information about this error, try `rustc --explain E0599`.
+error: could not compile `TrafficMonitor-rs` (test "xml_skins") due to 2 previous errors
+warning: build failed, waiting for other jobs to finish...

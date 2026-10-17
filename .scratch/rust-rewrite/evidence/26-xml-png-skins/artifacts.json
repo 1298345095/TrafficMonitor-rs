@@ -1,0 +1,37 @@
+{
+  "source": "f8471c820350e362034793553ee3ceac3ee7f189",
+  "compiled_source": "1a98a299ba45799e589e2ddca6cef13e650c1f49",
+  "difference": "f8471c82 adds eight SAFETY comment lines only",
+  "artifacts": [
+    {
+      "name": "skin_render_probe.exe",
+      "bytes": 1547776,
+      "sha256": "989bcf341318b034a44b0f408b64533b9c6cdf3d2d0e6358bc1081e29d693b9d"
+    },
+    {
+      "name": "skin_render_probe.pdb",
+      "bytes": 50753536,
+      "sha256": "883f756cd23bd4ae3d26168c4aea4b9843cfbcd92e82a487a36e84f93b782004"
+    },
+    {
+      "name": "traffic_monitor_service.pdb",
+      "bytes": 43872256,
+      "sha256": "ff900d13412fe75b490e8286b4f40d32484815b828e9e4640852def1941073f8"
+    },
+    {
+      "name": "traffic-monitor-service.exe",
+      "bytes": 1870848,
+      "sha256": "999b4a2df74917a144d05298165d3fe310bf2eb76709f109547c43f93cdfce28"
+    },
+    {
+      "name": "TrafficMonitor_rs.pdb",
+      "bytes": 72019968,
+      "sha256": "61715b0194340266422d5fff017b0368fea37a640fe5d4a9e30a7c68ff948fb4"
+    },
+    {
+      "name": "TrafficMonitor-rs.exe",
+      "bytes": 9575424,
+      "sha256": "71e3b6d7c75f64b62e8d2b38233c215012304600417efdbd102633bef742cdde"
+    }
+  ]
+}

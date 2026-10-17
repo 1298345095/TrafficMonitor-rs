@@ -1,0 +1,32 @@
+[
+  {
+    "fixture": "tests\\fixtures\\skins\\xml_test\\skin.xml",
+    "original": "E:\\RIIR\\TrafficMonitor\\TrafficMonitor\\skins\\xml_test\\skin.xml",
+    "sha256": "8CDB06308DDD83EAAF23B02F704F575F213AA817E098545753453D05229155B6"
+  },
+  {
+    "fixture": "tests\\fixtures\\skins\\xml_test\\background.png",
+    "original": "E:\\RIIR\\TrafficMonitor\\TrafficMonitor\\skins\\xml_test\\background.png",
+    "sha256": "8299A74ECB1D2BA67358093DFCFC8130D1060AD9270B30364E9140AAA6595F0B"
+  },
+  {
+    "fixture": "tests\\fixtures\\skins\\xml_test\\background_l.png",
+    "original": "E:\\RIIR\\TrafficMonitor\\TrafficMonitor\\skins\\xml_test\\background_l.png",
+    "sha256": "E5D1F92459EE1DB28EF749114B574E74A6C916EEF41AD1DFD53B1F650E8EDB26"
+  },
+  {
+    "fixture": "tests\\fixtures\\skins\\png_default\\skin.ini",
+    "original": "E:\\RIIR\\TrafficMonitor\\TrafficMonitor\\skins\\0默认皮肤\\skin.ini",
+    "sha256": "4A4681A0DAAF0D996843DA103CC070E5FEF457F37B7395E92F262BFE15501317"
+  },
+  {
+    "fixture": "tests\\fixtures\\skins\\png_default\\background.png",
+    "original": "E:\\RIIR\\TrafficMonitor\\TrafficMonitor\\skins\\0默认皮肤\\background.png",
+    "sha256": "28FEEFDBDECB3176F6D22A8F04D6E7060BF970C86C1C9B3B8D59A603FC683C0F"
+  },
+  {
+    "fixture": "tests\\fixtures\\skins\\png_default\\background_l.png",
+    "original": "E:\\RIIR\\TrafficMonitor\\TrafficMonitor\\skins\\0默认皮肤\\background_l.png",
+    "sha256": "D3002DD4A27BC59738A6B656E32AC94EC9EFA447BC46E3D377054D9F425A2F97"
+  }
+]
