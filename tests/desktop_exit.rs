@@ -12,6 +12,8 @@ mod help_window;
 mod history_import_window;
 #[path = "../src/history_window.rs"]
 mod history_window;
+#[path = "../src/host_settings_window.rs"]
+mod host_settings_window;
 #[path = "../src/network_details_window.rs"]
 mod network_details_window;
 #[path = "../src/notification_window.rs"]

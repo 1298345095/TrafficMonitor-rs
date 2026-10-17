@@ -1,0 +1,310 @@
+use std::{
+    fs,
+    path::PathBuf,
+    time::{SystemTime, UNIX_EPOCH},
+};
+use traffic_monitor_rs::{
+    display_settings::{MemoryUnit, MonitorItem, NetworkUnit, SettingsStore},
+    host_settings::{HostSettingsImport, HostSettingsStore, ReimportPolicy},
+    user_data::UserData,
+};
+
+struct Fixture(PathBuf);
+#[test]
+fn duplicate_sections_and_keys_keep_the_original_readers_first_occurrence_rule() {
+    let fixture = Fixture::new();
+    let source = fixture.0.join("config.ini");
+    fs::write(&source,"[general]\nmonitor_time_span=500\nmonitor_time_span=2000\n[general]\ncheck_update_when_start=false\n").unwrap();
+    let data = UserData::open_at(fixture.0.join("rust-user")).unwrap();
+    HostSettingsStore::new(&data)
+        .commit(
+            &HostSettingsImport::read(&source).unwrap(),
+            ReimportPolicy::PreserveChanges,
+        )
+        .unwrap();
+    assert_eq!(
+        SettingsStore::new(&data)
+            .load()
+            .unwrap()
+            .settings
+            .refresh_ms(),
+        500
+    );
+    assert!(
+        traffic_monitor_rs::updates::UpdateSettings::load(data.root())
+            .unwrap()
+            .check_at_startup
+    );
+    let retained = HostSettingsStore::new(&data).retained().unwrap().unwrap();
+    assert_eq!(
+        retained
+            .entries
+            .iter()
+            .filter(|entry| entry.status.contains("重复"))
+            .count(),
+        2
+    );
+}
+impl Fixture {
+    fn new() -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "tm-host-settings-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+}
+
+#[test]
+fn repeated_import_keeps_later_rust_changes_unless_replacement_is_explicit() {
+    let fixture = Fixture::new();
+    let source = fixture.0.join("config.ini");
+    fs::write(&source, "[general]\nmonitor_time_span=500\n").unwrap();
+    let data = UserData::open_at(fixture.0.join("rust-user")).unwrap();
+    let store = HostSettingsStore::new(&data);
+    let import = HostSettingsImport::read(&source).unwrap();
+    store
+        .commit(&import, ReimportPolicy::PreserveChanges)
+        .unwrap();
+    let native = traffic_monitor_rs::display_settings::DisplaySettings::new(
+        vec![MonitorItem::Cpu],
+        NetworkUnit::AutomaticBytes,
+        MemoryUnit::Gibibytes,
+        750,
+    )
+    .unwrap();
+    SettingsStore::new(&data).save(&native).unwrap();
+    let result = store
+        .commit(&import, ReimportPolicy::PreserveChanges)
+        .unwrap();
+    assert!(
+        result.summary.contains("保留新版修改"),
+        "{}",
+        result.summary
+    );
+    assert_eq!(SettingsStore::new(&data).load().unwrap().settings, native);
+    let result = store
+        .commit(&import, ReimportPolicy::ReplaceChanges)
+        .unwrap();
+    assert!(result.summary.contains("再次导入"));
+    assert_eq!(
+        SettingsStore::new(&data)
+            .load()
+            .unwrap()
+            .settings
+            .refresh_ms(),
+        500
+    );
+    assert_eq!(
+        SettingsStore::new(&data).load().unwrap().settings.items(),
+        &[MonitorItem::Cpu]
+    );
+}
+
+#[test]
+fn notifications_and_startup_update_choice_apply_without_using_old_project_release_source() {
+    use traffic_monitor_rs::{
+        notifications::{NotificationSettings, TrafficUnit},
+        updates::UpdateSettings,
+    };
+    let fixture = Fixture::new();
+    let source = fixture.0.join("config.ini");
+    fs::write(&source,"[general]\ncheck_update_when_start=false\nupdate_source=1\n[notify_tip]\ntraffic_tip_enable=true\ntraffic_tip_value=3\ntraffic_tip_unit=1\nmemory_usage_tip_enable=true\nmemory_tip_value=90\n").unwrap();
+    let data = UserData::open_at(fixture.0.join("rust-user")).unwrap();
+    let update = UpdateSettings {
+        check_at_startup: true,
+        source: "https://example.invalid/rust-release".into(),
+    };
+    update.save(data.root()).unwrap();
+    HostSettingsStore::new(&data)
+        .commit(
+            &HostSettingsImport::read(&source).unwrap(),
+            ReimportPolicy::PreserveChanges,
+        )
+        .unwrap();
+    assert_eq!(
+        NotificationSettings::load(data.root()).unwrap(),
+        NotificationSettings {
+            traffic_tip_enable: true,
+            traffic_tip_value: 3,
+            traffic_tip_unit: TrafficUnit::Gb,
+            memory_usage_tip_enable: true,
+            memory_tip_value: 90
+        }
+    );
+    assert_eq!(
+        UpdateSettings::load(data.root()).unwrap(),
+        UpdateSettings {
+            check_at_startup: false,
+            ..update
+        }
+    );
+    let retained = HostSettingsStore::new(&data).retained().unwrap().unwrap();
+    assert!(
+        retained
+            .entries
+            .iter()
+            .any(|e| e.key == "update_source" && e.status.contains("未生效"))
+    );
+}
+
+#[test]
+fn bomless_config_uses_windows_ansi_codepage_and_preserves_original_bytes() {
+    #[allow(unsafe_code, reason = "read-only OS codepage query")]
+    let codepage = unsafe { windows::Win32::Globalization::GetACP() };
+    let (literal, expected): (&[u8], &str) = match codepage {
+        936 => (b"\xd6\xd0\xce\xc4", "中文"),
+        1252 => (b"\xe9", "é"),
+        65001 => (b"\xc3\xa9", "é"),
+        _ => return,
+    };
+    let fixture = Fixture::new();
+    let source = fixture.0.join("config.ini");
+    let mut bytes = b"[config]\nskin_selected=".to_vec();
+    bytes.extend(literal);
+    bytes.push(b'\n');
+    fs::write(&source, &bytes).unwrap();
+    let import = HostSettingsImport::read(&source).unwrap();
+    assert_eq!(import.entries[0].value, expected);
+    assert!(import.encoding.contains(&codepage.to_string()));
+    assert_eq!(import.source_bytes, bytes);
+}
+
+#[test]
+fn unsupported_monitor_items_are_pending_while_available_items_apply() {
+    let fixture = Fixture::new();
+    let source = fixture.0.join("config.ini");
+    fs::write(
+        &source,
+        "[task_bar]\ntbar_display_item=19\nitem_order=4,1,0,5\n",
+    )
+    .unwrap();
+    let data = UserData::open_at(fixture.0.join("rust-user")).unwrap();
+    HostSettingsStore::new(&data)
+        .commit(
+            &HostSettingsImport::read(&source).unwrap(),
+            ReimportPolicy::PreserveChanges,
+        )
+        .unwrap();
+    assert_eq!(
+        SettingsStore::new(&data).load().unwrap().settings.items(),
+        &[MonitorItem::Download, MonitorItem::Upload]
+    );
+    let retained = HostSettingsStore::new(&data).retained().unwrap().unwrap();
+    assert!(
+        retained
+            .entries
+            .iter()
+            .all(|entry| entry.status.contains("部分") && entry.status.contains("未生效"))
+    );
+}
+
+#[test]
+fn preview_names_the_actual_source_changes_and_repeat_policy_without_writing() {
+    let fixture = Fixture::new();
+    let source = fixture.0.join("config.ini");
+    fs::write(
+        &source,
+        "[general]\nmonitor_time_span=500\n[config]\nskin_selected=Future\n",
+    )
+    .unwrap();
+    let data = UserData::open_at(fixture.0.join("rust-user")).unwrap();
+    let import = HostSettingsImport::read(&source).unwrap();
+    let preview = HostSettingsStore::new(&data)
+        .preview(&import, ReimportPolicy::PreserveChanges)
+        .unwrap();
+    assert!(
+        preview.contains("config.ini") && preview.contains("1000") && preview.contains("500"),
+        "{preview}"
+    );
+    assert!(
+        preview.contains("未生效") && preview.contains("skin_selected"),
+        "{preview}"
+    );
+    assert!(SettingsStore::new(&data).load().unwrap().used_defaults);
+    assert!(HostSettingsStore::new(&data).retained().unwrap().is_none());
+}
+
+#[test]
+fn unreadable_sources_and_unwritable_destination_report_paths_without_applying_settings() {
+    let fixture = Fixture::new();
+    let missing = fixture.0.join("missing-config.ini");
+    let error = HostSettingsImport::read(&missing).err().unwrap();
+    assert!(error.to_string().contains("missing-config.ini"));
+    assert_eq!(
+        traffic_monitor_rs::host_settings::windows_error(&error),
+        fs::read(&missing).unwrap_err().raw_os_error()
+    );
+    let source = fixture.0.join("config.ini");
+    let original = b"[general]\nmonitor_time_span=500\n";
+    fs::write(&source, original).unwrap();
+    let data = UserData::open_at(fixture.0.join("rust-user")).unwrap();
+    fs::create_dir(data.root().join("host-settings-import.json")).unwrap();
+    let error = HostSettingsStore::new(&data)
+        .commit(
+            &HostSettingsImport::read(&source).unwrap(),
+            ReimportPolicy::PreserveChanges,
+        )
+        .err()
+        .unwrap();
+    assert!(
+        error.to_string().contains("config.ini")
+            && error.to_string().contains("host-settings-import.json"),
+        "{error}"
+    );
+    assert!(SettingsStore::new(&data).load().unwrap().used_defaults);
+    assert_eq!(fs::read(&source).unwrap(), original);
+    fs::write(&source, "[general]\nthis line is not ini\n").unwrap();
+    let error = HostSettingsImport::read(&source).err().unwrap();
+    assert!(error.to_string().contains("第 2 行"));
+}
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn explicit_import_applies_display_and_preserves_future_preferences_after_restart() {
+    let fixture = Fixture::new();
+    let source = fixture.0.join("config.ini");
+    let bytes = b"\xef\xbb\xbf[general]\r\nmonitor_time_span = 500\r\n[task_bar]\r\ntbar_display_item = 15\r\nitem_order = 1,0,2,3,5\r\nunit_byte = true\r\ntask_bar_speed_unit = 2\r\nmemory_display = 0\r\n[config]\r\nskin_selected = FutureSkin\r\n";
+    fs::write(&source, bytes).unwrap();
+    let data = UserData::open_at(fixture.0.join("rust-user")).unwrap();
+    let import = HostSettingsImport::read(&source).unwrap();
+    assert!(import.summary().contains("config.ini"));
+    let result = HostSettingsStore::new(&data)
+        .commit(&import, ReimportPolicy::PreserveChanges)
+        .unwrap();
+    assert!(result.summary.contains("导入完成"), "{}", result.summary);
+    let loaded = SettingsStore::new(&data).load().unwrap().settings;
+    assert_eq!(
+        loaded.items(),
+        &[
+            MonitorItem::Download,
+            MonitorItem::Upload,
+            MonitorItem::Cpu,
+            MonitorItem::Memory
+        ]
+    );
+    assert_eq!(loaded.refresh_ms(), 500);
+    assert_eq!(loaded.network_unit(), NetworkUnit::Mibibytes);
+    assert_eq!(loaded.memory_unit(), MemoryUnit::Percent);
+    let retained = HostSettingsStore::new(&data).retained().unwrap().unwrap();
+    assert_eq!(retained.source_bytes, bytes);
+    assert!(
+        retained
+            .entries
+            .iter()
+            .any(|entry| entry.section == "config"
+                && entry.key == "skin_selected"
+                && entry.value == "FutureSkin"
+                && entry.status.contains("未生效"))
+    );
+    assert_eq!(fs::read(&source).unwrap(), bytes);
+}
