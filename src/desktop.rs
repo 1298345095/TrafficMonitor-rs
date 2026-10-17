@@ -298,13 +298,14 @@ impl WindowState {
         let Some(window) = import_window.as_ref() else {
             return;
         };
-        let result = (|| -> std::io::Result<Option<String>> {
+        let result = (|| -> std::io::Result<Option<(String, Option<i32>)>> {
             let Some((import, policy)) = window.confirmed_snapshot(&self.host_settings_store)?
             else {
                 return Ok(None);
             };
             let imported = self.host_settings_store.commit(&import, policy)?;
             let mut summary = imported.summary;
+            let mut windows_error = imported.windows_error;
             if let Some(settings) = imported.display {
                 if let Err(error) = self
                     .monitor
@@ -323,6 +324,7 @@ impl WindowState {
             if imported.notifications_applied {
                 if let Some(notifications) = self.notifications.borrow().as_ref() {
                     if let Err(error) = notifications.reload() {
+                        windows_error = windows_error.or_else(|| error.raw_os_error());
                         let _ = write!(summary, "\r\n提醒设置已保存，但本次读取失败：{error}");
                     }
                 }
@@ -330,14 +332,15 @@ impl WindowState {
             if imported.updates_applied {
                 if let Some(help) = self.help.borrow().as_ref() {
                     if let Err(error) = help.reload() {
+                        windows_error = windows_error.or_else(|| error.raw_os_error());
                         let _ = write!(summary, "\r\n更新设置已保存，但本次读取失败：{error}");
                     }
                 }
             }
-            Ok(Some(summary))
+            Ok(Some((summary, windows_error)))
         })();
         match result {
-            Ok(Some(summary)) => {
+            Ok(Some((summary, windows_error))) => {
                 window.set_result(&summary);
                 self.record_event(Event {
                     level: if summary.contains("失败") {
@@ -347,8 +350,12 @@ impl WindowState {
                     },
                     module: "host_settings",
                     operation: "import",
-                    result: "completed",
-                    windows_error: None,
+                    result: if summary.contains("失败") {
+                        "partial_failure"
+                    } else {
+                        "completed"
+                    },
+                    windows_error,
                     details: &summary,
                 });
             }

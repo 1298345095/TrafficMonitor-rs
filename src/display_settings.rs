@@ -28,7 +28,7 @@ impl MonitorItem {
             Self::Memory => "内存",
         }
     }
-    fn key(self) -> &'static str {
+    pub(crate) fn key(self) -> &'static str {
         match self {
             Self::Upload => "upload",
             Self::Download => "download",

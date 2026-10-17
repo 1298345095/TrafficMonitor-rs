@@ -11,6 +11,87 @@ use traffic_monitor_rs::{
 
 struct Fixture(PathBuf);
 #[test]
+fn partial_save_failure_keeps_its_os_reason_and_can_be_retried_without_losing_native_settings() {
+    let fixture = Fixture::new();
+    let source = fixture.0.join("config.ini");
+    fs::write(
+        &source,
+        "[general]\nmonitor_time_span=500\n[notify_tip]\nmemory_usage_tip_enable=true\n",
+    )
+    .unwrap();
+    let data = UserData::open_at(fixture.0.join("rust-user")).unwrap();
+    let blocked = data
+        .root()
+        .join(format!("notifications.{}.tmp", std::process::id()));
+    fs::create_dir(&blocked).unwrap();
+    let import = HostSettingsImport::read(&source).unwrap();
+    let store = HostSettingsStore::new(&data);
+    let result = store
+        .commit(&import, ReimportPolicy::PreserveChanges)
+        .unwrap();
+    assert!(result.summary.contains("有失败项"), "{}", result.summary);
+    assert_eq!(
+        result.windows_error,
+        fs::write(&blocked, []).unwrap_err().raw_os_error()
+    );
+    assert_eq!(
+        SettingsStore::new(&data)
+            .load()
+            .unwrap()
+            .settings
+            .refresh_ms(),
+        500
+    );
+    assert!(
+        !traffic_monitor_rs::notifications::NotificationSettings::load(data.root())
+            .unwrap()
+            .memory_usage_tip_enable
+    );
+    fs::remove_dir(&blocked).unwrap();
+    store
+        .commit(&import, ReimportPolicy::PreserveChanges)
+        .unwrap();
+    assert!(
+        traffic_monitor_rs::notifications::NotificationSettings::load(data.root())
+            .unwrap()
+            .memory_usage_tip_enable
+    );
+}
+#[test]
+fn invalid_supported_values_report_failure_and_keep_current_values() {
+    let fixture = Fixture::new();
+    let source = fixture.0.join("config.ini");
+    fs::write(&source,"[general]\nmonitor_time_span=wrong\n[task_bar]\nunit_byte=wrong\n[config]\nskin_selected=Future\n").unwrap();
+    let data = UserData::open_at(fixture.0.join("rust-user")).unwrap();
+    let result = HostSettingsStore::new(&data)
+        .commit(
+            &HostSettingsImport::read(&source).unwrap(),
+            ReimportPolicy::PreserveChanges,
+        )
+        .unwrap();
+    assert!(
+        result.summary.contains("有失败项") && result.summary.contains("250–3000"),
+        "{}",
+        result.summary
+    );
+    assert!(SettingsStore::new(&data).load().unwrap().used_defaults);
+    let retained = HostSettingsStore::new(&data).retained().unwrap().unwrap();
+    assert_eq!(
+        retained
+            .entries
+            .iter()
+            .filter(|entry| entry.status.starts_with("失败"))
+            .count(),
+        2
+    );
+    assert!(
+        retained
+            .entries
+            .iter()
+            .any(|entry| entry.key == "skin_selected" && entry.status.starts_with("未生效"))
+    );
+}
+#[test]
 fn duplicate_sections_and_keys_keep_the_original_readers_first_occurrence_rule() {
     let fixture = Fixture::new();
     let source = fixture.0.join("config.ini");
@@ -181,7 +262,7 @@ fn unsupported_monitor_items_are_pending_while_available_items_apply() {
     let source = fixture.0.join("config.ini");
     fs::write(
         &source,
-        "[task_bar]\ntbar_display_item=19\nitem_order=4,1,0,5\n",
+        "[task_bar]\ntbar_display_item=1073741827\nitem_order=999,1,0,9999\n",
     )
     .unwrap();
     let data = UserData::open_at(fixture.0.join("rust-user")).unwrap();

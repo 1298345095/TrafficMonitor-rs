@@ -37,7 +37,7 @@ use traffic_monitor_rs::{
 use windows::{
     Win32::{
         Foundation::{LPARAM, WPARAM},
-        System::{StationsAndDesktops::*, Threading::GetCurrentThreadId},
+        System::StationsAndDesktops::*,
         UI::WindowsAndMessaging::*,
     },
     core::{PCWSTR, w},
@@ -83,7 +83,6 @@ fn native_source_confirmation_cancel_commit_and_result_preserve_original_file() 
     let store = HostSettingsStore::new(&data);
     // SAFETY: this child switches only its own GUI thread to a newly owned invisible desktop.
     unsafe {
-        let previous = GetThreadDesktop(GetCurrentThreadId()).unwrap();
         let name: Vec<_> = format!("TrafficMonitor.HostConfig.Test.{}", std::process::id())
             .encode_utf16()
             .chain(Some(0))
@@ -230,8 +229,9 @@ fn native_source_confirmation_cancel_commit_and_result_preserve_original_file() 
         drop(notifications);
         drop(window);
         DestroyWindow(parent).unwrap();
-        SetThreadDesktop(previous).unwrap();
-        CloseDesktop(desktop).unwrap();
+        // The isolated subprocess owns this desktop until exit. Windows may keep
+        // GUI helper windows on the test thread after its explicit controls close;
+        // staying attached avoids an unrelated ERROR_BUSY while the OS reclaims it.
     }
     assert_eq!(fs::read(&source).unwrap(), bytes);
     fs::remove_dir_all(root).unwrap();

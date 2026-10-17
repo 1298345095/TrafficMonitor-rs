@@ -44,6 +44,7 @@ pub struct SettingsImportResult {
     pub display: Option<DisplaySettings>,
     pub notifications_applied: bool,
     pub updates_applied: bool,
+    pub windows_error: Option<i32>,
 }
 
 impl HostSettingsImport {
@@ -104,7 +105,7 @@ impl HostSettingsImport {
                     status: if duplicate {
                         "未生效：重复节或键；遵循原版首个值，原文保留"
                     } else {
-                        "未生效：此项目尚未映射；原值已保留"
+                        pending_status(&section, key.trim(), value)
                     }
                     .into(),
                 });
@@ -163,9 +164,7 @@ impl HostSettingsImport {
         {
             let selected: Vec<_> = MonitorItem::ALL
                 .into_iter()
-                .enumerate()
-                .filter(|(index, _)| mask & (1 << index) != 0)
-                .map(|(_, item)| item)
+                .filter(|item| legacy_item(*item).is_some_and(|(bit, _)| mask & (1 << bit) != 0))
                 .collect();
             if !selected.is_empty() {
                 items = selected;
@@ -179,14 +178,21 @@ impl HostSettingsImport {
                 .map(|s| s.trim().parse::<usize>())
                 .collect::<Result<Vec<_>, _>>()
             {
-                // Lite's first four ordinals are upload/download/CPU/memory. Later ordinals
-                // include GPU/disk and plugins and are retained without guessing their identity.
-                order.extend(0..4);
+                // Source bit IDs and Lite ordering ordinals differ after GPU. Map only
+                // built-in items actually implemented by this application version.
+                order.extend(
+                    MonitorItem::ALL
+                        .into_iter()
+                        .filter_map(|item| legacy_item(item).map(|(_, ordinal)| ordinal)),
+                );
                 let mut ordered = Vec::new();
                 for ordinal in order {
-                    if let Some(item) = MonitorItem::ALL.get(ordinal) {
-                        if items.contains(item) && !ordered.contains(item) {
-                            ordered.push(*item);
+                    if let Some(item) = MonitorItem::ALL.into_iter().find(|item| {
+                        legacy_item(*item)
+                            .is_some_and(|(_, source_ordinal)| source_ordinal == ordinal)
+                    }) {
+                        if items.contains(&item) && !ordered.contains(&item) {
+                            ordered.push(item);
                         }
                     }
                 }
@@ -549,28 +555,33 @@ impl HostSettingsStore {
                 .into();
             }
         }
-        let mut value = json!({"version":1,"source":import.source.to_string_lossy(),"encoding":import.encoding,"source_bytes":import.source_bytes,"entries":entries_value(&entries), "display_baseline":baseline, "notifications_baseline":prior.as_ref().and_then(|v| v.get("notifications_baseline")), "updates_baseline":prior.as_ref().and_then(|v| v.get("updates_baseline"))});
+        let mut value = json!({"version":1,"source":import.source.to_string_lossy(),"encoding":import.encoding,"source_bytes":import.source_bytes,"entries":entries_value(&entries), "display_baseline":baseline.cloned().unwrap_or_else(||display_value(&current)), "notifications_baseline":prior.as_ref().and_then(|v| v.get("notifications_baseline")).cloned().unwrap_or_else(||notification_value(&notifications)), "updates_baseline":prior.as_ref().and_then(|v| v.get("updates_baseline")).cloned().unwrap_or_else(||json!(updates.check_at_startup))});
         self.write(&value)?;
         if !preserve && !mapped.is_empty() {
             store.save(&candidate).map_err(|e| {
-                io::Error::other(format!(
-                    "来源 {} 已保留，但显示设置未应用：{e}",
-                    import.source.display()
-                ))
+                at_context(
+                    format!("来源 {} 已保留，但显示设置未应用", import.source.display()),
+                    io::Error::other(e),
+                )
             })?;
             value["display_baseline"] = display_value(&candidate);
             for entry in &mut entries {
                 if entry.status == "待应用：显示设置" {
                     let partial = entry.section == "task_bar"
                         && match entry.key.as_str() {
-                            "tbar_display_item" => {
-                                entry.value.parse::<u32>().is_ok_and(|mask| mask & !15 != 0)
-                            }
+                            "tbar_display_item" => entry
+                                .value
+                                .parse::<u32>()
+                                .is_ok_and(|mask| mask & !supported_mask() != 0),
                             "item_order" => entry
                                 .value
                                 .split(',')
                                 .filter_map(|s| s.trim().parse::<usize>().ok())
-                                .any(|ordinal| ordinal >= 4),
+                                .any(|ordinal| {
+                                    !MonitorItem::ALL.into_iter().any(|item| {
+                                        legacy_item(item).is_some_and(|(_, known)| known == ordinal)
+                                    })
+                                }),
                             _ => false,
                         };
                     entry.status = if partial {
@@ -582,11 +593,10 @@ impl HostSettingsStore {
                 }
             }
             value["entries"] = entries_value(&entries);
-            self.write(&value).map_err(|e| {
-                io::Error::other(format!("显示设置已保存，但导入状态未能保存：{e}"))
-            })?;
+            self.write(&value)
+                .map_err(|e| at_context("显示设置已保存，但导入状态未能保存".into(), e))?;
         }
-        let notifications_applied = apply_group(
+        let (notifications_applied, notification_error) = apply_group(
             &mut value,
             &mut entries,
             "notifications_baseline",
@@ -597,8 +607,9 @@ impl HostSettingsStore {
             notification_value(&notification_candidate),
             || notification_candidate.save(&self.root),
         );
-        self.write(&value)?;
-        let updates_applied = apply_group(
+        self.write(&value)
+            .map_err(|e| at_context("提醒保存已尝试，但导入状态未能保存".into(), e))?;
+        let (updates_applied, update_error) = apply_group(
             &mut value,
             &mut entries,
             "updates_baseline",
@@ -609,11 +620,17 @@ impl HostSettingsStore {
             json!(update_candidate.check_at_startup),
             || update_candidate.save(&self.root),
         );
-        self.write(&value)?;
+        self.write(&value)
+            .map_err(|e| at_context("更新偏好保存已尝试，但导入状态未能保存".into(), e))?;
         Ok(SettingsImportResult {
             summary: format!(
-                "{}导入完成。\r\n{}\r\n{}",
+                "{}导入完成{}。\r\n{}\r\n{}",
                 if prior.is_some() { "再次" } else { "" },
+                if entries.iter().any(|entry| entry.status.starts_with("失败")) {
+                    "（有失败项）"
+                } else {
+                    ""
+                },
                 import.summary(),
                 entries
                     .iter()
@@ -624,6 +641,7 @@ impl HostSettingsStore {
             display: (!preserve && !mapped.is_empty()).then_some(candidate),
             notifications_applied,
             updates_applied,
+            windows_error: notification_error.or(update_error),
         })
     }
     fn write(&self, value: &Value) -> io::Result<()> {
@@ -701,22 +719,30 @@ fn apply_group(
     current: &Value,
     candidate: Value,
     save: impl FnOnce() -> io::Result<()>,
-) -> bool {
+) -> (bool, Option<i32>) {
     if keys.is_empty() {
-        return false;
+        return (false, None);
     }
     let preserve = repeated
         && policy == ReimportPolicy::PreserveChanges
         && value.get(baseline_key).filter(|v| !v.is_null()) != Some(current);
-    let (status, applied) = if preserve {
-        ("未生效：保留新版修改；可勾选覆盖后再次导入".into(), false)
+    let (status, applied, error_code) = if preserve {
+        (
+            "未生效：保留新版修改；可勾选覆盖后再次导入".into(),
+            false,
+            None,
+        )
     } else {
         match save() {
             Ok(()) => {
                 value[baseline_key] = candidate;
-                ("已应用并保存".into(), true)
+                ("已应用并保存".into(), true, None)
             }
-            Err(error) => (format!("失败：{error}；原值已保留"), false),
+            Err(error) => (
+                format!("失败：{error}；原值已保留"),
+                false,
+                error.raw_os_error(),
+            ),
         }
     };
     for entry in entries.iter_mut() {
@@ -725,7 +751,7 @@ fn apply_group(
         }
     }
     value["entries"] = entries_value(entries);
-    applied
+    (applied, error_code)
 }
 
 fn notification_value(value: &NotificationSettings) -> Value {
@@ -773,5 +799,73 @@ fn entries_value(entries: &[ImportedPreference]) -> Value {
 }
 
 fn display_value(settings: &DisplaySettings) -> Value {
-    json!({"items":settings.items().iter().map(|item| match item { MonitorItem::Upload => "upload", MonitorItem::Download => "download", MonitorItem::Cpu => "cpu", MonitorItem::Memory => "memory" }).collect::<Vec<_>>(), "network":match settings.network_unit() { NetworkUnit::AutomaticBytes => "auto_bytes", NetworkUnit::AutomaticBits => "auto_bits", NetworkUnit::Kibibytes => "kibibytes", NetworkUnit::Mibibytes => "mibibytes" }, "memory":match settings.memory_unit() { MemoryUnit::Percent => "percent",MemoryUnit::Mebibytes => "mebibytes",MemoryUnit::Gibibytes => "gibibytes" }, "refresh_ms":settings.refresh_ms()})
+    json!({"items":settings.items().iter().map(|item| item.key()).collect::<Vec<_>>(), "network":match settings.network_unit() { NetworkUnit::AutomaticBytes => "auto_bytes", NetworkUnit::AutomaticBits => "auto_bits", NetworkUnit::Kibibytes => "kibibytes", NetworkUnit::Mibibytes => "mibibytes" }, "memory":match settings.memory_unit() { MemoryUnit::Percent => "percent",MemoryUnit::Mebibytes => "mebibytes",MemoryUnit::Gibibytes => "gibibytes" }, "refresh_ms":settings.refresh_ms()})
+}
+
+fn legacy_item(item: MonitorItem) -> Option<(u32, usize)> {
+    match item.key() {
+        "upload" => Some((0, 0)),
+        "download" => Some((1, 1)),
+        "cpu" => Some((2, 2)),
+        "memory" => Some((3, 3)),
+        "gpu" => Some((4, 4)),
+        "cpu-frequency" => Some((11, 7)),
+        _ => None,
+    }
+}
+fn supported_mask() -> u32 {
+    MonitorItem::ALL
+        .into_iter()
+        .filter_map(legacy_item)
+        .fold(0, |mask, (bit, _)| mask | (1 << bit))
+}
+
+fn pending_status(section: &str, key: &str, value: &str) -> &'static str {
+    let reason = match (section, key) {
+        ("general", "monitor_time_span")
+            if !value
+                .parse::<u32>()
+                .is_ok_and(|v| (250..=3000).contains(&v)) =>
+        {
+            Some("失败：刷新间隔须为 250–3000 毫秒；保留当前设置与原值")
+        }
+        ("general", "check_update_when_start")
+        | ("task_bar", "unit_byte")
+        | ("notify_tip", "traffic_tip_enable" | "memory_usage_tip_enable")
+            if parse_bool(value).is_none() =>
+        {
+            Some("失败：须为 true、false 或整数；保留当前设置与原值")
+        }
+        ("task_bar", "tbar_display_item") if value.parse::<u32>().is_err() => {
+            Some("失败：监控项掩码须为非负整数；保留当前设置与原值")
+        }
+        ("task_bar", "item_order")
+            if value
+                .split(',')
+                .filter(|v| !v.trim().is_empty())
+                .any(|v| v.trim().parse::<usize>().is_err()) =>
+        {
+            Some("失败：监控项顺序须为逗号分隔的非负整数；保留当前设置与原值")
+        }
+        ("task_bar", "task_bar_speed_unit" | "memory_display")
+            if !matches!(value, "0" | "1" | "2") =>
+        {
+            Some("失败：原版单位枚举值须为 0、1 或 2；保留当前设置与原值")
+        }
+        ("notify_tip", "traffic_tip_unit") if !matches!(value, "0" | "1") => {
+            Some("失败：流量提醒单位须为 0 (MB) 或 1 (GB)；保留当前设置与原值")
+        }
+        ("notify_tip", "traffic_tip_value")
+            if !value.parse::<u16>().is_ok_and(|v| (1..=32767).contains(&v)) =>
+        {
+            Some("失败：流量提醒阈值须为 1–32767；保留当前设置与原值")
+        }
+        ("notify_tip", "memory_tip_value")
+            if !value.parse::<u8>().is_ok_and(|v| (1..=100).contains(&v)) =>
+        {
+            Some("失败：内存提醒阈值须为 1–100%；保留当前设置与原值")
+        }
+        _ => None,
+    };
+    reason.unwrap_or("未生效：此值或格式尚未映射；原值已保留")
 }
