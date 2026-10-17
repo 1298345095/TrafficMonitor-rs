@@ -28,6 +28,7 @@ fn sample(
         }]),
         automatic_interface: Some(7),
         cpu: Ok(CpuCounters { idle, kernel, user }),
+        cpu_frequency_ghz: Reading::Sampling,
         memory: MemoryReading::Available {
             used_bytes: 1024,
             total_bytes: 4096,

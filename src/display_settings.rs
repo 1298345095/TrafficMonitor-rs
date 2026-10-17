@@ -15,10 +15,17 @@ pub enum MonitorItem {
     Download,
     Cpu,
     Memory,
+    CpuFrequency,
 }
 
 impl MonitorItem {
-    pub const ALL: [Self; 4] = [Self::Upload, Self::Download, Self::Cpu, Self::Memory];
+    pub const ALL: [Self; 5] = [
+        Self::Upload,
+        Self::Download,
+        Self::Cpu,
+        Self::Memory,
+        Self::CpuFrequency,
+    ];
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
@@ -26,6 +33,7 @@ impl MonitorItem {
             Self::Download => "下载",
             Self::Cpu => "CPU",
             Self::Memory => "内存",
+            Self::CpuFrequency => "CPU频率",
         }
     }
     fn key(self) -> &'static str {
@@ -34,6 +42,7 @@ impl MonitorItem {
             Self::Download => "download",
             Self::Cpu => "cpu",
             Self::Memory => "memory",
+            Self::CpuFrequency => "cpu-frequency",
         }
     }
 }
@@ -128,7 +137,12 @@ impl DisplayContent {
 impl Default for DisplaySettings {
     fn default() -> Self {
         Self {
-            items: MonitorItem::ALL.to_vec(),
+            items: vec![
+                MonitorItem::Upload,
+                MonitorItem::Download,
+                MonitorItem::Cpu,
+                MonitorItem::Memory,
+            ],
             network_unit: NetworkUnit::Kibibytes,
             memory_unit: MemoryUnit::Percent,
             refresh_ms: 1000,
@@ -197,6 +211,7 @@ impl DisplaySettings {
                             NetworkUnit::AutomaticBits => "9999.9 Gbit/s",
                         },
                         MonitorItem::Cpu => "100.0%",
+                        MonitorItem::CpuFrequency => "99.99 GHz",
                         MonitorItem::Memory => match self.memory_unit {
                             MemoryUnit::Percent => "100%",
                             MemoryUnit::Mebibytes => "999999/999999 MiB",
@@ -226,6 +241,11 @@ impl DisplaySettings {
                         }
                         MonitorItem::Cpu => match snapshot.map(|s| &s.cpu_percent) {
                             Some(Reading::Available(value)) => format!("{value:.1}%"),
+                            Some(Reading::Unavailable(_)) => "不可用".into(),
+                            _ => "采样中".into(),
+                        },
+                        MonitorItem::CpuFrequency => match snapshot.map(|s| &s.cpu_frequency_ghz) {
+                            Some(Reading::Available(value)) => format!("{value:.2} GHz"),
                             Some(Reading::Unavailable(_)) => "不可用".into(),
                             _ => "采样中".into(),
                         },

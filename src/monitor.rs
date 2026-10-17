@@ -6,6 +6,7 @@ use std::mem::size_of;
 use std::time::Duration;
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 
+mod frequency;
 mod system;
 pub use system::SystemCounters;
 mod worker;
@@ -84,6 +85,8 @@ pub struct CounterSample {
     pub interfaces: Result<Vec<InterfaceCounters>, SamplingError>,
     pub automatic_interface: Option<u64>,
     pub cpu: Result<CpuCounters, SamplingError>,
+    /// Total processor performance times highest nominal frequency, in GHz.
+    pub cpu_frequency_ghz: Reading<f64>,
     pub memory: MemoryReading,
 }
 
@@ -100,6 +103,7 @@ pub struct BaseSnapshot {
     pub measured_traffic: Option<MeasuredTraffic>,
     pub network: Reading<NetworkRate>,
     pub cpu_percent: Reading<f64>,
+    pub cpu_frequency_ghz: Reading<f64>,
     pub memory: MemoryReading,
     pub interfaces: Vec<InterfaceCounters>,
     pub selection: NetworkSelection,
@@ -349,6 +353,7 @@ impl BaseMonitor {
             measured_traffic,
             network,
             cpu_percent,
+            cpu_frequency_ghz: current.cpu_frequency_ghz.clone(),
             memory: current.memory,
             selection: self.selection,
             effective_interfaces: selected.iter().map(|i| i.id).collect(),
