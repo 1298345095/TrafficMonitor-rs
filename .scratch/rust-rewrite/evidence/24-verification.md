@@ -38,4 +38,4 @@ TDD 红灯为缺少 `floating` 模块及随后缺少原生 `FloatingWindow` API�
 - `24-final-combined-tests.log` 保留 GPU 整合后完整运行的失败：`desktop_sampling_worker_persists_history_without_any_display_polling` 的固定时长 live fixture 未在期限内获得有效历史；host_history 为 7 passed / 1 failed。因此没有把该完整运行称为通过。相同检查随后在针对性运行通过，host_history 全部 8 项通过，耗时 2.30 秒。合并者另行修正该固定等待 fixture；历史采集实现未改变。
 - 最终 `cargo fmt --check` 和 `cargo clippy --all-targets -- -D warnings` 通过，日志为 `24-review-final-clippy.log`。合并者将在最终 integration 上再运行完整检查。
 
-当前实现冻结，票据保持 in-progress 等待导入增量的独立审查与 integration 合入。未启动新的可见探针、未读取或写入实际用户数据、未操作系统 DPI 或 SCM。
+冻结候选 `292188ecc17c59fd5f565a5917b44b8dbd2db3b8` 已完成增量独立审查并通过 `b03963a8` 合入；最终 integration `593b2154` 的格式、全目标 132 passed / 0 failed / 2 ignored 及 strict Clippy 全部通过。详见 [合并复核与原始日志](24-merger-review.md)，票据已 resolved。合并阶段未启动新的可见探针、未读取或写入实际用户数据、未操作系统 DPI 或 SCM。
