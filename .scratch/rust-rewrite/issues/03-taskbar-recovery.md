@@ -12,9 +12,11 @@
 
 **Progress:** in-progress
 
-**执行状态：** 2026-10-17 用户已愿意配合真实系统缩放；两次授权尝试均因 observer pre-READY 条件失败而未执行缩放，当前等待已审工具修复后的独立协调执行，非用户继续延期。通知区宽度等未完成验收仍保留。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
+**执行状态：** 2026-10-17 第三次授权尝试已在当前 150% / DPI144 通过真实 READY，但用户报告 Windows 自定义缩放使普通百分比下拉灰显并要求注销，根要求不注销；未进入 125% / DPI120 或捕获。用户愿意配合，当前待其解决该系统状态后重新协调，非新的 app 故障或用户延期。前两次 pre-READY 失败原样保留。通知区宽度等未完成验收仍保留。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
 
 ## Comments
+
+- 2026-10-17 第三次 DPI 尝试：真实 READY / 三次数值匹配通过，411 次详情观察均 DPI144；无 DPI120 / PNG。当前阻碍为用户报告的 custom scaling 状态，未注销或再次缩放。原计划 60 秒响应门槛与实际 READY 后 102.1230281 秒 WM_CLOSE 分开记录；中断详情 / observer exit1、桌面 exit0 / restore、0 owned、原版 / native / Run 未变的限定见[脱敏摘要](../evidence/03-11-dpi-third-attempt.md)和[22 文件核对](../evidence/03-11-dpi-third-attempt-merger.md)。本次只记证，不测试 / 实机 / resolve；用户要求本轮收尾后暂停。
 
 - 2026-10-15：任务 02 已合入并通过当前 StartAllBack 实机检查；认领到独立分支 `codex/ticket-03-recovery`，由 GPT-6.1 Sol 实现。
 - 2026-10-15：已实现公开 reconcile、250 ms 重试、布局/DPI 测量和 generation 清理检查；独立不可见 native fixture 已通过布局与重建测试。真实 Explorer 重启、占用/缩放变化及逐次恢复耗时仍待协调验收，保持 in-progress。详见[验证说明](../evidence/03-verification.md)。
