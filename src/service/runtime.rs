@@ -2,11 +2,12 @@ use super::{PIPE_NAME, PipeServer, ServiceLocation, installation::NAME, win};
 use crate::{
     crashes::{self, CrashConfig},
     diagnostics::{Event, Level, RunLog},
+    process_monitor::{CaptureError, CaptureState, ProcessSnapshot, TcpCollector},
 };
 use std::{
     io,
     sync::atomic::{AtomicBool, Ordering},
-    time::Duration,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use windows::{
     Win32::System::Services::{
@@ -81,6 +82,10 @@ fn report(
     // SAFETY: handler registration owns this status handle until ServiceMain returns.
     unsafe { SetServiceStatus(handle, &raw const value) }.map_err(win)
 }
+#[allow(
+    clippy::too_many_lines,
+    reason = "SCM lifecycle and collection lease transitions share one owner"
+)]
 fn run() {
     STOP.store(false, Ordering::Release);
     // SAFETY: callback has the SCM ABI; no context pointer is used.
@@ -120,9 +125,83 @@ fn run() {
             details: "local pipe ready; no application collection request",
         })?;
         let mut previous = pipe.status();
+        let mut collector = None;
+        let mut active = false;
+        let mut session_id = 0;
+        let mut sampled = Instant::now();
+        let mut capture_status = None;
         while !STOP.load(Ordering::Acquire) {
             pipe.poll()?;
             let current = pipe.status();
+            if (current.requests > 0) != active {
+                active = current.requests > 0;
+                if active {
+                    session_id = u64::try_from(
+                        SystemTime::now()
+                            .duration_since(UNIX_EPOCH)
+                            .unwrap_or_default()
+                            .as_nanos(),
+                    )
+                    .unwrap_or(session_id + 1);
+                    match TcpCollector::start(session_id) {
+                        Ok(value) => {
+                            collector = Some(value);
+                            let mut snapshot = ProcessSnapshot::idle();
+                            snapshot.session_id = session_id;
+                            snapshot.state = CaptureState::Starting;
+                            pipe.publish_snapshot(snapshot);
+                        }
+                        Err(error) => {
+                            let mut snapshot = ProcessSnapshot::idle();
+                            snapshot.session_id = session_id;
+                            snapshot.state = CaptureState::Failed;
+                            snapshot.error = Some(CaptureError {
+                                operation: "StartTrace/OpenTrace".into(),
+                                windows_error: error.raw_os_error(),
+                                message: error.to_string(),
+                            });
+                            log.record(Event {
+                                level: Level::Error,
+                                module: "process_monitor",
+                                operation: "session_start",
+                                result: "failed",
+                                windows_error: error.raw_os_error(),
+                                details: &format!(
+                                    "session_id={session_id}; desktop_pids={:?}; {error}",
+                                    pipe.requesting_processes()
+                                ),
+                            })?;
+                            pipe.publish_snapshot(snapshot);
+                        }
+                    }
+                    sampled = Instant::now();
+                } else {
+                    // Drop cancels/joins our ETW consumer and stops only our own logger.
+                    collector = None;
+                    pipe.publish_snapshot(ProcessSnapshot::idle());
+                    capture_status = None;
+                    log.record(Event {
+                        level: Level::Info,
+                        module: "process_monitor",
+                        operation: "session_end",
+                        result: "released",
+                        windows_error: None,
+                        details: &format!("session_id={session_id}; all desktop leases released"),
+                    })?;
+                }
+            }
+            if sampled.elapsed() >= Duration::from_secs(1) {
+                if let Some(collector) = collector.as_mut() {
+                    let snapshot = collector.snapshot();
+                    let status = (snapshot.state, snapshot.error.clone());
+                    if capture_status.as_ref() != Some(&status) {
+                        log.record(Event { level: if snapshot.error.is_some() { Level::Error } else { Level::Info }, module: "process_monitor", operation: "capture_state", result: match snapshot.state { CaptureState::Available => "available", CaptureState::Starting => "starting", CaptureState::Interrupted => "interrupted", CaptureState::Failed => "failed", CaptureState::Idle => "idle" }, windows_error: snapshot.error.as_ref().and_then(|error| error.windows_error), details: &format!("session_id={session_id}; state={:?}; events_lost={}; error={:?}; TCP IPv4/IPv6 only; UDP not supported", snapshot.state, snapshot.events_lost, snapshot.error) })?;
+                        capture_status = Some(status);
+                    }
+                    pipe.publish_snapshot(snapshot);
+                }
+                sampled = Instant::now();
+            }
             if current != previous {
                 log.record(Event {
                     level: Level::Info,
@@ -135,7 +214,7 @@ fn run() {
                     },
                     windows_error: None,
                     details: &format!(
-                        "active_requests={}; desktop_pids={:?}; capture_not_yet_available",
+                        "active_requests={}; desktop_pids={:?}; session_id={session_id}",
                         current.requests,
                         pipe.requesting_processes()
                     ),
@@ -145,6 +224,7 @@ fn run() {
             std::thread::sleep(Duration::from_millis(20));
         }
         report(handle, SERVICE_STOP_PENDING, 0)?;
+        drop(collector);
         drop(pipe);
         log.normal_exit()
     })();

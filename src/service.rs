@@ -8,6 +8,7 @@ pub use installation::{
 };
 pub use runtime::dispatch;
 
+use crate::process_monitor::{MAX_PROCESSES, ProcessSnapshot};
 use std::io;
 use windows::{
     Win32::{
@@ -38,6 +39,7 @@ use windows::{
 
 pub const PIPE_NAME: &str = r"\\.\pipe\TrafficMonitor-rs.Collection.v1";
 const FRAME: usize = 16;
+const MAX_MESSAGE: usize = 1024 * 1024;
 
 pub(crate) fn wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(Some(0)).collect()
@@ -103,6 +105,7 @@ struct Connection {
 /// so a desktop exit releases its request even if no final message can be sent.
 pub struct PipeServer {
     connections: Vec<Connection>,
+    snapshot: ProcessSnapshot,
 }
 impl PipeServer {
     /// Creates the application endpoint; a pre-existing endpoint fails closed.
@@ -136,8 +139,8 @@ impl PipeServer {
                         | PIPE_NOWAIT
                         | PIPE_REJECT_REMOTE_CLIENTS,
                     8,
-                    256,
-                    256,
+                    u32::try_from(MAX_MESSAGE).unwrap_or(0),
+                    u32::try_from(MAX_MESSAGE).unwrap_or(0),
                     0,
                     Some(&raw const attributes),
                 )
@@ -152,7 +155,15 @@ impl PipeServer {
                 peer_pid: 0,
             });
         }
-        Ok(Self { connections })
+        Ok(Self {
+            connections,
+            snapshot: ProcessSnapshot::idle(),
+        })
+    }
+
+    /// Publishes the most recent bounded service-side interval; no history is kept.
+    pub fn publish_snapshot(&mut self, snapshot: ProcessSnapshot) {
+        self.snapshot = snapshot;
     }
 
     #[must_use]
@@ -197,7 +208,7 @@ impl PipeServer {
                 Ok(None) => continue,
                 Ok(Some(frame))
                     if frame[..4] == *b"TMR1"
-                        && matches!(frame[4], 0..=2)
+                        && matches!(frame[4], 0..=3)
                         && frame[5..].iter().all(|byte| *byte == 0) =>
                 {
                     frame
@@ -212,6 +223,19 @@ impl PipeServer {
                 continue;
             };
             connection.peer_pid = peer_pid;
+            if request[4] == 3 {
+                let idle = ProcessSnapshot::idle();
+                let snapshot = if connection.requested {
+                    &self.snapshot
+                } else {
+                    &idle
+                };
+                let reply = serde_json::to_vec(snapshot).map_err(io::Error::other)?;
+                if reply.len() > MAX_MESSAGE || write_message(connection.pipe.0, &reply).is_err() {
+                    disconnect(connection);
+                }
+                continue;
+            }
             match request[4] {
                 1 => connection.requested = true,
                 2 => connection.requested = false,
@@ -320,7 +344,7 @@ impl PipeClient {
             .map_err(win)?;
         Ok(Self { pipe })
     }
-    /// Sends a collection lease request; true means requested, not that ETW is implemented.
+    /// Sends a collection lease request; availability is reported by the TCP snapshot.
     /// # Errors
     /// Returns a disconnected or busy pipe error.
     pub fn request_collection(&mut self, requested: bool) -> io::Result<()> {
@@ -331,6 +355,35 @@ impl PipeClient {
     /// Returns a disconnected or busy pipe error.
     pub fn request_status(&mut self) -> io::Result<()> {
         self.send(0)
+    }
+    /// Requests the latest TCP interval without performing collection on the desktop.
+    /// # Errors
+    /// Returns a disconnected or busy pipe error.
+    pub fn request_snapshot(&mut self) -> io::Result<()> {
+        self.send(3)
+    }
+
+    /// Reads a bounded snapshot without waiting; a released lease receives Idle.
+    /// # Errors
+    /// Returns disconnected or invalid protocol errors.
+    pub fn receive_snapshot(&mut self) -> io::Result<Option<ProcessSnapshot>> {
+        let Some(bytes) = read_message(self.pipe.0)? else {
+            return Ok(None);
+        };
+        let snapshot: ProcessSnapshot = serde_json::from_slice(&bytes)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        if snapshot.processes.len() > MAX_PROCESSES
+            || snapshot
+                .processes
+                .iter()
+                .any(|row| row.identity.name.chars().count() > 256)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "TCP snapshot limits exceeded",
+            ));
+        }
+        Ok(Some(snapshot))
     }
     fn send(&self, command: u8) -> io::Result<()> {
         let mut frame = [0; FRAME];
@@ -363,11 +416,32 @@ impl PipeClient {
     }
 }
 fn read_frame(pipe: HANDLE) -> io::Result<Option<[u8; FRAME]>> {
-    let mut frame = [0; FRAME];
+    read_message(pipe)?
+        .map(|bytes| {
+            bytes.try_into().map_err(|_| {
+                io::Error::new(io::ErrorKind::InvalidData, "incorrect service frame length")
+            })
+        })
+        .transpose()
+}
+fn read_message(pipe: HANDLE) -> io::Result<Option<Vec<u8>>> {
+    let mut available = 0;
+    // SAFETY: no buffer is supplied; writable output reports the first message size without consuming data.
+    unsafe { PeekNamedPipe(pipe, None, 0, None, None, Some(&raw mut available)) }.map_err(win)?;
+    if available == 0 {
+        return Ok(None);
+    }
+    if available as usize > MAX_MESSAGE {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "service message exceeds limit",
+        ));
+    }
+    let mut frame = vec![0; available as usize];
     let mut count = 0;
     // SAFETY: buffer/count are valid writable storage; handle is synchronous and nonblocking.
     match unsafe { ReadFile(pipe, Some(&mut frame), Some(&raw mut count), None) } {
-        Ok(()) if count == 16 => Ok(Some(frame)),
+        Ok(()) if count == available => Ok(Some(frame)),
         Ok(()) => Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "incorrect service frame length",
@@ -382,10 +456,13 @@ fn read_frame(pipe: HANDLE) -> io::Result<Option<[u8; FRAME]>> {
     }
 }
 fn write_frame(pipe: HANDLE, frame: &[u8; FRAME]) -> io::Result<()> {
+    write_message(pipe, frame)
+}
+fn write_message(pipe: HANDLE, frame: &[u8]) -> io::Result<()> {
     let mut count = 0;
     // SAFETY: frame remains valid for this synchronous nonblocking write.
     unsafe { WriteFile(pipe, Some(frame), Some(&raw mut count), None) }.map_err(win)?;
-    if count != 16 {
+    if count as usize != frame.len() {
         return Err(io::Error::new(
             io::ErrorKind::WouldBlock,
             "service pipe is full",
