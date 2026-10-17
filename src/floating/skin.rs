@@ -5,7 +5,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 use crate::{
     display_settings::DisplayContent,
-    skins::{LegacySkin, SkinSettings},
+    skins::{LegacySkin, PngRenderer, SkinSettings, Surface},
 };
 use windows::{
     Win32::{
@@ -23,8 +23,9 @@ use windows::{
 pub(super) struct NativeSkin {
     pub model: LegacySkin,
     pub settings: SkinSettings,
-    large: Bitmap,
-    small: Bitmap,
+    large: Option<Bitmap>,
+    small: Option<Bitmap>,
+    png: Option<PngRenderer>,
     mask_large: Option<Bitmap>,
     mask_small: Option<Bitmap>,
 }
@@ -82,8 +83,21 @@ impl Drop for Bitmap {
 impl NativeSkin {
     pub fn load(model: LegacySkin, settings: SkinSettings) -> windows::core::Result<Self> {
         Ok(Self {
-            large: Bitmap::load(&model.background_large)?,
-            small: Bitmap::load(&model.background_small)?,
+            large: if model.png {
+                None
+            } else {
+                Some(Bitmap::load(&model.background_large)?)
+            },
+            small: if model.png {
+                None
+            } else {
+                Some(Bitmap::load(&model.background_small)?)
+            },
+            png: if model.png {
+                Some(PngRenderer::new(&model)?)
+            } else {
+                None
+            },
             mask_large: Bitmap::load(&model.directory.join("background_mask_l.bmp")).ok(),
             mask_small: Bitmap::load(&model.directory.join("background_mask.bmp")).ok(),
             model,
@@ -212,6 +226,9 @@ impl NativeSkin {
         } else {
             &self.small
         };
+        let Some(bitmap) = bitmap else {
+            return;
+        };
         // SAFETY: borrowed target DC is valid for paint; memory DC, selection and deletion are paired.
         unsafe {
             let memory = CreateCompatibleDC(Some(dc));
@@ -279,6 +296,49 @@ impl NativeSkin {
                     );
                 }
             }
+        }
+    }
+    pub fn update_layer(
+        &self,
+        hwnd: windows::Win32::Foundation::HWND,
+        content: &DisplayContent,
+        dpi: u32,
+    ) -> windows::core::Result<()> {
+        use windows::Win32::{
+            Foundation::{POINT, SIZE},
+            Graphics::Gdi::{AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION},
+            UI::WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow},
+        };
+        let Some(renderer) = self.png.as_ref() else {
+            return Ok(());
+        };
+        let frame = renderer.render(&self.model, &self.settings, content, dpi)?;
+        let mut surface = Surface::new(frame.width, frame.height)?;
+        surface.copy(&frame.pixels);
+        let size = SIZE {
+            cx: frame.width,
+            cy: frame.height,
+        };
+        let origin = POINT::default();
+        let blend = BLENDFUNCTION {
+            BlendOp: u8::try_from(AC_SRC_OVER).expect("constant fits"),
+            BlendFlags: 0,
+            SourceConstantAlpha: 255,
+            AlphaFormat: u8::try_from(AC_SRC_ALPHA).expect("constant fits"),
+        };
+        // SAFETY: the owned surface/DC and value pointers remain live until Windows copies the frame.
+        unsafe {
+            UpdateLayeredWindow(
+                hwnd,
+                None,
+                None,
+                Some(&raw const size),
+                Some(surface.dc),
+                Some(&raw const origin),
+                windows::Win32::Foundation::COLORREF(0),
+                Some(&raw const blend),
+                ULW_ALPHA,
+            )
         }
     }
 }

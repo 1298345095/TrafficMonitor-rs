@@ -42,10 +42,7 @@ use traffic_monitor_rs::{
     notifications::Notification,
     process_monitor::{CollectionStopReason, Direction},
     process_ranking::{ProcessRanking, ProcessRankingSettings},
-    skins::{
-        CHOOSE_SKIN, LARGE_SKIN, LegacySkin, RESET_SKIN, SKIN_ITEMS, SkinSettings,
-        SkinSettingsStore,
-    },
+    skins::{CHOOSE_SKIN, LARGE_SKIN, LegacySkin, RESET_SKIN, SkinSettings, SkinSettingsStore},
     taskbar::{
         ReconcileOutcome, TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TASKBAR_PROCESS_MESSAGE,
         TaskbarDisplay,
@@ -178,15 +175,15 @@ struct WindowState {
 
 impl WindowState {
     fn floating_content(&self) -> DisplayContent {
-        if self
+        let items = self
             .floating
             .borrow()
             .as_ref()
-            .is_some_and(FloatingWindow::has_skin)
-        {
+            .and_then(FloatingWindow::skin_items);
+        if let Some(items) = items {
             self.display_settings
                 .borrow()
-                .content_for_items(self.snapshot.borrow().as_ref(), &SKIN_ITEMS)
+                .content_for_items(self.snapshot.borrow().as_ref(), &items)
         } else {
             self.display_content()
         }
@@ -216,7 +213,7 @@ impl WindowState {
         }
         if let Some(view) = self.floating.borrow().as_ref() {
             view.set_skin(model, settings.clone())
-                .map_err(|e| format!("无法载入 BMP 或应用皮肤：{e}"))?;
+                .map_err(|e| format!("无法载入背景或应用皮肤：{e}"))?;
         }
         if save {
             self.skin_store

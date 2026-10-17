@@ -76,6 +76,7 @@ struct State {
     columns: RefCell<Vec<i32>>,
     fullscreen: Cell<bool>,
     skin: RefCell<Option<NativeSkin>>,
+    per_pixel: Cell<bool>,
 }
 /// A native floating view, exclusively used and destroyed on its creating UI thread.
 pub struct FloatingWindow {
@@ -114,6 +115,7 @@ impl FloatingWindow {
             columns: RefCell::new(vec![180, 180]),
             fullscreen: Cell::new(false),
             skin: RefCell::new(None),
+            per_pixel: Cell::new(false),
         });
         // SAFETY: Box supplies a stable pointer until the window is destroyed before State is dropped.
         let hwnd = unsafe {
@@ -159,6 +161,14 @@ impl FloatingWindow {
     pub fn has_skin(&self) -> bool {
         self.state.skin.borrow().is_some()
     }
+    #[must_use]
+    pub fn skin_items(&self) -> Option<Vec<crate::display_settings::MonitorItem>> {
+        self.state
+            .skin
+            .borrow()
+            .as_ref()
+            .map(|s| s.model.monitor_items())
+    }
     /// Replaces only view resources. Collection and history remain owned by the controller.
     /// # Errors
     /// Returns unreadable bitmap/native layout failures; load failure keeps the previous skin.
@@ -172,6 +182,7 @@ impl FloatingWindow {
             .map(|model| NativeSkin::load(model, settings))
             .transpose()?;
         self.state.skin.replace(skin);
+        self.state.styles(self.hwnd)?;
         self.state.layout(self.hwnd)
     }
     #[must_use]
@@ -185,8 +196,8 @@ impl FloatingWindow {
         // SAFETY: the live floating HWND captures its own PMv2 context; persisted DPI is metadata.
         settings.dpi = unsafe { GetDpiForWindow(self.hwnd) }.max(96);
         self.state.settings.replace(settings);
-        self.state.layout(self.hwnd)?;
         self.state.styles(self.hwnd)?;
+        self.state.layout(self.hwnd)?;
         self.state.visibility(self.hwnd);
         Ok(())
     }
@@ -293,8 +304,17 @@ impl State {
     }
     fn styles(&self, hwnd: HWND) -> windows::core::Result<()> {
         let s = self.settings.borrow();
+        let png = self.skin.borrow().as_ref().is_some_and(|s| s.model.png);
         // SAFETY: this view owns its styles and is always layered, allowing real mouse-through.
         unsafe {
+            if self.per_pixel.replace(png) != png {
+                let old = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+                SetWindowLongPtrW(
+                    hwnd,
+                    GWL_EXSTYLE,
+                    old & !isize::try_from(WS_EX_LAYERED.0).expect("style fits"),
+                );
+            }
             let style = WS_EX_TOOLWINDOW
                 | WS_EX_NOACTIVATE
                 | WS_EX_LAYERED
@@ -308,7 +328,9 @@ impl State {
                 GWL_EXSTYLE,
                 isize::try_from(style.0).expect("styles fit x64 LONG_PTR"),
             );
-            SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)?;
+            if !png {
+                SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)?;
+            }
             SetWindowPos(
                 hwnd,
                 Some(if s.always_on_top {
@@ -446,6 +468,9 @@ impl State {
         self.text(hwnd)
     }
     fn text(&self, hwnd: HWND) -> windows::core::Result<()> {
+        if let Some(skin) = self.skin.borrow().as_ref() {
+            skin.update_layer(hwnd, &self.content.borrow(), self.settings.borrow().dpi)?;
+        }
         let text: Vec<_> = self
             .content
             .borrow()
