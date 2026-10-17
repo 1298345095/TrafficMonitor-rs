@@ -1,0 +1,19 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket13-connections\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.06s
+     Running tests\process_connections_pipe.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket13\debug\deps\process_connections_pipe-237ea46a12c49e30.exe)
+
+running 1 test
+
+thread 'connection_payload_fits_with_maximum_traffic_and_stays_unavailable_after_release' (49872) panicked at tests\process_connections_pipe.rs:21:47:
+called `Result::unwrap()` on an `Err` value: Os { code: 233, kind: Uncategorized, message: "管道的另一端上无任何进程。" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test connection_payload_fits_with_maximum_traffic_and_stays_unavailable_after_release ... FAILED
+
+failures:
+
+failures:
+    connection_payload_fits_with_maximum_traffic_and_stays_unavailable_after_release
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `--test process_connections_pipe`

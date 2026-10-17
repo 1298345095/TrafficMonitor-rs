@@ -1,0 +1,10 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket13-connections\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.12s
+     Running tests\process_connections_pipe.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket13\debug\deps\process_connections_pipe-237ea46a12c49e30.exe)
+
+running 1 test
+maximum traffic plus degraded connection payload delivered in 1045172 bytes; release cleared payload
+test connection_payload_fits_with_maximum_traffic_and_stays_unavailable_after_release ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+

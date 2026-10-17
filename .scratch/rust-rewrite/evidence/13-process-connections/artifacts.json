@@ -1,0 +1,51 @@
+{
+  "source": "c2f1c74e5459522705f48fd810e085a2d6edbbfb",
+  "scope": "private native/public test executables, no current-desktop/service acceptance",
+  "artifacts": [
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket13-final\\c2f1c74\\source-c2f1c74.zip",
+      "bytes": 7243004,
+      "sha256": "2ed378011d11c6c6dbbafc418b80d040694b43a78cd613948ffe64d0b60d7d52"
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket13-final\\c2f1c74\\process_connections-ae4b40ea8a2a8677.exe",
+      "bytes": 1513472,
+      "sha256": "af63c42f1e3c69f0ac18ed324b116cfa6a42b84299690385c77f045c6c7fafb4"
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket13-final\\c2f1c74\\process_connections-ae4b40ea8a2a8677.pdb",
+      "bytes": 53710848,
+      "sha256": "855c18f3040d152a26a57e723d9979cda6ccf93d3e48be16b75fcf2affa38664"
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket13-final\\c2f1c74\\process_connections_native-18e5f10c74685ee5.exe",
+      "bytes": 1616896,
+      "sha256": "efcd52c51568624e930390c83adaa3eb6b2f7bfefa0987653f1efacded3a7512"
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket13-final\\c2f1c74\\process_connections_native-18e5f10c74685ee5.pdb",
+      "bytes": 53833728,
+      "sha256": "11c7ea1051296f96d2fa5e645c83acd2bae5b3010f427fbdd765319399c6e377"
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket13-final\\c2f1c74\\process_connections_pipe-237ea46a12c49e30.exe",
+      "bytes": 2041856,
+      "sha256": "4986986eb7968682ebc94f73b07982293a36da39b6a62eca3095a4d71e26182e"
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket13-final\\c2f1c74\\process_connections_pipe-237ea46a12c49e30.pdb",
+      "bytes": 54972416,
+      "sha256": "f7076d59e101a0e61a4721af4f8b73559235dd3a5fd7262420ae1d0a6fddb7b0"
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket13-final\\c2f1c74\\process_connections_window-b69b8ce37cdbb29d.exe",
+      "bytes": 2948608,
+      "sha256": "be880be3796341b671e43ffc64e9a1ed18a0e3ef0354f170f994c93ec0d08b04"
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket13-final\\c2f1c74\\process_connections_window-b69b8ce37cdbb29d.pdb",
+      "bytes": 59166720,
+      "sha256": "85173261b4bd4df18d6a8d8b73d7bf86bf4929706002920d64e2dd129f2b1602"
+    }
+  ]
+}

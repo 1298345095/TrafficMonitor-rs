@@ -1,0 +1,10 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket13-connections\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 12.72s
+     Running tests\process_connections_native.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket13\debug\deps\process_connections_native-18e5f10c74685ee5.exe)
+
+running 1 test
+owned PID 28724: four local-only TCP/UDP IPv4/IPv6 endpoints observed and removed; lifetime retained
+test native_four_tables_show_owned_listeners_and_udp_endpoints_then_remove_closed_sockets ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

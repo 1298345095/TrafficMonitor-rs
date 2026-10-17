@@ -1,0 +1,96 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket13-connections\TrafficMonitor-rs)
+warning: constant `OPEN_PROCESS_DETAILS` is never used
+  --> tests\..\src\process_details_window.rs:60:11
+   |
+60 | pub const OPEN_PROCESS_DETAILS: u16 = 41700;
+   |           ^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: method `handle_message` is never used
+   --> tests\..\src\process_details_window.rs:361:12
+    |
+114 | impl ProcessDetailsWindow {
+    | ------------------------- method in this implementation
+...
+361 |     pub fn handle_message(&self, message: &MSG) -> bool {
+    |            ^^^^^^^^^^^^^^
+
+warning: `TrafficMonitor-rs` (test "process_connections_window") generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 12.31s
+     Running tests\process_connections.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket13\debug\deps\process_connections-ae4b40ea8a2a8677.exe)
+
+running 3 tests
+test endpoint_and_state_text_preserve_ipv6_scope_and_udp_has_no_tcp_state ... ok
+test unavailable_partial_stale_and_reused_lifetimes_never_inherit_a_connection_count ... ok
+test group_and_member_counts_are_derived_from_the_same_live_connection_rows ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\process_connections_native.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket13\debug\deps\process_connections_native-18e5f10c74685ee5.exe)
+
+running 2 tests
+owned PID 33968: four local-only TCP/UDP IPv4/IPv6 endpoints observed and removed; lifetime retained
+test native_four_tables_show_owned_listeners_and_udp_endpoints_then_remove_closed_sockets ... ok
+test background_connection_monitor_updates_quiet_targets_and_new_session_starts_empty ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.04s
+
+     Running tests\process_connections_pipe.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket13\debug\deps\process_connections_pipe-237ea46a12c49e30.exe)
+
+running 1 test
+maximum traffic plus degraded connection payload delivered in 1004023 bytes; release cleared payload
+test connection_payload_fits_with_maximum_traffic_and_stays_unavailable_after_release ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+     Running tests\process_connections_window.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket13\debug\deps\process_connections_window-b69b8ce37cdbb29d.exe)
+
+running 1 test
+test native_member_expansion_switches_live_connections_and_keeps_unavailable_feedback ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.31s
+
+     Running tests\process_details.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket13\debug\deps\process_details-379ce49913ba2366.exe)
+
+running 3 tests
+test retained_activity_distinguishes_pid_reuse_and_never_double_counts_a_snapshot ... ok
+test same_name_group_is_a_single_sum_and_retains_the_name_after_short_lived_lookup_fails ... ok
+test incomplete_identity_never_transfers_bytes_to_a_later_lifetime_or_grows_per_interval ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\process_details_dpi.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket13\debug\deps\process_details_dpi-a3c15070f6f2eb27.exe)
+
+running 1 test
+unaware owner DPI=96; details awareness=2 DPI=144; children=[(2800, DPI_AWARENESS(2), 144), (2801, DPI_AWARENESS(2), 144), (2802, DPI_AWARENESS(2), 144), (2803, DPI_AWARENESS(2), 144)]; caller restored=true
+restored900x520DIP at 144DPI: physical1350x780
+DPI=144; minimum640x360DIP; client=RECT { left: 0, top: 0, right: 938, bottom: 484 }; children=[(2800, RECT { left: 18, top: 156, right: 920, bottom: 466 }), (2801, RECT { left: 18, top: 18, right: 920, bottom: 96 }), (2802, RECT { left: 18, top: 102, right: 234, bottom: 144 }), (2803, RECT { left: 252, top: 102, right: 468, bottom: 144 })]; font=21px
+DPI=144; minimum640x360DIP; client=RECT { left: 0, top: 0, right: 938, bottom: 484 }; children=[(2800, RECT { left: 18, top: 156, right: 920, bottom: 466 }), (2801, RECT { left: 18, top: 18, right: 920, bottom: 96 }), (2802, RECT { left: 18, top: 102, right: 234, bottom: 144 }), (2803, RECT { left: 252, top: 102, right: 468, bottom: 144 })]; font=21px
+test details_created_by_unaware_controller_owns_pmv2_children_and_restores_caller ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.31s
+
+     Running tests\process_details_window.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket13\debug\deps\process_details_window-42ffcd85dd6c2263.exe)
+
+running 1 test
+test native_virtual_table_sorts_expands_scrolls_and_restores_without_owning_collection ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.75s
+
+     Running tests\service.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket13\debug\deps\service-87a215fd03329f3f.exe)
+
+running 10 tests
+test status_queries_do_not_start_collection_and_explicit_release_is_immediate ... ok
+test a_peer_without_interactive_membership_cannot_request_collection ... ok
+test application_request_is_released_when_its_pipe_disconnects ... ok
+test desktop_rejects_a_pipe_not_owned_by_the_expected_service_process ... ok
+test client_exit_before_accept_does_not_stop_the_service_endpoint ... ok
+test separate_applications_own_independent_collection_requests ... ok
+test requested_desktop_receives_session_tcp_snapshot_over_real_pipe ... ok
+test invalid_protocol_messages_are_disconnected_without_affecting_other_clients ... ok
+test service_location_is_machine_owned_and_registration_is_quoted ... ok
+test machine_log_works_without_desktop_user_data ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

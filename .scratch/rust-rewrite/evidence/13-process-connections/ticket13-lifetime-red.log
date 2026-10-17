@@ -1,0 +1,70 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket13-connections\TrafficMonitor-rs)
+error[E0599]: no method named `connection_message` found for struct `ProcessDetailsModel` in the current scope
+  --> tests\process_connections.rs:83:19
+   |
+83 |     assert!(model.connection_message(&old).contains("身份"));
+   |                   ^^^^^^^^^^^^^^^^^^
+   |
+help: there is a method `connection_details` with a similar name
+   |
+83 -     assert!(model.connection_message(&old).contains("身份"));
+83 +     assert!(model.connection_details(&old).contains("身份"));
+   |
+
+error[E0599]: no method named `connection_message` found for struct `ProcessDetailsModel` in the current scope
+  --> tests\process_connections.rs:89:19
+   |
+89 |     assert!(model.connection_message(&current).contains("不完整"));
+   |                   ^^^^^^^^^^^^^^^^^^
+   |
+help: there is a method `connection_details` with a similar name
+   |
+89 -     assert!(model.connection_message(&current).contains("不完整"));
+89 +     assert!(model.connection_details(&current).contains("不完整"));
+   |
+
+error[E0599]: no method named `connection_message` found for struct `ProcessDetailsModel` in the current scope
+  --> tests\process_connections.rs:95:19
+   |
+95 |     assert!(model.connection_message(&current).contains("不可用"));
+   |                   ^^^^^^^^^^^^^^^^^^
+   |
+help: there is a method `connection_details` with a similar name
+   |
+95 -     assert!(model.connection_message(&current).contains("不可用"));
+95 +     assert!(model.connection_details(&current).contains("不可用"));
+   |
+
+error[E0599]: no method named `local_text` found for struct `ConnectionRow` in the current scope
+   --> tests\process_connections.rs:103:20
+    |
+103 |     assert_eq!(tcp.local_text(), "[fe80::1%12]:443");
+    |                    ^^^^^^^^^^ method not found in `ConnectionRow`
+
+error[E0599]: no method named `remote_text` found for struct `ConnectionRow` in the current scope
+   --> tests\process_connections.rs:104:20
+    |
+104 |     assert_eq!(tcp.remote_text(), "*:*");
+    |                    ^^^^^^^^^^^ method not found in `ConnectionRow`
+
+error[E0599]: no method named `state_text` found for struct `ConnectionRow` in the current scope
+   --> tests\process_connections.rs:105:20
+    |
+105 |     assert_eq!(tcp.state_text(), "LISTENING");
+    |                    ^^^^^^^^^^ method not found in `ConnectionRow`
+
+error[E0599]: no method named `state_text` found for struct `ConnectionRow` in the current scope
+   --> tests\process_connections.rs:107:20
+    |
+107 |     assert_eq!(udp.state_text(), "-");
+    |                    ^^^^^^^^^^ method not found in `ConnectionRow`
+
+error[E0599]: no method named `state_text` found for struct `ConnectionRow` in the current scope
+   --> tests\process_connections.rs:109:28
+    |
+109 |     assert_eq!(established.state_text(), "ESTABLISHED");
+    |                            ^^^^^^^^^^ method not found in `ConnectionRow`
+
+For more information about this error, try `rustc --explain E0599`.
+error: could not compile `TrafficMonitor-rs` (test "process_connections") due to 8 previous errors
+warning: build failed, waiting for other jobs to finish...

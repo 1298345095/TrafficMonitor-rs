@@ -1,0 +1,22 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket13-connections\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.85s
+     Running tests\process_connections.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket13\debug\deps\process_connections-ae4b40ea8a2a8677.exe)
+
+running 1 test
+test global_query_failure_remains_diagnosable_without_any_member_result ... FAILED
+
+failures:
+
+---- global_query_failure_remains_diagnosable_without_any_member_result stdout ----
+
+thread 'global_query_failure_remains_diagnosable_without_any_member_result' (33732) panicked at tests\process_connections.rs:245:5:
+assertion failed: message.contains("connection worker start")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    global_query_failure_remains_diagnosable_without_any_member_result
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--test process_connections`

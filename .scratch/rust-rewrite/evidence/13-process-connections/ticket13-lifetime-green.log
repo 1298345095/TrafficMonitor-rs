@@ -1,0 +1,11 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket13-connections\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.70s
+     Running tests\process_connections.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket13\debug\deps\process_connections-ae4b40ea8a2a8677.exe)
+
+running 3 tests
+test endpoint_and_state_text_preserve_ipv6_scope_and_udp_has_no_tcp_state ... ok
+test group_and_member_counts_are_derived_from_the_same_live_connection_rows ... ok
+test unavailable_partial_stale_and_reused_lifetimes_never_inherit_a_connection_count ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

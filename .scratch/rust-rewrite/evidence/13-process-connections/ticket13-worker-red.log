@@ -1,0 +1,10 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket13-connections\TrafficMonitor-rs)
+error[E0432]: unresolved import `traffic_monitor_rs::process_monitor::ConnectionMonitor`
+ --> tests\process_connections_native.rs:3:43
+  |
+3 | use traffic_monitor_rs::process_monitor::{ConnectionMonitor, ConnectionSnapshot, ProcessIdentity, Protocol};
+  |                                           ^^^^^^^^^^^^^^^^^ no `ConnectionMonitor` in `process_monitor`
+
+For more information about this error, try `rustc --explain E0432`.
+error: could not compile `TrafficMonitor-rs` (test "process_connections_native") due to 1 previous error
+warning: build failed, waiting for other jobs to finish...

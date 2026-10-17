@@ -1,0 +1,27 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket13-connections\TrafficMonitor-rs)
+warning: constant `OPEN_PROCESS_DETAILS` is never used
+  --> tests\..\src\process_details_window.rs:60:11
+   |
+60 | pub const OPEN_PROCESS_DETAILS: u16 = 41700;
+   |           ^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: method `handle_message` is never used
+   --> tests\..\src\process_details_window.rs:308:12
+    |
+114 | impl ProcessDetailsWindow {
+    | ------------------------- method in this implementation
+...
+308 |     pub fn handle_message(&self, message: &MSG) -> bool {
+    |            ^^^^^^^^^^^^^^
+
+warning: `TrafficMonitor-rs` (test "process_connections_window") generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.27s
+     Running tests\process_connections_window.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket13\debug\deps\process_connections_window-b69b8ce37cdbb29d.exe)
+
+running 1 test
+test native_member_expansion_switches_live_connections_and_keeps_unavailable_feedback ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.36s
+

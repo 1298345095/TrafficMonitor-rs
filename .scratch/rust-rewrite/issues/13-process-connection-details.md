@@ -23,3 +23,7 @@
 - [ ] 权限不足、采集失败或暂不可用明确展示，并有可定位诊断；查询连接不阻塞界面。
 - [ ] 验证展开、切换进程、动态连接和失败状态；连接归属地由 39 独立补齐。
 
+## Comments
+
+- 2026-10-17：作者候选 `c2f1c74e5459522705f48fd810e085a2d6edbbfb` 已贯通独立后台四表/同身份目标、共享计数与详情、IPC 实际字节预算和原生展开窗口；全目标 237 passed / 0 failed / 3 existing ignored，fmt/strict Clippy 通过。Spec 0 findings，Standards 唯一 P3 的两行注释修正 `934f8f1` 已窄复核 PASS；随后已合 docs-only integration `2d42ae9`，生产源码与 c2f 完全相同。只读本机 socket / 实际本地 pipe / 不可见私有桌面、原始两轴报告与 red/green 证据见 [13 实施记录](../evidence/13-process-connections.md)。真实服务/ETW与当前桌面端到端未运行，11 人工条件及本票剩余实际交付条件未完成；本票保持 in-progress，不提前勾选整体验收或解除 blocker。本轮合流收尾后暂停，不开启后续新票。
+

@@ -1,0 +1,16 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket13-connections\TrafficMonitor-rs)
+error[E0599]: no associated function or constant named `query` found for struct `ConnectionSnapshot` in the current scope
+  --> tests\process_connections_native.rs:16:40
+   |
+16 |     let snapshot = ConnectionSnapshot::query(17, 1, 1000);
+   |                                        ^^^^^ associated function or constant not found in `ConnectionSnapshot`
+
+error[E0599]: no associated function or constant named `query` found for struct `ConnectionSnapshot` in the current scope
+  --> tests\process_connections_native.rs:29:38
+   |
+29 |     let closed = ConnectionSnapshot::query(17, 2, 2000);
+   |                                      ^^^^^ associated function or constant not found in `ConnectionSnapshot`
+
+For more information about this error, try `rustc --explain E0599`.
+error: could not compile `TrafficMonitor-rs` (test "process_connections_native") due to 2 previous errors
+warning: build failed, waiting for other jobs to finish...

@@ -1,0 +1,141 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.14
+   Compiling windows-link v0.2.1
+   Compiling cc v1.8.0
+   Compiling syn v2.0.119
+   Compiling cfg-if v1.0.5
+   Compiling ring v0.17.14
+   Compiling windows-interface v0.59.3
+   Compiling windows-implement v0.60.2
+   Compiling windows-strings v0.5.1
+   Compiling windows-result v0.4.1
+   Compiling zeroize v1.9.1
+   Compiling rustls-pki-types v1.15.1
+   Compiling windows-core v0.62.2
+   Compiling getrandom v0.2.17
+   Compiling serde_core v1.0.229
+   Compiling crc32fast v1.5.2
+   Compiling itoa v1.0.18
+   Compiling httparse v1.10.1
+   Compiling untrusted v0.9.0
+   Compiling log v0.4.34
+   Compiling adler2 v2.0.1
+   Compiling bytes v1.12.1
+   Compiling simd-adler32 v0.3.10
+   Compiling rustls v0.23.46
+   Compiling miniz_oxide v0.9.1
+   Compiling http v1.5.0
+   Compiling rustls-webpki v0.103.15
+   Compiling syn v3.0.9
+   Compiling windows-threading v0.2.1
+   Compiling serde v1.0.229
+   Compiling subtle v2.6.1
+   Compiling memchr v2.8.3
+   Compiling serde_json v1.0.145
+   Compiling once_cell v1.21.4
+   Compiling base64 v0.22.1
+   Compiling ureq-proto v0.5.3
+   Compiling serde_derive v1.0.229
+   Compiling windows-future v0.3.2
+   Compiling flate2 v1.1.10
+   Compiling windows-collections v0.3.2
+   Compiling windows-numerics v0.3.1
+   Compiling webpki-roots v1.0.9
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket13-connections\TrafficMonitor-rs)
+   Compiling ryu v1.0.23
+   Compiling percent-encoding v2.3.2
+   Compiling utf-8 v0.7.6
+   Compiling ureq v3.1.3
+   Compiling windows v0.62.2
+   Compiling roxmltree v0.21.1
+   Compiling semver v1.0.27
+error[E0432]: unresolved imports `traffic_monitor_rs::process_monitor::ConnectionRow`, `traffic_monitor_rs::process_monitor::ConnectionSnapshot`, `traffic_monitor_rs::process_monitor::ProcessConnections`
+ --> tests\process_connections.rs:5:23
+  |
+5 |         CaptureState, ConnectionRow, ConnectionSnapshot, ProcessConnections, ProcessIdentity,
+  |                       ^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^ no `ProcessConnections` in `process_monitor`
+  |                       |              |
+  |                       |              no `ConnectionSnapshot` in `process_monitor`
+  |                       no `ConnectionRow` in `process_monitor`
+
+error[E0560]: struct `ProcessSnapshot` has no field named `connections`
+  --> tests\process_connections.rs:30:9
+   |
+30 |         connections: Some(ConnectionSnapshot {
+   |         ^^^^^^^^^^^ `ProcessSnapshot` does not have this field
+   |
+   = note: available fields are: `sampled_at_unix_ms`, `error`, `events_lost`, `buffers_lost`, `consumer_heartbeat_age_ms` ... and 6 others
+
+error[E0609]: no field `connection_count` on type `ProcessDetailsRow`
+  --> tests\process_connections.rs:45:24
+   |
+45 |     assert_eq!(rows[0].connection_count, Some(1));
+   |                        ^^^^^^^^^^^^^^^^ unknown field
+   |
+   = note: available fields are: `identity`, `name`, `group`, `child`, `count` ... and 5 others
+
+error[E0609]: no field `connection_count` on type `ProcessDetailsRow`
+  --> tests\process_connections.rs:46:24
+   |
+46 |     assert_eq!(rows[1].connection_count, Some(1));
+   |                        ^^^^^^^^^^^^^^^^ unknown field
+   |
+   = note: available fields are: `identity`, `name`, `group`, `child`, `count` ... and 5 others
+
+error[E0609]: no field `connection_count` on type `ProcessDetailsRow`
+  --> tests\process_connections.rs:47:24
+   |
+47 |     assert_eq!(rows[2].connection_count, Some(0));
+   |                        ^^^^^^^^^^^^^^^^ unknown field
+   |
+   = note: available fields are: `identity`, `name`, `group`, `child`, `count` ... and 5 others
+
+error[E0599]: no method named `connection_details` found for struct `ProcessDetailsModel` in the current scope
+  --> tests\process_connections.rs:48:22
+   |
+48 |     assert_eq!(model.connection_details(&first).unwrap().rows.len(), 1);
+   |                      ^^^^^^^^^^^^^^^^^^ method not found in `ProcessDetailsModel`
+
+error[E0599]: no method named `connection_details` found for struct `ProcessDetailsModel` in the current scope
+  --> tests\process_connections.rs:49:22
+   |
+49 |     assert_eq!(model.connection_details(&second).unwrap().rows.len(), 0);
+   |                      ^^^^^^^^^^^^^^^^^^ method not found in `ProcessDetailsModel`
+
+error[E0609]: no field `connections` on type `ProcessSnapshot`
+  --> tests\process_connections.rs:53:14
+   |
+53 |     snapshot.connections.as_mut().unwrap().sequence = 2;
+   |              ^^^^^^^^^^^ unknown field
+   |
+   = note: available fields are: `session_id`, `sequence`, `sampled_at_unix_ms`, `interval_ns`, `state` ... and 11 others
+
+error[E0609]: no field `connections` on type `ProcessSnapshot`
+  --> tests\process_connections.rs:54:14
+   |
+54 |     snapshot.connections.as_mut().unwrap().processes[0].rows.clear();
+   |              ^^^^^^^^^^^ unknown field
+   |
+   = note: available fields are: `session_id`, `sequence`, `sampled_at_unix_ms`, `interval_ns`, `state` ... and 11 others
+
+error[E0609]: no field `connection_count` on type `ProcessDetailsRow`
+  --> tests\process_connections.rs:56:66
+   |
+56 |     assert_eq!(model.rows(ProcessSort::Pid, false, &expanded)[0].connection_count, Some(0));
+   |                                                                  ^^^^^^^^^^^^^^^^ unknown field
+   |
+   = note: available fields are: `identity`, `name`, `group`, `child`, `count` ... and 5 others
+
+error[E0599]: no method named `connection_details` found for struct `ProcessDetailsModel` in the current scope
+  --> tests\process_connections.rs:57:19
+   |
+57 |     assert!(model.connection_details(&first).unwrap().rows.is_empty());
+   |                   ^^^^^^^^^^^^^^^^^^ method not found in `ProcessDetailsModel`
+
+Some errors have detailed explanations: E0432, E0560, E0599, E0609.
+For more information about an error, try `rustc --explain E0432`.
+error: could not compile `TrafficMonitor-rs` (test "process_connections") due to 11 previous errors
+warning: build failed, waiting for other jobs to finish...

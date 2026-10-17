@@ -1,0 +1,39 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket13-connections\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.29s
+     Running tests\process_connections.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket13\debug\deps\process_connections-ae4b40ea8a2a8677.exe)
+
+running 5 tests
+test endpoint_and_state_text_preserve_ipv6_scope_and_udp_has_no_tcp_state ... ok
+test global_query_failure_remains_diagnosable_without_any_member_result ... ok
+test one_untracked_or_inaccessible_member_does_not_turn_another_verified_zero_unavailable ... ok
+test group_and_member_counts_are_derived_from_the_same_live_connection_rows ... ok
+test unavailable_partial_stale_and_reused_lifetimes_never_inherit_a_connection_count ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\process_connections_native.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket13\debug\deps\process_connections_native-18e5f10c74685ee5.exe)
+
+running 4 tests
+test native_reader_rejects_wrong_birth_and_unknown_identity_instead_of_reported_zero ... ok
+owned PID 24732: four local-only TCP/UDP IPv4/IPv6 endpoints observed and removed; lifetime retained
+test native_four_tables_show_owned_listeners_and_udp_endpoints_then_remove_closed_sockets ... ok
+test background_target_eviction_keeps_other_verified_members_complete ... ok
+test background_connection_monitor_updates_quiet_targets_and_new_session_starts_empty ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.05s
+
+     Running tests\process_connections_pipe.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket13\debug\deps\process_connections_pipe-237ea46a12c49e30.exe)
+
+running 1 test
+maximum traffic plus degraded connection payload delivered in 1045172 bytes; release cleared payload
+test connection_payload_fits_with_maximum_traffic_and_stays_unavailable_after_release ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+     Running tests\process_connections_window.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket13\debug\deps\process_connections_window-b69b8ce37cdbb29d.exe)
+
+running 1 test
+test native_member_expansion_switches_live_connections_and_keeps_unavailable_feedback ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.36s
+
