@@ -204,18 +204,33 @@ impl WindowState {
             process_monitoring_enabled: enabled,
             ..self.login_settings.get()
         };
+        // A user's stop must release the live request even when preferences cannot be saved.
+        if !enabled {
+            self.process_monitor.handle().request_collection(false);
+        }
         let result = candidate.save(&self.data_root);
         if result.is_ok() {
             self.login_settings.set(candidate);
-            self.process_monitor.handle().request_collection(enabled);
+            if enabled {
+                self.process_monitor.handle().request_collection(true);
+            }
             if let Some(window) = self.login_window.borrow().as_ref() {
                 window.set_settings(candidate);
                 window.status("已保存进程监控选择。登录自启注册保持上次明确设置的结果。");
             }
         } else if let Err(ref error) = result {
-            show_error(&format!(
-                "无法保存进程监控选择，未更改当前采集请求：{error}"
-            ));
+            if !enabled {
+                self.login_settings.set(candidate);
+                if let Some(window) = self.login_window.borrow().as_ref() {
+                    window.set_settings(candidate);
+                    window.status(&format!("当前采集已停止，但未能保存关闭选择；下次启动仍可能使用原选择：{error}"));
+                }
+            }
+            show_error(&if enabled {
+                format!("无法保存进程监控选择，未启用当前采集：{error}")
+            } else {
+                format!("当前采集已停止，但未能保存关闭选择；下次启动仍可能使用原选择：{error}")
+            });
         }
         self.record_event(Event {
             level: if result.is_ok() {
