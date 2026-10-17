@@ -3,7 +3,7 @@ use super::{recovery::CaptureRetry, watchdog::Watchdog};
 use crate::{
     crashes::{self, CrashConfig},
     diagnostics::{Event, Level, RunLog},
-    process_monitor::{CaptureError, CaptureState, ProcessSnapshot, TcpCollector},
+    process_monitor::{CaptureError, CaptureState, NetworkTopology, ProcessSnapshot, TcpCollector},
 };
 use std::{
     io,
@@ -220,7 +220,12 @@ fn run() {
                     if snapshot.state == CaptureState::Available {
                         retry.healthy(origin.elapsed());
                     }
-                    pipe.publish_snapshot(snapshot);
+                    let topology = NetworkTopology::query().map_err(|error| CaptureError {
+                        operation: "network topology".into(),
+                        windows_error: error.raw_os_error(),
+                        message: error.to_string(),
+                    });
+                    pipe.publish_network_snapshot(snapshot, topology);
                     if failed {
                         let delay = retry.failed(origin.elapsed());
                         log.record(Event {
