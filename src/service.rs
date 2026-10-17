@@ -327,8 +327,19 @@ impl PipeServer {
             match request[4] {
                 1 => {
                     if !connection.requested {
-                        connection.after_sequence =
-                            Some((self.snapshot.session_id, self.snapshot.sequence));
+                        let session = self.snapshot.session_id;
+                        let sequence = self.snapshot.sequence;
+                        // Selection may be acknowledged before the lease request.
+                        // Preserve its crossing-interval fence in the same session.
+                        let fence = match connection.after_sequence {
+                            Some((pending_session, pending_sequence))
+                                if pending_session == session =>
+                            {
+                                pending_sequence.max(sequence)
+                            }
+                            _ => sequence,
+                        };
+                        connection.after_sequence = Some((session, fence));
                     }
                     connection.requested = true;
                 }

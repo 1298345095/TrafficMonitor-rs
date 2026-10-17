@@ -363,3 +363,176 @@ fn network_changes_discard_the_previous_published_interval_for_each_lease() {
         thread::sleep(Duration::from_millis(2));
     }
 }
+
+fn pipe_status(
+    server: &mut traffic_monitor_rs::service::PipeServer,
+    client: &mut traffic_monitor_rs::service::PipeClient,
+) -> traffic_monitor_rs::service::CollectionStatus {
+    server.poll().unwrap();
+    client.receive().unwrap().unwrap()
+}
+
+fn pipe_snapshot(
+    server: &mut traffic_monitor_rs::service::PipeServer,
+    client: &mut traffic_monitor_rs::service::PipeClient,
+) -> traffic_monitor_rs::process_monitor::ProcessSnapshot {
+    client.request_snapshot().unwrap();
+    server.poll().unwrap();
+    client.receive_snapshot().unwrap().unwrap()
+}
+
+fn publish_interval(server: &mut traffic_monitor_rs::service::PipeServer, sequence: u64) {
+    let mut value = snapshot();
+    value.sequence = sequence;
+    server.publish_network_snapshot(value, Ok(topology()));
+}
+
+#[test]
+fn selecting_before_request_preserves_the_crossing_fence_while_another_lease_is_active() {
+    use traffic_monitor_rs::{
+        monitor::NetworkSelection,
+        process_monitor::CaptureState,
+        service::{PipeClient, PipeServer},
+    };
+    let name = format!(
+        r"\\.\pipe\TrafficMonitor-rs.Network10SelectRequest.{}",
+        std::process::id()
+    );
+    let mut server = PipeServer::bind(&name).unwrap();
+    let mut keeper = PipeClient::connect(&name, std::process::id()).unwrap();
+    keeper.request_collection(true).unwrap();
+    assert_eq!(pipe_status(&mut server, &mut keeper).requests, 1);
+    publish_interval(&mut server, 10);
+
+    let mut client = PipeClient::connect(&name, std::process::id()).unwrap();
+    client
+        .select_network(NetworkSelection::Interface(10))
+        .unwrap();
+    assert_eq!(pipe_status(&mut server, &mut client).requests, 1);
+    client.request_collection(true).unwrap();
+    assert_eq!(pipe_status(&mut server, &mut client).requests, 2);
+    assert_eq!(
+        pipe_snapshot(&mut server, &mut client).state,
+        CaptureState::Starting
+    );
+
+    publish_interval(&mut server, 11);
+    let crossing = pipe_snapshot(&mut server, &mut client);
+    assert_eq!(crossing.state, CaptureState::Starting);
+    assert!(crossing.processes.is_empty());
+    assert!(crossing.flows.is_empty());
+    assert_eq!(crossing.interval_ns, 0);
+    publish_interval(&mut server, 12);
+    let fresh = pipe_snapshot(&mut server, &mut client);
+    assert_eq!(fresh.state, CaptureState::Available);
+    assert_eq!(fresh.selection, NetworkSelection::Interface(10));
+    assert_eq!(fresh.effective_interfaces, vec![10]);
+    assert_eq!(fresh.processes[0].upload_bytes, 1000);
+    assert_eq!(server.status().requests, 2);
+}
+
+#[test]
+fn selecting_the_initial_choice_before_request_accepts_the_next_interval() {
+    use traffic_monitor_rs::{
+        monitor::NetworkSelection,
+        process_monitor::CaptureState,
+        service::{PipeClient, PipeServer},
+    };
+    let name = format!(
+        r"\\.\pipe\TrafficMonitor-rs.Network10InitialChoice.{}",
+        std::process::id()
+    );
+    let mut server = PipeServer::bind(&name).unwrap();
+    publish_interval(&mut server, 10);
+    let mut client = PipeClient::connect(&name, std::process::id()).unwrap();
+    client.select_network(NetworkSelection::Automatic).unwrap();
+    assert_eq!(pipe_status(&mut server, &mut client).requests, 0);
+    client.request_collection(true).unwrap();
+    assert_eq!(pipe_status(&mut server, &mut client).requests, 1);
+    assert_eq!(
+        pipe_snapshot(&mut server, &mut client).state,
+        CaptureState::Starting
+    );
+    publish_interval(&mut server, 11);
+    let fresh = pipe_snapshot(&mut server, &mut client);
+    assert_eq!(fresh.state, CaptureState::Available);
+    assert_eq!(fresh.effective_interfaces, vec![20]);
+    client.request_collection(true).unwrap();
+    assert_eq!(pipe_status(&mut server, &mut client).requests, 1);
+    assert_eq!(pipe_snapshot(&mut server, &mut client), fresh);
+}
+
+#[test]
+fn selecting_on_an_active_lease_keeps_its_fence_across_a_repeated_request() {
+    use traffic_monitor_rs::{
+        monitor::NetworkSelection,
+        process_monitor::CaptureState,
+        service::{PipeClient, PipeServer},
+    };
+    let name = format!(
+        r"\\.\pipe\TrafficMonitor-rs.Network10ActiveChoice.{}",
+        std::process::id()
+    );
+    let mut server = PipeServer::bind(&name).unwrap();
+    let mut client = PipeClient::connect(&name, std::process::id()).unwrap();
+    client.request_collection(true).unwrap();
+    pipe_status(&mut server, &mut client);
+    publish_interval(&mut server, 10);
+    assert_eq!(
+        pipe_snapshot(&mut server, &mut client).state,
+        CaptureState::Available
+    );
+    client
+        .select_network(NetworkSelection::Interface(10))
+        .unwrap();
+    assert_eq!(pipe_status(&mut server, &mut client).requests, 1);
+    client.request_collection(true).unwrap();
+    assert_eq!(pipe_status(&mut server, &mut client).requests, 1);
+    publish_interval(&mut server, 11);
+    assert_eq!(
+        pipe_snapshot(&mut server, &mut client).state,
+        CaptureState::Starting
+    );
+    publish_interval(&mut server, 12);
+    assert_eq!(
+        pipe_snapshot(&mut server, &mut client).state,
+        CaptureState::Available
+    );
+}
+
+#[test]
+fn a_previous_sessions_selection_fence_does_not_replace_the_new_sessions_lease_fence() {
+    use traffic_monitor_rs::{
+        monitor::NetworkSelection,
+        process_monitor::CaptureState,
+        service::{PipeClient, PipeServer},
+    };
+    let name = format!(
+        r"\\.\pipe\TrafficMonitor-rs.Network10NewSessionFence.{}",
+        std::process::id()
+    );
+    let mut server = PipeServer::bind(&name).unwrap();
+    publish_interval(&mut server, 10);
+    let mut client = PipeClient::connect(&name, std::process::id()).unwrap();
+    client
+        .select_network(NetworkSelection::Interface(10))
+        .unwrap();
+    pipe_status(&mut server, &mut client);
+    let mut new_session = snapshot();
+    new_session.session_id = 21;
+    new_session.sequence = 1;
+    server.publish_network_snapshot(new_session.clone(), Ok(topology()));
+    client.request_collection(true).unwrap();
+    assert_eq!(pipe_status(&mut server, &mut client).requests, 1);
+    assert_eq!(
+        pipe_snapshot(&mut server, &mut client).state,
+        CaptureState::Starting
+    );
+    new_session.sequence = 2;
+    server.publish_network_snapshot(new_session, Ok(topology()));
+    let fresh = pipe_snapshot(&mut server, &mut client);
+    assert_eq!(fresh.session_id, 21);
+    assert_eq!(fresh.sequence, 2);
+    assert_eq!(fresh.state, CaptureState::Available);
+    assert_eq!(fresh.effective_interfaces, vec![10]);
+}

@@ -1,0 +1,26 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket10-network-protocols\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 19.29s
+     Running tests\network_protocols.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket10\debug\deps\network_protocols-bfd514755d69c1e3.exe)
+
+running 3 tests
+test selecting_on_an_active_lease_keeps_its_fence_across_a_repeated_request ... ok
+test selecting_before_request_preserves_the_crossing_fence_while_another_lease_is_active ... FAILED
+test selecting_the_initial_choice_before_request_accepts_the_next_interval ... ok
+
+failures:
+
+---- selecting_before_request_preserves_the_crossing_fence_while_another_lease_is_active stdout ----
+
+thread 'selecting_before_request_preserves_the_crossing_fence_while_another_lease_is_active' (18684) panicked at tests\network_protocols.rs:413:5:
+assertion `left == right` failed
+  left: Available
+ right: Starting
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    selecting_before_request_preserves_the_crossing_fence_while_another_lease_is_active
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--test network_protocols`
