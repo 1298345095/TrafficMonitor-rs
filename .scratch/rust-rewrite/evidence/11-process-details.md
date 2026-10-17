@@ -230,3 +230,22 @@ The logs are `ticket11-dpi-root2c-native.log` and
 worktree at `E:/RIIR/TrafficMonitor-rs-notes/ticket11-dpi/source-a57e043.zip`.
 The final evidence-only commit does not change production/tests. All actual user
 OS/monitor DPI-transition acceptance remains pending.
+
+### Dedicated integration merge — 2026-10-17
+
+Final `4b0619cd29ceafa911e8351afb67928933e59a03` merged without conflicts as
+`38d19cf1648af82e9898af228fa0d22a505c2b8d`, preserving exact released root
+`2c826448` and its recovery preparation. The full merge tree equals the handoff;
+production `process_details_window.rs` and `tests/process_details_dpi.rs` equal
+reviewed `da489c8`. Both zero-finding review copies match their external hashes.
+
+The merger inspected the 37 focused/shared plus 11 controller convergence
+results and strict Clippy/fmt, then the final two native details and three
+runtime passes after `2c826448`. Its own source whitespace, source/tree identity
+and `cargo fmt --all -- --check` passed. No duplicate suite, live window/input,
+SCM, ETW, UAC, scaling or package operation was performed here.
+
+The unaware-owner red and production PMv2/current-144-DPI private green remain
+their original isolated evidence. Actual user OS/monitor DPI-transition
+acceptance is still pending; ticket11 stays in-progress, acceptance boxes stay
+unchanged and resolved total stays 22 / 48.
