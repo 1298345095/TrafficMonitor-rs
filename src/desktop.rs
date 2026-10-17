@@ -39,7 +39,7 @@ use traffic_monitor_rs::{
     login::{LoginSettings, LoginStartup},
     monitor::{BaseSnapshot, MemoryReading, MonitorWorker, NetworkSelection, Reading},
     notifications::Notification,
-    process_monitor::{CollectionStopReason, Direction, ProcessSnapshot},
+    process_monitor::{CollectionStopReason, Direction},
     process_ranking::{ProcessRanking, ProcessRankingSettings},
     taskbar::{
         ReconcileOutcome, TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TASKBAR_PROCESS_MESSAGE,
@@ -172,15 +172,7 @@ impl WindowState {
     fn refresh_process_ranking(&self) {
         let view = self.process_monitor.handle().snapshot();
         if self.process_ranking_revision.replace(view.revision) != view.revision {
-            if view.tcp.is_none() && !view.requested {
-                self.process_ranking_model
-                    .borrow_mut()
-                    .observe(Some(&ProcessSnapshot::idle()));
-            } else {
-                self.process_ranking_model
-                    .borrow_mut()
-                    .observe(view.tcp.as_deref());
-            }
+            self.process_ranking_model.replace((*view.ranking).clone());
         }
         if let Some(window) = self.process_ranking.borrow().as_ref() {
             window.refresh(self.display_settings.borrow().network_unit(), &view.text);
