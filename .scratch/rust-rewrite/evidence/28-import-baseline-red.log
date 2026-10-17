@@ -1,0 +1,22 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\resume28-gpu\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.71s
+     Running tests\host_settings_import.rs (E:/RIIR/TrafficMonitor-rs-notes/build-resume28\debug\deps\host_settings_import-dff278061cb45f68.exe)
+
+running 1 test
+test newer_gpu_choice_preserves_the_display_group_until_explicit_reimport_override ... FAILED
+
+failures:
+
+---- newer_gpu_choice_preserves_the_display_group_until_explicit_reimport_override stdout ----
+
+thread 'newer_gpu_choice_preserves_the_display_group_until_explicit_reimport_override' (32116) panicked at tests\host_settings_import.rs:28:5:
+a new native GPU choice is a display-group change
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    newer_gpu_choice_preserves_the_display_group_until_explicit_reimport_override
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `--test host_settings_import`
