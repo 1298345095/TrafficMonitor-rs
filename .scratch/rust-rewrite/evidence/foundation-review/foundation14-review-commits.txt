@@ -1,0 +1,48 @@
+439af8a Merge commit '17b601b329e348709388a0ea7e15ecb6ac6c8081' into codex/ticket14-collection-recovery
+5385fc9 Restrict fault suspension to the named ETW consumer with timed restoration
+17b601b Merge branch 'codex/rust-rewrite' into codex/ticket15-login-startup
+359f688 docs: record login lifecycle checks and pending real session validation
+beab2bd Merge branch 'codex/rust-rewrite' into codex/ticket14-collection-recovery
+09da3a7 Merge commit '729b3f3' into codex/ticket14-collection-recovery
+cb78c00 Merge commit 'f032564' into codex/ticket14-collection-recovery
+69b98eb Merge commit '23c6f293028cdb0abd91c7f8a03fd787de90e410' into codex/ticket14-collection-recovery
+01bab1d Prepare identity-pinned external recovery acceptance tooling
+23c6f29 docs: record final network attribution handoff state
+98af2d5 fix: keep attribution status stable across incomplete sample counts
+729b3f3 Merge commit '3c65e11' into codex/ticket11-process-details
+27f3e03 Merge commit 'f032564' into codex/ticket15-login-startup
+3c65e11 feat: apply retained login startup imports with native choice protection
+a017e5f Merge branch 'codex/rust-rewrite' into codex/ticket10-network-protocols
+f779db8 docs: preserve ticket10 fixture results and pending runtime acceptance
+f032564 Use explicit process details fixture collection types
+9211148 fix: report ambiguous TUN fake-IP attribution as incomplete
+438af79 Merge commit '90b1852' into codex/ticket11-process-details
+7b86110 Merge branch 'codex/rust-rewrite' into codex/ticket14-collection-recovery
+712ea58 Merge commit 'a0a742077fbe9bcde161fba529dd152d6f9b8e63' into codex/ticket14-collection-recovery
+a16fb4b Expose consumer thread identity for bounded external recovery verification
+b71a5fe Merge branch 'codex/rust-rewrite' into codex/ticket11-process-details
+36d5433 Merge commit '0eb2f09da33795699059fa1d82da7e607ffc650d' into codex/ticket11-process-details
+fc6bc86 Merge commit '0eb2f09da33795699059fa1d82da7e607ffc650d' into codex/ticket15-login-startup
+0eb2f09 Verify replay-free reconnects and expose native consumer health
+3a72f95 Merge commit 'a0a742077fbe9bcde161fba529dd152d6f9b8e63' into codex/ticket15-login-startup
+a0a7420 Record process details UI evidence and deferred DPI acceptance
+62c0f3d Merge branch 'codex/rust-rewrite' into codex/ticket10-network-protocols
+90b1852 fix: release collection even when saving its disabled choice fails
+097f009 Merge branch 'codex/rust-rewrite' into codex/ticket11-process-details
+f495601 Add sortable retained realtime process details window
+33be6d4 Merge branch 'codex/rust-rewrite' into codex/ticket15-login-startup
+afdcfee Merge commit '2eddf1d98030897d66ddaf79951302c1c04340a6' into codex/ticket14-collection-recovery
+e6d2a93 fix: clarify saved login collection settings status
+4368091 Recover service streams with native ETW heartbeat and owned orphan cleanup
+95b846f test: verify desktop cancellation and session shutdown on private desktop
+2eddf1d fix: retain distinct TUN transports and fence network collection intervals
+52e3160 Merge branch 'codex/rust-rewrite' into codex/ticket15-login-startup
+cde1152 feat: save login startup and desktop collection lifecycle preferences
+75e058c Merge commit 'cc07ad0' into codex/ticket14-collection-recovery
+1370028 Add bounded collector retry policy and service loop watchdog
+d67adf6 Merge commit '876d4ca' into codex/ticket14-collection-recovery
+cc07ad0 feat: attribute TCP UDP IPv4 IPv6 process traffic to selected networks
+876d4ca feat: terminate collection requests on desktop lifecycle stop
+71284df Merge commit 'd2b8648' into codex/ticket14-collection-recovery
+48d6c2b Merge commit 'd2b8648' into codex/ticket15-login-startup
+d2b8648 Share desktop process collection and retain process activity by lifetime
