@@ -1,0 +1,75 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket29-disk\TrafficMonitor-rs)
+warning: unused import: `worker::DiskWorker`
+ --> src\monitor\disk.rs:6:16
+  |
+6 | pub(super) use worker::DiskWorker;
+  |                ^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: enum `Command` is never used
+ --> src\monitor\disk\worker.rs:4:6
+  |
+4 | enum Command { Reset, Interval(Duration), Stop }
+  |      ^^^^^^^
+  |
+  = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: struct `DiskWorker` is never constructed
+ --> src\monitor\disk\worker.rs:5:31
+  |
+5 | pub(in crate::monitor) struct DiskWorker { commands: Sender<Command>, latest: Arc<Mutex<Option<(Instant, DiskCounters)>>> }
+  |                               ^^^^^^^^^^
+
+warning: associated items `start`, `reset`, `set_interval`, and `snapshot` are never used
+  --> src\monitor\disk\worker.rs:7:12
+   |
+ 6 | impl DiskWorker {
+   | --------------- associated items in this implementation
+ 7 |     pub fn start() -> io::Result<Self> {
+   |            ^^^^^
+...
+27 |     pub fn reset(&self) { let _ = self.commands.send(Command::Reset); }
+   |            ^^^^^
+28 |     pub fn set_interval(&self, interval: Duration) { let _ = self.commands.send(Command::Interval(interval)); }
+   |            ^^^^^^^^^^^^
+29 |     pub fn snapshot(&self, selected: Option<&str>) -> DiskSnapshot {
+   |            ^^^^^^^^
+
+warning: `TrafficMonitor-rs` (lib) generated 4 warnings (run `cargo fix --lib -p TrafficMonitor-rs` to apply 1 suggestion)
+error[E0599]: no method named `update_disk` found for struct `SettingsControls` in the current scope
+  --> tests\disk_settings_controls.rs:20:14
+   |
+20 |     controls.update_disk(&counters.snapshot(settings.disk_device()));
+   |              ^^^^^^^^^^^ method not found in `SettingsControls`
+   |
+  ::: tests\..\src\settings_controls.rs:27:1
+   |
+27 | pub struct SettingsControls {
+   | --------------------------- method `update_disk` not found for this struct
+
+error[E0599]: no method named `update_disk` found for struct `SettingsControls` in the current scope
+  --> tests\disk_settings_controls.rs:23:14
+   |
+23 |     controls.update_disk(&counters.snapshot(settings.disk_device()));
+   |              ^^^^^^^^^^^ method not found in `SettingsControls`
+   |
+  ::: tests\..\src\settings_controls.rs:27:1
+   |
+27 | pub struct SettingsControls {
+   | --------------------------- method `update_disk` not found for this struct
+
+error[E0599]: no method named `update_disk` found for struct `SettingsControls` in the current scope
+  --> tests\disk_settings_controls.rs:29:14
+   |
+29 |     controls.update_disk(&counters.snapshot(None));
+   |              ^^^^^^^^^^^ method not found in `SettingsControls`
+   |
+  ::: tests\..\src\settings_controls.rs:27:1
+   |
+27 | pub struct SettingsControls {
+   | --------------------------- method `update_disk` not found for this struct
+
+For more information about this error, try `rustc --explain E0599`.
+error: could not compile `TrafficMonitor-rs` (test "disk_settings_controls") due to 3 previous errors
+warning: build failed, waiting for other jobs to finish...

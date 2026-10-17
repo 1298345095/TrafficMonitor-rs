@@ -1,0 +1,22 @@
+[
+  {
+    "File": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket29-artifacts\\disk_desktop_probe.exe",
+    "Length": 7750144,
+    "SHA256": "37154DAB6AF0B562FA41183CB3FE602A6A820765AB2D9CCBE1A770609882DB43"
+  },
+  {
+    "File": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket29-artifacts\\disk_desktop_probe.pdb",
+    "Length": 64835584,
+    "SHA256": "DC4B1F3F6A78192B6CFCB8F9EA882B5B1E192FD5BBAF04F975FF1ACE36804F83"
+  },
+  {
+    "File": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket29-artifacts\\disk_probe.exe",
+    "Length": 1013248,
+    "SHA256": "EAF5CB1B6D24849F2C4EC1034361A9B92244916ED870510F9209E9DA4DEB0A6E"
+  },
+  {
+    "File": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket29-artifacts\\disk_probe.pdb",
+    "Length": 34394112,
+    "SHA256": "5C87833404A95E07B519D68D2EE3BE6AAB1EEFD82F94A09FAB22C41F54ADFDA6"
+  }
+]

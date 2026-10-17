@@ -1,0 +1,16 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket29-disk\TrafficMonitor-rs)
+error[E0599]: no method named `promote_retained_disk_display` found for struct `HostSettingsStore` in the current scope
+  --> tests\disk_monitor.rs:22:29
+   |
+22 |         assert_eq!(importer.promote_retained_disk_display().unwrap(), !changed);
+   |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ method not found in `HostSettingsStore`
+
+error[E0599]: no method named `promote_retained_disk_display` found for struct `HostSettingsStore` in the current scope
+  --> tests\disk_monitor.rs:25:146
+   |
+25 | ...e(), None); assert!(!importer.promote_retained_disk_display().unwrap()); }
+   |                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ method not found in `HostSettingsStore`
+
+For more information about this error, try `rustc --explain E0599`.
+error: could not compile `TrafficMonitor-rs` (test "disk_monitor") due to 2 previous errors
+warning: build failed, waiting for other jobs to finish...

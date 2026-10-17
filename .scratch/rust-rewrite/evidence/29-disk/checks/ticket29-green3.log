@@ -1,0 +1,51 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket29-disk\TrafficMonitor-rs)
+   Compiling windows v0.62.2
+warning: unused import: `worker::DiskWorker`
+ --> src\monitor\disk.rs:6:16
+  |
+6 | pub(super) use worker::DiskWorker;
+  |                ^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: enum `Command` is never used
+ --> src\monitor\disk\worker.rs:4:6
+  |
+4 | enum Command { Reset, Interval(Duration), Stop }
+  |      ^^^^^^^
+  |
+  = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: struct `DiskWorker` is never constructed
+ --> src\monitor\disk\worker.rs:5:31
+  |
+5 | pub(in crate::monitor) struct DiskWorker { commands: Sender<Command>, latest: Arc<Mutex<Option<(Instant, DiskCounters)>>> }
+  |                               ^^^^^^^^^^
+
+warning: associated items `start`, `reset`, `set_interval`, and `snapshot` are never used
+  --> src\monitor\disk\worker.rs:7:12
+   |
+ 6 | impl DiskWorker {
+   | --------------- associated items in this implementation
+ 7 |     pub fn start() -> io::Result<Self> {
+   |            ^^^^^
+...
+27 |     pub fn reset(&self) { let _ = self.commands.send(Command::Reset); }
+   |            ^^^^^
+28 |     pub fn set_interval(&self, interval: Duration) { let _ = self.commands.send(Command::Interval(interval)); }
+   |            ^^^^^^^^^^^^
+29 |     pub fn snapshot(&self, selected: Option<&str>) -> DiskSnapshot {
+   |            ^^^^^^^^
+
+warning: `TrafficMonitor-rs` (lib) generated 4 warnings (run `cargo fix --lib -p TrafficMonitor-rs` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 23s
+     Running tests\disk_monitor.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket29\debug\deps\disk_monitor-a54fe4c913faf80b.exe)
+
+running 4 tests
+test disk_display_matches_lite_idle_complement_rounding_and_total_counter ... ok
+test disk_failure_missing_ambiguous_and_real_zero_are_distinct ... ok
+test named_disk_choice_survives_restart_and_never_follows_reused_disk_number ... ok
+test system_disk_reset_requires_new_rate_baseline_without_inventing_zero ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.95s
+
