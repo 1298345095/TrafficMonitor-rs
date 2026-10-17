@@ -41,3 +41,7 @@
 3. **27 的合入验证。** 新增两份字面配置，分别使用掩码 2048（仅 bit 11）和掩码 2051 / 顺序 `7,1,0`。重开用户数据/设置存储后分别得到 CPU 频率，以及 CPU 频率、下载、上传的顺序；私有原生导入窗口测试也检查相同顺序已进入真实设置控件。
 
 修复验证材料位于 `E:/RIIR/TrafficMonitor-rs-notes/`：`resume16-review-spacing-red.log`、`resume16-review-log-red.log`、`resume16-review-import-native-green.log`、`resume16-review-fmt.log`、`resume16-review-clippy.log` 和 `resume16-review-all-tests.log`。后者在已合入 `d59b28a` 的分支通过全套 **108 个测试**，2 个既有忽略项分别为有意独立运行的 crash probe 与 27 的人工 CPU 负载观察。定向测试为 12 个导入行为、1 个原生控件用例及 4 个实际桌面/退出用例。使用 `CARGO_BUILD_JOBS=2`，仅在各命令进程中加入 SDK RC 工具路径 `D:/Windows Kits/10/bin/10.0.26100.0/x64`，没有全局环境修改。
+
+## 09 合入后的组合验证（d702809；修正仍待独立复核）
+
+按集成方要求，`d702809` 通过 `86ba37d` 合入独立分支；没有冲突，也没有改动 `79a1eb7` 的导入/日志修正。新增的进程监控、服务及 Cargo/lib 接入通过 `cargo check --all-targets`。随后只运行受影响的导入、原生控件、实际桌面/服务面板、进程采集模型与服务管道测试，共 **30 个通过、0 个失败**：`desktop_exit` 5、`host_settings_import` 12、`host_settings_window` 1、`process_monitor` 2、`service` 10。没有重新运行不变源码的整套回归。记录为 `E:/RIIR/TrafficMonitor-rs-notes/resume16-after09-check.log` 与 `resume16-after09-focused.log`；SDK/构建 jobs 仍仅为命令进程内设置。未安装/启动/修改实际 SCM 服务，未使用真实桌面或用户数据。
