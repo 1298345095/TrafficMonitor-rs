@@ -1,0 +1,34 @@
+{
+  "code_commit": "bf2ee34875de92cc1ad0ab33333a3e785f614f59",
+  "branch": "codex/ticket25-ini-skins",
+  "actual_run_artifact": "E:/RIIR/TrafficMonitor-rs-notes/ticket25-actual-pmv2/artifact",
+  "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)",
+  "cargo": "cargo 1.98.1 (797e8a9bc 2026-08-05)",
+  "files": [
+    {
+      "name": "TrafficMonitor-rs.exe",
+      "bytes": 9101824,
+      "sha256": "39393fac25e0526481a47fd0a3173756b1b6409c5c8c1bbec0beeece83a97afb"
+    },
+    {
+      "name": "TrafficMonitor_rs.pdb",
+      "bytes": 68087808,
+      "sha256": "9af5893d5fd3ca7e1f76adda905f0a691a692b06b2b9e6358ab37592f1c0336a"
+    },
+    {
+      "name": "traffic-monitor-service.exe",
+      "bytes": 1851904,
+      "sha256": "885476421fbaa616dcc3b20a3609d3f2523540e9ef7259a0751af96daef71711"
+    },
+    {
+      "name": "traffic_monitor_service.pdb",
+      "bytes": 41201664,
+      "sha256": "d769e58d3548c12bb2e5e1316e8b93acf02a87984e451b1cfcf2c9f17ab86e51"
+    },
+    {
+      "name": "source-bf2ee348.zip",
+      "bytes": 5661646,
+      "sha256": "e177f77e22526958d4c235b0bac5526600f519d54e1c06bb0ba80ab66f0583df"
+    }
+  ]
+}

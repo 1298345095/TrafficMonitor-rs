@@ -1,0 +1,3 @@
+legacy11-small: expected=135x61 background_pixels_checked=2158 different=0
+legacy11-large: expected=261x61 background_pixels_checked=6064 different=0
+legacy03-large: expected=330x64 background_pixels_checked=2502 different=0

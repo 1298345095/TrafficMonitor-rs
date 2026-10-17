@@ -1,0 +1,15 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket25-ini-skins\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.76s
+     Running tests\desktop_exit.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket25\debug\deps\desktop_exit-57217baf5ebc099b.exe)
+
+running 7 tests
+test service_panel::tests::refresh_preserves_real_collection_lease_and_retries_after_failure ... ok
+test service_panel::tests::tcp_snapshot_arrives_over_real_pipe_and_pending_ipc_does_not_delay_close ... ok
+test menu_exit_succeeds_after_notification_icon_recovers ... ok
+test menu_exit_reports_failure_when_the_normal_exit_marker_cannot_be_written ... ok
+test floating_and_taskbar_commands_preserve_collection_and_tray_recovery ... ok
+test successful_import_logs_completed_when_source_and_value_contain_failure_word ... ok
+test failed_retained_activation_survives_shutdown_and_applies_on_next_start ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.34s
+

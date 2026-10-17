@@ -1,0 +1,20 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket25-ini-skins\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.45s
+     Running tests\floating_window.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket25\debug\deps\floating_window-799e30a0c6019f26.exe)
+
+running 3 tests
+test maximized_work_area_and_other_monitor_do_not_count_as_fullscreen ... ok
+test floating_preferences_survive_restart_and_removed_monitor_positions_are_reachable ... ok
+test native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_through ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+
+     Running tests\legacy_skins.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket25\debug\deps\legacy_skins-b96ac449325d9f43.exe)
+
+running 3 tests
+test reads_original_ini_layouts_and_resources_without_conversion ... ok
+test original_ini_spacing_precedence_defaults_and_unknown_items_have_explicit_results ... ok
+test retained_skin_selection_and_overrides_activate_once_and_protect_native_changes ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
