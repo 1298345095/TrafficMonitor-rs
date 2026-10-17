@@ -184,6 +184,27 @@ function Get-Geometry([IntPtr]$Window) {
 function Assert-SameRect($First, $Second) {
     foreach ($key in @('left', 'top', 'right', 'bottom')) { if ($First[$key] -ne $Second[$key]) { throw "Geometry changed at $key" } }
 }
+function Get-StableInitialGeometry([IntPtr]$Parent, [IntPtr]$Buttons, [IntPtr]$View, $Observations) {
+    # Window queries are separate calls. Read in both orders and retain every
+    # attempt so a changing shell layout is distinguishable from a stable failure.
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        try {
+            $first = [ordered]@{ parent = Get-Geometry $Parent; buttons = Get-Geometry $Buttons; view = Get-Geometry $View }
+            $lastView = Get-Geometry $View
+            $lastButtons = Get-Geometry $Buttons
+            $lastParent = Get-Geometry $Parent
+            $last = [ordered]@{ parent = $lastParent; buttons = $lastButtons; view = $lastView }
+            $stable = ($first | ConvertTo-Json -Compress -Depth 4) -ceq ($last | ConvertTo-Json -Compress -Depth 4)
+            $Observations.Add([ordered]@{ elapsed_ms = $timer.ElapsedMilliseconds; first = $first; last = $last; stable = $stable })
+            if ($stable -and $timer.ElapsedMilliseconds -le 1000) { return $last }
+        } catch {
+            $Observations.Add([ordered]@{ elapsed_ms = $timer.ElapsedMilliseconds; reason = $_.Exception.Message; stable = $false })
+        }
+        Start-Sleep -Milliseconds 25
+    } while ($timer.ElapsedMilliseconds -lt 1000)
+    throw 'Initial taskbar geometry did not remain stable across window queries within 1 second'
+}
 function Save-TaskbarScreenshot([IntPtr]$Taskbar, [string]$Path) {
     $bounds = [TaskbarSmokeNative]::Bounds($Taskbar)
     $bitmap = [Drawing.Bitmap]::new($bounds.Right - $bounds.Left, $bounds.Bottom - $bounds.Top)
@@ -252,8 +273,12 @@ try {
         $record.occupied_host_refused_without_resize = $true
     } else {
         if ($view -eq [IntPtr]::Zero) { throw "Taskbar view missing: $details" }
-        $viewGeometry = Get-Geometry $view
-        $during = Get-Geometry $buttons
+        $record.initial_geometry_observations = [Collections.Generic.List[object]]::new()
+        $initial = Get-StableInitialGeometry $parent $buttons $view $record.initial_geometry_observations
+        $viewGeometry = $initial.view
+        $during = $initial.buttons
+        $hostGeometry = $initial.parent
+        $record.initial_parent = $hostGeometry
         $record.initial_view = $viewGeometry
         $record.initial_buttons = $during
         if ([TaskbarSmokeNative]::GetParent($view) -ne $parent -or -not [TaskbarSmokeNative]::IsChild($parent, $view)) { throw 'View is not a direct taskbar child' }
