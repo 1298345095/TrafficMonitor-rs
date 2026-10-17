@@ -1,7 +1,11 @@
 //! Explicit visible fixture. Uses only synthetic process rows and a temporary preference root.
 #![allow(unsafe_code, reason = "controlled native UI acceptance fixture")]
+#[path = "process_details_acceptance/manual.rs"]
+mod manual;
 #[path = "../src/process_details_window.rs"]
 mod process_details_window;
+#[path = "process_details_acceptance/sequence.rs"]
+mod sequence;
 use std::{
     cell::RefCell,
     fs,
@@ -24,8 +28,8 @@ use windows::{
                 NMLISTVIEW,
             },
             WindowsAndMessaging::{
-                CreateWindowExW, DestroyWindow, DispatchMessageW, FindWindowW, GetDlgItem, MSG,
-                PM_REMOVE, PeekMessageW, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetWindowPos,
+                CreateWindowExW, DestroyWindow, DispatchMessageW, GetDlgItem, MSG, PM_REMOVE,
+                PeekMessageW, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetWindowPos,
                 SetWindowTextW, TranslateMessage, WINDOW_EX_STYLE, WM_CLOSE, WM_NOTIFY,
                 WS_OVERLAPPEDWINDOW,
             },
@@ -55,11 +59,16 @@ fn pump(view: &process_details_window::ProcessDetailsWindow, duration: Duration)
     reason = "controlled fixture stages and normal cleanup kept in one sequence"
 )]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let arguments: Vec<_> = std::env::args().skip(1).collect();
     let evidence = PathBuf::from(
-        std::env::args()
-            .nth(1)
+        arguments
+            .first()
             .ok_or("provide dedicated evidence directory")?,
     );
+    let manual_seconds = sequence::manual_seconds(&arguments[1..])?;
+    if manual_seconds.is_some() && evidence.exists() && fs::read_dir(&evidence)?.next().is_some() {
+        return Err("manual DPI mode requires a fresh independent evidence directory".into());
+    }
     fs::create_dir_all(&evidence)?;
     let root = evidence.join("temporary-preferences");
     fs::create_dir_all(&root)?;
@@ -113,7 +122,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             monitor.handle(),
         )?;
         view.show();
-        let hwnd = FindWindowW(w!("TrafficMonitorRs.ProcessDetails.v1"), None)?;
+        let hwnd = manual::owned_window()?;
         SetWindowTextW(
             hwnd,
             w!("TrafficMonitor Rust — 实时进程详情（合成测试数据）"),
@@ -149,6 +158,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Some(WPARAM(2800)),
             Some(LPARAM((&raw mut expand) as isize)),
         );
+        if let Some(seconds) = manual_seconds {
+            let result = manual::run(
+                &evidence,
+                &root,
+                owner,
+                view,
+                model,
+                monitor.handle(),
+                seconds,
+            );
+            DestroyWindow(owner)?;
+            drop(monitor);
+            return result;
+        }
         fs::write(evidence.join("stage.txt"), "expanded")?;
         pump(&view, Duration::from_secs(12));
         SetWindowPos(hwnd, None, 80, 80, 640, 360, SWP_NOACTIVATE | SWP_NOZORDER)?;
