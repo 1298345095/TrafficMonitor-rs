@@ -1,0 +1,345 @@
+{
+  "accounting_basis": "TcpIp PID and size properties; TCP Send/Recv only; excludes Retransmit and Copy opcodes; each loopback endpoint belongs to its own PID; no all-process summation as physical interface traffic",
+  "client_pid": 50272,
+  "direction_and_endpoints_match": true,
+  "expected_application_payload_upload_download": [
+    [
+      4194304,
+      2097152
+    ],
+    [
+      2097152,
+      4194304
+    ]
+  ],
+  "idle_after_stop": true,
+  "ipv6": false,
+  "observed_etw_size_upload_download": [
+    [
+      4194304,
+      2097152
+    ],
+    [
+      2097152,
+      4194304
+    ]
+  ],
+  "passed": true,
+  "payload_bytes_equal": true,
+  "peer_pid": 44448,
+  "rates": [
+    {
+      "download_bytes_per_second": 1091833.7866830053,
+      "pid": 44448,
+      "sequence": 5,
+      "session_id": 1792234831191260400,
+      "upload_bytes_per_second": 0.0
+    },
+    {
+      "download_bytes_per_second": 0.0,
+      "pid": 50272,
+      "sequence": 5,
+      "session_id": 1792234831191260400,
+      "upload_bytes_per_second": 1091833.7866830053
+    },
+    {
+      "download_bytes_per_second": 1421941.974425416,
+      "pid": 44448,
+      "sequence": 6,
+      "session_id": 1792234831191260400,
+      "upload_bytes_per_second": 0.0
+    },
+    {
+      "download_bytes_per_second": 0.0,
+      "pid": 50272,
+      "sequence": 6,
+      "session_id": 1792234831191260400,
+      "upload_bytes_per_second": 1421941.974425416
+    },
+    {
+      "download_bytes_per_second": 1629254.1816513005,
+      "pid": 44448,
+      "sequence": 7,
+      "session_id": 1792234831191260400,
+      "upload_bytes_per_second": 195510.50179815604
+    },
+    {
+      "download_bytes_per_second": 195510.50179815604,
+      "pid": 50272,
+      "sequence": 7,
+      "session_id": 1792234831191260400,
+      "upload_bytes_per_second": 1629254.1816513005
+    },
+    {
+      "download_bytes_per_second": 0.0,
+      "pid": 44448,
+      "sequence": 8,
+      "session_id": 1792234831191260400,
+      "upload_bytes_per_second": 1606404.4395747695
+    },
+    {
+      "download_bytes_per_second": 1606404.4395747695,
+      "pid": 50272,
+      "sequence": 8,
+      "session_id": 1792234831191260400,
+      "upload_bytes_per_second": 0.0
+    },
+    {
+      "download_bytes_per_second": 0.0,
+      "pid": 44448,
+      "sequence": 9,
+      "session_id": 1792234831191260400,
+      "upload_bytes_per_second": 261555.23915665835
+    },
+    {
+      "download_bytes_per_second": 261555.23915665835,
+      "pid": 50272,
+      "sequence": 9,
+      "session_id": 1792234831191260400,
+      "upload_bytes_per_second": 0.0
+    }
+  ],
+  "requests_after_disconnect": 0,
+  "requests_after_stop": 0,
+  "samples": [
+    {
+      "buffers_lost": 0,
+      "error": null,
+      "events_lost": 0,
+      "interval_ns": 1019479700,
+      "processes": [],
+      "sampled_at_unix_ms": 1792234834254,
+      "sequence": 3,
+      "session_id": 1792234831191260400,
+      "state": "Available"
+    },
+    {
+      "buffers_lost": 0,
+      "error": null,
+      "events_lost": 0,
+      "interval_ns": 1008810400,
+      "processes": [],
+      "sampled_at_unix_ms": 1792234835263,
+      "sequence": 4,
+      "session_id": 1792234831191260400,
+      "state": "Available"
+    },
+    {
+      "buffers_lost": 0,
+      "error": null,
+      "events_lost": 0,
+      "interval_ns": 1020404400,
+      "processes": [
+        {
+          "download_bytes": 1114112,
+          "identity": {
+            "name": "tcp_acceptance.exe",
+            "pid": 44448,
+            "started_at_100ns": 134367084344425818
+          },
+          "upload_bytes": 0
+        },
+        {
+          "download_bytes": 0,
+          "identity": {
+            "name": "tcp_acceptance.exe",
+            "pid": 50272,
+            "started_at_100ns": 134367084311213879
+          },
+          "upload_bytes": 1114112
+        }
+      ],
+      "sampled_at_unix_ms": 1792234836283,
+      "sequence": 5,
+      "session_id": 1792234831191260400,
+      "state": "Available"
+    },
+    {
+      "buffers_lost": 0,
+      "error": null,
+      "events_lost": 0,
+      "interval_ns": 1013959800,
+      "processes": [
+        {
+          "download_bytes": 1441792,
+          "identity": {
+            "name": "tcp_acceptance.exe",
+            "pid": 44448,
+            "started_at_100ns": 134367084344425818
+          },
+          "upload_bytes": 0
+        },
+        {
+          "download_bytes": 0,
+          "identity": {
+            "name": "tcp_acceptance.exe",
+            "pid": 50272,
+            "started_at_100ns": 134367084311213879
+          },
+          "upload_bytes": 1441792
+        }
+      ],
+      "sampled_at_unix_ms": 1792234837297,
+      "sequence": 6,
+      "session_id": 1792234831191260400,
+      "state": "Available"
+    },
+    {
+      "buffers_lost": 0,
+      "error": null,
+      "events_lost": 0,
+      "interval_ns": 1005613500,
+      "processes": [
+        {
+          "download_bytes": 1638400,
+          "identity": {
+            "name": "tcp_acceptance.exe",
+            "pid": 44448,
+            "started_at_100ns": 134367084344425818
+          },
+          "upload_bytes": 196608
+        },
+        {
+          "download_bytes": 196608,
+          "identity": {
+            "name": "tcp_acceptance.exe",
+            "pid": 50272,
+            "started_at_100ns": 134367084311213879
+          },
+          "upload_bytes": 1638400
+        }
+      ],
+      "sampled_at_unix_ms": 1792234838303,
+      "sequence": 7,
+      "session_id": 1792234831191260400,
+      "state": "Available"
+    },
+    {
+      "buffers_lost": 0,
+      "error": null,
+      "events_lost": 0,
+      "interval_ns": 1019917500,
+      "processes": [
+        {
+          "download_bytes": 0,
+          "identity": {
+            "name": "tcp_acceptance.exe",
+            "pid": 44448,
+            "started_at_100ns": 134367084344425818
+          },
+          "upload_bytes": 1638400
+        },
+        {
+          "download_bytes": 1638400,
+          "identity": {
+            "name": "tcp_acceptance.exe",
+            "pid": 50272,
+            "started_at_100ns": 134367084311213879
+          },
+          "upload_bytes": 0
+        }
+      ],
+      "sampled_at_unix_ms": 1792234839323,
+      "sequence": 8,
+      "session_id": 1792234831191260400,
+      "state": "Available"
+    },
+    {
+      "buffers_lost": 0,
+      "error": null,
+      "events_lost": 0,
+      "interval_ns": 1002251000,
+      "processes": [
+        {
+          "download_bytes": 0,
+          "identity": {
+            "name": "tcp_acceptance.exe",
+            "pid": 44448,
+            "started_at_100ns": 134367084344425818
+          },
+          "upload_bytes": 262144
+        },
+        {
+          "download_bytes": 262144,
+          "identity": {
+            "name": "tcp_acceptance.exe",
+            "pid": 50272,
+            "started_at_100ns": 134367084311213879
+          },
+          "upload_bytes": 0
+        }
+      ],
+      "sampled_at_unix_ms": 1792234840325,
+      "sequence": 9,
+      "session_id": 1792234831191260400,
+      "state": "Available"
+    },
+    {
+      "buffers_lost": 0,
+      "error": null,
+      "events_lost": 0,
+      "interval_ns": 1001868200,
+      "processes": [],
+      "sampled_at_unix_ms": 1792234841327,
+      "sequence": 10,
+      "session_id": 1792234831191260400,
+      "state": "Available"
+    },
+    {
+      "buffers_lost": 0,
+      "error": null,
+      "events_lost": 0,
+      "interval_ns": 1000496300,
+      "processes": [],
+      "sampled_at_unix_ms": 1792234842327,
+      "sequence": 11,
+      "session_id": 1792234831191260400,
+      "state": "Available"
+    },
+    {
+      "buffers_lost": 0,
+      "error": null,
+      "events_lost": 0,
+      "interval_ns": 1002401600,
+      "processes": [],
+      "sampled_at_unix_ms": 1792234843330,
+      "sequence": 12,
+      "session_id": 1792234831191260400,
+      "state": "Available"
+    },
+    {
+      "buffers_lost": 0,
+      "error": null,
+      "events_lost": 0,
+      "interval_ns": 1000487100,
+      "processes": [],
+      "sampled_at_unix_ms": 1792234844330,
+      "sequence": 13,
+      "session_id": 1792234831191260400,
+      "state": "Available"
+    },
+    {
+      "buffers_lost": 0,
+      "error": null,
+      "events_lost": 0,
+      "interval_ns": 1016351100,
+      "processes": [],
+      "sampled_at_unix_ms": 1792234845347,
+      "sequence": 14,
+      "session_id": 1792234831191260400,
+      "state": "Available"
+    },
+    {
+      "buffers_lost": 0,
+      "error": null,
+      "events_lost": 0,
+      "interval_ns": 1010857700,
+      "processes": [],
+      "sampled_at_unix_ms": 1792234846357,
+      "sequence": 15,
+      "session_id": 1792234831191260400,
+      "state": "Available"
+    }
+  ],
+  "service_pid": 38400
+}

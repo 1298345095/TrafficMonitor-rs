@@ -1,0 +1,57 @@
+{
+  "verified_utc": "2026-10-17T10:56:12.0993014Z",
+  "source_commit": "8ce25a1087a12ad327d33955c1d6d075da342791",
+  "source_tree": "ecc7042b6f8bf46aaac7a6815271727a8953a5cb",
+  "zip_sha256": "7FA4EB86B403A67A3A8BAD0F683E259B25B5A334289D4F7507F8CA1F529F6B84",
+  "build_id": "0.1.0-8ce25a1087a1-1792234269946",
+  "raw_symbol_and_import_checks": [
+    {
+      "role": "desktop",
+      "guid": "{E7117B00-2D8F-446A-AB30-6F7E458906D8}",
+      "age": 1,
+      "imported_dlls": [
+        "user32.dll",
+        "kernel32.dll",
+        "shell32.dll",
+        "api-ms-win-core-synch-l1-2-0.dll",
+        "comctl32.dll",
+        "gdi32.dll",
+        "iphlpapi.dll",
+        "pdh.dll",
+        "advapi32.dll",
+        "combase.dll",
+        "dbghelp.dll",
+        "powrprof.dll",
+        "ws2_32.dll",
+        "oleaut32.dll",
+        "api-ms-win-core-winrt-error-l1-1-0.dll",
+        "bcryptprimitives.dll",
+        "bcrypt.dll",
+        "ADVAPI32.dll",
+        "KERNEL32.dll",
+        "ntdll.dll",
+        "WS2_32.dll"
+      ],
+      "embedded_build_id": "0.1.0-8ce25a1087a1-1792234269946"
+    },
+    {
+      "role": "service",
+      "guid": "{986858F9-7C15-4632-A87E-1A9ED634B004}",
+      "age": 1,
+      "imported_dlls": [
+        "kernel32.dll",
+        "advapi32.dll",
+        "shell32.dll",
+        "combase.dll",
+        "tdh.dll",
+        "dbghelp.dll",
+        "api-ms-win-core-synch-l1-2-0.dll",
+        "oleaut32.dll",
+        "KERNEL32.dll",
+        "ntdll.dll"
+      ],
+      "embedded_build_id": "0.1.0-8ce25a1087a1-1792234269946"
+    }
+  ],
+  "binary_launch_performed": false
+}
