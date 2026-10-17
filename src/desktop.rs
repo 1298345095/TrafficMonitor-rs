@@ -172,10 +172,10 @@ impl WindowState {
                 self.process_monitor
                     .handle()
                     .request_collection(candidate.process_monitoring_enabled);
-                window.status("已保存。登录启动为当前用户注册，无需管理员。进程监控的服务未安装或停止时会明确显示状态；请在服务面板显式安装或启动。关闭详情窗口仍继续采集；从托盘退出或注销后停止。");
+                window.status("已保存。登录启动为当前用户注册，无需管理员。进程监控服务状态和失败原因可在服务面板查看；未安装时需显式安装。关闭详情窗口仍继续采集；从托盘退出或注销后停止。");
             }
             Err(ref error) => {
-                window.status(&format!("保存失败，原文件保留，未更改采集选择：{error}"))
+                window.status(&format!("保存失败，原文件保留，未更改采集选择：{error}"));
             }
         }
         self.record_event(Event {
