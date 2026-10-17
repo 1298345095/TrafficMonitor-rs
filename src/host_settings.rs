@@ -159,6 +159,10 @@ impl HostSettingsImport {
             .map(|entry| entry.value.as_str())
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "keep one display import candidate and its applied source keys together"
+    )]
     fn display_candidate(
         &self,
         current: &DisplaySettings,
@@ -174,7 +178,10 @@ impl HostSettingsImport {
                 .filter(|item| legacy_item(*item).is_some_and(|(bit, _)| mask & (1 << bit) != 0))
                 .collect();
             if !selected.is_empty() {
-                items = selected;
+                let native = items
+                    .into_iter()
+                    .filter(|item| legacy_item(*item).is_none());
+                items = selected.into_iter().chain(native).collect();
                 mapped.push(("task_bar", "tbar_display_item"));
             }
         }
@@ -203,8 +210,20 @@ impl HostSettingsImport {
                         }
                     }
                 }
+                ordered.extend(
+                    items
+                        .into_iter()
+                        .filter(|item| legacy_item(*item).is_none()),
+                );
                 items = ordered;
                 mapped.push(("task_bar", "item_order"));
+            }
+        }
+        if let Some(selected) = self.process_items(&items) {
+            items = selected;
+            mapped.push(("task_bar", "plugin_display_item"));
+            if self.get("task_bar", "tbar_display_item") == Some("0") {
+                mapped.push(("task_bar", "tbar_display_item"));
             }
         }
         let mut network = current.network_unit();
@@ -258,6 +277,38 @@ impl HostSettingsImport {
         )
     }
 
+    fn process_items(&self, current: &[MonitorItem]) -> Option<Vec<MonitorItem>> {
+        // Pinned GetItemId(): SpdUp01 / SpdDn01; host StringSet uses commas.
+        // Runtime-dependent plugin ordering ordinals remain retained only.
+        let selection = self.get("task_bar", "plugin_display_item")?;
+        let ids: Vec<_> = selection.split(',').map(str::trim).collect();
+        let mut items: Vec<_> = current
+            .iter()
+            .copied()
+            .filter(|item| {
+                !matches!(
+                    item,
+                    MonitorItem::ProcessUpload | MonitorItem::ProcessDownload
+                )
+            })
+            .collect();
+        if self
+            .get("task_bar", "tbar_display_item")
+            .and_then(|value| value.parse::<u32>().ok())
+            == Some(0)
+        {
+            items.retain(|item| legacy_item(*item).is_none());
+        }
+        for (id, item) in [
+            ("SpdUp01", MonitorItem::ProcessUpload),
+            ("SpdDn01", MonitorItem::ProcessDownload),
+        ] {
+            if ids.contains(&id) {
+                items.push(item);
+            }
+        }
+        (!items.is_empty()).then_some(items)
+    }
     fn floating_candidate(
         &self,
         current: &FloatingSettings,
@@ -377,6 +428,82 @@ pub struct HostSettingsStore {
     root: PathBuf,
 }
 impl HostSettingsStore {
+    /// Applies newly supported process bindings from an already authorized import.
+    /// The original source is never reopened. A changed native display group wins.
+    /// # Errors
+    /// Reports native/receipt failures; native settings are restored if the receipt fails.
+    pub fn promote_retained_process_display(&self) -> io::Result<bool> {
+        let Some(mut import) = self.retained()? else {
+            return Ok(false);
+        };
+        let pending = import.entries.iter().any(|entry| {
+            entry.effective()
+                && entry.section == "task_bar"
+                && entry.key == "plugin_display_item"
+                && entry.status.starts_with("未生效")
+                && entry
+                    .value
+                    .split(',')
+                    .map(str::trim)
+                    .any(|id| matches!(id, "SpdUp01" | "SpdDn01"))
+        });
+        if !pending {
+            return Ok(false);
+        }
+        let mut receipt = self
+            .document()?
+            .ok_or_else(|| io::Error::other("保留的配置导入记录不存在"))?;
+        let data = UserData::open_at(&self.root)?;
+        let native = SettingsStore::new(&data);
+        let loaded = native.load().map_err(io::Error::other)?;
+        let current = loaded.settings;
+        if receipt.get("display_baseline") != Some(&display_value(&current)) {
+            return Ok(false);
+        }
+        let Some(items) = import.process_items(current.items()) else {
+            return Ok(false);
+        };
+        let candidate = current.with_items(items).map_err(io::Error::other)?;
+        native.save(&candidate).map_err(io::Error::other)?;
+        for entry in &mut import.entries {
+            if entry.effective()
+                && entry.section == "task_bar"
+                && entry.key == "plugin_display_item"
+            {
+                let partial = entry
+                    .value
+                    .split(',')
+                    .map(str::trim)
+                    .any(|id| !id.is_empty() && !matches!(id, "SpdUp01" | "SpdDn01"));
+                entry.status = if partial {
+                    "部分应用：进程监控项已应用；其余插件未生效，原值已保留"
+                } else {
+                    "已应用并保存：进程任务栏（保留快照）"
+                }
+                .into();
+            }
+        }
+        receipt["display_baseline"] = display_value(&candidate);
+        receipt["entries"] = entries_value(&import.entries);
+        if let Err(error) = self.write(&receipt) {
+            let restored = if loaded.used_defaults {
+                fs::remove_file(native.path())
+            } else {
+                native.save(&current).map_err(io::Error::other)
+            };
+            if let Err(rollback) = restored {
+                return Err(at_context(
+                    format!("进程设置激活记录未保存，且原显示设置无法恢复：{rollback}"),
+                    error,
+                ));
+            }
+            return Err(at_context(
+                "进程设置激活记录未保存；原显示设置已恢复，可重试".into(),
+                error,
+            ));
+        }
+        Ok(true)
+    }
     /// Activates ticket16's retained floating preferences once this feature is available.
     /// An existing native file takes precedence, including newer user choices. The original
     /// source path is never reopened; only the previously authorized import snapshot is used.
@@ -855,6 +982,11 @@ impl HostSettingsStore {
                                         legacy_item(item).is_some_and(|(_, known)| known == ordinal)
                                     })
                                 }),
+                            "plugin_display_item" => {
+                                entry.value.split(',').map(str::trim).any(|id| {
+                                    !id.is_empty() && !matches!(id, "SpdUp01" | "SpdDn01")
+                                })
+                            }
                             _ => false,
                         };
                     entry.status = if partial {

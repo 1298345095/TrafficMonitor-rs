@@ -2,6 +2,7 @@
 use super::{CaptureState, ProcessSnapshot};
 use crate::monitor::NetworkSelection;
 use crate::process_details::ProcessDetailsModel;
+use crate::process_ranking::ProcessRanking;
 use crate::service::{self, CollectionState, PIPE_NAME, PipeClient, ServiceAction, ServiceState};
 use std::{
     cell::RefCell,
@@ -43,6 +44,7 @@ pub struct ProcessMonitorView {
     pub tcp: Option<Arc<ProcessSnapshot>>,
     pub requested: bool,
     pub details: Arc<ProcessDetailsModel>,
+    pub ranking: Arc<ProcessRanking>,
 }
 impl ProcessMonitorView {
     #[must_use]
@@ -127,10 +129,12 @@ impl ProcessMonitorController {
             tcp: None,
             requested: false,
             details: Arc::new(ProcessDetailsModel::default()),
+            ranking: Arc::new(ProcessRanking::default()),
         })));
         let stopped = Arc::new(AtomicBool::new(false));
         let publisher = Publisher {
             activity: RefCell::new(ProcessDetailsModel::default()),
+            ranking: RefCell::new(ProcessRanking::default()),
             view: Arc::clone(&view),
             events,
             stopped: Arc::clone(&stopped),
@@ -162,12 +166,34 @@ impl Drop for ProcessMonitorController {
 }
 struct Publisher {
     activity: RefCell<ProcessDetailsModel>,
+    ranking: RefCell<ProcessRanking>,
     view: Arc<Mutex<Arc<ProcessMonitorView>>>,
     events: Sender<ProcessMonitorView>,
     stopped: Arc<AtomicBool>,
 }
 impl Publisher {
+    fn ranked_activity(
+        &self,
+        snapshot: Option<&ProcessSnapshot>,
+        requested: bool,
+    ) -> Arc<ProcessRanking> {
+        let mut ranking = self.ranking.borrow_mut();
+        if snapshot.is_none() && !requested {
+            ranking.observe(Some(&ProcessSnapshot::idle()));
+        } else {
+            ranking.observe(snapshot);
+        }
+        Arc::new(ranking.clone())
+    }
     fn send(&self, update: Update) {
+        // This worker is the sole publisher. Copy the scalar request state under a
+        // short read lock, then perform bounded copy-on-write work outside the view lock.
+        let requested = self
+            .view
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .requested;
+        let ranking = self.ranked_activity(update.tcp.as_ref(), requested);
         // Every accepted interval is consumed before latest-view coalescing. Copy-on-write
         // retained-state work stays on this worker, outside the UI's short view lock.
         let details = {
@@ -184,9 +210,13 @@ impl Publisher {
             text: update.text,
             operation: update.operation,
             windows_error: update.error,
-            tcp: update.tcp.map(Arc::new),
+            tcp: update
+                .tcp
+                .filter(|snapshot| snapshot.state == CaptureState::Available)
+                .map(Arc::new),
             requested: current.requested,
             details,
+            ranking,
         };
         if next.operation != "tcp_sample" {
             let _ = self.events.send(next.clone());
@@ -194,6 +224,7 @@ impl Publisher {
         *current = Arc::new(next);
     }
     fn requested(&self, requested: bool) {
+        let ranking = self.ranked_activity(None, requested);
         let details = {
             let mut activity = self.activity.borrow_mut();
             activity.update(None);
@@ -207,6 +238,7 @@ impl Publisher {
         next.requested = requested;
         next.tcp = None;
         next.details = details;
+        next.ranking = ranking;
         next.revision = next.revision.wrapping_add(1);
         *current = Arc::new(next);
     }
@@ -496,8 +528,9 @@ fn worker_with_service(
                                             .error
                                             .as_ref()
                                             .and_then(|error| error.windows_error),
-                                        tcp: (snapshot.state == CaptureState::Available)
-                                            .then_some(snapshot),
+                                        // Preserve typed capture state for the worker summaries;
+                                        // Publisher exposes raw rates only for Available snapshots.
+                                        tcp: Some(snapshot),
                                     });
                                     latest_sequence = Some(sequence);
                                     latest_capture_state = Some(state);
@@ -849,6 +882,8 @@ mod tests {
         wait(&mut server, &handle, |view| {
             view.operation == "session_ending" && !view.requested
         });
+        assert_eq!(handle.snapshot().ranking.state(), CaptureState::Idle);
+        assert!(handle.snapshot().ranking.top(Direction::Upload).is_empty());
         let deadline = Instant::now() + Duration::from_secs(2);
         while server.status().requests != 0 && Instant::now() < deadline {
             server.poll().unwrap();
@@ -922,6 +957,14 @@ mod tests {
         assert_eq!(rows[0].name, "short-lived.exe");
         assert_eq!(rows[0].upload_total, 4096);
         assert_eq!(rows[0].upload_rate, Some(0.0));
+        let ranked = handle.snapshot().ranking.top(Direction::Upload);
+        assert_eq!(
+            ranked.len(),
+            1,
+            "recent ranking must observe the interval even when UI processing was paused"
+        );
+        assert_eq!(ranked[0].identity.name, "short-lived.exe");
+        assert!(ranked[0].rate(Direction::Upload).abs() < f64::EPSILON);
 
         // PID reuse is a different retained lifetime, and incomplete identities remain current only.
         sampler.record(TcpTraffic {
@@ -978,6 +1021,19 @@ mod tests {
         assert!(rows.iter().all(|row| row.upload_rate == Some(0.0)));
         assert_eq!(rows[0].upload_total, 2048);
         assert_eq!(rows[1].upload_total, 4096);
+        let ranked = handle.snapshot().ranking.top(Direction::Upload);
+        assert_eq!(
+            ranked.len(),
+            1,
+            "ranking must retire reused PID history and interval-only unverified identities"
+        );
+        assert_eq!(ranked[0].identity.name, "replacement.exe");
+        assert!(ranked[0].rate(Direction::Upload).abs() < f64::EPSILON);
+        assert!(
+            (held.ranking.top(Direction::Upload)[0].rate(Direction::Upload) - 2048.0).abs()
+                < f64::EPSILON,
+            "published ranking must remain immutable"
+        );
         assert_eq!(
             held.retained_activity()
                 .rows(
@@ -1003,6 +1059,8 @@ mod tests {
         );
         assert_eq!(rows.iter().map(|row| row.upload_total).sum::<u64>(), 6144);
         assert!(rows.iter().all(|row| row.upload_rate.is_none()));
+        assert_eq!(handle.snapshot().ranking.state(), CaptureState::Interrupted);
+        assert!(handle.snapshot().ranking.top(Direction::Upload).is_empty());
         handle.refresh();
         let deadline = Instant::now() + Duration::from_millis(700);
         while Instant::now() < deadline {

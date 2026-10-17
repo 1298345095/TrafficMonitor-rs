@@ -1,0 +1,231 @@
+(lldb) target create "E:/notes/build-ticket12/debug/deps/process_ranking_window-3e550a8387eed69b.exe"
+Current executable set to 'E:\notes\build-ticket12\debug\deps\process_ranking_window-3e550a8387eed69b.exe' (x86_64).
+(lldb) settings set -- target.run-args  "--nocapture"
+(lldb) run
+EnvBox Runtime hooks attached=47 (required policies validated)
+
+running 1 test
+Process 25444 launched: 'E:\notes\build-ticket12\debug\deps\process_ranking_window-3e550a8387eed69b.exe' (x86_64)
+Process 25444 stopped
+* thread #6, stop reason = Exception 0xc000041d encountered at address 0x7ffee2f84a82
+      frame #0: 0x00007ffee2f84a82 user32.dll`DrawTextW + 3938
+user32.dll`DrawTextW:
+->  0x7ffee2f84a82 <+3938>: cmpw   %r11w, (%rdi)
+    0x7ffee2f84a86 <+3942>: je     0x7ffee2f83cc3            ; <+419>
+    0x7ffee2f84a8c <+3948>: movl   $0x1, %eax
+    0x7ffee2f84a91 <+3953>: jmp    0x7ffee2f842fb            ; <+2011>
+(lldb) thread backtrace all
+  thread #1, name = 'main'
+      frame #0: 0x00007ffee46e4a14 ntdll.dll`NtWaitForAlertByThreadId + 20
+      frame #1: 0x00007ffee4618273 ntdll.dll`RtlWaitOnAddress + 531
+      frame #2: 0x00007ffee185e298 KernelBase.dll`WaitOnAddress + 56
+      frame #3: 0x00007ff70014b7d5 process_ranking_window-3e550a8387eed69b.exe`std::sys::pal::windows::futex::wait_on_address at library\std\src\sys\pal\windows\futex.rs:67 [inlined]
+      frame #4: 0x00007ff70014b774 process_ranking_window-3e550a8387eed69b.exe`std::sys::pal::windows::futex::futex_wait at library\std\src\sys\pal\windows\futex.rs:87 [inlined]
+      frame #5: 0x00007ff70014b774 process_ranking_window-3e550a8387eed69b.exe`std::sys::sync::thread_parking::futex::Parker::park_timeout at library\std\src\sys\sync\thread_parking\futex.rs:75 [inlined]
+      frame #6: 0x00007ff70014b76e process_ranking_window-3e550a8387eed69b.exe`<std::thread::thread::Thread>::park_timeout at library\std\src\thread\thread.rs:132
+      frame #7: 0x00007ff70004f03f process_ranking_window-3e550a8387eed69b.exe`std::sync::mpmc::context::Context::wait_until at library\std\src\sync\mpmc\context.rs:133 [inlined]
+      frame #8: 0x00007ff70004eff2 process_ranking_window-3e550a8387eed69b.exe`std::sync::mpmc::list::impl$3::recv::closure$1<test::event::CompletedTest> at library\std\src\sync\mpmc\list.rs:453
+      frame #9: 0x00007ff7000608f4 process_ranking_window-3e550a8387eed69b.exe`std::sync::mpmc::context::impl$0::with::closure$0 at library\std\src\sync\mpmc\context.rs:49 [inlined]
+      frame #10: 0x00007ff7000608ad process_ranking_window-3e550a8387eed69b.exe`std::sync::mpmc::context::impl$0::with::closure$1 at library\std\src\sync\mpmc\context.rs:57 [inlined]
+      frame #11: 0x00007ff700060883 process_ranking_window-3e550a8387eed69b.exe`std::thread::local::LocalKey::try_with at library\std\src\thread\local.rs:463 [inlined]
+      frame #12: 0x00007ff700060871 process_ranking_window-3e550a8387eed69b.exe`std::sync::mpmc::context::Context::with at library\std\src\sync\mpmc\context.rs:53 [inlined]
+      frame #13: 0x00007ff70006084e process_ranking_window-3e550a8387eed69b.exe`std::sync::mpmc::list::Channel::recv<test::event::CompletedTest> at library\std\src\sync\mpmc\list.rs:442
+      frame #14: 0x00007ff70006d78e process_ranking_window-3e550a8387eed69b.exe`std::sync::mpmc::Receiver::recv_deadline at library\std\src\sync\mpmc\mod.rs:1149 [inlined]
+      frame #15: 0x00007ff70006d771 process_ranking_window-3e550a8387eed69b.exe`std::sync::mpmc::Receiver::recv_timeout at library\std\src\sync\mpmc\mod.rs:1081 [inlined]
+      frame #16: 0x00007ff70006d735 process_ranking_window-3e550a8387eed69b.exe`std::sync::mpsc::Receiver::recv_timeout at library\std\src\sync\mpsc.rs:941 [inlined]
+      frame #17: 0x00007ff70006d735 process_ranking_window-3e550a8387eed69b.exe`test::run_tests at library\test\src\lib.rs:470 [inlined]
+      frame #18: 0x00007ff70006cb24 process_ranking_window-3e550a8387eed69b.exe`test::console::run_tests_console at library\test\src\console.rs:328
+      frame #19: 0x00007ff700053858 process_ranking_window-3e550a8387eed69b.exe`test::test_main_inner at library\test\src\lib.rs:170 [inlined]
+      frame #20: 0x00007ff7000536e6 process_ranking_window-3e550a8387eed69b.exe`test::test_main_static at library\test\src\lib.rs:195
+      frame #21: 0x00007ff70003f995 process_ranking_window-3e550a8387eed69b.exe`process_ranking_window::main at process_ranking_window.rs:1
+      frame #22: 0x00007ff70003e42b process_ranking_window-3e550a8387eed69b.exe`<fn() as core::ops::function::FnOnce<()>>::call_once(=(process_ranking_window-3e550a8387eed69b.exe`process_ranking_window::main at process_ranking_window.rs:1), =tuple$<> @ 0x000000236cdff60f) at function.rs:250
+      frame #23: 0x00007ff70003f11e process_ranking_window-3e550a8387eed69b.exe`std::sys::backtrace::__rust_begin_short_backtrace::<fn(), ()>(f=(process_ranking_window-3e550a8387eed69b.exe`process_ranking_window::main at process_ranking_window.rs:1)) at backtrace.rs:166
+      frame #24: 0x00007ff700035321 process_ranking_window-3e550a8387eed69b.exe`std::rt::lang_start::<()>::{closure#0}(main=0x000000236cdff760) at rt.rs:206
+      frame #25: 0x00007ff700152500 process_ranking_window-3e550a8387eed69b.exe`core::ops::function::impls::impl$2::call_once at library\core\src\ops\function.rs:287 [inlined]
+      frame #26: 0x00007ff7001524fa process_ranking_window-3e550a8387eed69b.exe`std::panicking::catch_unwind::do_call at library\std\src\panicking.rs:576 [inlined]
+      frame #27: 0x00007ff7001524fa process_ranking_window-3e550a8387eed69b.exe`std::panicking::catch_unwind at library\std\src\panicking.rs:544 [inlined]
+      frame #28: 0x00007ff7001524fa process_ranking_window-3e550a8387eed69b.exe`std::panic::catch_unwind at library\std\src\panic.rs:359 [inlined]
+      frame #29: 0x00007ff7001524fa process_ranking_window-3e550a8387eed69b.exe`std::rt::lang_start_internal::closure$0 at library\std\src\rt.rs:175 [inlined]
+      frame #30: 0x00007ff70015246a process_ranking_window-3e550a8387eed69b.exe`std::panicking::catch_unwind::do_call at library\std\src\panicking.rs:576 [inlined]
+      frame #31: 0x00007ff70015246a process_ranking_window-3e550a8387eed69b.exe`std::panicking::catch_unwind at library\std\src\panicking.rs:544 [inlined]
+      frame #32: 0x00007ff70015246a process_ranking_window-3e550a8387eed69b.exe`std::panic::catch_unwind at library\std\src\panic.rs:359 [inlined]
+      frame #33: 0x00007ff70015246a process_ranking_window-3e550a8387eed69b.exe`std::rt::lang_start_internal at library\std\src\rt.rs:171
+      frame #34: 0x00007ff70003530a process_ranking_window-3e550a8387eed69b.exe`std::rt::lang_start::<()>(main=(process_ranking_window-3e550a8387eed69b.exe`process_ranking_window::main at process_ranking_window.rs:1), argc=2, argv=0x00000216882d9480, sigpipe='\0') at rt.rs:205
+      frame #35: 0x00007ff70003fa69 process_ranking_window-3e550a8387eed69b.exe`main + 25
+      frame #36: 0x00007ff7001729df process_ranking_window-3e550a8387eed69b.exe`invoke_main at exe_common.inl:288 [inlined]
+      frame #37: 0x00007ff7001729bd process_ranking_window-3e550a8387eed69b.exe`__scrt_common_main_seh at exe_common.inl:288
+      frame #38: 0x00007ffee318cd87 kernel32.dll`BaseThreadInitThunk + 23
+      frame #39: 0x00007ffee462caec ntdll.dll`RtlUserThreadStart + 44
+  thread #2
+      frame #0: 0x00007ffee46e4a74 ntdll.dll`NtWaitForWorkViaWorkerFactory + 20
+      frame #1: 0x00007ffee459a65e ntdll.dll`TpCallbackMayRunLong + 6670
+      frame #2: 0x00007ffee318cd87 kernel32.dll`BaseThreadInitThunk + 23
+      frame #3: 0x00007ffee462caec ntdll.dll`RtlUserThreadStart + 44
+  thread #3
+      frame #0: 0x00007ffee46e4a74 ntdll.dll`NtWaitForWorkViaWorkerFactory + 20
+      frame #1: 0x00007ffee459a65e ntdll.dll`TpCallbackMayRunLong + 6670
+      frame #2: 0x00007ffee318cd87 kernel32.dll`BaseThreadInitThunk + 23
+      frame #3: 0x00007ffee462caec ntdll.dll`RtlUserThreadStart + 44
+  thread #4
+      frame #0: 0x00007ffee46e4a74 ntdll.dll`NtWaitForWorkViaWorkerFactory + 20
+      frame #1: 0x00007ffee459a65e ntdll.dll`TpCallbackMayRunLong + 6670
+      frame #2: 0x00007ffee318cd87 kernel32.dll`BaseThreadInitThunk + 23
+      frame #3: 0x00007ffee462caec ntdll.dll`RtlUserThreadStart + 44
+  thread #5, name = 'top_five_window_keeps_width_closes_and_saves_its_name_preference'
+      frame #0: 0x00007ffee46e0e44 ntdll.dll`NtWaitForSingleObject + 20
+      frame #1: 0x00007ffee179be9f KernelBase.dll`WaitForSingleObjectEx + 175
+      frame #2: 0x00007ff700142c41 process_ranking_window-3e550a8387eed69b.exe`<std::sys::thread::windows::Thread>::join at library\std\src\sys\thread\windows.rs:64
+      frame #3: 0x00007ff7000978d8 process_ranking_window-3e550a8387eed69b.exe`enum2$<core::option::Option<ref_mut$<std::thread::lifecycle::Packet<tuple$<> > > > >::expect(self=<unavailable>) at option.rs:969 [inlined]
+      frame #4: 0x00007ff7000978bc process_ranking_window-3e550a8387eed69b.exe`<std::thread::lifecycle::JoinInner<()>>::join(self=<unavailable>) at lifecycle.rs:226
+      frame #5: 0x00007ff7000969cf process_ranking_window-3e550a8387eed69b.exe`<std::thread::join_handle::JoinHandle<()>>::join(self=<unavailable>) at join_handle.rs:150
+      frame #6: 0x00007ff70003f9c4 process_ranking_window-3e550a8387eed69b.exe`process_ranking_window::top_five_window_keeps_width_closes_and_saves_its_name_preference at process_ranking_window.rs:45
+      frame #7: 0x00007ff70003ab98 process_ranking_window-3e550a8387eed69b.exe`process_ranking_window::top_five_window_keeps_width_closes_and_saves_its_name_preference::{closure#0}(=0x000000236d4ff0e7) at process_ranking_window.rs:9
+      frame #8: 0x00007ff70003e4b2 process_ranking_window-3e550a8387eed69b.exe`<process_ranking_window::top_five_window_keeps_width_closes_and_saves_its_name_preference::{closure#0} as core::ops::function::FnOnce<()>>::call_once(=closure_env$0 @ 0x000000236d4ff0e7) at function.rs:250
+      frame #9: 0x00007ff70003fc30 process_ranking_window-3e550a8387eed69b.exe`core::ops::function::FnOnce::call_once at library\core\src\ops\function.rs:250 [inlined]
+      frame #10: 0x00007ff70003fc2e process_ranking_window-3e550a8387eed69b.exe`test::__rust_begin_short_backtrace<enum2$<core::result::Result<tuple$<>,alloc::string::String> >,enum2$<core::result::Result<tuple$<>,alloc::string::String> > (*)()> at library\test\src\lib.rs:724
+      frame #11: 0x00007ff70004dafb process_ranking_window-3e550a8387eed69b.exe`core::panic::unwind_safe::impl$25::call_once at library\core\src\panic\unwind_safe.rs:275 [inlined]
+      frame #12: 0x00007ff70004dae8 process_ranking_window-3e550a8387eed69b.exe`std::panicking::catch_unwind::do_call at library\std\src\panicking.rs:576 [inlined]
+      frame #13: 0x00007ff70004dae1 process_ranking_window-3e550a8387eed69b.exe`std::panicking::catch_unwind at library\std\src\panicking.rs:544 [inlined]
+      frame #14: 0x00007ff70004dae1 process_ranking_window-3e550a8387eed69b.exe`std::panic::catch_unwind at library\std\src\panic.rs:359 [inlined]
+      frame #15: 0x00007ff70004dae1 process_ranking_window-3e550a8387eed69b.exe`test::run_test_in_process at library\test\src\lib.rs:747 [inlined]
+      frame #16: 0x00007ff70004dac2 process_ranking_window-3e550a8387eed69b.exe`test::run_test::closure$0 at library\test\src\lib.rs:668
+      frame #17: 0x00007ff7000484dd process_ranking_window-3e550a8387eed69b.exe`test::run_test::closure$1 [inlined]
+      frame #18: 0x00007ff700048454 process_ranking_window-3e550a8387eed69b.exe`std::sys::backtrace::__rust_begin_short_backtrace::<test::run_test::{closure#1}, ()> at library\std\src\sys\backtrace.rs:166
+      frame #19: 0x00007ff700051b45 process_ranking_window-3e550a8387eed69b.exe`std::thread::lifecycle::spawn_unchecked::closure$1::closure$0 at library\std\src\thread\lifecycle.rs:70 [inlined]
+      frame #20: 0x00007ff700051b2e process_ranking_window-3e550a8387eed69b.exe`core::panic::unwind_safe::impl$25::call_once at library\core\src\panic\unwind_safe.rs:275 [inlined]
+      frame #21: 0x00007ff700051b2e process_ranking_window-3e550a8387eed69b.exe`std::panicking::catch_unwind::do_call at library\std\src\panicking.rs:576 [inlined]
+      frame #22: 0x00007ff700051b1e process_ranking_window-3e550a8387eed69b.exe`std::panicking::catch_unwind at library\std\src\panicking.rs:544 [inlined]
+      frame #23: 0x00007ff700051b1e process_ranking_window-3e550a8387eed69b.exe`std::panic::catch_unwind at library\std\src\panic.rs:359 [inlined]
+      frame #24: 0x00007ff700051b1e process_ranking_window-3e550a8387eed69b.exe`std::thread::lifecycle::spawn_unchecked::closure$1 at library\std\src\thread\lifecycle.rs:68 [inlined]
+      frame #25: 0x00007ff700051b03 process_ranking_window-3e550a8387eed69b.exe`core::ops::function::FnOnce::call_once<std::thread::lifecycle::spawn_unchecked::closure_env$1<test::run_test::closure_env$1,tuple$<> >,tuple$<> > at library\core\src\ops\function.rs:250
+      frame #26: 0x00007ff70015ac03 process_ranking_window-3e550a8387eed69b.exe`alloc::boxed::impl$31::call_once at library\alloc\src\boxed.rs:2319 [inlined]
+      frame #27: 0x00007ff70015abf4 process_ranking_window-3e550a8387eed69b.exe`std::sys::thread::windows::impl$0::new::thread_start at library\std\src\sys\thread\windows.rs:58
+      frame #28: 0x00007ffee318cd87 kernel32.dll`BaseThreadInitThunk + 23
+      frame #29: 0x00007ffee462caec ntdll.dll`RtlUserThreadStart + 44
+* thread #6, stop reason = Exception 0xc000041d encountered at address 0x7ffee2f84a82
+  * frame #0: 0x00007ffee2f84a82 user32.dll`DrawTextW + 3938
+    frame #1: 0x00007ffee2f83ba1 user32.dll`DrawTextW + 129
+    frame #2: 0x00007ff700035f84 process_ranking_window-3e550a8387eed69b.exe`windows::Win32::Graphics::Gdi::DrawTextW(hdc=HDC @ 0x000000236d6fe4c0, lprc=0x000000236d6fe5e0, format=(__0 = 32804), lpchtext=ref_mut$<slice2$<u16> > @ 0x000000236d6fe4c8) at mod.rs:525
+    frame #3: 0x00007ff700039968 process_ranking_window-3e550a8387eed69b.exe`process_ranking_window::process_ranking_window::text(dc=HDC @ 0x000000236d6fe620, rect=<unavailable>, dpi=96, align=(__0 = 32768), value=(data_ptr = "", length = 0)) at process_ranking_window.rs:171
+    frame #4: 0x00007ff700036d20 process_ranking_window-3e550a8387eed69b.exe`process_ranking_window::process_ranking_window::State::paint(self=0x00000216882f7190, dc=HDC @ 0x000000236d6fec80, bounds=0x000000236d6feeb0) at process_ranking_window.rs:160
+    frame #5: 0x00007ff70003964c process_ranking_window-3e550a8387eed69b.exe`process_ranking_window::process_ranking_window::window_proc(hwnd=HWND @ 0x000000236d6feee8, message=15, wp=(__0 = 0), lp=(__0 = 0)) at process_ranking_window.rs:216
+    frame #6: 0x00007ffee2f752c6 user32.dll`CallWindowProcW + 1702
+    frame #7: 0x00007ffee2f74b4c user32.dll`GetFocus + 7740
+    frame #8: 0x00007ffee2f9f673 user32.dll`GetWindowDpiAwarenessContext + 1235
+    frame #9: 0x00007ffee46e4de4 ntdll.dll`KiUserCallbackDispatcher + 36
+    frame #10: 0x00007ffee1d1cbc4 win32u.dll`NtUserUpdateWindow + 20
+    frame #11: 0x00007ff70003595f process_ranking_window-3e550a8387eed69b.exe`windows::Win32::Graphics::Gdi::UpdateWindow(hwnd=HWND @ 0x000000236d6ff220) at mod.rs:2126
+    frame #12: 0x00007ff70003b6c7 process_ranking_window-3e550a8387eed69b.exe`process_ranking_window::top_five_window_keeps_width_closes_and_saves_its_name_preference::{closure#0}(root=PathBuf @ 0x000000236d6ff460) at process_ranking_window.rs:29
+    frame #13: 0x00007ff70003f149 process_ranking_window-3e550a8387eed69b.exe`std::sys::backtrace::__rust_begin_short_backtrace::<process_ranking_window::top_five_window_keeps_width_closes_and_saves_its_name_preference::{closure#0}, ()>(f=closure_env$0 @ 0x000000236d6ffad6) at backtrace.rs:166
+    frame #14: 0x00007ff7000320e5 process_ranking_window-3e550a8387eed69b.exe`std::thread::lifecycle::spawn_unchecked::<process_ranking_window::top_five_window_keeps_width_closes_and_saves_its_name_preference::{closure#0}, ()>::{closure#1}::{closure#0}(f=0x000000236d6ffba0) at lifecycle.rs:70
+    frame #15: 0x00007ff70003f281 process_ranking_window-3e550a8387eed69b.exe`<core::panic::unwind_safe::AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked<process_ranking_window::top_five_window_keeps_width_closes_and_saves_its_name_preference::{closure#0}, ()>::{closure#1}::{closure#0}> as core::ops::function::FnOnce<()>>::call_once(self=<unavailable>, =tuple$<> @ 0x000000236d6ffb7f) at unwind_safe.rs:275
+    frame #16: 0x00007ff70003c556 process_ranking_window-3e550a8387eed69b.exe`std::panicking::catch_unwind::do_call::<core::panic::unwind_safe::AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked<process_ranking_window::top_five_window_keeps_width_closes_and_saves_its_name_preference::{closure#0}, ()>::{closure#1}::{closure#0}>, ()>(data=0x000000236d6ffd08) at panicking.rs:576
+    frame #17: 0x00007ff700032173 process_ranking_window-3e550a8387eed69b.exe`std::thread::lifecycle::spawn_unchecked::<process_ranking_window::top_five_window_keeps_width_closes_and_saves_its_name_preference::{closure#0}, ()>::{closure#1}::{closure#0}::{closure#0} + 99
+    frame #18: 0x00007ff700031e87 process_ranking_window-3e550a8387eed69b.exe`std::panicking::catch_unwind(f=AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked::closure$1::closure_env$0<process_ranking_window::top_five_window_keeps_width_closes_and_saves_its_name_preference::closure_env$0,tuple$<> > > @ 0x000000236d6ffca0) at panicking.rs:544 [inlined]
+    frame #19: 0x00007ff700031dfe process_ranking_window-3e550a8387eed69b.exe`std::panic::catch_unwind(f=AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked::closure$1::closure_env$0<process_ranking_window::top_five_window_keeps_width_closes_and_saves_its_name_preference::closure_env$0,tuple$<> > > @ 0x000000236d6ffca0) at panic.rs:359 [inlined]
+    frame #20: 0x00007ff700031dfe process_ranking_window-3e550a8387eed69b.exe`std::thread::lifecycle::spawn_unchecked::<process_ranking_window::top_five_window_keeps_width_closes_and_saves_its_name_preference::{closure#0}, ()>::{closure#1}(f=0x00000216882da298) at lifecycle.rs:68
+    frame #21: 0x00007ff70003da8e process_ranking_window-3e550a8387eed69b.exe`<std::thread::lifecycle::spawn_unchecked<process_ranking_window::top_five_window_keeps_width_closes_and_saves_its_name_preference::{closure#0}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}(=0x00000216882da270, =tuple$<> @ 0x000000236d6ffdcf) at function.rs:250
+    frame #22: 0x00007ff70015ac03 process_ranking_window-3e550a8387eed69b.exe`alloc::boxed::impl$31::call_once at library\alloc\src\boxed.rs:2319 [inlined]
+    frame #23: 0x00007ff70015abf4 process_ranking_window-3e550a8387eed69b.exe`std::sys::thread::windows::impl$0::new::thread_start at library\std\src\sys\thread\windows.rs:58
+    frame #24: 0x00007ffee318cd87 kernel32.dll`BaseThreadInitThunk + 23
+    frame #25: 0x00007ffee462caec ntdll.dll`RtlUserThreadStart + 44
+  thread #7, name = 'process-icons'
+      frame #0: 0x00007ffee46e4a14 ntdll.dll`NtWaitForAlertByThreadId + 20
+      frame #1: 0x00007ffee4618273 ntdll.dll`RtlWaitOnAddress + 531
+      frame #2: 0x00007ffee185e298 KernelBase.dll`WaitOnAddress + 56
+      frame #3: 0x00007ff70014b991 process_ranking_window-3e550a8387eed69b.exe`std::sys::pal::windows::futex::wait_on_address at library\std\src\sys\pal\windows\futex.rs:67 [inlined]
+      frame #4: 0x00007ff70014b979 process_ranking_window-3e550a8387eed69b.exe`std::sys::pal::windows::futex::futex_wait at library\std\src\sys\pal\windows\futex.rs:87 [inlined]
+      frame #5: 0x00007ff70014b979 process_ranking_window-3e550a8387eed69b.exe`std::sys::sync::thread_parking::futex::Parker::park at library\std\src\sys\sync\thread_parking\futex.rs:55 [inlined]
+      frame #6: 0x00007ff70014b970 process_ranking_window-3e550a8387eed69b.exe`<std::thread::thread::Thread>::park at library\std\src\thread\thread.rs:121
+      frame #7: 0x00007ff7000d6f28 process_ranking_window-3e550a8387eed69b.exe`std::time::impl$24::partial_cmp(self=<unavailable>, self=<unavailable>, other=<unavailable>) at context.rs:143 [inlined]
+      frame #8: 0x00007ff7000d6efc process_ranking_window-3e550a8387eed69b.exe`core::cmp::PartialOrd::lt(self=<unavailable>, other=<unavailable>) at cmp.rs:1411 [inlined]
+      frame #9: 0x00007ff7000d6efc process_ranking_window-3e550a8387eed69b.exe`<std::sync::mpmc::context::Context>::wait_until(self=0x000000236d8ff160) at context.rs:131
+      frame #10: 0x00007ff7000cc00b process_ranking_window-3e550a8387eed69b.exe`<std::sync::mpmc::array::Channel<traffic_monitor_rs::process_monitor::ProcessIdentity>>::recv::{closure#1}(cx=0x000000236d8ff160, self=0x00000216882f5e80) at array.rs:402
+      frame #11: 0x00007ff7000d8720 process_ranking_window-3e550a8387eed69b.exe`std::sync::mpmc::context::impl$0::with::closure$0(cx=0x000000236d8ff160) at context.rs:49 [inlined]
+      frame #12: 0x00007ff7000d86a8 process_ranking_window-3e550a8387eed69b.exe`<std::sync::mpmc::context::Context>::with::<<std::sync::mpmc::array::Channel<traffic_monitor_rs::process_monitor::ProcessIdentity>>::recv::{closure#1}, (cell=0x00000216882f6b10, f=0x000000236d8ff3a0)>::{closure#1} at context.rs:57
+      frame #13: 0x00007ff7000df8df process_ranking_window-3e550a8387eed69b.exe`<std::thread::local::LocalKey<core::cell::Cell<core::option::Option<std::sync::mpmc::context::Context>>>>::try_with::<<std::sync::mpmc::context::Context>::with<<std::sync::mpmc::array::Channel<traffic_monitor_rs::process_monitor::ProcessIdentity>>::recv::{closure#1}, (self=0x00007ff70018c638, f=closure_env$1<std::sync::mpmc::array::impl$1::recv::closure_env$1<traffic_monitor_rs::process_monitor::ProcessIdentity>,tuple$<> > @ 0x000000236d8ff310)>::{closure#1}, ()> at local.rs:463
+      frame #14: 0x00007ff7000d74f9 process_ranking_window-3e550a8387eed69b.exe`<std::sync::mpmc::context::Context>::with::<<std::sync::mpmc::array::Channel<traffic_monitor_rs::process_monitor::ProcessIdentity>>::recv::{closure#1}, (f=<unavailable>)> at context.rs:53
+      frame #15: 0x00007ff7000cd3ef process_ranking_window-3e550a8387eed69b.exe`std::time::impl$24::partial_cmp(self=<unavailable>, self=<unavailable>, other=<unavailable>) [inlined]
+      frame #16: 0x00007ff7000cd3a0 process_ranking_window-3e550a8387eed69b.exe`core::cmp::PartialOrd::ge(self=<unavailable>, other=<unavailable>) at cmp.rs:1465 [inlined]
+      frame #17: 0x00007ff7000cd3a0 process_ranking_window-3e550a8387eed69b.exe`<std::sync::mpmc::array::Channel<traffic_monitor_rs::process_monitor::ProcessIdentity>>::recv(self=0x00000216882f5e80) at array.rs:385
+      frame #18: 0x00007ff7000d2cdf process_ranking_window-3e550a8387eed69b.exe`<std::sync::mpmc::Receiver<traffic_monitor_rs::process_monitor::ProcessIdentity>>::recv(self=0x000000236d8ff830) at mod.rs:1013
+      frame #19: 0x00007ff7000bd056 process_ranking_window-3e550a8387eed69b.exe`<std::sync::mpsc::Receiver<traffic_monitor_rs::process_monitor::ProcessIdentity>>::recv(self=0x000000236d8ff830) at mpsc.rs:881
+      frame #20: 0x00007ff7000c00f6 process_ranking_window-3e550a8387eed69b.exe`<traffic_monitor_rs::process_icons::ProcessIconCache>::start::{closure#0}(reply=0x000000236d8ff840) at process_icons.rs:46
+      frame #21: 0x00007ff7000ceda9 process_ranking_window-3e550a8387eed69b.exe`std::sys::backtrace::__rust_begin_short_backtrace::<<traffic_monitor_rs::process_icons::ProcessIconCache>::start::{closure#0}, ()>(f=<unavailable>) at backtrace.rs:166
+      frame #22: 0x00007ff700097787 process_ranking_window-3e550a8387eed69b.exe`std::thread::lifecycle::spawn_unchecked::<<traffic_monitor_rs::process_icons::ProcessIconCache>::start::{closure#0}, ()>::{closure#1}::{closure#0}(hooks=0x000000236d8ff8d0) at lifecycle.rs:70
+      frame #23: 0x00007ff7000d2e41 process_ranking_window-3e550a8387eed69b.exe`<core::panic::unwind_safe::AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked<<traffic_monitor_rs::process_icons::ProcessIconCache>::start::{closure#0}, ()>::{closure#1}::{closure#0}> as core::ops::function::FnOnce<()>>::call_once(self=<unavailable>, =tuple$<> @ 0x000000236d8ff8af) at unwind_safe.rs:275
+      frame #24: 0x00007ff7000bd0a6 process_ranking_window-3e550a8387eed69b.exe`std::panicking::catch_unwind::do_call::<core::panic::unwind_safe::AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked<<traffic_monitor_rs::process_icons::ProcessIconCache>::start::{closure#0}, ()>::{closure#1}::{closure#0}>, ()>(data=0x000000236d8ffab8) at panicking.rs:576
+      frame #25: 0x00007ff700097a73 process_ranking_window-3e550a8387eed69b.exe`<std::thread::lifecycle::JoinInner<()>>::join + 467
+      frame #26: 0x00007ff7000974f4 process_ranking_window-3e550a8387eed69b.exe`std::panicking::catch_unwind(f=AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked::closure$1::closure_env$0<traffic_monitor_rs::process_icons::impl$2::start::closure_env$0,tuple$<> > > @ 0x000000236d8ffa10) at panicking.rs:544 [inlined]
+      frame #27: 0x00007ff700097498 process_ranking_window-3e550a8387eed69b.exe`std::panic::catch_unwind(f=AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked::closure$1::closure_env$0<traffic_monitor_rs::process_icons::impl$2::start::closure_env$0,tuple$<> > > @ 0x000000236d8ffa10) at panic.rs:359 [inlined]
+      frame #28: 0x00007ff700097498 process_ranking_window-3e550a8387eed69b.exe`std::thread::lifecycle::spawn_unchecked::<<traffic_monitor_rs::process_icons::ProcessIconCache>::start::{closure#0}, ()>::{closure#1}(hooks=0x00000216882f6930) at lifecycle.rs:68
+      frame #29: 0x00007ff70008cd7e process_ranking_window-3e550a8387eed69b.exe`<std::thread::lifecycle::spawn_unchecked<<traffic_monitor_rs::process_icons::ProcessIconCache>::start::{closure#0}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}(=0x00000216882f6910, =tuple$<> @ 0x000000236d8ffbff) at function.rs:250
+      frame #30: 0x00007ff70015ac03 process_ranking_window-3e550a8387eed69b.exe`alloc::boxed::impl$31::call_once at library\alloc\src\boxed.rs:2319 [inlined]
+      frame #31: 0x00007ff70015abf4 process_ranking_window-3e550a8387eed69b.exe`std::sys::thread::windows::impl$0::new::thread_start at library\std\src\sys\thread\windows.rs:58
+      frame #32: 0x00007ffee318cd87 kernel32.dll`BaseThreadInitThunk + 23
+      frame #33: 0x00007ffee462caec ntdll.dll`RtlUserThreadStart + 44
+  thread #8
+      frame #0: 0x00007ffee1d1aee4 win32u.dll`NtUserMsgWaitForMultipleObjectsEx + 20
+      frame #1: 0x00007ffee2496cb8 combase.dll`
+      frame #2: 0x00007ffee2496975 combase.dll`
+      frame #3: 0x00007ffee249ca66 combase.dll`CoReleaseMarshalData + 6534
+      frame #4: 0x00007ffee2495092 combase.dll`
+      frame #5: 0x00007ffee24a9ea9 combase.dll`CoWaitForMultipleHandles + 5721
+      frame #6: 0x00007ffee248c8f3 combase.dll`RoInitialize + 515
+      frame #7: 0x00007ffee2d77a91 rpcrt4.dll`NdrClientCall3 + 1409
+      frame #8: 0x00007ffee2568406 combase.dll`WindowsCompareStringOrdinal + 902
+      frame #9: 0x00007ffee26d2562 combase.dll`ObjectStublessClient32 + 32354
+      frame #10: 0x00007ffee24f5716 combase.dll`CoGetStandardMarshal + 14950
+      frame #11: 0x00007ffee24f4d8b combase.dll`CoGetStandardMarshal + 12507
+      frame #12: 0x00007ffee2587dad combase.dll`HSTRING_UserSize64 + 2109
+      frame #13: 0x00007ffee2641e9f combase.dll`CoGetInstanceFromIStorage + 12895
+      frame #14: 0x00007ffee263c784 combase.dll`
+      frame #15: 0x00007ffee263bfef combase.dll`
+      frame #16: 0x00007ffee25758b6 combase.dll`CoCreateInstance + 214
+      frame #17: 0x00007ffee283a523 msctf.dll`TextInputClientWrapperCreate + 11683
+      frame #18: 0x00007ffee288e213 msctf.dll`DllGetClassObject + 8979
+      frame #19: 0x00007ffee288e143 msctf.dll`DllGetClassObject + 8771
+      frame #20: 0x00007ffee28e3f83 msctf.dll`TF_SetShowFloatingStatus + 139923
+      frame #21: 0x00007ffee2837ad7 msctf.dll`TextInputClientWrapperCreate + 855
+      frame #22: 0x00007ffee2837748 msctf.dll`TF_CreateCicLoadMutex + 3624
+      frame #23: 0x00007ffee28373ce msctf.dll`TF_CreateCicLoadMutex + 2734
+      frame #24: 0x00007ffee283713e msctf.dll`TF_CreateCicLoadMutex + 2078
+      frame #25: 0x00007ffee28a73c6 msctf.dll`TF_InitSystem + 502
+      frame #26: 0x00007ffea725ae02 MsCtfMonitor.dll`DoMsCtfMonitor + 786
+      frame #27: 0x00007ffea725b5a2 MsCtfMonitor.dll`DoMsCtfMonitor + 2738
+      frame #28: 0x00007ffee318cd87 kernel32.dll`BaseThreadInitThunk + 23
+      frame #29: 0x00007ffee462caec ntdll.dll`RtlUserThreadStart + 44
+  thread #9
+      frame #0: 0x00007ffee46e1f74 ntdll.dll`NtAlpcSendWaitReceivePort + 20
+      frame #1: 0x00007ffee282ac9c msctf.dll`HasDeferredInputForCoreDispatcher + 18140
+      frame #2: 0x00007ffee2836846 msctf.dll`HasDeferredInputForCoreDispatcher + 66182
+      frame #3: 0x00007ffee28ba083 msctf.dll`TF_IsCtfmonRunning + 35891
+      frame #4: 0x00007ffee318cd87 kernel32.dll`BaseThreadInitThunk + 23
+      frame #5: 0x00007ffee462caec ntdll.dll`RtlUserThreadStart + 44
+  thread #10
+      frame #0: 0x00007ffee46e1914 ntdll.dll`NtWaitForMultipleObjects + 20
+      frame #1: 0x00007ffee17a2773 KernelBase.dll`WaitForMultipleObjectsEx + 291
+      frame #2: 0x00007ffee24bfeae combase.dll`
+      frame #3: 0x00007ffee25957af combase.dll`RoParameterizedTypeExtraGetTypeSignature + 895
+      frame #4: 0x00007ffee25956bf combase.dll`RoParameterizedTypeExtraGetTypeSignature + 655
+      frame #5: 0x00007ffee318cd87 kernel32.dll`BaseThreadInitThunk + 23
+      frame #6: 0x00007ffee462caec ntdll.dll`RtlUserThreadStart + 44
+  thread #11
+      frame #0: 0x00007ffee46e4a74 ntdll.dll`NtWaitForWorkViaWorkerFactory + 20
+      frame #1: 0x00007ffee459a65e ntdll.dll`TpCallbackMayRunLong + 6670
+      frame #2: 0x00007ffee318cd87 kernel32.dll`BaseThreadInitThunk + 23
+      frame #3: 0x00007ffee462caec ntdll.dll`RtlUserThreadStart + 44
+  thread #12
+      frame #0: 0x00007ffee46e4a74 ntdll.dll`NtWaitForWorkViaWorkerFactory + 20
+      frame #1: 0x00007ffee459a65e ntdll.dll`TpCallbackMayRunLong + 6670
+      frame #2: 0x00007ffee318cd87 kernel32.dll`BaseThreadInitThunk + 23
+      frame #3: 0x00007ffee462caec ntdll.dll`RtlUserThreadStart + 44
+(lldb) register read rdi r11 rcx rdx r8 r9
+  rdi = 0x000000236d6fd9c0
+  r11 = 0x0000000000000000
+  rcx = 0x000000236d6fe214
+  rdx = 0x0000000000000000
+   r8 = 0xffffffffffffffe0
+   r9 = 0x000000236d6fe238
+lldb-server exiting...
+(lldb) 

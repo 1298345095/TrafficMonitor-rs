@@ -1,5 +1,7 @@
 //! One validated display model, shared by native settings, taskbar and persistence.
 use crate::monitor::{BaseSnapshot, MemoryReading, Reading};
+use crate::process_monitor::{CaptureState, Direction};
+use crate::process_ranking::ProcessRanking;
 use crate::user_data::UserData;
 use serde_json::{Value, json};
 use std::{
@@ -18,10 +20,12 @@ pub enum MonitorItem {
     CpuFrequency,
     Gpu,
     Disk,
+    ProcessUpload,
+    ProcessDownload,
 }
 
 impl MonitorItem {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 9] = [
         Self::Upload,
         Self::Download,
         Self::Cpu,
@@ -29,6 +33,8 @@ impl MonitorItem {
         Self::CpuFrequency,
         Self::Gpu,
         Self::Disk,
+        Self::ProcessUpload,
+        Self::ProcessDownload,
     ];
     #[must_use]
     pub const fn label(self) -> &'static str {
@@ -40,6 +46,8 @@ impl MonitorItem {
             Self::Gpu => "GPU",
             Self::Disk => "磁盘",
             Self::CpuFrequency => "CPU频率",
+            Self::ProcessUpload => "进程上传",
+            Self::ProcessDownload => "进程下载",
         }
     }
     pub(crate) fn key(self) -> &'static str {
@@ -51,6 +59,8 @@ impl MonitorItem {
             Self::Gpu => "gpu",
             Self::Disk => "disk",
             Self::CpuFrequency => "cpu-frequency",
+            Self::ProcessUpload => "process-upload",
+            Self::ProcessDownload => "process-download",
         }
     }
 }
@@ -128,8 +138,22 @@ pub struct DisplaySettings {
 pub struct DisplayContent {
     lines: Vec<String>,
     width_hints: Vec<String>,
+    items: Vec<MonitorItem>,
+    process_parts: Vec<Option<(String, String)>>,
 }
 impl DisplayContent {
+    #[must_use]
+    pub fn item(&self, index: usize) -> Option<MonitorItem> {
+        self.items.get(index).copied()
+    }
+    /// Separate name/label and rate let native drawing reserve the complete numeric column.
+    #[must_use]
+    pub fn process_parts(&self, index: usize) -> Option<(&str, &str)> {
+        self.process_parts
+            .get(index)?
+            .as_ref()
+            .map(|(name, rate)| (name.as_str(), rate.as_str()))
+    }
     #[must_use]
     pub fn lines(&self) -> &[String] {
         &self.lines
@@ -194,6 +218,15 @@ impl DisplaySettings {
     pub fn items(&self) -> &[MonitorItem] {
         &self.items
     }
+    /// Changes only the validated bindings, preserving device and formatting preferences.
+    /// # Errors
+    /// Rejects empty or duplicate monitor item lists.
+    pub fn with_items(&self, items: Vec<MonitorItem>) -> Result<Self, String> {
+        let validated = Self::new(items, self.network_unit, self.memory_unit, self.refresh_ms)?;
+        let mut updated = self.clone();
+        updated.items = validated.items;
+        Ok(updated)
+    }
     #[must_use]
     pub fn with_gpu_device(mut self, device: Option<String>) -> Self {
         self.gpu_device = device;
@@ -231,12 +264,17 @@ impl DisplaySettings {
     #[must_use]
     pub fn content(&self, snapshot: Option<&BaseSnapshot>) -> DisplayContent {
         DisplayContent {
+            items: self.items.clone(),
+            process_parts: vec![None; self.items.len()],
             width_hints: self
                 .items
                 .iter()
                 .map(|item| {
                     let value = match item {
-                        MonitorItem::Upload | MonitorItem::Download => match self.network_unit {
+                        MonitorItem::Upload
+                        | MonitorItem::Download
+                        | MonitorItem::ProcessUpload
+                        | MonitorItem::ProcessDownload => match self.network_unit {
                             NetworkUnit::AutomaticBytes => "9999.9 GiB/s",
                             NetworkUnit::Kibibytes => "9999.9 KiB/s",
                             NetworkUnit::Mibibytes => "9999.9 MiB/s",
@@ -276,6 +314,9 @@ impl DisplaySettings {
                             Some(Reading::Unavailable(_)) => "不可用".into(),
                             _ => "采样中".into(),
                         },
+                        MonitorItem::ProcessUpload | MonitorItem::ProcessDownload => {
+                            "不可用".into()
+                        }
                         MonitorItem::Gpu => match snapshot.map(|s| &s.gpu.percent) {
                             Some(Reading::Available(value)) => format!("{value:.1}%"),
                             Some(Reading::Unavailable(_)) => "不可用".into(),
@@ -306,10 +347,48 @@ impl DisplaySettings {
                 .collect(),
         }
     }
+
+    #[must_use]
+    pub fn content_with_processes(
+        &self,
+        snapshot: Option<&BaseSnapshot>,
+        ranking: &ProcessRanking,
+        show_name: bool,
+    ) -> DisplayContent {
+        let mut content = self.content(snapshot);
+        for (index, item) in self.items.iter().enumerate() {
+            let direction = match item {
+                MonitorItem::ProcessUpload => Direction::Upload,
+                MonitorItem::ProcessDownload => Direction::Download,
+                _ => continue,
+            };
+            let top = ranking.top(direction);
+            let name = if show_name {
+                top.first().map_or("-", |row| row.identity.name.as_str())
+            } else {
+                ""
+            };
+            let label = format!("{} {name}", item.label()).trim_end().to_owned();
+            let rate = match ranking.state() {
+                CaptureState::Available => self
+                    .network_unit
+                    .format(top.first().map_or(0.0, |row| row.rate(direction))),
+                CaptureState::Interrupted => "采样中断".into(),
+                CaptureState::Starting => "采样中".into(),
+                CaptureState::Idle => "未启用".into(),
+                CaptureState::Failed => "不可用".into(),
+            };
+            content.lines[index] = format!("{label} {rate}");
+            content.width_hints[index] = format!("{} 进程名称进程名 9999.9 Gbit/s", item.label());
+            content.process_parts[index] = Some((label, rate));
+        }
+        content
+    }
 }
 
 impl NetworkUnit {
-    fn format(self, bytes: f64) -> String {
+    #[must_use]
+    pub fn format(self, bytes: f64) -> String {
         match self {
             Self::Kibibytes => format!("{:.1} KiB/s", bytes / 1024.0),
             Self::Mibibytes => format!("{:.1} MiB/s", bytes / 1_048_576.0),

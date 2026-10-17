@@ -1,0 +1,40 @@
+warning: unused import: `SetWindowTextW`
+  --> tests\..\src\process_ranking_window.rs:11:385
+   |
+11 | ...W, SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowTextW, ShowWindow, SW_HIDE, SW_RESTORE, WINDOW_EX_STYLE, WINDOW...
+   |                                                             ^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `HWND`
+ --> tests\process_ranking_window.rs:6:54
+  |
+6 | use windows::{core::{PCWSTR,w}, Win32::{Foundation::{HWND, LPARAM, RECT, WPARAM}, System::{StationsAndDesktops::{CreateDesktopW, SetT...
+  |                                                      ^^^^
+
+warning: constant `OPEN_PROCESS_RANKING` is never used
+  --> tests\..\src\process_ranking_window.rs:15:11
+   |
+15 | pub const OPEN_PROCESS_RANKING: u16 = 41800;
+   |           ^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: method `translate_dialog` is never used
+  --> tests\..\src\process_ranking_window.rs:87:12
+   |
+44 | impl ProcessRankingWindow {
+   | ------------------------- method in this implementation
+...
+87 |     pub fn translate_dialog(&self, message: &MSG) -> bool {
+   |            ^^^^^^^^^^^^^^^^
+
+warning: `TrafficMonitor-rs` (test "process_ranking_window") generated 4 warnings (run `cargo fix --test "process_ranking_window" -p TrafficMonitor-rs` to apply 2 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running tests\process_ranking_window.rs (E:/notes/build-ticket12\debug\deps\process_ranking_window-3e550a8387eed69b.exe)
+
+running 1 test
+error: test failed, to rerun pass `--test process_ranking_window`
+
+Caused by:
+  process didn't exit successfully: `E:/notes/build-ticket12\debug\deps\process_ranking_window-3e550a8387eed69b.exe --nocapture` (exit code: 0xc000041d)

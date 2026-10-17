@@ -1,0 +1,43 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket12-ranking\TrafficMonitor-rs)
+error[E0609]: no field `ranking` on type `std::sync::Arc<controller::ProcessMonitorView>`
+   --> src\process_monitor\controller.rs:887:40
+    |
+887 |         let ranked = handle.snapshot().ranking.top(Direction::Upload);
+    |                                        ^^^^^^^ unknown field
+    |
+    = note: available fields are: `revision`, `text`, `operation`, `windows_error`, `tcp` ... and 2 others
+
+error[E0609]: no field `ranking` on type `std::sync::Arc<controller::ProcessMonitorView>`
+   --> src\process_monitor\controller.rs:947:40
+    |
+947 |         let ranked = handle.snapshot().ranking.top(Direction::Upload);
+    |                                        ^^^^^^^ unknown field
+    |
+    = note: available fields are: `revision`, `text`, `operation`, `windows_error`, `tcp` ... and 2 others
+
+error[E0609]: no field `ranking` on type `std::sync::Arc<controller::ProcessMonitorView>`
+   --> src\process_monitor\controller.rs:951:23
+    |
+951 | ...   assert!((held.ranking.top(Direction::Upload)[0].rate(Direction::Upload) - 2048.0).abs() < f64::EPSILON, "published ranking mu...
+    |                     ^^^^^^^ unknown field
+    |
+    = note: available fields are: `revision`, `text`, `operation`, `windows_error`, `tcp` ... and 2 others
+
+error[E0609]: no field `ranking` on type `std::sync::Arc<controller::ProcessMonitorView>`
+   --> src\process_monitor\controller.rs:977:38
+    |
+977 |         assert_eq!(handle.snapshot().ranking.state(), CaptureState::Interrupted);
+    |                                      ^^^^^^^ unknown field
+    |
+    = note: available fields are: `revision`, `text`, `operation`, `windows_error`, `tcp` ... and 2 others
+
+error[E0609]: no field `ranking` on type `std::sync::Arc<controller::ProcessMonitorView>`
+   --> src\process_monitor\controller.rs:978:35
+    |
+978 |         assert!(handle.snapshot().ranking.top(Direction::Upload).is_empty());
+    |                                   ^^^^^^^ unknown field
+    |
+    = note: available fields are: `revision`, `text`, `operation`, `windows_error`, `tcp` ... and 2 others
+
+For more information about this error, try `rustc --explain E0609`.
+error: could not compile `TrafficMonitor-rs` (lib test) due to 5 previous errors
