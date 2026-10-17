@@ -67,6 +67,16 @@ fn recent_activity_score_decays_without_turning_the_score_into_a_displayed_rate(
 }
 
 #[test]
+fn published_ranking_remains_an_immutable_interval_while_worker_accepts_the_next_one() {
+    let mut worker = ProcessRanking::default();
+    worker.observe(Some(&sample(1, &[(1, 1, "process.exe", 4096, 0)])));
+    let published = worker.clone();
+    worker.observe(Some(&sample(2, &[])));
+    assert!((published.top(Direction::Upload)[0].rate(Direction::Upload) - 4096.0).abs() < f64::EPSILON);
+    assert!(worker.top(Direction::Upload)[0].rate(Direction::Upload).abs() < f64::EPSILON);
+}
+
+#[test]
 fn interruptions_never_replay_rates_and_valid_intervals_expire_after_thirty_idle_rounds() {
     let mut ranking = ProcessRanking::default();
     let first = sample(1, &[(10, 1, "download.exe", 0, 8192)]);

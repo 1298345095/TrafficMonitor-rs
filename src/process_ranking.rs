@@ -4,6 +4,7 @@ use crate::process_monitor::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::{
     fs,
     io::{self, Write},
@@ -97,15 +98,16 @@ impl RankedProcess {
     }
 }
 
+#[derive(Clone)]
 pub struct ProcessRanking {
-    rows: BTreeMap<(u32, Option<u64>), RankedProcess>,
+    rows: Arc<BTreeMap<(u32, Option<u64>), RankedProcess>>,
     last: Option<(u64, u64)>,
     state: CaptureState,
 }
 impl Default for ProcessRanking {
     fn default() -> Self {
         Self {
-            rows: BTreeMap::new(),
+            rows: Arc::new(BTreeMap::new()),
             last: None,
             state: CaptureState::Idle,
         }
@@ -131,7 +133,7 @@ impl ProcessRanking {
             .last
             .is_some_and(|(session, _)| session != snapshot.session_id)
         {
-            self.rows.clear();
+            self.rows = Arc::new(BTreeMap::new());
             self.last = None;
         }
         if self
@@ -142,18 +144,18 @@ impl ProcessRanking {
         }
         self.state = CaptureState::Available;
         self.last = Some((snapshot.session_id, snapshot.sequence));
-        for row in self.rows.values_mut() {
+        let rows = Arc::make_mut(&mut self.rows);
+        for row in rows.values_mut() {
             row.idle_rounds += 1;
             row.upload_bytes_per_second = 0.0;
             row.download_bytes_per_second = 0.0;
         }
         for process in &snapshot.processes {
             let identity = &process.identity;
-            self.rows.retain(|&(pid, birth), _| {
+            rows.retain(|&(pid, birth), _| {
                 pid != identity.pid || birth == identity.started_at_100ns
             });
-            let row = self
-                .rows
+            let row = rows
                 .entry((identity.pid, identity.started_at_100ns))
                 .or_insert_with(|| RankedProcess {
                     identity: identity.clone(),
@@ -181,19 +183,18 @@ impl ProcessRanking {
             row.download_bytes_per_second = download;
             row.idle_rounds = 0;
         }
-        self.rows.retain(|_, row| row.idle_rounds <= 30);
-        for row in self.rows.values_mut().filter(|row| row.idle_rounds > 0) {
+        rows.retain(|_, row| row.idle_rounds <= 30);
+        for row in rows.values_mut().filter(|row| row.idle_rounds > 0) {
             row.ema_upload *= 0.7;
             row.ema_download *= 0.7;
         }
-        while self.rows.len() > MAX_PROCESSES {
-            let oldest = self
-                .rows
+        while rows.len() > MAX_PROCESSES {
+            let oldest = rows
                 .iter()
                 .max_by_key(|(_, row)| row.idle_rounds)
                 .map(|(key, _)| *key);
             if let Some(key) = oldest {
-                self.rows.remove(&key);
+                rows.remove(&key);
             }
         }
     }
