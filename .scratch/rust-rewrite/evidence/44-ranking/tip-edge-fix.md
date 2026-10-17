@@ -61,3 +61,28 @@ The original pointer and helper-thread DPI context restore before normal Exit
 retry. A fresh frozen artifact/receipt will name exact source and SHA-256 values
 after this reviewed-source checkpoint; **new explicit user availability/desktop
 coordination is required** before running it. Ticket 44 remains in progress.
+
+## Dedicated integration merge — 2026-10-17
+
+Final `83ef46316c4ae0f53d8fc9aca0afe983fff7bde2` merged without conflicts as
+`f5df7237c317a276cf9c9589f5183689825535bb`, retaining exact root `c17c803f`.
+The complete merge tree equals the handoff, and production/examples/tests/build
+files equal independently reviewed `41fef0ac`. Both zero-finding original
+review copies were hash-compared with their external counterparts.
+
+The merger inspected the final all-target log (**224 passed, 0 failed,
+2 existing intentional ignored**, 61 target summaries), strict Clippy and
+retained private red/green records. Its own source whitespace, source/tree
+identity and `cargo fmt --all -- --check` passed. No duplicate suite or live
+UI/input, SCM, UAC, ETW or package operation was performed here.
+
+V2 raw evidence and its [explicit qualification](actual-v2-9e4652b/qualification.md)
+remain unchanged; evidence tree `2cfbd1af59d38f821ea7136842039cc832473797`.
+The report's optimistic `qualified_coexistence` string is not accepted: its
+tooltip bottom1642 exceeded physical screen bottom1600. Valid pin/unpin,
+Light→Dark/save, context menu and popup/footer observations stay recorded.
+Neither the old `17a2dbe` attempt nor this clipped v2 attempt is relabeled as
+corrected-source live edge acceptance. A separately identified future fixture
+and its coordinated actual edge step remain pending; no result is attributed
+to an unexecuted artifact. Ticket44 remains in-progress, boxes unchanged,
+resolved total 22 / 48.

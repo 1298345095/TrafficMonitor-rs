@@ -31,3 +31,5 @@
 
 2026-10-17：最终 `a46d1f2` 已由专属合并者无冲突合入为 `f694e179afa58935ce648866390b84c4d244888d`；生产源码等于独立审查的 `aff675a`，诊断测试等于已验证 `e3ec1d1`。原始规格 P2 / 规范 P3 与各自源码关闭 PASS 均原样保留；合并者核对 207 项通过 / 2 个既有 ignored 日志，source equality、diff whitespace 与 fmt 通过，未重复全套或执行实际 UI/input。见 [合流记录](../evidence/44-merger-review.md)。私有提示复现仅建立 helper lookup 歧义，未将旧失败变为共存通过；修正 fixture 仍未执行。Progress 与验收框保持未完成。
 
+2026-10-17 提示下缘修正合流：两轴各 0 发现的 `41fef0ac` 经证据尾部 `83ef463` 无冲突合入为 `f5df7237c317a276cf9c9589f5183689825535bb`，生产 / examples / tests / build 身份一致。全目标 224 passed / 0 failed / 2 个既有 ignored、strict Clippy / fmt 及私有 tooltip red/green 已核对；合并者 identity / whitespace / fmt 通过，无重复全套或实际输入。V2 的固定 / 取消、保存浅深色、右键及 popup/footer 事实有效，但 raw `qualified_coexistence` 因 tooltip 超出物理屏幕而不接受为完整共存通过；原始材料与 qualification 不改写。见 [edge 修正及合流记录](../evidence/44-ranking/tip-edge-fix.md)。修正源码新的实际 edge 验收尚待协调，Progress / 验收框不变。
+
