@@ -192,6 +192,31 @@ fn top_five_window_keeps_width_closes_and_saves_its_name_preference() {
                 0x0020_2020
             );
             windows::Win32::Graphics::Gdi::ReleaseDC(Some(hwnd), dc);
+            preferences.borrow_mut().color_mode =
+                traffic_monitor_rs::process_ranking::RankingColorMode::Light;
+            window.refresh(NetworkUnit::Kibibytes, "浅色");
+            let _ = windows::Win32::Graphics::Gdi::UpdateWindow(hwnd);
+            let dc = windows::Win32::Graphics::Gdi::GetDC(Some(hwnd));
+            assert_eq!(
+                windows::Win32::Graphics::Gdi::GetPixel(dc, 4, 4).0,
+                0x00f9_f9f9
+            );
+            windows::Win32::Graphics::Gdi::ReleaseDC(Some(hwnd), dc);
+            SendMessageW(
+                hwnd,
+                WM_DPICHANGED,
+                Some(WPARAM((0x0060 << 16) | 0x0060)),
+                Some(LPARAM((&raw const suggested) as isize)),
+            );
+            let caller = windows::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(
+                windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+            );
+            GetWindowRect(hwnd, &raw mut after).unwrap();
+            windows::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(caller);
+            assert_eq!(
+                (after.right - after.left, after.bottom - after.top),
+                (650, 620)
+            );
             window.show_options().unwrap();
             let options = FindWindowW(w!("TrafficMonitorRs.RankingOptions.v1"), None).unwrap();
             let area = GetDlgItem(Some(options), 3501).unwrap();

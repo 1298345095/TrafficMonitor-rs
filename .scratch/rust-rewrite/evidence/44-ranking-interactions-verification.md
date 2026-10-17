@@ -117,3 +117,28 @@ No actual desktop, service, ETW, UAC, login/Run, Explorer, network configuration
 or system DPI changes have been performed for ticket 44 at this checkpoint.
 Current-desktop hover/click, tooltip coexistence and light/dark captures require
 the parent-coordinated exclusive slot and an independent temporary data root.
+
+## Released skin integration convergence
+
+Merged released `f1c349cf6a19ca04bed1e2020d87ae757f72d20a` at `97aa095`.
+`DisplayContent` keeps ticket 25's typed `DisplayValue` records and rate-first
+process parts, with transparent-area width initialized to zero for every normal
+content constructor. Skin and ranking import groups each preserve their own
+baseline, result and failure reporting. The merged all-target run passes
+**199 tests, 0 failures, 2 intentional ignored probes**. Strict all-target Clippy,
+formatting and whitespace checks pass.
+
+The extended private native fixture also passes forced light and dark pixel
+checks and synthetic 144 → 96 DPI messages (975×930 → 650×620 physical pixels)
+from an explicitly unaware caller. These observations do not change actual
+system scaling. `44-ranking/merged25-*` retains the combined validation logs.
+
+The earlier `f284a9f` fixture is preserved at
+`E:/RIIR/TrafficMonitor-rs-notes/ticket44-artifacts/f284a9f/ranking_acceptance.exe`,
+SHA-256 `55ACA20C19244796C17D298BCEAC0210B64935A8C36C0EDA8C9C0F69B4C2C256`.
+It is superseded for upcoming desktop verification. The parsed but unexecuted
+`44-ranking/ticket44-current-desktop.ps1` prepares only a fresh independent
+store, verifies the executable hash and every target HWND's process, stops if an
+input target is occluded, restores the physical pointer and thread DPI context,
+and requests normal app exit. Its planned exclusive input limit is 60 seconds;
+it must run only after the parent's explicit desktop slot release.
