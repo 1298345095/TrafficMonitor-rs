@@ -31,3 +31,9 @@
 独立修复 `4e78e0b144f0b0d96e3210a29b1f9595b5cf6c1e` 让 Install 与 Update 共用 `configure_recovery`。源码路径检查：Update 在取得 SERVICE_ALL_ACCESS、核实注册/状态及固定目标目录后、进入 binary transaction 前应用 2/10/60 秒策略。若之后 binary rollback 恢复旧文件，新策略有意保留；没有声称所有配置字节不变。新增独立 `recovery_policy` maintenance 事件区分 applied / failed，保留精确 Windows 错误及策略确认状态，不覆盖 collector run marker。
 
 [诊断红阶段](14-recovery/ticket14-policy-log-red.log)、[4 个真实文件事务/maintenance marker 测试](14-recovery/ticket14-policy-log-green.log)、[strict Clippy](14-recovery/ticket14-policy-final-clippy.log)及 [fmt](14-recovery/ticket14-policy-final-fmt.log)通过。测试记录给定 native 结果的日志语义，没有调用 SCM，也不作为 native 策略修改证明。实际批次需对旧 09/21 注册先后执行 QueryServiceConfig2，并核对实际 2/10/60 秒重启；仍待根代理协调。
+
+## 综合源收敛
+
+冻结综合源 `95adba57acf6cd957d48dd46c0ab90f53e72d5a9` 已保留合并 ancestry：10 的 `491dd94` / `5d04a21` 选网 fence 与原管道 framing 修复、11 的 `12cf8d3` / `af63bd0` 后台逐 interval 累加、14 的 `4e78e0b` 升级策略和根分支 `ae34f3c` 磁盘监控。12 排名增量仍由根代理单独审查，此源不包含它。
+
+合并只需在桌面启动处保留 login 与 disk 两种 retained promotion；新 disk desktop probe 同时声明新增 login/details 窗口模块以修复综合构建缺少 import。首次综合编译暴露该 fixture import 缺失，修复后 [all-target check](14-recovery/ticket14-disk-convergence-check.log)通过。[8 个综合 controller 回归](14-recovery/ticket14-convergence-controller.log)、[strict all-target Clippy](14-recovery/ticket14-convergence-clippy.log)及 fmt check 通过。没有运行实际服务、ETW 或 GUI；最终完整 suite 仍由根代理统一执行。先前工具 ZIP 的源与哈希保持原样，它不代表此综合源的最终二进制。
