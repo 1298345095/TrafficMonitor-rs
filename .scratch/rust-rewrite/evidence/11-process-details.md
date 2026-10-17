@@ -173,3 +173,8 @@ their original synthetic-window evidence; they are not retroactively relabeled
 as PMv2/real-transition proof. Actual user-coordinated monitor/system DPI
 transition and final acceptance remain pending under ticket 11. Independent
 review/convergence will be recorded before handoff; Progress stays in-progress.
+
+Exact private test EXE/PDB and source archive for da489c8 are retained outside the
+managed worktree at `E:/RIIR/TrafficMonitor-rs-notes/ticket11-dpi/`;
+[`dpi-artifacts.json`](11-process-details/dpi-artifacts.json) records their hashes.
+This is the private test artifact, not a launched ordinary desktop application.
