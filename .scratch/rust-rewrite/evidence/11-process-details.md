@@ -210,3 +210,23 @@ The subsequent handoff commit changes evidence/issue commentary only. Acceptance
 example/tooling edits remain on the package agent's isolated branch; this branch
 does not edit them. Actual user-coordinated OS/monitor scaling remains pending,
 and no ticket acceptance checkbox or resolved status was added.
+
+### Final recovery-root refresh
+
+Before final handoff, released root
+`2c8264486b138bb24355819c494aa4fb1243f78d` was merged without conflicts in
+**`a57e04322e467dfaf05747753fb3b01cf4e29956`**. The incoming source changes are
+limited to ETW ownership and service runtime; the reviewed details production
+file and native DPI regression again have an empty diff against da489c8.
+Both native details regressions passed, including the same unaware-owner PMv2
+creation/geometry proof and unchanged sort/scroll/reopen fixture. Three targeted
+`service::runtime` unit checks passed, and the diff check was clean. These are
+the justified final shared checks; no duplicate broad suite or desktop/scaling
+run was performed. The coordinator will run the final combined suite after all
+source and acceptance-harness changes converge.
+
+The logs are `ticket11-dpi-root2c-native.log` and
+`ticket11-dpi-root2c-runtime.log`. Exact converged source is retained outside the
+worktree at `E:/RIIR/TrafficMonitor-rs-notes/ticket11-dpi/source-a57e043.zip`.
+The final evidence-only commit does not change production/tests. All actual user
+OS/monitor DPI-transition acceptance remains pending.

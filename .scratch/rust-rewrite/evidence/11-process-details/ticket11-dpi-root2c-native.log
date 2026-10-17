@@ -1,0 +1,20 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket11-process-details\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.89s
+     Running tests\process_details_dpi.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket11\debug\deps\process_details_dpi-a3c15070f6f2eb27.exe)
+
+running 1 test
+unaware owner DPI=96; details awareness=2 DPI=144; children=[(2800, DPI_AWARENESS(2), 144), (2801, DPI_AWARENESS(2), 144), (2802, DPI_AWARENESS(2), 144), (2803, DPI_AWARENESS(2), 144)]; caller restored=true
+restored900x520DIP at 144DPI: physical1350x780
+DPI=144; minimum640x360DIP; client=RECT { left: 0, top: 0, right: 938, bottom: 484 }; children=[(2800, RECT { left: 18, top: 156, right: 920, bottom: 466 }), (2801, RECT { left: 18, top: 18, right: 920, bottom: 96 }), (2802, RECT { left: 18, top: 102, right: 234, bottom: 144 }), (2803, RECT { left: 252, top: 102, right: 468, bottom: 144 })]; font=21px
+DPI=144; minimum640x360DIP; client=RECT { left: 0, top: 0, right: 938, bottom: 484 }; children=[(2800, RECT { left: 18, top: 156, right: 920, bottom: 466 }), (2801, RECT { left: 18, top: 18, right: 920, bottom: 96 }), (2802, RECT { left: 18, top: 102, right: 234, bottom: 144 }), (2803, RECT { left: 252, top: 102, right: 468, bottom: 144 })]; font=21px
+test details_created_by_unaware_controller_owns_pmv2_children_and_restores_caller ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.26s
+
+     Running tests\process_details_window.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket11\debug\deps\process_details_window-42ffcd85dd6c2263.exe)
+
+running 1 test
+test native_virtual_table_sorts_expands_scrolls_and_restores_without_owning_collection ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.59s
+

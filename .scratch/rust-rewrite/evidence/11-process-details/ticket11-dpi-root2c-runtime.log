@@ -1,0 +1,11 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket11-process-details\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.55s
+     Running unittests src\lib.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket11\debug\deps\traffic_monitor_rs-99418b71f274fcbe.exe)
+
+running 3 tests
+test service::runtime::tests::unavailable_runtime_log_still_exits_without_reporting_stopped ... ok
+test service::runtime::tests::failed_runtime_flushes_diagnostic_then_exits_without_reporting_stopped ... ok
+test service::runtime::tests::successful_runtime_stop_reports_zero_without_fatal_exit ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 26 filtered out; finished in 0.00s
+
