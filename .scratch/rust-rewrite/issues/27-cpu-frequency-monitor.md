@@ -33,3 +33,5 @@
 
 2026-10-17 单次 quiet-stage：干净工作树FF到 `5b92d586`，`c2cab0d` 仅在原普通频率测试assert前增加一行数值diagnostic；offline/jobs2窄no-run build后才经协调释放quiet slot执行一次。Rust有效3.1257605752386644GHz，独立5×1秒CPU为13.4701–23.1757%，未达预声明全部≤10%，故空闲仍未验收，无重试/新增负载/GUI。正常Exit0、PID31716消失并立即释放slot。raw provider-derived Timestamp UTC值与外部UTC包络不一致，分别原样保留并限定，不纠正/猜因/宣称同步；具体身份、哈希及全部样本见 [本次限定记录](../evidence/27-frequency/quiet-c2cab0d/qualification.md)。最后一框不勾，27仍in-progress，README仍23/48。
 
+2026-10-17 用户说明仍在使用电脑，因此存在负载，使用完后会通知；27剩余空闲验收明确等待用户通知，停止新的quiet探测/采样/负载，不再自主寻找quiet时机。当前非空闲结果和预声明全部5样本≤10%的门槛不变。
+
