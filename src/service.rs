@@ -14,7 +14,7 @@ use crate::{
     monitor::NetworkSelection,
     process_monitor::{
         CaptureError, CaptureState, MAX_FLOWS, MAX_PROCESSES, NetworkTopology, ProcessSnapshot,
-        select_snapshot,
+        select_snapshot, select_snapshot_with_diagnostics,
     },
 };
 use std::io;
@@ -276,6 +276,9 @@ impl PipeServer {
                     if frame[..4] == *b"TMR1"
                         && ((matches!(frame[4], 0..=3)
                             && frame[5..].iter().all(|byte| *byte == 0))
+                            || (frame[4] == 3
+                                && frame[5] == 1
+                                && frame[6..].iter().all(|byte| *byte == 0))
                             || (frame[4] == 4
                                 && frame[5] <= 2
                                 && frame[6] <= 1
@@ -302,7 +305,15 @@ impl PipeServer {
                 };
                 if connection.requested {
                     if let Some(topology) = &self.topology {
-                        snapshot = select_snapshot(snapshot, connection.selection, topology);
+                        snapshot = if request[5] == 1 {
+                            select_snapshot_with_diagnostics(
+                                snapshot,
+                                connection.selection,
+                                topology,
+                            )
+                        } else {
+                            select_snapshot(snapshot, connection.selection, topology)
+                        };
                     }
                     if snapshot.state != CaptureState::Failed
                         && connection
@@ -315,6 +326,7 @@ impl PipeServer {
                         snapshot.error = None;
                         snapshot.processes.clear();
                         snapshot.flows.clear();
+                        snapshot.attribution_diagnostics = None;
                         snapshot.interval_ns = 0;
                     }
                     snapshot.selection = connection.selection;
@@ -528,6 +540,18 @@ impl PipeClient {
         self.send(3)
     }
 
+    /// Requests one interval with bounded, potentially sensitive attribution inputs.
+    /// Does not change collection demand, selection, or the availability verdict.
+    /// # Errors
+    /// Returns a disconnected or busy pipe error.
+    pub fn request_snapshot_with_attribution_diagnostics(&mut self) -> io::Result<()> {
+        let mut frame = [0; FRAME];
+        frame[..4].copy_from_slice(b"TMR1");
+        frame[4] = 3;
+        frame[5] = 1;
+        write_frame(self.pipe.0, &frame)
+    }
+
     /// Reads a bounded snapshot without waiting; a released lease receives Idle.
     /// # Errors
     /// Returns disconnected or invalid protocol errors.
@@ -539,6 +563,10 @@ impl PipeClient {
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
         if snapshot.processes.len() > MAX_PROCESSES
             || snapshot.flows.len() > MAX_FLOWS
+            || snapshot
+                .attribution_diagnostics
+                .as_ref()
+                .is_some_and(|evidence| !evidence.within_limits())
             || snapshot
                 .processes
                 .iter()

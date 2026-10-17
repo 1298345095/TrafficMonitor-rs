@@ -41,3 +41,5 @@
 
 实际任务栏正数据已观察；两个正流量 Top 5 截图均被遮挡，仍未验证。Specific-loopback 期间非 fixture 名称的物理接口泄漏假设为 UNPROVEN，缺少行级端点 / LUID / 拓扑证据，不由进程名推断。服务已卸载、受控进程已清理，四个原文件与 Run 保持不变。本票 Progress 保持 in-progress，验收框不变；TUN 与网络切换等仍待完成，后来源码修复也不回填冻结包的失败结果。
 
+2026-10-17 后续源码合流：经规格 / 规范两轴各 0 发现复核的 `9c3e2b0` 已无冲突合入为 `6d506706a7a6342835db557ac415ea178b094da6`。新增显式、单响应且有界的归属诊断，保留被拒聚合 flow 与同一历史拓扑输入，ordinary 请求及原 Interrupted / strict 判定不放宽。41 项针对性通过和严格全目标 Clippy / fmt 已核对；合并者 source whitespace / tree equality / fmt 通过，无额外全套或实际运行。见 [source-only provenance](../evidence/10-attribution-provenance.md)。当前没有新服务 / helper 包或新 ETW 证据；不能重建冻结 `33f7997d` 已丢弃的归属输入，也不能将 UDP4 / TCP6 failed/unverified 变为通过。Progress / 验收框不变。
+
