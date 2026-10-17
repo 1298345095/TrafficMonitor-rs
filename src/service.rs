@@ -3,6 +3,8 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 mod installation;
 mod runtime;
+mod recovery;
+mod watchdog;
 pub use installation::{
     ServiceAction, ServiceLocation, ServiceState, manage, query, request_elevation,
 };
