@@ -88,6 +88,11 @@ impl RunLog {
         Self::start_at(machine_root, "service", LogLimits::default())
     }
 
+    /// Records an explicit maintenance helper independently of the collector's run marker.
+    pub(crate) fn start_maintenance(machine_root: &Path) -> io::Result<Self> {
+        Self::start_at(machine_root, "maintenance", LogLimits::default())
+    }
+
     fn start_at(root: &Path, role: &'static str, limits: LogLimits) -> io::Result<Self> {
         static SEQUENCE: AtomicU64 = AtomicU64::new(0);
         if limits.max_bytes < 4096 || limits.max_files == 0 {

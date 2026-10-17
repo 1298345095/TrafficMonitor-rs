@@ -5,13 +5,14 @@ fn main() {
     let result = match arguments.as_slice() {
         [command] if command == "--service" => dispatch(),
         [command] if command == "--install" => manage(ServiceAction::Install),
+        [command] if command == "--update" => manage(ServiceAction::Update),
         [command] if command == "--uninstall" => manage(ServiceAction::Uninstall),
         [command] if command == "--start" => manage(ServiceAction::Start),
         [command] if command == "--stop" => manage(ServiceAction::Stop),
         [command] if command == "--status" => query().map(|state| println!("{state:?}")),
         _ => Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            "expected --service, --install, --uninstall, --start, --stop, or --status",
+            "expected --service, --install, --update, --uninstall, --start, --stop, or --status",
         )),
     };
     if let Err(error) = result {
