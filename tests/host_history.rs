@@ -222,7 +222,18 @@ fn desktop_sampling_worker_persists_history_without_any_display_polling() {
     let root = root();
     let worker =
         traffic_monitor_rs::monitor::MonitorWorker::start_with_history(root.clone()).unwrap();
-    std::thread::sleep(Duration::from_millis(2300));
+    let deadline = std::time::Instant::now() + Duration::from_secs(8);
+    loop {
+        let history = HistoryRecorder::open(&root).unwrap();
+        if !history.rows().is_empty() {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "valid live intervals must reach durable history without UI polling"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
     drop(worker);
     let history = HistoryRecorder::open(&root).unwrap();
     assert!(

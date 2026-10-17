@@ -70,7 +70,7 @@ impl LoginWindow {
         let checkbox = WS_TABSTOP | WINDOW_STYLE(BS_AUTOCHECKBOX as u32);
         let login = owner.control(
             w!("BUTTON"),
-            "登录 Windows 后自动启动（当前用户，无需管理员）",
+            "希望登录 Windows 后自动启动（当前用户；实际状态见下方）",
             3200,
             20,
             20,
