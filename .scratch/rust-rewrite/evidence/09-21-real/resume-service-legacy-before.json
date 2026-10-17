@@ -1,0 +1,22 @@
+[
+  {
+    "path": "C:\\Users\\ctrls\\AppData\\Roaming\\TrafficMonitor\\config.ini",
+    "bytes": 5867,
+    "sha256": "047AE9B7EEAFF9AA183BDED086D91BBC88A3C8CB83AAD6F44FA0AAEAD8DC76B7"
+  },
+  {
+    "path": "C:\\Users\\ctrls\\AppData\\Roaming\\TrafficMonitor\\history_traffic.dat",
+    "bytes": 4499,
+    "sha256": "9786E5889D682B45D98FD5ED0D217DD18D7B5A1CB1BAA02A255F065C508A6CCB"
+  },
+  {
+    "path": "C:\\Users\\ctrls\\AppData\\Roaming\\TrafficMonitor\\plugins\\ProcessNetMonitor\\settings.json",
+    "bytes": 306,
+    "sha256": "BB14711BE09E3D4A39E26D8EA4D28859BBA5E7302309FE3969B2CDA79B96CA60"
+  },
+  {
+    "path": "C:\\Users\\ctrls\\AppData\\Roaming\\TrafficMonitor\\plugins\\ProcessNetMonitor\\history.dat",
+    "bytes": 1180770,
+    "sha256": "855CC5EE1D2C56F3B1F5FFA15CF7A400F783924835A3B904D3CEBF8D3C5372CC"
+  }
+]

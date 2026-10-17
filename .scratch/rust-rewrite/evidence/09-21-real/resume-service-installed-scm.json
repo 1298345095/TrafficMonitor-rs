@@ -1,0 +1,8 @@
+{
+  "Name": "TrafficMonitorRsCollector",
+  "State": "Stopped",
+  "StartMode": "Auto",
+  "StartName": "LocalSystem",
+  "PathName": "\"C:\\Program Files\\TrafficMonitor-rs\\traffic-monitor-service.exe\" --service",
+  "ProcessId": 0
+}
