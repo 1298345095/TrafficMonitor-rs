@@ -8,6 +8,7 @@ mod host_settings_window;
 mod login_window;
 mod network_details_window;
 mod notification_window;
+mod process_details_window;
 mod service_panel;
 mod settings_controls;
 

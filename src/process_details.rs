@@ -132,6 +132,9 @@ impl ProcessDetailsModel {
             return;
         }
         self.latest = Some(stamp);
+        // Incomplete identities are current observations only. Keeping one per interval would
+        // grow forever for an inaccessible process while pretending to identify lifetimes.
+        self.retained.retain(|key, _| key.born.is_some());
         for row in self.retained.values_mut() {
             row.upload_rate = Some(0.0);
             row.download_rate = Some(0.0);
@@ -183,6 +186,7 @@ impl ProcessDetailsModel {
         }
     }
     fn invalidate(&mut self) {
+        self.retained.retain(|key, _| key.born.is_some());
         for row in self.retained.values_mut() {
             row.upload_rate = None;
             row.download_rate = None;
@@ -291,9 +295,10 @@ pub fn format_process_start(value: Option<u64>) -> String {
     let Some(value) = value else {
         return "身份不可用".into();
     };
+    let bytes = value.to_le_bytes();
     let time = FILETIME {
-        dwLowDateTime: value as u32,
-        dwHighDateTime: (value >> 32) as u32,
+        dwLowDateTime: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
+        dwHighDateTime: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]),
     };
     let mut date = SYSTEMTIME::default();
     // SAFETY: input/output are initialized, correctly sized and live for the synchronous conversion.
