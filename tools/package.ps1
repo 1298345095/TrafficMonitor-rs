@@ -10,6 +10,8 @@ if (Test-Path -LiteralPath $OutputRoot) { throw 'Use a fresh package output dire
 if (-not [IO.Path]::IsPathRooted($OutputRoot) -or -not [IO.Path]::IsPathRooted($TargetDirectory)) { throw 'Output and target directories must be absolute' }
 Push-Location $sourceRoot
 $previousTarget = $env:CARGO_TARGET_DIR
+$previousFlags = $env:RUSTFLAGS
+$previousEncodedFlags = $env:CARGO_ENCODED_RUSTFLAGS
 try {
     $sourceState = & git status --porcelain --untracked-files=normal
     if ($LASTEXITCODE -ne 0 -or $sourceState) { throw 'Package only a clean committed source tree' }
@@ -20,6 +22,9 @@ try {
     New-Item -ItemType Directory -Path $OutputRoot | Out-Null
     $output = (Resolve-Path -LiteralPath $OutputRoot).Path
     $env:CARGO_TARGET_DIR = $TargetDirectory
+    # The ZIP must run on Windows without a separate Visual C++ Redistributable install.
+    $env:RUSTFLAGS = '-C target-feature=+crt-static'
+    $env:CARGO_ENCODED_RUSTFLAGS = $null
     & cargo build --locked --offline --release --bins --target x86_64-pc-windows-msvc *> (Join-Path $output 'build.log')
     if ($LASTEXITCODE -ne 0) { throw "Release build failed: $output/build.log" }
     $release = Join-Path $TargetDirectory 'x86_64-pc-windows-msvc/release'
@@ -49,7 +54,7 @@ try {
     $inventory = @(Get-ChildItem -LiteralPath $package -File -Recurse | Sort-Object FullName | ForEach-Object {
         [ordered]@{ name = [IO.Path]::GetRelativePath($package, $_.FullName).Replace('\', '/'); bytes = $_.Length; sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash }
     })
-    [ordered]@{ schema = 1; version = ($buildId -split '-')[0]; build_id = $buildId; source_commit = $commit; source_tree = $tree; source_clean = $true; target = 'x86_64-pc-windows-msvc'; profile = 'release'; rustc = (& rustc --version | Out-String).Trim(); built_utc = [DateTime]::UtcNow.ToString('o'); files = $inventory } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $package 'PACKAGE.json') -Encoding UTF8
+    [ordered]@{ schema = 1; version = ($buildId -split '-')[0]; build_id = $buildId; source_commit = $commit; source_tree = $tree; source_clean = $true; target = 'x86_64-pc-windows-msvc'; profile = 'release'; rustflags = $env:RUSTFLAGS; rustc = (& rustc --version | Out-String).Trim(); built_utc = [DateTime]::UtcNow.ToString('o'); files = $inventory } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $package 'PACKAGE.json') -Encoding UTF8
     if ((& git status --porcelain --untracked-files=normal) -or (& git rev-parse HEAD).Trim() -ne $commit) { throw 'Source changed during packaging' }
     $zip = "$package.zip"
     Compress-Archive -Path (Join-Path $package '*') -DestinationPath $zip -CompressionLevel Optimal
@@ -60,5 +65,7 @@ try {
     Write-Output (Join-Path $output 'receipt.json')
 } finally {
     $env:CARGO_TARGET_DIR = $previousTarget
+    $env:RUSTFLAGS = $previousFlags
+    $env:CARGO_ENCODED_RUSTFLAGS = $previousEncodedFlags
     Pop-Location
 }
