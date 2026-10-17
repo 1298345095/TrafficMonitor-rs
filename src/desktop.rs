@@ -191,13 +191,20 @@ impl WindowState {
             self.display_content()
         }
     }
-    fn apply_skin(&self, settings: SkinSettings, save: bool) -> Result<(), String> {
+    fn apply_skin(&self, mut settings: SkinSettings, save: bool) -> Result<(), String> {
         let model = settings
             .directory
             .as_ref()
             .map(|path| LegacySkin::read(path))
             .transpose()
             .map_err(|e| e.to_string())?;
+        let relative_choice = settings
+            .directory
+            .as_ref()
+            .is_some_and(|path| path.is_relative());
+        if let Some(model) = model.as_ref().filter(|_| relative_choice) {
+            settings.directory = Some(model.directory.clone());
+        }
         let warnings = model
             .as_ref()
             .map_or_else(String::new, |skin| skin.warnings.join("\r\n"));

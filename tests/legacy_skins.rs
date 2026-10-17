@@ -162,3 +162,38 @@ fn invalid_imported_skin_override_preserves_source_and_other_applicable_groups()
     assert_eq!(std::fs::read(source).unwrap(), bytes);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn relative_skin_choice_loads_after_restart_from_a_different_working_directory() {
+    use traffic_monitor_rs::skins::{SkinSettings, SkinSettingsStore};
+    if let Some(root) = std::env::var_os("TM_SKIN_RELATIVE_STORE") {
+        let selected = SkinSettingsStore::new(Path::new(&root)).load().unwrap();
+        let restored = LegacySkin::read(selected.directory.as_ref().unwrap()).unwrap();
+        assert_eq!((restored.large.width, restored.large.height), (174, 41));
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("tm-skin-cwd-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let settings = SkinSettings {
+        directory: Some("tests/fixtures/skins/legacy11".into()),
+        ..Default::default()
+    };
+    SkinSettingsStore::new(&root).save(&settings).unwrap();
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "relative_skin_choice_loads_after_restart_from_a_different_working_directory",
+            "--test-threads=1",
+        ])
+        .env("TM_SKIN_RELATIVE_STORE", &root)
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    assert!(
+        child.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&child.stdout),
+        String::from_utf8_lossy(&child.stderr)
+    );
+}

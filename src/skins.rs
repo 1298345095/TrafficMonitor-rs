@@ -282,6 +282,14 @@ impl SkinSettingsStore {
     /// # Errors
     /// Returns write errors; incomplete writes leave the old preferences intact.
     pub fn save(&self, settings: &SkinSettings) -> io::Result<()> {
+        let mut persisted = settings.clone();
+        if let Some(directory) = persisted
+            .directory
+            .as_mut()
+            .filter(|path| path.is_relative())
+        {
+            *directory = fs::canonicalize(&*directory)?;
+        }
         if let Some(font) = &settings.font {
             validate_font(font)?;
         }
@@ -294,7 +302,7 @@ impl SkinSettingsStore {
             .open(&temporary)?;
         let result = (|| {
             file.write_all(&serde_json::to_vec_pretty(
-                &serde_json::json!({"version":1,"settings":settings}),
+                &serde_json::json!({"version":1,"settings":persisted}),
             )?)?;
             file.sync_all()?;
             drop(file);

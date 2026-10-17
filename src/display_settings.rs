@@ -401,7 +401,7 @@ impl DisplaySettings {
             };
             content.lines[index] = format!("{label} {rate}");
             content.items[index].label = format!("{label} ");
-            content.items[index].value = rate.clone();
+            content.items[index].value.clone_from(&rate);
             content.width_hints[index] = format!("{} 进程名称进程名 9999.9 Gbit/s", item.label());
             content.process_parts[index] = Some((label, rate));
         }
