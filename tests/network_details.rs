@@ -26,6 +26,7 @@ fn base(
     BaseSnapshot {
         network: Reading::Sampling,
         cpu_percent: Reading::Sampling,
+        cpu_frequency_ghz: Reading::Sampling,
         memory: MemoryReading::Unavailable { error_code: 0 },
         interfaces,
         selection,

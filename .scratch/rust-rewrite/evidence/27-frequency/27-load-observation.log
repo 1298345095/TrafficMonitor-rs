@@ -1,0 +1,19 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\resume-27-frequency\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.14s
+     Running tests\cpu_frequency.rs (E:/RIIR/TrafficMonitor-rs-notes/build-resume27\debug\deps\cpu_frequency-4259f0a4bb292347.exe)
+
+running 1 test
+phase=no-added-load frequency_ghz=Available(2.8463972249046714) cpu_percent=Available(57.69607843137255)
+phase=no-added-load frequency_ghz=Available(3.1646088121155915) cpu_percent=Available(49.296875)
+phase=no-added-load frequency_ghz=Available(3.0636417474456383) cpu_percent=Available(44.195046439628484)
+bounded_load_threads=20 duration_seconds=3
+phase=added-load frequency_ghz=Available(3.5693756109845576) cpu_percent=Available(99.64365256124722)
+phase=added-load frequency_ghz=Available(3.51140872896665) cpu_percent=Available(100.0)
+phase=added-load frequency_ghz=Available(3.388222584300788) cpu_percent=Available(61.71875)
+phase=after-load frequency_ghz=Available(3.1571129561463604) cpu_percent=Available(48.69230769230769)
+phase=after-load frequency_ghz=Available(3.456885191271649) cpu_percent=Available(49.0625)
+phase=after-load frequency_ghz=Available(3.613911135155084) cpu_percent=Available(72.96875)
+test observe_frequency_before_during_and_after_bounded_cpu_load ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 10.64s
+

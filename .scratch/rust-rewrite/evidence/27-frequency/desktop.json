@@ -1,0 +1,36 @@
+{
+  "binary_sha256": "3A6F96301436F5427DDDCB56E717ED3255B4E7ECD6CCDCA981FAE7D656A57DA4",
+  "ordinary_permissions": true,
+  "process_ids": [
+    33864,
+    36636
+  ],
+  "observations": [
+    {
+      "phase": "frequency-in-fifth-slot",
+      "taskbar_text": "CPU频率 3.58 GHz",
+      "width": 182,
+      "status": "已应用并保存。\r\nC:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\display-settings.json",
+      "interval": "采样目标：750 毫秒；本次间隔：0.76 秒；1 KiB = 1024 字节"
+    },
+    {
+      "phase": "restart-frequency-restored",
+      "taskbar_text": "CPU频率 3.55 GHz",
+      "width": 182,
+      "status": "已恢复保存的显示设置。",
+      "interval": "采样目标：750 毫秒；本次间隔：0.77 秒；1 KiB = 1024 字节"
+    }
+  ],
+  "settings_json": "{\n  \"items\": [\n    \"cpu-frequency\"\n  ],\n  \"memory_unit\": \"percent\",\n  \"network_unit\": \"kibibytes\",\n  \"refresh_ms\": 750,\n  \"version\": 1\n}",
+  "frequency_events": [
+    "timestamp_unix_ms=1792233383900 level=INFO version=0.1.0 build=0.1.0-24e98f6a9c14-1792233368950 run_id=1792233383253-33864-0 pid=33864 tid=11568 module=base_monitor operation=cpu_frequency_sample event=cpu_frequency_sample result=available windows_error=none details=\"有效区间采样已建立\" truncated=false",
+    "timestamp_unix_ms=1792233387369 level=INFO version=0.1.0 build=0.1.0-24e98f6a9c14-1792233368950 run_id=1792233386612-36636-0 pid=36636 tid=26504 module=base_monitor operation=cpu_frequency_sample event=cpu_frequency_sample result=available windows_error=none details=\"有效区间采样已建立\" truncated=false"
+  ],
+  "log_paths": [
+    "C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\logs\\desktop-1792233383253-33864-0.log",
+    "C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\logs\\desktop-1792233386612-36636-0.log"
+  ],
+  "observed_utc": "2026-10-17T10:36:29.0792533Z",
+  "original_config_existed": false,
+  "original_config_restored": true
+}
