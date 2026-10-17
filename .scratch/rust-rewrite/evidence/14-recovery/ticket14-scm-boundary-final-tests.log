@@ -1,0 +1,29 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket14-collection-recovery\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.50s
+     Running unittests src\lib.rs (E:/notes/build-ticket14\debug\deps\traffic_monitor_rs-da0d3ceccf3f6489.exe)
+
+running 22 tests
+test process_monitor::etw::tests::idle_capture_requires_consumer_receipts_and_polling_cannot_hide_a_stall ... ok
+test process_monitor::heartbeat::tests::only_fresh_native_consumer_receipt_proves_progress_even_without_network_packets ... ok
+test service::installation::tests::native_stopped_status_preserves_failure_and_initial_activation_boundary ... ok
+test service::recovery::tests::capture_failures_back_off_and_only_stable_capture_resets_the_budget ... ok
+test process_monitor::etw::ownership::tests::durable_record_never_displaces_a_live_owner_or_deletes_foreign_record ... ok
+test service::installation::tests::stop_failure_keeps_installed_binary_and_does_not_start_or_leave_staged_files ... ok
+test service::installation::tests::stopped_service_update_replaces_only_its_executable_without_starting_it ... ok
+test service::installation::tests::failed_new_service_start_restores_the_previous_binary_and_restarts_it ... ok
+test service::installation::tests::successful_and_failed_maintenance_preserve_the_live_collector_marker ... ok
+test process_monitor::etw::tests::loss_does_not_reuse_an_old_process_identity_in_later_available_snapshots ... ok
+test process_monitor::controller::tests::new_controller_during_failure_delay_waits_for_scm ... ok
+test process_monitor::controller::tests::initially_unchanged_automatic_does_not_add_a_crossing_interval_delay ... ok
+test process_monitor::controller::tests::shared_snapshot_and_desktop_shutdown_remain_responsive_with_pending_pipe ... ok
+test process_monitor::controller::tests::desktop_lease_survives_view_close_refresh_and_cancelled_management ... ok
+test process_monitor::controller::tests::stopped_service_recovery_uses_the_noninteractive_start_boundary ... ok
+test process_monitor::controller::tests::enabling_collection_after_observing_running_idle_can_start_a_clean_stopped_service ... ok
+test process_monitor::controller::tests::unexpected_service_exit_leaves_restart_to_scm_with_two_active_clients ... ok
+test monitor::system::tests::removed_native_counter_reports_failure_and_reopens_before_displaying_fresh_frequency ... ok
+test process_monitor::controller::tests::disconnect_clears_rates_and_reconnection_never_replays_a_consumed_interval ... ok
+test process_monitor::controller::tests::changed_automatic_choice_survives_pipe_failure_before_its_first_fresh_interval ... ok
+test process_monitor::controller::tests::unpolled_ui_retains_each_completed_process_interval_without_replay ... ok
+test process_monitor::controller::tests::returning_to_automatic_preserves_the_lease_and_discards_the_crossing_interval ... ok
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.93s
