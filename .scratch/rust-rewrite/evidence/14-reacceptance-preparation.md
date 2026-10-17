@@ -25,3 +25,23 @@ No final EXE/PDB/ZIP identity is generated here while ticket10 diagnostics may s
 Both immutable reviews of `a8444cdd..432a4bfdc60893079a9ab1ac1d1f7a706155a9cd` passed with zero findings: [Spec](14-recovery/recovery14-reacceptance-spec-review.md), [Standards](14-recovery/recovery14-reacceptance-standards-review.md). Reports are preserved without changing the original external files. Merge `1d1b4223da56736fe63241358cef35acd255d5a3` includes exact integration `222f13d725c2a7daf6f4b98f7a280732962620c9` (reviewed ticket10 provenance). `git diff --exit-code 432a4bf HEAD -- src/process_monitor/etw.rs src/process_monitor/etw/ownership.rs src/service/runtime.rs tools/inject-collection-fault.ps1 tools/tests/collection-fault-observation.ps1` returned 0, preserving all reviewed14 production/harness files.
 
 Because ticket10 adds an optional `ProcessSnapshot` field, the combined candidate ran [all-target compile](14-recovery/ticket14-provenance-convergence-check.log), [five focused ownership tests](14-recovery/ticket14-provenance-convergence-ownership.log) and [fmt](14-recovery/ticket14-provenance-convergence-fmt.log), all passing. No unrelated full suite, product package build or live actions were repeated. The source-33 timing failure and prior orphan/installed-pipe gaps remain historical failures or unperformed checks; the separate plan remains preparation, not runtime authorization or a new acceptance pass.
+
+## Dedicated integration merge — 2026-10-17
+
+Final `ad7e6874899be2cec73266f2c893299dcad8a3a7` merged without conflicts as
+`f7f7f399abe3457947c73e537da8cef765bdc7af`, retaining exact integration
+`222f13d7` and ticket10 provenance. The complete merge tree equals the handoff.
+The merger separately confirmed all reviewed14 production/harness files and the
+reacceptance plan equal immutable `432a4bfd`; both original PASS/zero-finding
+review copies match their external hashes.
+
+The merger inspected the original five ownership tests, 29-library-test,
+strict Clippy/fmt and pure-data PowerShell evidence, plus the post-convergence
+all-target compile/five ownership/fmt results above. Its own source/harness
+whitespace, identity and `cargo fmt --all -- --check` passed. No extra full
+suite was run for this mechanical merge of unchanged reviewed14 source.
+
+This is preparation and rare operation-level logging, not new machine evidence
+or a package identity. Ticket14 stays in-progress, resolved total stays 22 / 48,
+and frozen `33f7997d` failure/gap verdicts remain unchanged. No UI/input, SCM,
+ETW, fault, UAC or package action occurred in this merger pass.
