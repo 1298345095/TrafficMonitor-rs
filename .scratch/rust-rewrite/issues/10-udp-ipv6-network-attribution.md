@@ -31,3 +31,5 @@
 
 2026-10-17：服务面板三个旧的 TCP-only / 不含 UDP 文案已在 `da24054` 修正，并由专属合并者在 `7274000` 合流。逐行核对现有 `decode_network_event` 的 TCP/UDP provider、IPv4/IPv6 Send/Recv opcode 及 `size` 字段后，文案准确描述当前采集口径；没有改变采集逻辑。作者已通过 offline 全目标 check 与 fmt；合流窄检查为 `git diff --check` 和 `cargo fmt --all -- --check`，均通过。未执行运行时操作或重复全套测试。本票实机验收继续待完成、Progress 保持 in-progress。已冻结的服务验证包仍对应 `33f7997`，其旧面板文案作为已知差异保留，本次不重建验证包。
 
+2026-10-17：冻结 `33f7997d` 的产品 / 独立工具包、身份及新鲜解压已通过独立静态复核，六次分别 UAC 的后续实测计划已复核；见 [静态准备证据](../evidence/process-validation-static.md)。这不是实测执行或新的许可记录；等待协调器安排新一批实际验证。本票四协议/地址族组合、TUN 等验收仍待完成，Progress 不变。
+

@@ -29,3 +29,5 @@
 
 尚未执行实际 SCM/ETW 故障批次，不把 synthetic callback 或 EventWrite 成功当作目标机器实际心跳投递证明。本票继续 in-progress；实际消费者线程暂停、watchdog/SCM 重启、孤儿会话回收、基础 UI 连续性与耗时记录等待根代理协调。工具、原理及有界实测步骤见 [collection-recovery.md](../../../docs/collection-recovery.md)。
 
+2026-10-17：冻结 `33f7997d` 的产品 / 独立工具包与六次分别 UAC 的运行计划已通过独立静态复核；产品 / helper 的实际 manifest、EXE/PDB 身份、旧版本基线及新鲜解压记录见 [静态准备证据](../evidence/process-validation-static.md)。故障脚本仅完成解析 / 声明编译，未调用故障方法；真实升级策略迁移、心跳、停滞 / 退出 / 断连恢复仍待协调器组织新实测。没有在本次准备中执行服务、GUI、网络或故障操作，也没有记录新的用户许可；Progress 保持 in-progress。
+
