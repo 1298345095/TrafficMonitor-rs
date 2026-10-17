@@ -45,6 +45,15 @@ use windows::{
 };
 
 static REJECT_NOTIFICATION: AtomicBool = AtomicBool::new(false);
+struct ExitOnDrop(HWND);
+impl Drop for ExitOnDrop {
+    fn drop(&mut self) {
+        // SAFETY: the private controller receives an exit command even if driver assertions fail.
+        unsafe {
+            let _ = PostMessageW(Some(self.0), WM_COMMAND, WPARAM(40002), LPARAM(0));
+        }
+    }
+}
 
 unsafe extern "system" fn fixture_proc(
     hwnd: HWND,
@@ -86,21 +95,99 @@ fn log_text(directory: &std::path::Path) -> String {
 
 #[test]
 fn menu_exit_succeeds_after_notification_icon_recovers() {
-    run_exit_scenario(false);
+    run_exit_scenario(false, false);
 }
 
 #[test]
 fn menu_exit_reports_failure_when_the_normal_exit_marker_cannot_be_written() {
-    run_exit_scenario(true);
+    run_exit_scenario(true, false);
+}
+
+#[test]
+fn floating_and_taskbar_commands_preserve_collection_and_tray_recovery() {
+    run_exit_scenario(false, true);
+}
+
+fn run_hidden_fixture(name: &str) {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::{
+        Win32::{
+            Foundation::{CloseHandle, WAIT_OBJECT_0},
+            System::Threading::{
+                CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, GetExitCodeProcess,
+                PROCESS_INFORMATION, STARTF_USESHOWWINDOW, STARTUPINFOW, TerminateProcess,
+                WaitForSingleObject,
+            },
+        },
+        core::PWSTR,
+    };
+    let executable = std::env::current_exe().unwrap();
+    let mut command: Vec<u16> = format!(
+        "\"{}\" --exact {name} --nocapture --test-threads=1",
+        executable.display()
+    )
+    .encode_utf16()
+    .chain(Some(0))
+    .collect();
+    let mut variables: Vec<_> = std::env::vars_os()
+        .filter(|(key, _)| !key.eq_ignore_ascii_case("TM_EXIT_CHILD"))
+        .collect();
+    variables.push(("TM_EXIT_CHILD".into(), "1".into()));
+    variables.sort_by_key(|(key, _)| key.to_string_lossy().to_lowercase());
+    let mut environment = Vec::<u16>::new();
+    for (key, value) in variables {
+        environment.extend(key.encode_wide());
+        environment.push(u16::from(b'='));
+        environment.extend(value.encode_wide());
+        environment.push(0);
+    }
+    environment.push(0);
+    let startup = STARTUPINFOW {
+        cb: u32::try_from(std::mem::size_of::<STARTUPINFOW>()).unwrap(),
+        dwFlags: STARTF_USESHOWWINDOW,
+        wShowWindow: u16::try_from(SW_HIDE.0).unwrap(),
+        ..Default::default()
+    };
+    let mut process = PROCESS_INFORMATION::default();
+    // SAFETY: buffers live through CreateProcess; only this newly-created fixture is waited/killed.
+    unsafe {
+        CreateProcessW(
+            None,
+            Some(PWSTR(command.as_mut_ptr())),
+            None,
+            None,
+            false,
+            CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW,
+            Some(environment.as_ptr().cast()),
+            None,
+            &raw const startup,
+            &raw mut process,
+        )
+        .unwrap();
+        let wait = WaitForSingleObject(process.hProcess, 30_000);
+        if wait != WAIT_OBJECT_0 {
+            let _ = TerminateProcess(process.hProcess, 1);
+        }
+        let mut exit = 1;
+        GetExitCodeProcess(process.hProcess, &raw mut exit).unwrap();
+        CloseHandle(process.hThread).unwrap();
+        CloseHandle(process.hProcess).unwrap();
+        assert_eq!(wait, WAIT_OBJECT_0, "hidden fixture timed out");
+        assert_eq!(exit, 0, "hidden-start controller fixture failed");
+    }
 }
 
 #[allow(
     clippy::too_many_lines,
     reason = "keep native desktop, shell and UI lifetimes together"
 )]
-fn run_exit_scenario(fail_exit_marker: bool) {
+fn run_exit_scenario(fail_exit_marker: bool, exercise_floating: bool) {
     if std::env::var_os("TM_EXIT_CHILD").is_none() {
         let current = thread::current();
+        if exercise_floating {
+            run_hidden_fixture(current.name().unwrap());
+            return;
+        }
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
@@ -169,6 +256,57 @@ fn run_exit_scenario(fail_exit_marker: bool) {
                 None,
             )
             .unwrap();
+            if exercise_floating {
+                SetWindowPos(
+                    hwnd,
+                    None,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                )
+                .unwrap();
+                for name in [w!("ReBarWindow32"), w!("MSTaskSwWClass")] {
+                    let class = WNDCLASSW {
+                        lpfnWndProc: Some(fixture_proc),
+                        hInstance: instance,
+                        lpszClassName: name,
+                        ..Default::default()
+                    };
+                    RegisterClassW(&raw const class);
+                }
+                let rebar = CreateWindowExW(
+                    WINDOW_EX_STYLE::default(),
+                    w!("ReBarWindow32"),
+                    w!(""),
+                    WS_CHILD | WS_VISIBLE,
+                    0,
+                    0,
+                    1000,
+                    60,
+                    Some(hwnd),
+                    None,
+                    Some(instance),
+                    None,
+                )
+                .unwrap();
+                CreateWindowExW(
+                    WINDOW_EX_STYLE::default(),
+                    w!("MSTaskSwWClass"),
+                    w!(""),
+                    WS_CHILD | WS_VISIBLE,
+                    0,
+                    0,
+                    1000,
+                    60,
+                    Some(rebar),
+                    None,
+                    Some(instance),
+                    None,
+                )
+                .unwrap();
+            }
             ready_tx
                 .send((desktop.0 as usize, GetCurrentThreadId()))
                 .unwrap();
@@ -189,6 +327,76 @@ fn run_exit_scenario(fail_exit_marker: bool) {
         wait_until(|| log_text(&log_root).contains("operation=ready "));
         // SAFETY: the desktop is private; this exact class is the runner's controller window.
         let hwnd = unsafe { FindWindowW(w!("TrafficMonitorRs.Desktop.v1"), None).unwrap() };
+        let _exit = ExitOnDrop(hwnd);
+        if exercise_floating {
+            use traffic_monitor_rs::floating::*;
+            // SAFETY: all handles and commands are on this test's invisible desktop.
+            unsafe {
+                let floating = FindWindowW(w!("TrafficMonitorRs.Floating.v1"), None).unwrap();
+                let shell = FindWindowW(w!("Shell_TrayWnd"), None).unwrap();
+                let rebar = FindWindowExW(Some(shell), None, w!("ReBarWindow32"), None).unwrap();
+                let taskbar_present = || {
+                    FindWindowExW(Some(rebar), None, w!("TrafficMonitorRs.Taskbar.v1"), None)
+                        .is_ok()
+                };
+                // Production's 250-ms reconcile tick restores visibility even if STARTUPINFO
+                // overrides its first ShowWindow call with SW_HIDE.
+                wait_until(|| IsWindowVisible(floating).as_bool());
+                assert!(taskbar_present());
+                SendMessageW(
+                    hwnd,
+                    WM_COMMAND,
+                    Some(WPARAM(usize::from(MOUSE_THROUGH_FLOATING))),
+                    None,
+                );
+                assert_ne!(
+                    u32::from_ne_bytes(GetWindowLongW(floating, GWL_EXSTYLE).to_ne_bytes())
+                        & WS_EX_TRANSPARENT.0,
+                    0
+                );
+                SendMessageW(floating, WM_CLOSE, None, None);
+                wait_until(|| !IsWindowVisible(floating).as_bool());
+                assert!(IsWindow(hwnd.into()).as_bool());
+                assert!(taskbar_present());
+                SendMessageW(hwnd, WM_CLOSE, None, None);
+                assert!(!IsWindowVisible(hwnd).as_bool());
+                // Existing tray OPEN command always restores settings even while floating is hidden.
+                SendMessageW(hwnd, WM_COMMAND, Some(WPARAM(40001)), None);
+                assert!(IsWindowVisible(hwnd).as_bool());
+                SendMessageW(
+                    hwnd,
+                    WM_COMMAND,
+                    Some(WPARAM(usize::from(RECOVER_FLOATING))),
+                    None,
+                );
+                assert!(IsWindowVisible(floating).as_bool());
+                assert_eq!(
+                    u32::from_ne_bytes(GetWindowLongW(floating, GWL_EXSTYLE).to_ne_bytes())
+                        & WS_EX_TRANSPARENT.0,
+                    0
+                );
+                SendMessageW(
+                    hwnd,
+                    WM_COMMAND,
+                    Some(WPARAM(usize::from(SHOW_TASKBAR))),
+                    None,
+                );
+                assert!(!taskbar_present());
+                assert!(IsWindowVisible(floating).as_bool());
+                SendMessageW(
+                    hwnd,
+                    WM_COMMAND,
+                    Some(WPARAM(usize::from(SHOW_TASKBAR))),
+                    None,
+                );
+                assert!(taskbar_present());
+                assert!(IsWindowVisible(floating).as_bool());
+                let stored = FloatingSettingsStore::new(log_root.parent().unwrap())
+                    .load()
+                    .unwrap();
+                assert!(stored.visible && stored.taskbar_visible && !stored.click_through);
+            }
+        }
         REJECT_NOTIFICATION.store(true, Ordering::SeqCst);
         wait_until(|| log_text(&log_root).contains("Shell_NotifyIconW(NIM_MODIFY) returned false"));
         REJECT_NOTIFICATION.store(false, Ordering::SeqCst);

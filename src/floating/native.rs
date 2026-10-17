@@ -1,0 +1,510 @@
+#![allow(
+    unsafe_code,
+    reason = "UI-thread Win32 floating view owns its HWND and GDI resources"
+)]
+#![deny(unsafe_op_in_unsafe_fn)]
+use super::{FLOATING_CHANGED, FloatingSettings, SHOW_FLOATING, fit_position};
+use crate::{
+    display_settings::DisplayContent,
+    taskbar::{TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE},
+};
+use std::cell::{Cell, RefCell};
+use windows::{
+    Win32::{
+        Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, SIZE, WPARAM},
+        Graphics::Gdi::{
+            BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET,
+            DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW, EndPaint, FillRect, GetDC,
+            GetMonitorInfoW, GetStockObject, GetTextExtentPoint32W, HBRUSH, HFONT, InvalidateRect,
+            MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect, MonitorFromWindow,
+            OUT_DEFAULT_PRECIS, ReleaseDC, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+            WHITE_BRUSH,
+        },
+        System::LibraryLoader::GetModuleHandleW,
+        UI::{
+            HiDpi::GetDpiForWindow,
+            WindowsAndMessaging::{
+                CREATESTRUCTW, CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DestroyWindow,
+                GWL_EXSTYLE, GWLP_USERDATA, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW,
+                GetWindowRect, HTCAPTION, HTCLIENT, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW,
+                IsWindow, LWA_ALPHA, LoadCursorW, PostMessageW, RegisterClassW, SW_HIDE,
+                SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+                SWP_NOZORDER, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos,
+                SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU,
+                WM_DPICHANGED, WM_EXITSIZEMOVE, WM_LBUTTONDBLCLK, WM_NCCREATE, WM_NCDESTROY,
+                WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCRBUTTONUP, WM_PAINT, WNDCLASSW,
+                WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
+            },
+        },
+    },
+    core::{PCWSTR, w},
+};
+
+const CLASS: PCWSTR = w!("TrafficMonitorRs.Floating.v1");
+struct State {
+    controller: HWND,
+    settings: RefCell<FloatingSettings>,
+    content: RefCell<DisplayContent>,
+    font: Cell<HFONT>,
+    columns: RefCell<Vec<i32>>,
+    fullscreen: Cell<bool>,
+}
+/// A native floating view, exclusively used and destroyed on its creating UI thread.
+pub struct FloatingWindow {
+    hwnd: HWND,
+    state: Box<State>,
+}
+
+impl FloatingWindow {
+    /// # Errors
+    /// Returns native allocation/layout errors; the controller and collector remain independent.
+    pub fn create(
+        controller: HWND,
+        settings: FloatingSettings,
+        content: DisplayContent,
+    ) -> windows::core::Result<Self> {
+        // SAFETY: shared system resources and class identifiers live for the process lifetime.
+        let instance = unsafe { HINSTANCE(GetModuleHandleW(None)?.0) };
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(window_proc),
+            hInstance: instance,
+            lpszClassName: CLASS,
+            hCursor: unsafe { LoadCursorW(None, IDC_ARROW)? },
+            style: CS_DBLCLKS,
+            ..Default::default()
+        };
+        // SAFETY: registration is idempotent on this UI thread; CreateWindowEx reports actual failure.
+        unsafe {
+            RegisterClassW(&raw const class);
+        }
+        let state = Box::new(State {
+            controller,
+            settings: RefCell::new(settings),
+            content: RefCell::new(content),
+            font: Cell::new(HFONT::default()),
+            columns: RefCell::new(vec![180, 180]),
+            fullscreen: Cell::new(false),
+        });
+        // SAFETY: Box supplies a stable pointer until the window is destroyed before State is dropped.
+        let hwnd = unsafe {
+            CreateWindowExW(
+                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
+                CLASS,
+                w!("TrafficMonitor"),
+                WS_POPUP,
+                0,
+                0,
+                360,
+                64,
+                Some(controller),
+                None,
+                Some(instance),
+                Some((&raw const *state).cast()),
+            )?
+        };
+        let view = Self { hwnd, state };
+        let mut settings = view.settings();
+        // SAFETY: the HWND is live and belongs to this UI thread.
+        settings.dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
+        view.apply(settings)?;
+        Ok(view)
+    }
+    #[must_use]
+    pub const fn hwnd(&self) -> HWND {
+        self.hwnd
+    }
+    #[must_use]
+    pub fn settings(&self) -> FloatingSettings {
+        self.state.settings.borrow().clone()
+    }
+    /// # Errors
+    /// Returns native style or layout failures.
+    pub fn apply(&self, settings: FloatingSettings) -> windows::core::Result<()> {
+        self.state.settings.replace(settings);
+        self.state.layout(self.hwnd)?;
+        self.state.styles(self.hwnd)?;
+        self.state.visibility(self.hwnd);
+        Ok(())
+    }
+    /// Restores an accessible window from the tray even after hiding, locking or mouse-through.
+    /// # Errors
+    /// Returns a native layout/style failure.
+    pub fn recover(&self) -> windows::core::Result<()> {
+        let mut settings = self.settings();
+        settings.visible = true;
+        settings.click_through = false;
+        settings.locked = false;
+        self.state.fullscreen.set(false);
+        self.apply(settings)
+    }
+    /// Accepts the shared display model; no sampling or history work occurs in this view.
+    /// # Errors
+    /// Returns native text/layout failures.
+    pub fn update(&self, content: DisplayContent) -> windows::core::Result<()> {
+        if *self.state.content.borrow() == content {
+            return Ok(());
+        }
+        let resize = self.state.content.borrow().width_hints() != content.width_hints();
+        self.state.content.replace(content);
+        if resize {
+            self.state.layout(self.hwnd)
+        } else {
+            self.state.text(self.hwnd)
+        }
+    }
+    /// Applies the controller's fullscreen observation without changing the user's visibility choice.
+    pub fn observe_fullscreen(&self, fullscreen: bool) {
+        self.state.fullscreen.set(fullscreen);
+        self.state.visibility(self.hwnd);
+    }
+    /// Reconciles current monitor/work area and the foreground fullscreen state.
+    /// # Errors
+    /// Returns native geometry failures.
+    pub fn reconcile(&self) -> windows::core::Result<()> {
+        // SAFETY: only window metadata from the current desktop is read.
+        let full = unsafe {
+            let foreground = GetForegroundWindow();
+            if foreground == self.hwnd
+                || foreground == self.state.controller
+                || foreground.0.is_null()
+            {
+                false
+            } else {
+                let mut rect = RECT::default();
+                let mut monitor = MONITORINFO {
+                    cbSize: u32::try_from(std::mem::size_of::<MONITORINFO>()).unwrap_or(0),
+                    ..Default::default()
+                };
+                GetWindowRect(foreground, &raw mut rect).is_ok()
+                    && GetMonitorInfoW(
+                        MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST),
+                        &raw mut monitor,
+                    )
+                    .as_bool()
+                    && foreground_covers_monitor(rect, monitor.rcMonitor)
+                    && !is_shell(foreground)
+            }
+        };
+        self.observe_fullscreen(full);
+        Ok(())
+    }
+    /// Refits the window after monitor topology, work area, or DPI changes.
+    /// # Errors
+    /// Returns a native geometry failure.
+    pub fn environment_changed(&self) -> windows::core::Result<()> {
+        self.state.layout(self.hwnd)
+    }
+}
+impl Drop for FloatingWindow {
+    fn drop(&mut self) {
+        // SAFETY: destroys this UI thread's HWND before releasing its callback state.
+        unsafe {
+            if IsWindow(Some(self.hwnd)).as_bool() {
+                let _ = DestroyWindow(self.hwnd);
+            }
+        }
+    }
+}
+impl Drop for State {
+    fn drop(&mut self) {
+        // SAFETY: window destruction completed; this font is not selected into any live DC.
+        unsafe {
+            if !self.font.get().is_invalid() {
+                let _ = DeleteObject(self.font.get().into());
+            }
+        }
+    }
+}
+impl State {
+    fn visibility(&self, hwnd: HWND) {
+        let s = self.settings.borrow();
+        let visible = s.visible && !(s.always_on_top && s.hide_fullscreen && self.fullscreen.get());
+        // SAFETY: showing/hiding only this view never activates it or changes the collector.
+        unsafe {
+            let _ = ShowWindow(hwnd, if visible { SW_SHOWNOACTIVATE } else { SW_HIDE });
+        }
+    }
+    fn styles(&self, hwnd: HWND) -> windows::core::Result<()> {
+        let s = self.settings.borrow();
+        // SAFETY: this view owns its styles and is always layered, allowing real mouse-through.
+        unsafe {
+            let style = WS_EX_TOOLWINDOW
+                | WS_EX_NOACTIVATE
+                | WS_EX_LAYERED
+                | if s.click_through {
+                    WS_EX_TRANSPARENT
+                } else {
+                    WINDOW_EX_STYLE(0)
+                };
+            SetWindowLongPtrW(
+                hwnd,
+                GWL_EXSTYLE,
+                isize::try_from(style.0).expect("styles fit x64 LONG_PTR"),
+            );
+            SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)?;
+            SetWindowPos(
+                hwnd,
+                Some(if s.always_on_top {
+                    HWND_TOPMOST
+                } else {
+                    HWND_NOTOPMOST
+                }),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            )?;
+        }
+        Ok(())
+    }
+    fn layout(&self, hwnd: HWND) -> windows::core::Result<()> {
+        let settings = self.settings.borrow().clone();
+        let dpi = settings.dpi;
+        let scaled = |n: i32| n * i32::try_from(dpi).unwrap_or(96) / 96;
+        // SAFETY: all GDI objects/DCs are owned or borrowed synchronously on this thread.
+        unsafe {
+            let font = CreateFontW(
+                -scaled(16),
+                0,
+                0,
+                0,
+                400,
+                0,
+                0,
+                0,
+                DEFAULT_CHARSET,
+                OUT_DEFAULT_PRECIS,
+                CLIP_DEFAULT_PRECIS,
+                CLEARTYPE_QUALITY,
+                0,
+                w!("Segoe UI"),
+            );
+            if font.is_invalid() {
+                return Err(windows::core::Error::from_thread());
+            }
+            let dc = GetDC(Some(hwnd));
+            if dc.is_invalid() {
+                let _ = DeleteObject(font.into());
+                return Err(windows::core::Error::from_thread());
+            }
+            let previous = SelectObject(dc, font.into());
+            let mut columns =
+                vec![scaled(80); self.content.borrow().lines().len().div_ceil(2).max(1)];
+            for (i, text) in self.content.borrow().width_hints().iter().enumerate() {
+                let mut size = SIZE::default();
+                let text: Vec<_> = text.encode_utf16().collect();
+                let _ = GetTextExtentPoint32W(dc, &text, &raw mut size);
+                columns[i / 2] = columns[i / 2].max(size.cx + scaled(20));
+            }
+            SelectObject(dc, previous);
+            ReleaseDC(Some(hwnd), dc);
+            let old = self.font.replace(font);
+            if !old.is_invalid() {
+                let _ = DeleteObject(old.into());
+            }
+            let count = self.content.borrow().lines().len();
+            let rows = i32::try_from(count.clamp(1, 2)).expect("one or two rows");
+            let size = (columns.iter().sum(), scaled(24) * rows + scaled(12));
+            self.columns.replace(columns);
+            let p = settings.position.unwrap_or((20, 20));
+            let candidate = RECT {
+                left: p.0,
+                top: p.1,
+                right: p.0.saturating_add(size.0),
+                bottom: p.1.saturating_add(size.1),
+            };
+            let mut monitor = MONITORINFO {
+                cbSize: u32::try_from(std::mem::size_of::<MONITORINFO>())
+                    .expect("MONITORINFO fits DWORD"),
+                ..Default::default()
+            };
+            if !GetMonitorInfoW(
+                MonitorFromRect(&raw const candidate, MONITOR_DEFAULTTONEAREST),
+                &raw mut monitor,
+            )
+            .as_bool()
+            {
+                return Err(windows::core::Error::from_thread());
+            }
+            let work = monitor.rcWork;
+            let p = fit_position(p, size, (work.left, work.top, work.right, work.bottom));
+            self.settings.borrow_mut().position = Some(p);
+            SetWindowPos(
+                hwnd,
+                None,
+                p.0,
+                p.1,
+                size.0,
+                size.1,
+                SWP_NOACTIVATE | SWP_NOZORDER,
+            )?;
+        }
+        self.text(hwnd)
+    }
+    fn text(&self, hwnd: HWND) -> windows::core::Result<()> {
+        let text: Vec<_> = self
+            .content
+            .borrow()
+            .text()
+            .encode_utf16()
+            .chain(Some(0))
+            .collect();
+        // SAFETY: synchronous text copying and invalidation on this view's live UI-thread HWND.
+        unsafe {
+            SetWindowTextW(hwnd, PCWSTR(text.as_ptr()))?;
+            let _ = InvalidateRect(Some(hwnd), None, true);
+        }
+        Ok(())
+    }
+}
+/// True only when the foreground covers this view's whole physical monitor.
+#[must_use]
+pub fn foreground_covers_monitor(foreground: RECT, monitor: RECT) -> bool {
+    foreground.left <= monitor.left
+        && foreground.top <= monitor.top
+        && foreground.right >= monitor.right
+        && foreground.bottom >= monitor.bottom
+}
+unsafe fn is_shell(hwnd: HWND) -> bool {
+    let mut class = [0u16; 256];
+    // SAFETY: the local class buffer is writable and the HWND is used only for metadata.
+    let n = unsafe { GetClassNameW(hwnd, &mut class) };
+    matches!(
+        String::from_utf16_lossy(&class[..usize::try_from(n).unwrap_or(0)]).as_str(),
+        "Progman" | "WorkerW" | "Shell_TrayWnd"
+    )
+}
+#[allow(
+    clippy::too_many_lines,
+    reason = "one native message dispatch keeps state lifetime visible"
+)]
+unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if message == WM_NCCREATE {
+        // SAFETY: WM_NCCREATE carries our stable State pointer from CreateWindowExW.
+        let creation = unsafe { &*(lp.0 as *const CREATESTRUCTW) };
+        unsafe {
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, creation.lpCreateParams as isize);
+        }
+    }
+    // SAFETY: the owner keeps State live until DestroyWindow returns; NCDESTROY clears it.
+    let pointer = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const State;
+    if !pointer.is_null() {
+        let s = unsafe { &*pointer };
+        match message {
+            WM_NCHITTEST => {
+                return LRESULT(
+                    if s.settings.borrow().locked {
+                        HTCLIENT
+                    } else {
+                        HTCAPTION
+                    }
+                    .try_into()
+                    .expect("hit test constants fit LONG_PTR"),
+                );
+            }
+            WM_LBUTTONDBLCLK | WM_NCLBUTTONDBLCLK => {
+                // SAFETY: posts a value-only command to the controller; no borrowed pointers escape.
+                unsafe {
+                    let _ = PostMessageW(
+                        Some(s.controller),
+                        TASKBAR_OPEN_MESSAGE,
+                        WPARAM(0),
+                        LPARAM(0),
+                    );
+                }
+                return LRESULT(0);
+            }
+            WM_CONTEXTMENU | WM_NCRBUTTONUP => {
+                unsafe {
+                    let _ = PostMessageW(Some(s.controller), TASKBAR_MENU_MESSAGE, wp, lp);
+                }
+                return LRESULT(0);
+            }
+            WM_CLOSE => {
+                unsafe {
+                    let _ = PostMessageW(
+                        Some(s.controller),
+                        WM_COMMAND,
+                        WPARAM(usize::from(SHOW_FLOATING)),
+                        LPARAM(0),
+                    );
+                }
+                return LRESULT(0);
+            }
+            WM_EXITSIZEMOVE => {
+                let mut rect = RECT::default();
+                unsafe {
+                    if GetWindowRect(hwnd, &raw mut rect).is_ok() {
+                        s.settings.borrow_mut().position = Some((rect.left, rect.top));
+                    }
+                }
+                let _ = s.layout(hwnd);
+                unsafe {
+                    let _ =
+                        PostMessageW(Some(s.controller), FLOATING_CHANGED, WPARAM(0), LPARAM(0));
+                }
+            }
+            WM_DPICHANGED => {
+                // SAFETY: Windows supplies a valid suggested RECT for this synchronous message.
+                let rect = unsafe { &*(lp.0 as *const RECT) };
+                {
+                    let mut settings = s.settings.borrow_mut();
+                    settings.position = Some((rect.left, rect.top));
+                    settings.dpi = u32::try_from(wp.0 & 0xffff)
+                        .expect("DPI masked to WORD")
+                        .clamp(48, 960);
+                }
+                let _ = s.layout(hwnd);
+                unsafe {
+                    let _ =
+                        PostMessageW(Some(s.controller), FLOATING_CHANGED, WPARAM(0), LPARAM(0));
+                }
+                return LRESULT(0);
+            }
+            WM_PAINT => {
+                // SAFETY: Begin/EndPaint are paired, and the owned font is restored before return.
+                unsafe {
+                    let mut paint = windows::Win32::Graphics::Gdi::PAINTSTRUCT::default();
+                    let dc = BeginPaint(hwnd, &raw mut paint);
+                    let _ = FillRect(
+                        dc,
+                        &raw const paint.rcPaint,
+                        HBRUSH(GetStockObject(WHITE_BRUSH).0),
+                    );
+                    let previous = SelectObject(dc, s.font.get().into());
+                    SetTextColor(dc, COLORREF(0x0020_2020));
+                    SetBkMode(dc, TRANSPARENT);
+                    let dpi = i32::try_from(s.settings.borrow().dpi).unwrap_or(96);
+                    for (i, text) in s.content.borrow().lines().iter().enumerate() {
+                        let col = i / 2;
+                        let row = i32::try_from(i % 2).expect("one or two rows");
+                        let columns = s.columns.borrow();
+                        let x: i32 = columns[..col].iter().sum();
+                        let mut bounds = RECT {
+                            left: x + 10 * dpi / 96,
+                            top: (6 + 24 * row) * dpi / 96,
+                            right: x + columns[col],
+                            bottom: (30 + 24 * row) * dpi / 96,
+                        };
+                        DrawTextW(
+                            dc,
+                            &mut text.encode_utf16().collect::<Vec<_>>(),
+                            &raw mut bounds,
+                            DT_SINGLELINE | DT_VCENTER,
+                        );
+                    }
+                    SelectObject(dc, previous);
+                    let _ = EndPaint(hwnd, &raw const paint);
+                }
+                return LRESULT(0);
+            }
+            WM_NCDESTROY => unsafe {
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+            },
+            _ => {}
+        }
+    }
+    // SAFETY: unhandled OS arguments are forwarded unchanged.
+    unsafe { DefWindowProcW(hwnd, message, wp, lp) }
+}
