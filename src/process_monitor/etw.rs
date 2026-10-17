@@ -28,7 +28,7 @@ use windows::{
                 TdhGetProperty, WNODE_FLAG_TRACED_GUID,
             },
             Threading::{
-                GetProcessTimes, GetCurrentThreadId, OpenProcess, PROCESS_NAME_WIN32,
+                GetCurrentThreadId, GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32,
                 PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
             },
         },
@@ -183,11 +183,14 @@ impl TcpCollector {
         let context = Arc::clone(&shared);
         let trace_value = consumer.Value;
         let worker = std::thread::Builder::new()
-            .name("tcp-etw-consumer".into())
+            .name("network-etw-consumer".into())
             .spawn(move || {
                 // SAFETY: query only this worker's native identity; publish before entering ProcessTrace.
                 let thread_id = unsafe { GetCurrentThreadId() };
-                context.lock().unwrap_or_else(std::sync::PoisonError::into_inner).consumer_thread_id = thread_id;
+                context
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .consumer_thread_id = thread_id;
                 // SAFETY: owned consumer handle stays open until this thread exits; context Arc outlives callbacks.
                 let result = unsafe {
                     ProcessTrace(&[PROCESSTRACE_HANDLE { Value: trace_value }], None, None)
@@ -281,7 +284,8 @@ fn assemble_snapshot(
     snapshot.events_lost = loss.0;
     snapshot.buffers_lost = loss.1;
     snapshot.consumer_heartbeat_age_ms = state.progress.age_ms(elapsed);
-    snapshot.consumer_thread_id = (state.consumer_thread_id != 0).then_some(state.consumer_thread_id);
+    snapshot.consumer_thread_id =
+        (state.consumer_thread_id != 0).then_some(state.consumer_thread_id);
     let loss = (snapshot.events_lost, snapshot.buffers_lost);
     let loss_changed = loss != *previous_loss;
     *previous_loss = loss;
