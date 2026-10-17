@@ -24,6 +24,8 @@
 
 - 2026-10-17：恢复实施后使用当前归档构建完成余下两次授权 Explorer 重启，分别在首次观测新 root 后 248 ms / 419 ms 恢复唯一 child，菜单、退出码 0 和预留空间清理通过。用户明确暂缓真实缩放验证；通知区宽度专项仍缺证据。准备检查的脚本与初始几何失败材料均保留，未全部 resolve，见[恢复后验证](../evidence/03-resume-verification.md)。
 
+- 2026-10-17 DPI 工具合流：最终冻结 `7d0da952` 已无冲突合入为 `2b9bac657fdaf6a3e5956b85adbbb0b63497d65d`，仅五个 tooling / 文档文件，无生产 / manifest 改动。原 Spec 0、Standards P2 同步 PrintWindow 与其删除后的 closure PASS / final Spec 0 均保留；原 224 pass / 3 intentional ignored、strict Clippy / fmt 和最终静态解析 / 声明编译已核对，没有重复全套或执行观察脚本 / 构建冻结产物 / UI / scaling。见 [03/11 工具合流](../evidence/03-11-dpi-tooling-merger.md)。它只准备后续真实 120→144 及独立像素验收，不关闭缩放或通知区宽度缺口；Progress / 验收框不变。
+
 ## 验收条件
 
 - [ ] 在首版目标环境调整任务栏按钮占用、通知区域及显示缩放后，监控内容保持可见可操作，不把持续重叠、裁切或仅托盘运行视为通过。
