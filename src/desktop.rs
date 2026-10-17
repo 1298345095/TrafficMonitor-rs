@@ -23,7 +23,7 @@ use std::{
 use traffic_monitor_rs::{
     crashes::{self, CrashConfig},
     diagnostics::{BUILD_ID, Event, Level},
-    display_settings::{DisplayContent, DisplaySettings, SettingsStore},
+    display_settings::{DisplayContent, DisplaySettings, MonitorItem, SettingsStore},
     history::LocalDate,
     host_settings::HostSettingsStore,
     monitor::{BaseSnapshot, MemoryReading, MonitorWorker, NetworkSelection, Reading},
@@ -273,6 +273,13 @@ impl WindowState {
             });
             return;
         }
+        self.monitor.select_gpu_current(
+            candidate.gpu_device().map(str::to_owned),
+            self.settings_controls
+                .borrow()
+                .as_ref()
+                .and_then(SettingsControls::gpu_current_luid),
+        );
         self.display_settings.replace(candidate);
         self.settings_controls
             .borrow()
@@ -613,6 +620,11 @@ impl WindowState {
             &current.cpu_percent,
         );
         self.record_metric_transition(
+            "gpu_sample",
+            previous.as_ref().map(|s| &s.gpu.percent),
+            &current.gpu.percent,
+        );
+        self.record_metric_transition(
             "cpu_frequency_sample",
             previous.as_ref().map(|s| &s.cpu_frequency_ghz),
             &current.cpu_frequency_ghz,
@@ -717,6 +729,9 @@ impl WindowState {
             return;
         };
         self.record_metric_changes(&snapshot);
+        if let Some(settings) = self.settings_controls.borrow().as_ref() {
+            settings.update_gpu(&snapshot.gpu);
+        }
         if let Some(details) = self.network_details.borrow().as_ref() {
             details.update(&snapshot);
             for error in details.diagnostics() {
@@ -1025,6 +1040,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     };
     let monitor = MonitorWorker::start_with_history(data.root().to_path_buf())?;
     monitor.set_refresh_interval(display_settings.refresh_interval())?;
+    monitor.select_gpu(display_settings.gpu_device().map(str::to_owned));
     let mut version = OSVERSIONINFOW {
         dwOSVersionInfoSize: u32::try_from(size_of::<OSVERSIONINFOW>())
             .expect("version structure fits DWORD"),
@@ -1171,7 +1187,9 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             CW_USEDEFAULT,
             CW_USEDEFAULT,
             1120,
-            680,
+            760 + i32::try_from(MonitorItem::ALL.len().saturating_sub(4))
+                .expect("monitor item count")
+                * 32,
             None,
             None,
             Some(instance),

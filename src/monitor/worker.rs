@@ -38,6 +38,8 @@ pub struct HistoryEvent {
 
 /// A single-slot snapshot mailbox. Windows queries never run while holding its lock.
 pub struct MonitorWorker {
+    gpu: super::gpu::GpuWorker,
+    gpu_device: Mutex<(Option<String>, Option<String>)>,
     commands: Sender<Command>,
     latest: Arc<Mutex<Option<(Instant, BaseSnapshot)>>>,
     history: Arc<Mutex<Option<HistorySnapshot>>>,
@@ -62,6 +64,7 @@ impl MonitorWorker {
     }
 
     fn start_inner(root: Option<PathBuf>) -> io::Result<Self> {
+        let gpu = super::gpu::GpuWorker::start()?;
         let (commands, receiver) = mpsc::channel();
         let (history_sender, history_events) = mpsc::channel();
         let history = Arc::new(Mutex::new(None));
@@ -131,6 +134,8 @@ impl MonitorWorker {
                 }
             })?;
         Ok(Self {
+            gpu,
+            gpu_device: Mutex::new((None, None)),
             commands,
             latest,
             history,
@@ -144,7 +149,20 @@ impl MonitorWorker {
         let _ = self.commands.send(Command::Select(selection));
     }
     pub fn reset(&self) {
+        self.gpu.reset();
         let _ = self.commands.send(Command::Reset);
+    }
+
+    /// Applies the saved device preference without querying any driver on the caller.
+    pub fn select_gpu(&self, device: Option<String>) {
+        self.select_gpu_current(device, None);
+    }
+
+    /// Session-only disambiguation for identical adapters; the LUID is never persisted.
+    pub fn select_gpu_current(&self, device: Option<String>, current_luid: Option<String>) {
+        if let Ok(mut selected) = self.gpu_device.lock() {
+            *selected = (device, current_luid);
+        }
     }
 
     /// Queues the confirmed snapshot on the history owner; never opens a second writer.
@@ -164,6 +182,7 @@ impl MonitorWorker {
         if !(Duration::from_millis(250)..=Duration::from_millis(3000)).contains(&interval) {
             return Err("刷新间隔必须为 250–3000 毫秒。".into());
         }
+        self.gpu.set_interval(interval);
         self.commands
             .send(Command::RefreshInterval(interval))
             .map_err(|_| "基础采样线程已停止。".into())
@@ -184,6 +203,11 @@ impl MonitorWorker {
         let slot = self.latest.try_lock().ok()?;
         let (at, snapshot) = slot.as_ref()?;
         let mut snapshot = snapshot.clone();
+        if let Ok(selected) = self.gpu_device.try_lock() {
+            snapshot.gpu = self
+                .gpu
+                .snapshot(selected.0.as_deref(), selected.1.as_deref());
+        }
         if at.elapsed() > Duration::from_secs(5) {
             snapshot.network = Reading::Unavailable("采样已中断".into());
             snapshot.cpu_percent = Reading::Unavailable("采样已中断".into());
