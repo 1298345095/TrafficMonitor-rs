@@ -1,0 +1,9 @@
+   Compiling serde_core v1.0.229
+   Compiling syn v3.0.9
+   Compiling serde v1.0.229
+   Compiling serde_derive v1.0.229
+   Compiling serde_json v1.0.145
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\resume-27-frequency\TrafficMonitor-rs)
+   Compiling windows v0.62.2
+   Compiling roxmltree v0.21.1
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 57.03s

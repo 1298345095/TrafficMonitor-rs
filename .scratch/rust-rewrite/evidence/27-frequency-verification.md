@@ -1,6 +1,6 @@
 # 27: CPU frequency implementation and verification
 
-Candidate code: `93982db`; merged integration `01ca895` through `4a62045`. Ticket remains **in-progress**: the actual idle comparison and application alongside ticket 16's importer have not been completed. The parent will coordinate those remaining checks after integration.
+Original candidate code: `93982db`; merged integration `01ca895` through `4a62045`. Ticket remains **in-progress** for an accepted actual idle comparison. Ticket16's frequency import was subsequently integrated and verified as recorded in the ticket. The one later quiet-slot attempt below did not meet its predeclared CPU threshold; historical observations retain their original identities.
 
 ## Reading and ownership
 
@@ -35,3 +35,23 @@ The bounded probe added 20 computation threads for **at most 3 seconds**. In the
 After merging the latest integration tip: formatting, all-target check, strict all-target Clippy, all tests (**90 passed, 2 ignored**), and ordinary debug build passed. The ignored tests are the existing crash probe and the explicit manual bounded-load observation. Logs are [fmt](27-frequency/27-final-fmt.log), [check](27-frequency/27-final-check.log), [Clippy](27-frequency/27-final-clippy.log), [tests](27-frequency/27-final-tests.log), and [build](27-frequency/27-final-build.log). A previous full run's fixed-2300ms history assertion failed under concurrent compiler load; the isolated test and final full suite passed. One linker attempt could not start `rc.exe`; final commands used the installed SDK bin on that command's PATH and `CARGO_BUILD_JOBS=2`, without changing global configuration.
 
 Ticket 16 is implementing explicit legacy item mapping: frequency bit **11**, Lite ordinal **7**, through key `cpu-frequency`. It preserves raw unsupported fields. Its merge must apply the imported frequency selection/order and retain unresolved formatting fields through the existing store; no parallel skin/floating compatibility interface was added. Ticket 24 consumes the existing shared display content. Ticket 28 was informed of the appended variant, unchanged four-item defaults, generic column sizing, and native control ID 2400 (GPU's reserved controls start at 2600).
+
+## Later single quiet-slot attempt — 2026-10-17
+
+Source `c2cab0d` is based on exact integration `5b92d586` and adds only one
+diagnostic print before the existing ordinary-frequency assertion. Its offline,
+two-job, test-only no-run build passed; product code/Cargo.lock/assertion did not
+change. The subsequently authorized single run returned valid Rust frequency
+**3.1257605752386644GHz**, normal Exit0 and PID31716-absent cleanup. Independent
+five one-second CPU samples were **13.4701–23.1757%**, exceeding the **predeclared
+all-five ≤10%** idle threshold. No retry, ignored20-thread load or GUI ran;
+the quiet slot was released. This does not replace the earlier44–94% non-idle
+observations with an idle claim.
+
+The raw reference sample-set `Timestamp.ToUniversalTime()` values disagree with
+the external UTC call envelope. Those raw fields are unmodified and explicitly
+not accepted as verified UTC or a synchronization proof; no cause is guessed.
+Exact source/build/EXE/PDB hashes, external UTC start/end, original timestamp
+values, counter statuses, numeric reference estimates and separate interval
+limitations are in [the qualified quiet observation](27-frequency/quiet-c2cab0d/qualification.md).
+The idle condition remains unchecked, ticket27 in-progress and resolved count23/48.
