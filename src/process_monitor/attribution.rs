@@ -250,10 +250,13 @@ pub fn select_snapshot(
         snapshot.error = Some(CaptureError {
             operation: "network attribution".into(),
             windows_error: None,
-            message: format!(
-                "selected_interfaces={:?}; unattributed_flows={}; interval incomplete",
-                snapshot.effective_interfaces, snapshot.unattributed_events
-            ),
+            // Keep the status stable while event counts fluctuate; default logs
+            // record availability transitions instead of one error per sample.
+            message: if snapshot.effective_interfaces.is_empty() {
+                "No connected selected network interface is available"
+            } else {
+                "Some socket flows have unknown or ambiguous interface attribution; interval incomplete"
+            }.into(),
         });
     }
     snapshot
