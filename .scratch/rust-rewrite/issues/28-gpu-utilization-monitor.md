@@ -10,9 +10,9 @@
 
 **依据：** [已确认规格](../spec.md)、[领域术语](../../../GLOSSARY.md)及规格引用的现行 ADR。ADR 0004 已被 ADR 0007 替代。
 
-**Progress:** in-progress
+**Progress:** resolved
 
-**执行状态：** 2026-10-17 实现与公开验证已完成，等待最后独立复核和合并收口。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
+**执行状态：** 2026-10-17 实现、公开边界测试、实机证据与独立复核已完成，已合入集成分支。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
 
 ## 验收条件
 
@@ -28,5 +28,11 @@
 - 2026-10-17：独立工作树 `resume28-gpu`，分支 `codex/resume28-gpu`，基于集成提交 `fe7bcb9`。公开验证边界为 GPU 计数器快照、显示设置存储与格式；另保留实际 Windows 普通权限采样证据。
 - 普通权限 Intel 实机采样、六秒受控负载、实际无计数器的 NVIDIA 状态、六监控项原生 UI、选择恢复、查询重置与六秒采样间隙恢复均有证据。设备消失/重现与相同描述设备的选择保护为公开边界/不可见原生控件测试；未声称执行实际热插拔或系统休眠，也未验证两块同时可采样的物理 GPU。
 - 已完成 ticket 16 对接：GPU 的原版 bit 4 / ordinal 4、保存重开、其他偏好导入保留当前 GPU、后续 GPU 选择的新值保护，以及未知适配器名保留为未生效。独立复核指出的 B → 空列表 → A 静默换卡已通过 red/green 修复；会话选择标记跨空列表保留。
-- 详细语义、来源、实际验证与未测场景见 [28 验证记录](../evidence/28-verification.md)。最终窄范围复核后由合并流程将 Progress 收口为 resolved。
+- 详细语义、来源、实际验证与未测场景见 [28 验证记录](../evidence/28-verification.md)。
+
+## Answer
+
+2026-10-17：候选 `f2eb00cceb7a0fdfbd554eca1a63131f96f51053` 已独立复核并以 `84fe476cf36961f13ff72a28fe162d4998ad426d` 合入 `codex/rust-rewrite`，无冲突。原有完整 Standards/Spec 复核及空设备列表修正复核已通过；最后的 ticket 16 导入对接复核无新增问题，确认 GPU bit 4 / ordinal 4、生效后的保存重开、未知适配器保留、当前描述符及会话 B 选择保留、再次导入默认保护与显式覆盖策略。
+
+合并后全目标测试 123 passed、0 failed、2 个既有专用探针 ignored；格式与严格全目标 Clippy 通过。独立结论、FFI 生命周期检查、精确集成提交和原始日志见 [28 合并复核](../evidence/28-merger-review.md)。普通权限实机采样、读取失败、原生 UI 及选择恢复依据此前保留材料；本轮未重复硬件探针或操作用户设置。真实热插拔、OS 休眠/恢复、两块同时可采样物理 GPU 和其他系统/驱动版本仍未实测，未将确定性 fixture 冒称为实机验证。
 
