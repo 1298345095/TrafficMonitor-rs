@@ -23,3 +23,9 @@
 - [ ] 恢复尝试不会阻塞 UI 或形成持续快速重启；记录故障类别、尝试及最终结果。
 - [ ] 通过可控服务退出、采集停滞和断连分别验证，并保留关联桌面/服务记录与恢复耗时。
 
+## Comments
+
+2026-10-17：实现本机异步 controller 的断连/超时/重复快照检测及普通权限重连/已安装服务启动；真实 ETW 消费回调心跳、10 秒停滞检测、采集重试退避、独立 30 秒服务循环 watchdog、SCM 2/10/60 秒恢复动作、进程创建时间及精确会话 GUID 所有权记录。私有真实命名管道、native callback fixture、重试预算与 owner lifetime 测试已执行。生产进程未加入 crash/hang 测试命令。
+
+尚未执行实际 SCM/ETW 故障批次，不把 synthetic callback 或 EventWrite 成功当作目标机器实际心跳投递证明。本票继续 in-progress；实际消费者线程暂停、watchdog/SCM 重启、孤儿会话回收、基础 UI 连续性与耗时记录等待根代理协调。工具、原理及有界实测步骤见 [collection-recovery.md](../../../docs/collection-recovery.md)。
+

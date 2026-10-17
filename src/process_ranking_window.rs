@@ -271,6 +271,10 @@ impl State {
             }
         }
     }
+    #[allow(
+        clippy::too_many_lines,
+        reason = "draw both Top 5 sections under one model/cache borrow and matched font selection"
+    )]
     fn paint(&self, dc: HDC, bounds: RECT) {
         // SAFETY: caller provides a paint DC/bitmap, and all object selections are restored.
         unsafe {

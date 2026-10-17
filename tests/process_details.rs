@@ -29,7 +29,11 @@ fn retained_activity_distinguishes_pid_reuse_and_never_double_counts_a_snapshot(
     details.update(Some(&first));
     details.update(Some(&first));
     details.update(Some(&sample(2, 42, 200, "replacement.exe", 2048)));
-    let rows = details.rows(ProcessSort::Name, false, &Default::default());
+    let rows = details.rows(
+        ProcessSort::Name,
+        false,
+        &std::collections::BTreeSet::default(),
+    );
     assert_eq!(rows.len(), 2);
     let old = rows.iter().find(|row| row.name == "short.exe").unwrap();
     assert_eq!(old.upload_total, 1024);
@@ -43,7 +47,11 @@ fn retained_activity_distinguishes_pid_reuse_and_never_double_counts_a_snapshot(
     details.update(None);
     assert!(
         details
-            .rows(ProcessSort::Name, false, &Default::default())
+            .rows(
+                ProcessSort::Name,
+                false,
+                &std::collections::BTreeSet::default()
+            )
             .iter()
             .all(|row| row.upload_rate.is_none())
     );
@@ -56,12 +64,20 @@ fn incomplete_identity_never_transfers_bytes_to_a_later_lifetime_or_grows_per_in
         let mut unresolved = sample(sequence, 42, 100, "protected.exe", 17);
         unresolved.processes[0].identity.started_at_100ns = None;
         details.update(Some(&unresolved));
-        let rows = details.rows(ProcessSort::Name, false, &Default::default());
+        let rows = details.rows(
+            ProcessSort::Name,
+            false,
+            &std::collections::BTreeSet::default(),
+        );
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].upload_total, 17);
     }
     details.update(Some(&sample(1000, 42, 200, "protected.exe", 23)));
-    let rows = details.rows(ProcessSort::Name, false, &Default::default());
+    let rows = details.rows(
+        ProcessSort::Name,
+        false,
+        &std::collections::BTreeSet::default(),
+    );
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].upload_total, 23);
 }
@@ -80,7 +96,11 @@ fn same_name_group_is_a_single_sum_and_retains_the_name_after_short_lived_lookup
         download_bytes: 200,
     });
     details.update(Some(&both));
-    let closed = details.rows(ProcessSort::Upload, true, &Default::default());
+    let closed = details.rows(
+        ProcessSort::Upload,
+        true,
+        &std::collections::BTreeSet::default(),
+    );
     assert_eq!(closed.len(), 1);
     assert!(closed[0].group);
     assert_eq!(
@@ -95,7 +115,11 @@ fn same_name_group_is_a_single_sum_and_retains_the_name_after_short_lived_lookup
     assert_eq!(opened.len(), 3);
     assert_eq!(opened[1].identity.as_ref().unwrap().pid, 20);
     details.update(Some(&sample(2, 10, 100, "PID 10 (身份不可用)", 50)));
-    let closed = details.rows(ProcessSort::Name, false, &Default::default());
+    let closed = details.rows(
+        ProcessSort::Name,
+        false,
+        &std::collections::BTreeSet::default(),
+    );
     assert_eq!(closed[0].name, "worker.exe");
     assert_eq!(closed[0].upload_total, 450);
     assert_eq!(closed[0].upload_rate, Some(50.0));
@@ -103,7 +127,12 @@ fn same_name_group_is_a_single_sum_and_retains_the_name_after_short_lived_lookup
     empty.processes.clear();
     details.update(Some(&empty));
     assert_eq!(
-        details.rows(ProcessSort::Name, false, &Default::default())[0].upload_rate,
+        details.rows(
+            ProcessSort::Name,
+            false,
+            &std::collections::BTreeSet::default()
+        )[0]
+        .upload_rate,
         Some(0.0)
     );
 }

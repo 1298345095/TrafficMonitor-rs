@@ -28,6 +28,7 @@ fn sample(sequence: u64, entries: &[(u32, u64, &str, u64, u64)]) -> ProcessSnaps
                 },
             )
             .collect(),
+        ..ProcessSnapshot::idle()
     }
 }
 
@@ -47,8 +48,8 @@ fn ranking_retains_recent_identity_but_displays_current_zero_in_idle_intervals()
     let upload = ranking.top(Direction::Upload);
     assert_eq!(upload.len(), 2);
     assert_eq!(upload[0].identity.pid, 10);
-    assert_eq!(upload[0].upload_bytes_per_second, 0.0);
-    assert_eq!(upload[1].upload_bytes_per_second, 0.0);
+    assert!(upload[0].upload_bytes_per_second.abs() < f64::EPSILON);
+    assert!(upload[1].upload_bytes_per_second.abs() < f64::EPSILON);
 }
 
 #[test]
@@ -59,8 +60,8 @@ fn recent_activity_score_decays_without_turning_the_score_into_a_displayed_rate(
     // Pinned reference score: 10000 * 0.7 idle decay * 0.5 fallback = 3500.
     let top = ranking.top(Direction::Upload);
     assert_eq!(top[0].identity.pid, 1);
-    assert_eq!(top[0].upload_bytes_per_second, 0.0);
-    assert_eq!(top[1].upload_bytes_per_second, 1000.0);
+    assert!(top[0].upload_bytes_per_second.abs() < f64::EPSILON);
+    assert!((top[1].upload_bytes_per_second - 1000.0).abs() < f64::EPSILON);
     ranking.observe(Some(&sample(3, &[(2, 1, "current.exe", 5_000, 0)])));
     assert_eq!(ranking.top(Direction::Upload)[0].identity.pid, 2);
 }

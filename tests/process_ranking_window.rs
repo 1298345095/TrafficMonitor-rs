@@ -41,7 +41,7 @@ fn top_five_window_keeps_width_closes_and_saves_its_name_preference() {
             .encode_utf16()
             .chain(Some(0))
             .collect();
-            let _desktop = CreateDesktopW(
+            let desktop = CreateDesktopW(
                 PCWSTR(name.as_ptr()),
                 None,
                 None,
@@ -50,7 +50,7 @@ fn top_five_window_keeps_width_closes_and_saves_its_name_preference() {
                 None,
             )
             .unwrap();
-            SetThreadDesktop(_desktop).unwrap();
+            SetThreadDesktop(desktop).unwrap();
             let parent = CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
                 w!("STATIC"),

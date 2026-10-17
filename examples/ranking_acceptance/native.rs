@@ -22,7 +22,7 @@ use windows::{
             StationsAndDesktops::{GetThreadDesktop, SetThreadDesktop},
             Threading::GetCurrentThreadId,
         },
-        UI::HiDpi::{SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2},
+        UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext},
         UI::WindowsAndMessaging::{
             FindWindowExW, FindWindowW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
             IsWindowVisible, PostMessageW, PostThreadMessageW, WM_CLOSE, WM_COMMAND, WM_LBUTTONUP,
@@ -52,10 +52,13 @@ pub fn start(root: PathBuf) -> JoinHandle<io::Result<()>> {
         }
         // SAFETY: only this fixture worker uses physical coordinates for native clicks
         // and screenshots. No window, process, or system DPI setting is changed.
-        let previous_dpi = unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+        let previous_dpi =
+            unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
         let result = verify(&root);
         // SAFETY: restore the worker's context after its GDI/DC resources are released.
-        if !previous_dpi.0.is_null() { unsafe { SetThreadDpiAwarenessContext(previous_dpi) }; }
+        if !previous_dpi.0.is_null() {
+            unsafe { SetThreadDpiAwarenessContext(previous_dpi) };
+        }
         if let Err(error) = &result {
             fs::write(root.join("ranking-live-failed.txt"), error.to_string())?;
         }

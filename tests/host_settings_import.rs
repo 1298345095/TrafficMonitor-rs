@@ -4,7 +4,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 use traffic_monitor_rs::{
-    display_settings::{MemoryUnit, MonitorItem, NetworkUnit, SettingsStore},
+    display_settings::{DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit, SettingsStore},
     host_settings::{HostSettingsImport, HostSettingsStore, ReimportPolicy},
     user_data::UserData,
 };
@@ -81,13 +81,21 @@ fn retained_process_promotion_restores_native_choices_if_its_receipt_cannot_save
     old_process_receipt(&data);
     let receipt = data.root().join("host-settings-import.json");
     let before = fs::read(&receipt).unwrap();
-    let blocked = data.root().join(format!("host-settings-import.{}.tmp", std::process::id()));
+    let blocked = data
+        .root()
+        .join(format!("host-settings-import.{}.tmp", std::process::id()));
     fs::write(&blocked, "previous interrupted receipt").unwrap();
     let store = HostSettingsStore::new(&data);
     assert!(store.promote_retained_process_display().is_err());
-    assert_eq!(SettingsStore::new(&data).load().unwrap().settings, traffic_monitor_rs::display_settings::DisplaySettings::default());
+    assert_eq!(
+        SettingsStore::new(&data).load().unwrap().settings,
+        traffic_monitor_rs::display_settings::DisplaySettings::default()
+    );
     assert_eq!(fs::read(&receipt).unwrap(), before);
-    assert_eq!(fs::read_to_string(&blocked).unwrap(), "previous interrupted receipt");
+    assert_eq!(
+        fs::read_to_string(&blocked).unwrap(),
+        "previous interrupted receipt"
+    );
     fs::remove_file(blocked).unwrap();
     assert!(store.promote_retained_process_display().unwrap());
 }
@@ -142,6 +150,130 @@ fn exact_process_plugin_ids_map_without_claiming_unknown_plugins_or_runtime_ordi
         )
         .unwrap();
     assert_eq!(SettingsStore::new(&data).load().unwrap().settings, native);
+}
+#[test]
+fn gpu_import_uses_legacy_bit_four_and_ordinal_four_without_guessing_adapter_names() {
+    for (mask, order, expected, partial) in [
+        (16, "4", vec![MonitorItem::Gpu], false),
+        (
+            19,
+            "4,1,0",
+            vec![MonitorItem::Gpu, MonitorItem::Download, MonitorItem::Upload],
+            false,
+        ),
+        (1_073_741_840, "4,999", vec![MonitorItem::Gpu], true),
+    ] {
+        let fixture = Fixture::new();
+        let source = fixture.0.join("config.ini");
+        // gpu_device is deliberately an unrecognized legacy preference: an
+        // arbitrary/ambiguous source name must never replace a native descriptor.
+        let text = format!(
+            "[task_bar]\ntbar_display_item={mask}\nitem_order={order}\n[general]\ngpu_device=Identical GPU\n"
+        );
+        fs::write(&source, &text).unwrap();
+        let root = fixture.0.join("rust-user");
+        let data = UserData::open_at(&root).unwrap();
+        SettingsStore::new(&data)
+            .save(
+                &DisplaySettings::default()
+                    .with_gpu_device(Some("native-selected-descriptor".into())),
+            )
+            .unwrap();
+        let importer = HostSettingsStore::new(&data);
+        let result = importer
+            .commit(
+                &HostSettingsImport::read(&source).unwrap(),
+                ReimportPolicy::PreserveChanges,
+            )
+            .unwrap();
+        assert!(!result.has_failures);
+        let reopened = UserData::open_at(&root).unwrap();
+        let settings = SettingsStore::new(&reopened).load().unwrap().settings;
+        assert_eq!(settings.items(), expected);
+        assert_eq!(settings.gpu_device(), Some("native-selected-descriptor"));
+        assert!(settings.content(None).text().contains("GPU"));
+        let retained = HostSettingsStore::new(&reopened)
+            .retained()
+            .unwrap()
+            .unwrap();
+        assert_eq!(retained.source_bytes, text.as_bytes());
+        assert!(
+            retained
+                .entries
+                .iter()
+                .filter(|entry| entry.section == "task_bar")
+                .all(|entry| entry.status.starts_with(if partial {
+                    "部分应用"
+                } else {
+                    "已应用"
+                }))
+        );
+        assert!(
+            retained
+                .entries
+                .iter()
+                .any(|entry| entry.key == "gpu_device"
+                    && entry.value == "Identical GPU"
+                    && entry.status.starts_with("未生效"))
+        );
+        assert_eq!(fs::read(&source).unwrap(), text.as_bytes());
+    }
+}
+#[test]
+fn newer_gpu_choice_preserves_the_display_group_until_explicit_reimport_override() {
+    let fixture = Fixture::new();
+    let source = fixture.0.join("config.ini");
+    fs::write(&source, "[general]\nmonitor_time_span=500\n").unwrap();
+    let data = UserData::open_at(fixture.0.join("rust-user")).unwrap();
+    let settings = SettingsStore::new(&data);
+    settings
+        .save(&DisplaySettings::default().with_gpu_device(Some("descriptor-A".into())))
+        .unwrap();
+    let importer = HostSettingsStore::new(&data);
+    importer
+        .commit(
+            &HostSettingsImport::read(&source).unwrap(),
+            ReimportPolicy::PreserveChanges,
+        )
+        .unwrap();
+    let changed = settings
+        .load()
+        .unwrap()
+        .settings
+        .with_gpu_device(Some("descriptor-B".into()));
+    settings.save(&changed).unwrap();
+    fs::write(&source, "[general]\nmonitor_time_span=1500\n").unwrap();
+    let import = HostSettingsImport::read(&source).unwrap();
+    let preserved = importer
+        .commit(&import, ReimportPolicy::PreserveChanges)
+        .unwrap();
+    assert!(
+        preserved.display.is_none(),
+        "a new native GPU choice is a display-group change"
+    );
+    let reopened = SettingsStore::new(&UserData::open_at(data.root()).unwrap())
+        .load()
+        .unwrap()
+        .settings;
+    assert_eq!(reopened.refresh_ms(), 500);
+    assert_eq!(reopened.gpu_device(), Some("descriptor-B"));
+    let preview = importer
+        .preview(&import, ReimportPolicy::PreserveChanges)
+        .unwrap();
+    assert!(
+        preview.contains("保留新版修改") && preview.contains("descriptor-B"),
+        "{preview}"
+    );
+    importer
+        .commit(&import, ReimportPolicy::ReplaceChanges)
+        .unwrap();
+    let overridden = settings.load().unwrap().settings;
+    assert_eq!(overridden.refresh_ms(), 1500);
+    assert_eq!(
+        overridden.gpu_device(),
+        Some("descriptor-B"),
+        "an unrelated source setting never changes the GPU choice"
+    );
 }
 #[test]
 fn cpu_frequency_uses_legacy_bit_eleven_and_lite_ordinal_seven_after_restart() {

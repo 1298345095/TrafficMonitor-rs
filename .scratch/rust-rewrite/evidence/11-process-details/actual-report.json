@@ -1,0 +1,10 @@
+{
+  "fixture_pid": 10892,
+  "fixture_completed": "cleanly-finished",
+  "parent_elevated": false,
+  "launch": "Start-Process -WindowStyle Hidden without Verb",
+  "capture": "EnumWindows filtered by owned PID then PrintWindow",
+  "data": "synthetic",
+  "system_dpi_changed": false,
+  "temporary_preferences_removed": true
+}

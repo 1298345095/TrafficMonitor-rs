@@ -7,7 +7,9 @@ use std::time::Duration;
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 
 mod frequency;
-mod system;
+mod gpu;
+pub(crate) mod system;
+pub use gpu::{GpuCounters, GpuDevice, GpuEngineCounter, GpuSnapshot, SystemGpuCounters};
 pub use system::SystemCounters;
 mod worker;
 pub use worker::{HistoryEvent, HistorySnapshot, MonitorWorker};
@@ -19,7 +21,7 @@ pub enum MemoryReading {
 }
 
 /// Shared connection choice for base monitoring and future history/ process consumers.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum NetworkSelection {
     #[default]
     Automatic,
@@ -103,6 +105,7 @@ pub struct BaseSnapshot {
     pub measured_traffic: Option<MeasuredTraffic>,
     pub network: Reading<NetworkRate>,
     pub cpu_percent: Reading<f64>,
+    pub gpu: GpuSnapshot,
     pub cpu_frequency_ghz: Reading<f64>,
     pub memory: MemoryReading,
     pub interfaces: Vec<InterfaceCounters>,
@@ -353,6 +356,7 @@ impl BaseMonitor {
             measured_traffic,
             network,
             cpu_percent,
+            gpu: GpuSnapshot::default(),
             cpu_frequency_ghz: current.cpu_frequency_ghz.clone(),
             memory: current.memory,
             selection: self.selection,

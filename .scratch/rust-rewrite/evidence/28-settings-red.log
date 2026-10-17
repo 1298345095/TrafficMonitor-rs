@@ -1,0 +1,90 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\resume28-gpu\TrafficMonitor-rs)
+warning: unused import: `worker::GpuWorker`
+ --> src\monitor\gpu.rs:9:16
+  |
+9 | pub(super) use worker::GpuWorker;
+  |                ^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: enum `Command` is never used
+ --> src\monitor\gpu\worker.rs:5:6
+  |
+5 | enum Command { Reset, Interval(Duration), Stop }
+  |      ^^^^^^^
+  |
+  = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: struct `GpuWorker` is never constructed
+ --> src\monitor\gpu\worker.rs:7:31
+  |
+7 | pub(in crate::monitor) struct GpuWorker {
+  |                               ^^^^^^^^^
+
+warning: associated items `start`, `reset`, `set_interval`, and `snapshot` are never used
+  --> src\monitor\gpu\worker.rs:13:12
+   |
+12 | impl GpuWorker {
+   | -------------- associated items in this implementation
+13 |     pub fn start() -> io::Result<Self> {
+   |            ^^^^^
+...
+34 |     pub fn reset(&self) { let _ = self.commands.send(Command::Reset); }
+   |            ^^^^^
+35 |     pub fn set_interval(&self, interval: Duration) { let _ = self.commands.send(Command::Interval(interval)); }
+   |            ^^^^^^^^^^^^
+36 |     pub fn snapshot(&self, selected: Option<&str>) -> GpuSnapshot {
+   |            ^^^^^^^^
+
+warning: `TrafficMonitor-rs` (lib) generated 4 warnings (run `cargo fix --lib -p TrafficMonitor-rs` to apply 1 suggestion)
+error[E0599]: no variant, associated function, or constant named `Gpu` found for enum `MonitorItem` in the current scope
+  --> tests\gpu_monitor.rs:29:59
+   |
+29 | ...ings::new(vec![MonitorItem::Gpu], NetworkUnit::Kibibytes, MemoryUnit::Percent, 750).unwrap().with_gpu_device(Some("A".into()));
+   |                                ^^^ variant, associated function, or constant not found in `MonitorItem`
+   |
+help: there is a variant with a similar name
+   |
+29 -     let settings = DisplaySettings::new(vec![MonitorItem::Gpu], NetworkUnit::Kibibytes, MemoryUnit::Percent, 750).unwrap().with_gpu_device(Some("A".into()));
+29 +     let settings = DisplaySettings::new(vec![MonitorItem::Cpu], NetworkUnit::Kibibytes, MemoryUnit::Percent, 750).unwrap().with_gpu_device(Some("A".into()));
+   |
+
+error[E0599]: no method named `with_gpu_device` found for struct `DisplaySettings` in the current scope
+  --> tests\gpu_monitor.rs:29:124
+   |
+29 | ...s, MemoryUnit::Percent, 750).unwrap().with_gpu_device(Some("A".into()));
+   |                                          ^^^^^^^^^^^^^^^ method not found in `DisplaySettings`
+
+error[E0599]: no method named `gpu_device` found for struct `DisplaySettings` in the current scope
+  --> tests\gpu_monitor.rs:33:23
+   |
+33 |     assert_eq!(loaded.gpu_device(), Some("A"));
+   |                       ^^^^^^^^^^ method not found in `DisplaySettings`
+
+error[E0599]: no variant, associated function, or constant named `Gpu` found for enum `MonitorItem` in the current scope
+  --> tests\gpu_monitor.rs:34:46
+   |
+34 |     assert_eq!(loaded.items(), [MonitorItem::Gpu]);
+   |                                              ^^^ variant, associated function, or constant not found in `MonitorItem`
+   |
+help: there is a variant with a similar name
+   |
+34 -     assert_eq!(loaded.items(), [MonitorItem::Gpu]);
+34 +     assert_eq!(loaded.items(), [MonitorItem::Cpu]);
+   |
+
+error[E0599]: no method named `gpu_device` found for struct `DisplaySettings` in the current scope
+  --> tests\gpu_monitor.rs:37:50
+   |
+37 |     assert!(matches!(observation.snapshot(loaded.gpu_device()).percent, Reading::Unavailable(_)));
+   |                                                  ^^^^^^^^^^ method not found in `DisplaySettings`
+
+error[E0599]: no method named `gpu_device` found for struct `DisplaySettings` in the current scope
+  --> tests\gpu_monitor.rs:38:43
+   |
+38 |     assert_eq!(counters().snapshot(loaded.gpu_device()).percent, Reading::Available(35.0));
+   |                                           ^^^^^^^^^^ method not found in `DisplaySettings`
+
+For more information about this error, try `rustc --explain E0599`.
+error: could not compile `TrafficMonitor-rs` (test "gpu_monitor") due to 6 previous errors
+warning: build failed, waiting for other jobs to finish...

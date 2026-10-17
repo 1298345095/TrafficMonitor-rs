@@ -10,6 +10,9 @@ use crate::history_window::{HistoryWindow, OPEN_HISTORY};
 use crate::host_settings_window::{
     HostSettingsWindow, OPEN_HOST_SETTINGS_IMPORT, PREVIEW_HOST_SETTINGS_IMPORT,
 };
+use crate::login_window::{
+    APPLY_LOGIN_SETTINGS, DISABLE_COLLECTION, ENABLE_COLLECTION, LoginWindow, OPEN_LOGIN_SETTINGS,
+};
 use crate::network_details_window::{NetworkDetailsWindow, OPEN_NETWORK_DETAILS};
 use crate::notification_window::{NotificationWindow, OPEN_NOTIFICATIONS};
 use crate::process_details_window::{OPEN_PROCESS_DETAILS, ProcessDetailsWindow};
@@ -26,11 +29,17 @@ use traffic_monitor_rs::{
     crashes::{self, CrashConfig},
     diagnostics::{BUILD_ID, Event, Level},
     display_settings::{DisplayContent, DisplaySettings, MonitorItem, SettingsStore},
+    floating::{
+        FLOATING_CHANGED, FULLSCREEN_FLOATING, FloatingSettingsStore, FloatingWindow,
+        LOCK_FLOATING, MOUSE_THROUGH_FLOATING, RECOVER_FLOATING, SHOW_FLOATING, SHOW_TASKBAR,
+        TOPMOST_FLOATING,
+    },
     history::LocalDate,
     host_settings::HostSettingsStore,
+    login::{LoginSettings, LoginStartup},
     monitor::{BaseSnapshot, MemoryReading, MonitorWorker, NetworkSelection, Reading},
     notifications::Notification,
-    process_monitor::{Direction, ProcessSnapshot},
+    process_monitor::{CollectionStopReason, Direction, ProcessSnapshot},
     process_ranking::{ProcessRanking, ProcessRankingSettings},
     taskbar::{
         ReconcileOutcome, TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TASKBAR_PROCESS_MESSAGE,
@@ -65,9 +74,9 @@ use windows::{
                 SendMessageW, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowTextW,
                 ShowWindow, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WINDOW_EX_STYLE,
                 WINDOW_STYLE, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CREATE, WM_DESTROY,
-                WM_DISPLAYCHANGE, WM_DPICHANGED, WM_NCCREATE, WM_NCDESTROY, WM_NULL,
-                WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSW, WS_CHILD,
-                WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+                WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_NCCREATE, WM_NCDESTROY, WM_NULL,
+                WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSW,
+                WS_CHILD, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
             },
         },
     },
@@ -119,6 +128,15 @@ struct WindowState {
     process_details_model: Rc<RefCell<traffic_monitor_rs::process_details::ProcessDetailsModel>>,
     process_details_revision: Cell<u64>,
     process_monitor: traffic_monitor_rs::process_monitor::ProcessMonitorController,
+    login_window: RefCell<Option<LoginWindow>>,
+    login_settings: Cell<LoginSettings>,
+    data_root: std::path::PathBuf,
+    ending: Cell<bool>,
+    process_base_selection: Cell<NetworkSelection>,
+    floating: RefCell<Option<FloatingWindow>>,
+    floating_store: FloatingSettingsStore,
+    // Defaults/DPI bookkeeping must not turn a failed retained activation into a native choice.
+    floating_activation_pending: Cell<bool>,
     notifications: RefCell<Option<NotificationWindow>>,
     history_import: RefCell<Option<HistoryImportWindow>>,
     host_settings_import: RefCell<Option<HostSettingsWindow>>,
@@ -188,6 +206,115 @@ impl WindowState {
             ),
         });
     }
+    fn stop_collection(&self, reason: CollectionStopReason) {
+        if self.ending.replace(true) {
+            return;
+        }
+        self.process_monitor.handle().shutdown(reason);
+        self.monitor.request_stop();
+        self.record_event(Event {level:Level::Info,module:"process_monitor",operation:match reason {CollectionStopReason::UserExit=>"user_exit",CollectionStopReason::SessionEnding=>"session_ending"},result:"stop_requested",windows_error:None,details:"desktop lifecycle ending; collection request released; automatic recovery disabled"});
+    }
+    fn apply_login_settings(&self) {
+        if self.ending.get() {
+            return;
+        }
+        let window = self.login_window.borrow();
+        let Some(window) = window.as_ref() else {
+            return;
+        };
+        let candidate = window.read();
+        let result = std::env::current_exe().and_then(|executable| {
+            candidate.apply(&self.data_root, &LoginStartup::default(), &executable)
+        });
+        match result {
+            Ok(()) => {
+                self.login_settings.set(candidate);
+                self.process_monitor
+                    .handle()
+                    .request_collection(candidate.process_monitoring_enabled);
+                let actual = std::env::current_exe()
+                    .and_then(|executable| LoginStartup::default().status(candidate, &executable))
+                    .map_or_else(
+                        |error| format!("无法确认实际登录注册状态：{error}"),
+                        |status| status.description().to_owned(),
+                    );
+                window.status(&format!("已保存。{actual} 进程监控服务状态和失败原因可在服务面板查看；未安装时需显式安装。关闭详情窗口仍继续采集；退出或注销后停止。"));
+            }
+            Err(ref error) => {
+                window.status(&format!("保存失败，原文件保留，未更改采集选择：{error}"));
+            }
+        }
+        self.record_event(Event {
+            level: if result.is_ok() {
+                Level::Info
+            } else {
+                Level::Error
+            },
+            module: "login",
+            operation: "apply_settings",
+            result: if result.is_ok() { "saved" } else { "failed" },
+            windows_error: result.as_ref().err().and_then(std::io::Error::raw_os_error),
+            details: &result.as_ref().map_or_else(ToString::to_string, |()| {
+                format!(
+                    "startup={} collection={}",
+                    candidate.login_startup_enabled, candidate.process_monitoring_enabled
+                )
+            }),
+        });
+    }
+    fn set_collection_preference(&self, enabled: bool) {
+        if self.ending.get() {
+            return;
+        }
+        let candidate = LoginSettings {
+            process_monitoring_enabled: enabled,
+            ..self.login_settings.get()
+        };
+        // A user's stop must release the live request even when preferences cannot be saved.
+        if !enabled {
+            self.process_monitor.handle().request_collection(false);
+        }
+        let result = candidate.save(&self.data_root);
+        if result.is_ok() {
+            self.login_settings.set(candidate);
+            if enabled {
+                self.process_monitor.handle().request_collection(true);
+            }
+            if let Some(window) = self.login_window.borrow().as_ref() {
+                window.set_settings(candidate);
+                window.status("已保存进程监控选择。登录自启注册保持上次明确设置的结果。");
+            }
+        } else if let Err(ref error) = result {
+            if !enabled {
+                self.login_settings.set(candidate);
+                if let Some(window) = self.login_window.borrow().as_ref() {
+                    window.set_settings(candidate);
+                    window.status(&format!(
+                        "当前采集已停止，但未能保存关闭选择；下次启动仍可能使用原选择：{error}"
+                    ));
+                }
+            }
+            show_error(&if enabled {
+                format!("无法保存进程监控选择，未启用当前采集：{error}")
+            } else {
+                format!("当前采集已停止，但未能保存关闭选择；下次启动仍可能使用原选择：{error}")
+            });
+        }
+        self.record_event(Event {
+            level: if result.is_ok() {
+                Level::Info
+            } else {
+                Level::Error
+            },
+            module: "login",
+            operation: "collection_preference",
+            result: if result.is_ok() { "saved" } else { "failed" },
+            windows_error: result.as_ref().err().and_then(std::io::Error::raw_os_error),
+            details: &result
+                .as_ref()
+                .map_or_else(ToString::to_string, |()| format!("enabled={enabled}")),
+        });
+    }
     fn refresh_process_details(&self) {
         let view = self.process_monitor.handle().snapshot();
         if self.process_details_revision.replace(view.revision) != view.revision {
@@ -196,6 +323,108 @@ impl WindowState {
                 .update(view.tcp.as_deref());
             if let Some(window) = self.process_details.borrow().as_ref() {
                 window.refresh();
+            }
+        }
+    }
+    fn floating_command(&self, hwnd: HWND, command: u16) {
+        let result = {
+            let floating = self.floating.borrow();
+            let Some(view) = floating.as_ref() else {
+                return;
+            };
+            let mut settings = view.settings();
+            match command {
+                SHOW_FLOATING => settings.visible = !settings.visible,
+                TOPMOST_FLOATING => settings.always_on_top = !settings.always_on_top,
+                LOCK_FLOATING => settings.locked = !settings.locked,
+                MOUSE_THROUGH_FLOATING => settings.click_through = !settings.click_through,
+                FULLSCREEN_FLOATING => settings.hide_fullscreen = !settings.hide_fullscreen,
+                SHOW_TASKBAR => settings.taskbar_visible = !settings.taskbar_visible,
+                RECOVER_FLOATING => {
+                    settings.visible = true;
+                    settings.click_through = false;
+                    settings.locked = false;
+                }
+                _ => return,
+            }
+            self.floating_store
+                .save(&settings)
+                .map_err(|e| e.to_string())
+                .and_then(|()| {
+                    if command == RECOVER_FLOATING {
+                        view.recover()
+                    } else {
+                        view.apply(settings)
+                    }
+                    .map_err(|e| e.to_string())
+                })
+        };
+        if let Err(error) = result {
+            self.failure("floating_settings", &error);
+            show_error(&format!("悬浮窗设置未能保存或应用：{error}"));
+        } else {
+            self.floating_activation_pending.set(false);
+        }
+        if command == SHOW_TASKBAR {
+            if let Err(error) = self.apply_floating_taskbar_visibility(hwnd) {
+                self.failure("detach_taskbar", error);
+            }
+        }
+        self.save_floating();
+    }
+    fn apply_floating_taskbar_visibility(&self, hwnd: HWND) -> Result<(), String> {
+        let enabled = self
+            .floating
+            .borrow()
+            .as_ref()
+            .is_none_or(|v| v.settings().taskbar_visible);
+        let detached = if enabled {
+            Ok(())
+        } else {
+            self.taskbar_unavailable_since.set(None);
+            self.taskbar
+                .borrow_mut()
+                .take()
+                .map_or(Ok(()), |taskbar| taskbar.detach().map(|_| ()))
+        };
+        self.reconcile_taskbar(hwnd);
+        detached
+    }
+    fn save_floating(&self) {
+        if self.floating_activation_pending.get() {
+            return;
+        }
+        let result = self
+            .floating
+            .borrow()
+            .as_ref()
+            .map(|view| self.floating_store.save(&view.settings()));
+        if let Some(Err(error)) = result {
+            self.failure("save_floating", error);
+        }
+    }
+    fn floating_menu(&self) {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CheckMenuItem, MF_BYCOMMAND, MF_CHECKED, MF_UNCHECKED,
+        };
+        if let Some(view) = self.floating.borrow().as_ref() {
+            let s = view.settings();
+            for (command, checked) in [
+                (SHOW_FLOATING, s.visible),
+                (TOPMOST_FLOATING, s.always_on_top),
+                (LOCK_FLOATING, s.locked),
+                (MOUSE_THROUGH_FLOATING, s.click_through),
+                (FULLSCREEN_FLOATING, s.hide_fullscreen),
+                (SHOW_TASKBAR, s.taskbar_visible),
+            ] {
+                // SAFETY: the controller owns its live popup menu; these are value-only item updates.
+                unsafe {
+                    CheckMenuItem(
+                        self.popup,
+                        u32::from(command),
+                        (MF_BYCOMMAND | if checked { MF_CHECKED } else { MF_UNCHECKED }).0,
+                    );
+                }
             }
         }
     }
@@ -338,6 +567,13 @@ impl WindowState {
             });
             return;
         }
+        self.monitor.select_gpu_current(
+            candidate.gpu_device().map(str::to_owned),
+            self.settings_controls
+                .borrow()
+                .as_ref()
+                .and_then(SettingsControls::gpu_current_luid),
+        );
         self.display_settings.replace(candidate);
         self.settings_controls
             .borrow()
@@ -358,6 +594,10 @@ impl WindowState {
         self.refresh_memory(hwnd);
         self.reconcile_taskbar(hwnd);
     }
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one confirmed import applies concrete feature groups and reports their combined runtime result"
+    )]
     fn import_host_settings(&self, hwnd: HWND) {
         let import_window = self.host_settings_import.borrow();
         let Some(window) = import_window.as_ref() else {
@@ -368,7 +608,41 @@ impl WindowState {
             else {
                 return Ok(None);
             };
-            let mut imported = self.host_settings_store.commit(&import, policy)?;
+            let executable=std::env::current_exe()?;
+            let mut imported = self.host_settings_store.commit_with_login_registration(&import, policy,&LoginStartup::default(),&executable)?;
+            if imported.login_applied {
+                let settings=LoginSettings::load(&self.data_root)?;
+                self.login_settings.set(settings);
+                if let Some(window)=self.login_window.borrow().as_ref(){
+                    window.set_settings(settings);
+                    let actual=LoginStartup::default().status(settings,&executable).map_or_else(|error|format!("实际注册状态读取失败：{error}"),|status|status.description().to_owned());
+                    window.status(&format!("已应用导入的登录选择。{actual}"));
+                }
+            }
+            if imported.floating_applied {
+                match self.floating_store.load() {
+                    Ok(settings)=> {
+                        if let Some(view)=self.floating.borrow().as_ref() {
+                            if let Err(error)=view.apply(settings) {
+                                imported.has_failures=true;
+                                imported.windows_error=imported.windows_error.or(Some(error.code().0));
+                                let _=write!(imported.summary,"\r\n悬浮窗设置已保存，但当前窗口应用失败：{error}");
+                            } else {
+                                self.floating_activation_pending.set(false);
+                            }
+                        }
+                        if let Err(error)=self.apply_floating_taskbar_visibility(hwnd) {
+                            imported.has_failures=true;
+                            let _=write!(imported.summary,"\r\n悬浮窗设置已保存，但任务栏显示状态未能完全应用：{error}");
+                        }
+                    }
+                    Err(error)=> {
+                        imported.has_failures=true;
+                        imported.windows_error=imported.windows_error.or_else(||error.raw_os_error());
+                        let _=write!(imported.summary,"\r\n悬浮窗设置已保存，但当前读取失败：{error}");
+                    }
+                }
+            }
             if let Some(settings) = imported.display.take() {
                 if let Err(error) = self
                     .monitor
@@ -495,7 +769,14 @@ impl WindowState {
     fn reconcile_taskbar(&self, hwnd: HWND) {
         let result = {
             let mut slot = self.taskbar.borrow_mut();
-            if let Some(taskbar) = slot.as_mut() {
+            if self
+                .floating
+                .borrow()
+                .as_ref()
+                .is_some_and(|view| !view.settings().taskbar_visible)
+            {
+                Ok(ReconcileOutcome::Unchanged)
+            } else if let Some(taskbar) = slot.as_mut() {
                 taskbar.reconcile()
             } else {
                 TaskbarDisplay::attach(hwnd, self.display_content()).map(|taskbar| {
@@ -678,6 +959,11 @@ impl WindowState {
             &current.cpu_percent,
         );
         self.record_metric_transition(
+            "gpu_sample",
+            previous.as_ref().map(|s| &s.gpu.percent),
+            &current.gpu.percent,
+        );
+        self.record_metric_transition(
             "cpu_frequency_sample",
             previous.as_ref().map(|s| &s.cpu_frequency_ghz),
             &current.cpu_frequency_ghz,
@@ -782,7 +1068,17 @@ impl WindowState {
         let Some(snapshot) = self.monitor.snapshot() else {
             return;
         };
+        // Observe actual base selection transitions as well as explicit combo commands.
+        // Repeated old snapshots must not revert a newly queued user selection.
+        if self.process_base_selection.replace(snapshot.selection) != snapshot.selection {
+            self.process_monitor
+                .handle()
+                .select_network(snapshot.selection);
+        }
         self.record_metric_changes(&snapshot);
+        if let Some(settings) = self.settings_controls.borrow().as_ref() {
+            settings.update_gpu(&snapshot.gpu);
+        }
         if let Some(details) = self.network_details.borrow().as_ref() {
             details.update(&snapshot);
             for error in details.diagnostics() {
@@ -875,6 +1171,11 @@ impl WindowState {
             self.connection_items.replace(items);
         }
         self.snapshot.replace(Some(snapshot));
+        if let Some(view) = self.floating.borrow().as_ref() {
+            if let Err(error) = view.update(self.display_content()) {
+                self.windows_failure("floating_update", &error);
+            }
+        }
         if let Some(taskbar) = self.taskbar.borrow().as_ref() {
             // The module retains this snapshot even while Explorer's child is gone. The separate
             // reconciliation timer records outage/recovery transitions without per-sample errors.
@@ -1065,6 +1366,78 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             format!("保留的进程任务栏选择未能应用：{error}")
         }
     };
+    let promotion = HostSettingsStore::new(data).promote_retained_login();
+    if let Err(ref error) = promotion {
+        run_log.borrow_mut().record(Event {
+            level: Level::Error,
+            module: "login",
+            operation: "promote_retained",
+            result: "failed",
+            windows_error: error.raw_os_error(),
+            details: &error.to_string(),
+        })?;
+    }
+    let (login_settings,mut login_status) = match LoginSettings::load(data.root()) {
+        Ok(settings)=>(settings,"设置已读取。仅按“应用并保存”更改当前用户登录启动项；移动程序后请重新保存。进程监控服务未安装时基础监控仍可使用。".to_owned()),
+        Err(error)=>{run_log.borrow_mut().record(Event {level:Level::Error,module:"login",operation:"load_settings",result:"failed",windows_error:error.raw_os_error(),details:&error.to_string()})?;(LoginSettings::default(),format!("读取失败，进程监控保持关闭，原文件保留：{error}"))}
+    };
+    let registration = std::env::current_exe()
+        .and_then(|executable| LoginStartup::default().status(login_settings, &executable));
+    let actual = registration.as_ref().map_or_else(
+        |error| format!("实际登录注册状态不可用：{error}"),
+        |status| status.description().to_owned(),
+    );
+    if let Err(ref error) = registration {
+        run_log.borrow_mut().record(Event {
+            level: Level::Warning,
+            module: "login",
+            operation: "query_registration",
+            result: "failed",
+            windows_error: error.raw_os_error(),
+            details: &error.to_string(),
+        })?;
+    }
+    login_status.push_str("\r\n");
+    login_status.push_str(&actual);
+    run_log.borrow_mut().record(Event {level:Level::Info,module:"login",operation:"startup_preferences",result:"loaded",windows_error:None,details:&format!("login_launch={} collection_enabled={} desired_startup={} actual_registration={actual}; login registration is changed only by explicit settings or confirmed import",std::env::args_os().any(|arg|arg=="--login-startup"),login_settings.process_monitoring_enabled,login_settings.login_startup_enabled)})?;
+    let host_settings_store = HostSettingsStore::new(data);
+    let floating_activation_pending = match host_settings_store.promote_retained_floating() {
+        Ok(true) => {
+            run_log.borrow_mut().record(Event {
+                level: Level::Info,
+                module: "host_settings",
+                operation: "activate_retained_floating",
+                result: "applied",
+                windows_error: None,
+                details: "previously authorized retained floating preferences activated",
+            })?;
+            false
+        }
+        Ok(false) => false,
+        Err(error) => {
+            run_log.borrow_mut().record(Event {
+                level: Level::Error,
+                module: "host_settings",
+                operation: "activate_retained_floating",
+                result: "failed",
+                windows_error: traffic_monitor_rs::host_settings::windows_error(&error),
+                details: &error.to_string(),
+            })?;
+            true
+        }
+    };
+    let floating_store = FloatingSettingsStore::new(data.root());
+    let floating_settings = floating_store.load().unwrap_or_else(|error| {
+        let _ = run_log.borrow_mut().record(Event {
+            level: Level::Error,
+            module: "floating",
+            operation: "load_settings",
+            result: "failed",
+            windows_error: error.raw_os_error(),
+            details: &error.to_string(),
+        });
+        traffic_monitor_rs::floating::FloatingSettings::default()
+    });
     let settings_store = SettingsStore::new(data);
     let (display_settings, mut settings_status) = match settings_store.load() {
         Ok(loaded) => {
@@ -1106,10 +1479,11 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         }
     };
     if !process_promotion_status.is_empty() {
-        settings_status.push_str(&format!("\r\n{process_promotion_status}"));
+        let _ = write!(settings_status, "\r\n{process_promotion_status}");
     }
     let monitor = MonitorWorker::start_with_history(data.root().to_path_buf())?;
     monitor.set_refresh_interval(display_settings.refresh_interval())?;
+    monitor.select_gpu(display_settings.gpu_device().map(str::to_owned));
     let mut version = OSVERSIONINFOW {
         dwOSVersionInfoSize: u32::try_from(size_of::<OSVERSIONINFOW>())
             .expect("version structure fits DWORD"),
@@ -1159,6 +1533,23 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             w!("打开主界面"),
         )?;
         AppendMenuW(popup.0, MF_STRING, usize::from(EXIT_COMMAND), w!("退出"))?;
+        for (command, label) in [
+            (SHOW_FLOATING, w!("显示主悬浮窗")),
+            (RECOVER_FLOATING, w!("恢复悬浮窗（取消锁定与穿透）")),
+            (TOPMOST_FLOATING, w!("悬浮窗置顶")),
+            (LOCK_FLOATING, w!("锁定悬浮窗位置")),
+            (MOUSE_THROUGH_FLOATING, w!("悬浮窗鼠标穿透")),
+            (FULLSCREEN_FLOATING, w!("全屏时隐藏悬浮窗")),
+            (SHOW_TASKBAR, w!("显示任务栏监控")),
+        ] {
+            AppendMenuW(popup.0, MF_STRING, usize::from(command), label)?;
+        }
+        AppendMenuW(
+            popup.0,
+            MF_STRING,
+            usize::from(OPEN_LOGIN_SETTINGS),
+            w!("登录与进程采集设置…"),
+        )?;
         AppendMenuW(
             popup.0,
             MF_STRING,
@@ -1230,10 +1621,18 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         )),
         process_details_revision: Cell::new(u64::MAX),
         process_monitor: traffic_monitor_rs::process_monitor::ProcessMonitorController::start(),
+        login_window: RefCell::new(None),
+        login_settings: Cell::new(login_settings),
+        data_root: data.root().to_path_buf(),
+        ending: Cell::new(false),
+        process_base_selection: Cell::new(NetworkSelection::Automatic),
+        floating: RefCell::new(None),
+        floating_store,
+        floating_activation_pending: Cell::new(floating_activation_pending),
         notifications: RefCell::new(None),
         history_import: RefCell::new(None),
         host_settings_import: RefCell::new(None),
-        host_settings_store: HostSettingsStore::new(data),
+        host_settings_store,
         display_settings: RefCell::new(display_settings),
         settings_store,
         settings_controls: RefCell::new(None),
@@ -1283,7 +1682,8 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             CW_USEDEFAULT,
             CW_USEDEFAULT,
             1120,
-            680 + i32::try_from(MonitorItem::ALL.len().saturating_sub(5)).expect("monitor rows")
+            760 + i32::try_from(MonitorItem::ALL.len().saturating_sub(4))
+                .expect("monitor item count")
                 * 32,
             None,
             None,
@@ -1292,7 +1692,34 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         )?
     });
     state.add_tray(window.0)?;
-    match TaskbarDisplay::attach(window.0, state.display_content()) {
+    state
+        .process_monitor
+        .handle()
+        .select_network(NetworkSelection::Automatic);
+    state
+        .process_monitor
+        .handle()
+        .request_collection(login_settings.process_monitoring_enabled);
+    state.login_window.replace(Some(LoginWindow::create(
+        window.0,
+        login_settings,
+        &login_status,
+    )?));
+    state.floating.replace(Some(FloatingWindow::create(
+        window.0,
+        floating_settings,
+        state.display_content(),
+    )?));
+    match if state
+        .floating
+        .borrow()
+        .as_ref()
+        .is_some_and(|view| view.settings().taskbar_visible)
+    {
+        TaskbarDisplay::attach(window.0, state.display_content())
+    } else {
+        Err("用户已隐藏任务栏监控".into())
+    } {
         Ok(taskbar) => {
             state
                 .taskbar_result
@@ -1486,7 +1913,9 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             Some(instance),
             None,
         )?;
-        let _ = ShowWindow(window.0, SW_SHOWNORMAL);
+        if !std::env::args_os().any(|argument| argument == "--login-startup") {
+            let _ = ShowWindow(window.0, SW_SHOWNORMAL);
+        }
     }
     state.record_event(Event {
         level: Level::Info,
@@ -1517,6 +1946,11 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
                 .borrow()
                 .as_ref()
                 .is_some_and(|window| window.translate_dialog(&message))
+            && !state
+                .login_window
+                .borrow()
+                .as_ref()
+                .is_some_and(|window| window.navigate(&message))
             && !state
                 .notifications
                 .borrow()
@@ -1678,6 +2112,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 return LRESULT(0);
             }
             TASKBAR_MENU_MESSAGE => {
+                state.floating_menu();
                 let position = if lp.0 == -1 {
                     None
                 } else {
@@ -1762,6 +2197,18 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
             }
             WM_TIMER if wp.0 == TASKBAR_TIMER => {
                 state.reconcile_taskbar(hwnd);
+                if let Some(view) = state.floating.borrow().as_ref() {
+                    if let Err(error) = view.reconcile() {
+                        state.windows_failure("floating_reconcile", &error);
+                    }
+                }
+                return LRESULT(0);
+            }
+            FLOATING_CHANGED => {
+                if wp.0 == 1 {
+                    state.floating_activation_pending.set(false);
+                }
+                state.save_floating();
                 return LRESULT(0);
             }
             WM_DISPLAYCHANGE | WM_SETTINGCHANGE | WM_DPICHANGED => {
@@ -1774,6 +2221,20 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     details: &format!("message={message} wparam={} lparam={}", wp.0, lp.0),
                 });
                 state.reconcile_taskbar(hwnd);
+                if let Some(view) = state.floating.borrow().as_ref() {
+                    if let Err(error) = view.environment_changed() {
+                        state.windows_failure("floating_environment", &error);
+                    }
+                }
+            }
+            WM_QUERYENDSESSION => return LRESULT(1),
+            WM_ENDSESSION => {
+                if wp.0 != 0 {
+                    state.stop_collection(CollectionStopReason::SessionEnding);
+                    // SAFETY: committed session termination destroys this UI thread's owner.
+                    let _ = unsafe { DestroyWindow(hwnd) };
+                }
+                return LRESULT(0);
             }
             WM_POWERBROADCAST => {
                 // PBT_APMSUSPEND / PBT_APMRESUMESUSPEND / PBT_APMRESUMEAUTOMATIC.
@@ -1815,6 +2276,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 {
                     restore(hwnd);
                 } else if event == WM_CONTEXTMENU {
+                    state.floating_menu();
                     show_popup(hwnd, state.popup, None);
                 }
                 return LRESULT(0);
@@ -1831,14 +2293,35 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     if let Ok(index) = usize::try_from(index) {
                         if let Some((selection, _)) = state.connection_items.borrow().get(index) {
                             state.monitor.select(*selection);
+                            state.process_monitor.handle().select_network(*selection);
                         }
                     }
                     return LRESULT(0);
                 }
                 match u16::try_from(wp.0 & 0xffff).expect("command ID is masked to 16 bits") {
                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+                    OPEN_LOGIN_SETTINGS => {
+                        if let Some(window) = state.login_window.borrow().as_ref() {
+                            window.show();
+                        }
+                    }
+                    APPLY_LOGIN_SETTINGS => state.apply_login_settings(),
+                    ENABLE_COLLECTION => state.set_collection_preference(true),
+                    DISABLE_COLLECTION => state.set_collection_preference(false),
                     APPLY_DISPLAY_SETTINGS => state.apply_display_settings(hwnd),
                     OPEN_COMMAND => restore(hwnd),
+                    SHOW_FLOATING
+                    | TOPMOST_FLOATING
+                    | LOCK_FLOATING
+                    | MOUSE_THROUGH_FLOATING
+                    | FULLSCREEN_FLOATING
+                    | RECOVER_FLOATING
+                    | SHOW_TASKBAR => {
+                        state.floating_command(
+                            hwnd,
+                            u16::try_from(wp.0 & 0xffff).expect("masked command"),
+                        );
+                    }
                     OPEN_HELP => {
                         if let Some(help) = state.help.borrow().as_ref() {
                             help.show();
@@ -1922,6 +2405,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     }
                     CRASHES_CONTROL => state.show_crash_details(hwnd),
                     EXIT_COMMAND => {
+                        state.stop_collection(CollectionStopReason::UserExit);
                         state.record_event(Event {
                             level: Level::Info,
                             module: "desktop",
@@ -1940,6 +2424,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 return LRESULT(0);
             }
             WM_DESTROY => {
+                state.stop_collection(CollectionStopReason::UserExit);
+                state.save_floating();
+                state.floating.borrow_mut().take();
                 let taskbar = state.taskbar.borrow_mut().take();
                 if let Some(taskbar) = taskbar {
                     let result = taskbar.detach();

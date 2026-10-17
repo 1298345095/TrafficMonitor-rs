@@ -1,0 +1,365 @@
+#![allow(
+    unsafe_code,
+    reason = "owned native ETW fixtures passed synchronously to TDH"
+)]
+use traffic_monitor_rs::process_monitor::{Direction, Protocol, decode_network_event};
+use windows::{
+    Win32::System::Diagnostics::Etw::{
+        EVENT_HEADER_FLAG_64_BIT_HEADER, EVENT_HEADER_FLAG_CLASSIC_HEADER, EVENT_RECORD,
+    },
+    core::GUID,
+};
+
+#[test]
+fn four_native_protocol_families_preserve_payload_owner_direction_and_endpoints() {
+    for (provider, protocol) in [
+        (0x9a280ac0_c8e0_11d1_84e2_00c04fb998a2, Protocol::Tcp),
+        (0xbf3a50c5_a9c9_4988_a005_2df0b7c80f80, Protocol::Udp),
+    ] {
+        for (opcode, direction, ipv6) in [
+            (10, Direction::Upload, false),
+            (11, Direction::Download, false),
+            (26, Direction::Upload, true),
+            (27, Direction::Download, true),
+        ] {
+            let mut payload = [0_u8; 72];
+            payload[..4].copy_from_slice(&42_u32.to_le_bytes());
+            payload[4..8].copy_from_slice(&12288_u32.to_le_bytes());
+            let (length, port) = if ipv6 {
+                payload[8..24].copy_from_slice(
+                    &"2001:db8::2"
+                        .parse::<std::net::Ipv6Addr>()
+                        .unwrap()
+                        .octets(),
+                );
+                payload[24..40].copy_from_slice(
+                    &"2001:db8::1"
+                        .parse::<std::net::Ipv6Addr>()
+                        .unwrap()
+                        .octets(),
+                );
+                (72, 40)
+            } else {
+                payload[8..12].copy_from_slice(&[192, 0, 2, 2]);
+                payload[12..16].copy_from_slice(&[192, 0, 2, 1]);
+                (40, 16)
+            };
+            payload[port..port + 2].copy_from_slice(&443_u16.to_be_bytes());
+            payload[port + 2..port + 4].copy_from_slice(&50123_u16.to_be_bytes());
+            let mut event = EVENT_RECORD::default();
+            event.EventHeader.ProviderId = GUID::from_u128(provider);
+            event.EventHeader.ProcessId = 999;
+            event.EventHeader.Flags =
+                u16::try_from(EVENT_HEADER_FLAG_64_BIT_HEADER | EVENT_HEADER_FLAG_CLASSIC_HEADER)
+                    .unwrap();
+            event.EventHeader.EventDescriptor.Version = 2;
+            event.EventHeader.EventDescriptor.Opcode = opcode;
+            event.UserDataLength = length;
+            event.UserData = payload.as_mut_ptr().cast();
+            // SAFETY: all pointers refer to live initialized owned fixtures.
+            let decoded = unsafe { decode_network_event(&event) }.unwrap().unwrap();
+            assert_eq!(
+                (
+                    decoded.pid,
+                    decoded.bytes,
+                    decoded.protocol,
+                    decoded.direction
+                ),
+                (42, 12288, protocol, direction)
+            );
+            assert_eq!(decoded.source.port(), 50123);
+            assert_eq!(decoded.destination.port(), 443);
+            assert_eq!(
+                decoded.source.ip().to_string(),
+                if ipv6 { "2001:db8::1" } else { "192.0.2.1" }
+            );
+            assert_eq!(
+                decoded.destination.ip().to_string(),
+                if ipv6 { "2001:db8::2" } else { "192.0.2.2" }
+            );
+            let mut sampler = traffic_monitor_rs::process_monitor::TcpSampler::new(15);
+            sampler.record_network(
+                traffic_monitor_rs::process_monitor::ProcessIdentity {
+                    pid: 42,
+                    started_at_100ns: Some(123),
+                    name: "fixture.exe".into(),
+                },
+                decoded,
+            );
+            let snapshot = sampler.sample(std::time::Duration::from_secs(2), 2000);
+            assert_eq!(snapshot.processes[0].identity.pid, 42);
+            assert_eq!(snapshot.flows[0].protocol, protocol);
+            assert_eq!(
+                (
+                    snapshot.processes[0].upload_bytes,
+                    snapshot.processes[0].download_bytes
+                ),
+                if direction == Direction::Upload {
+                    (12288, 0)
+                } else {
+                    (0, 12288)
+                }
+            );
+            for excluded in [12, 13, 14, 18, 28, 29, 30, 34] {
+                event.EventHeader.EventDescriptor.Opcode = excluded;
+                // SAFETY: same live record; only the event kind changes.
+                assert!(unsafe { decode_network_event(&event) }.unwrap().is_none());
+            }
+        }
+    }
+}
+
+fn topology() -> traffic_monitor_rs::process_monitor::NetworkTopology {
+    use traffic_monitor_rs::process_monitor::{NetworkInterface, NetworkTopology};
+    NetworkTopology {
+        automatic_interface: Some(20),
+        interfaces: vec![
+            NetworkInterface {
+                id: 10,
+                connected: true,
+                loopback: false,
+                tunnel: false,
+                addresses: vec![("192.0.2.1".parse().unwrap(), 24)],
+            },
+            NetworkInterface {
+                id: 20,
+                connected: true,
+                loopback: false,
+                tunnel: true,
+                addresses: vec![("198.18.0.1".parse().unwrap(), 16)],
+            },
+            NetworkInterface {
+                id: 30,
+                connected: true,
+                loopback: false,
+                tunnel: false,
+                addresses: vec![("2001:db8::1".parse().unwrap(), 64)],
+            },
+        ],
+    }
+}
+fn snapshot() -> traffic_monitor_rs::process_monitor::ProcessSnapshot {
+    use traffic_monitor_rs::process_monitor::{NetworkEventBytes, ProcessIdentity, TcpSampler};
+    let mut sampler = TcpSampler::new(20);
+    for (source, destination, bytes, protocol) in [
+        ("192.0.2.1:50", "203.0.113.1:80", 1000, Protocol::Tcp),
+        ("198.18.0.1:50", "198.18.0.2:80", 1000, Protocol::Tcp),
+        ("[2001:db8::1]:50", "[2001:db8:1::2]:80", 700, Protocol::Udp),
+    ] {
+        sampler.record_network(
+            ProcessIdentity {
+                pid: 42,
+                started_at_100ns: Some(123),
+                name: "fixture.exe".into(),
+            },
+            NetworkEventBytes {
+                pid: 42,
+                bytes,
+                direction: Direction::Upload,
+                protocol,
+                source: source.parse().unwrap(),
+                destination: destination.parse().unwrap(),
+            },
+        );
+    }
+    sampler.sample(std::time::Duration::from_secs(2), 2000)
+}
+#[test]
+fn auto_specific_and_all_preserve_distinct_same_process_tun_and_physical_transports() {
+    use traffic_monitor_rs::{
+        monitor::NetworkSelection,
+        process_monitor::{CaptureState, select_snapshot},
+    };
+    let table = topology();
+    let auto = select_snapshot(snapshot(), NetworkSelection::Automatic, &table);
+    assert_eq!(auto.effective_interfaces, vec![20]);
+    assert_eq!(auto.processes[0].upload_bytes, 1000);
+    let physical = select_snapshot(snapshot(), NetworkSelection::Interface(10), &table);
+    assert_eq!(physical.processes[0].upload_bytes, 1000);
+    assert_eq!(physical.flows.len(), 1);
+    let all = select_snapshot(snapshot(), NetworkSelection::All, &table);
+    assert_eq!(all.processes[0].upload_bytes, 2700);
+    assert_eq!(all.flows.len(), 3);
+    assert_eq!(all.state, CaptureState::Available);
+    let mut only_tun = table;
+    only_tun.interfaces.retain(|i| i.id == 20);
+    let only = select_snapshot(snapshot(), NetworkSelection::All, &only_tun);
+    assert_eq!(only.processes[0].upload_bytes, 1000);
+    assert_eq!(only.state, CaptureState::Interrupted); // other known fixture legs cannot be attributed now.
+}
+
+#[test]
+fn unique_tun_traffic_survives_an_unrelated_physical_path_and_proxy_pid() {
+    use traffic_monitor_rs::{
+        monitor::NetworkSelection,
+        process_monitor::{CaptureState, select_snapshot},
+    };
+    let mut input = snapshot();
+    input.flows.retain(|flow| flow.protocol == Protocol::Tcp);
+    input
+        .flows
+        .iter_mut()
+        .find(|flow| flow.source.ip().to_string() == "192.0.2.1")
+        .unwrap()
+        .identity
+        .pid = 77;
+    let output = select_snapshot(input, NetworkSelection::All, &topology());
+    assert_eq!(output.state, CaptureState::Available);
+    assert_eq!(output.processes.len(), 2);
+    assert_eq!(
+        output
+            .processes
+            .iter()
+            .find(|p| p.identity.pid == 42)
+            .unwrap()
+            .upload_bytes,
+        1000
+    );
+    assert_eq!(
+        output
+            .processes
+            .iter()
+            .find(|p| p.identity.pid == 77)
+            .unwrap()
+            .upload_bytes,
+        1000
+    );
+}
+
+#[test]
+fn a_physical_local_address_does_not_prove_interface_when_remote_uses_tun_fake_ip_prefix() {
+    use traffic_monitor_rs::{
+        monitor::NetworkSelection,
+        process_monitor::{CaptureState, select_snapshot},
+    };
+    let mut input = snapshot();
+    input
+        .flows
+        .retain(|flow| flow.source.ip().to_string() == "192.0.2.1");
+    input.flows[0].destination = "198.18.20.30:443".parse().unwrap();
+    let output = select_snapshot(input, NetworkSelection::Interface(10), &topology());
+    assert_eq!(output.state, CaptureState::Interrupted);
+    assert_eq!(output.unattributed_events, 1);
+    assert!(output.processes.is_empty());
+}
+
+#[test]
+fn native_network_topology_changes_discard_crossing_interval_and_then_recover() {
+    use traffic_monitor_rs::{
+        process_monitor::CaptureState,
+        service::{PipeClient, PipeServer},
+    };
+    let name = format!(
+        r"\\.\pipe\TrafficMonitor-rs.Network10Topology.{}",
+        std::process::id()
+    );
+    let mut server = PipeServer::bind(&name).unwrap();
+    let mut client = PipeClient::connect(&name, std::process::id()).unwrap();
+    client.request_collection(true).unwrap();
+    server.poll().unwrap();
+    client.receive().unwrap().unwrap();
+    server.publish_network_snapshot(snapshot(), Ok(topology()));
+    client.request_snapshot().unwrap();
+    server.poll().unwrap();
+    let first = client.receive_snapshot().unwrap().unwrap();
+    assert_eq!(first.effective_interfaces, vec![20]);
+    assert_eq!(first.processes[0].upload_bytes, 1000);
+    let mut table = topology();
+    table.automatic_interface = Some(10);
+    let mut changed = snapshot();
+    changed.sequence = 2;
+    server.publish_network_snapshot(changed, Ok(table.clone()));
+    client.request_snapshot().unwrap();
+    server.poll().unwrap();
+    let crossing = client.receive_snapshot().unwrap().unwrap();
+    assert_eq!(crossing.state, CaptureState::Interrupted);
+    assert!(crossing.processes.is_empty());
+    assert!(crossing.flows.is_empty());
+    let mut fresh = snapshot();
+    fresh.sequence = 3;
+    server.publish_network_snapshot(fresh, Ok(table));
+    client.request_snapshot().unwrap();
+    server.poll().unwrap();
+    let fresh = client.receive_snapshot().unwrap().unwrap();
+    assert_eq!(fresh.state, CaptureState::Available);
+    assert_eq!(fresh.sequence, 3);
+    assert_eq!(fresh.effective_interfaces, vec![10]);
+    assert_eq!(fresh.processes[0].upload_bytes, 1000);
+}
+
+#[test]
+fn a_lease_never_replays_a_snapshot_published_before_its_request() {
+    use traffic_monitor_rs::service::{PipeClient, PipeServer};
+    let name = format!(
+        r"\\.\pipe\TrafficMonitor-rs.Network10Replay.{}",
+        std::process::id()
+    );
+    let mut server = PipeServer::bind(&name).unwrap();
+    server.publish_snapshot(snapshot());
+    let mut client = PipeClient::connect(&name, std::process::id()).unwrap();
+    client.request_collection(true).unwrap();
+    server.poll().unwrap();
+    client.receive().unwrap().unwrap();
+    client.request_snapshot().unwrap();
+    server.poll().unwrap();
+    let snapshot = client.receive_snapshot().unwrap().unwrap();
+    assert_eq!(
+        snapshot.state,
+        traffic_monitor_rs::process_monitor::CaptureState::Starting
+    );
+    assert!(snapshot.processes.is_empty());
+}
+
+#[test]
+fn network_changes_discard_the_previous_published_interval_for_each_lease() {
+    use std::{
+        thread,
+        time::{Duration, Instant},
+    };
+    use traffic_monitor_rs::{
+        monitor::NetworkSelection,
+        service::{PipeClient, PipeServer},
+    };
+    let name = format!(
+        r"\\.\pipe\TrafficMonitor-rs.Network10.{}",
+        std::process::id()
+    );
+    let mut server = PipeServer::bind(&name).unwrap();
+    let mut client = PipeClient::connect(&name, std::process::id()).unwrap();
+    client.request_collection(true).unwrap();
+    let end = Instant::now() + Duration::from_secs(3);
+    loop {
+        server.poll().unwrap();
+        if client.receive().unwrap().is_some() {
+            break;
+        }
+        assert!(Instant::now() < end);
+        thread::sleep(Duration::from_millis(2));
+    }
+    client
+        .select_network(NetworkSelection::Interface(123))
+        .unwrap();
+    loop {
+        server.poll().unwrap();
+        if client.receive().unwrap().is_some() {
+            break;
+        }
+        assert!(Instant::now() < end);
+        thread::sleep(Duration::from_millis(2));
+    }
+    client.request_snapshot().unwrap();
+    loop {
+        server.poll().unwrap();
+        if let Some(snapshot) = client.receive_snapshot().unwrap() {
+            assert_eq!(snapshot.selection, NetworkSelection::Interface(123));
+            assert_eq!(
+                snapshot.state,
+                traffic_monitor_rs::process_monitor::CaptureState::Starting
+            );
+            assert!(snapshot.processes.is_empty());
+            break;
+        }
+        assert!(Instant::now() < end);
+        thread::sleep(Duration::from_millis(2));
+    }
+}
