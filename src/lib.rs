@@ -6,6 +6,7 @@ pub mod history_browser;
 pub mod monitor;
 pub mod network_details;
 pub mod notifications;
+pub mod process_monitor;
 pub mod service;
 pub mod taskbar;
 pub mod updates;

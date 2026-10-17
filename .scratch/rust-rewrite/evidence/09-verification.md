@@ -1,0 +1,20 @@
+# 09 verification — TCP service path
+
+## State
+
+Implementation is on isolated branch `codex/resume09-tcp`, originally based on integration `2c14f862ab30db48e365750b2ea74eabc347d528`. Real SCM/LocalSystem TCP acceptance has **not** been run by this implementer. No installation, elevation, ETW session, shared kernel logger mutation, actual taskbar slot or user desktop launch was performed. Ticket 09 stays in progress pending coordinated candidate-package acceptance.
+
+## Implemented boundary
+
+- Service-owned independent ETW TCP collection, TDH payload PID/size decoding, bounded measured-interval snapshots and explicit availability/error/loss state.
+- Connection-owned request/release lifetime, latest-snapshot IPC, native service-panel display using a worker and UI channels. Service capture failure becomes data unavailable, without exiting the desktop.
+- Repeatable ordinary-permission acceptance helper with separate paced local TCP endpoint processes and explicit stop/disconnect checks; see [procedure and accounting](../../../docs/testing/process-tcp.md).
+
+## Executed evidence
+
+- TDD sampler red: unresolved `process_monitor` public seam, then green against literal 12,288 upload / 4,096 download bytes over two seconds, yielding 6,144 / 2,048 B/s; a later empty interval contains no stale rows. Raw log: external notes `resume09-test.log`.
+- TDD pipe red: missing public snapshot operations, then green through actual Windows named pipes, UTF-8 process identity, session/sequence/time/byte fields and release-to-Idle. Existing identity, malformed-frame, independent-lease and early-disconnect tests remain covered. Logs: `resume09-pipe-red.log`, `resume09-pipe-green.log`.
+- Native decoder red: missing decode boundary, then green through the actual Windows TDH API using the documented TCP v2 fixture. Payload PID 42 wins over header PID 999; Send/Recv direction and literal 12,288 bytes match; Connect/Disconnect/Retransmit/Copy are excluded. Logs: `resume09-decode-red.log`, `resume09-decode-green.log`. These are synthetic events, not real ETW capture.
+- Real-pipe panel worker regression passes: snapshot reaches the update channel; refresh preserves a lease; a server which deliberately stops polling does not prevent prompt Quit and subsequent disconnect release. Log: `resume09-focused.log`.
+
+The external log root is `E:/RIIR/TrafficMonitor-rs-notes/`; build artifacts use `build-resume09` there. `cargo test --offline --all-targets` passed **91 tests**, with one existing deliberate crash test ignored (`resume09-all-tests.log`). After the final FFI buffer-lifetime change, fmt, strict all-target Clippy and the focused process/pipe/panel suite passed (`resume09-freeze-clippy.log`, `resume09-freeze-focused.log`). Commands use `CARGO_BUILD_JOBS=2` after the shared host reported process pressure. Candidate package identifiers and real acceptance will be appended by the coordinated runtime pass; no runtime acceptance checkbox is inferred from offline checks.
