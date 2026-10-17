@@ -244,6 +244,254 @@ fn a_physical_local_address_does_not_prove_interface_when_remote_uses_tun_fake_i
 }
 
 #[test]
+fn diagnostic_snapshot_retains_rejected_flow_and_same_interval_inputs_without_relaxing_verdict() {
+    use traffic_monitor_rs::{
+        monitor::NetworkSelection,
+        process_monitor::CaptureState,
+        service::{PipeClient, PipeServer},
+    };
+    let name = format!(
+        r"\\.\pipe\TrafficMonitor-attribution-diagnostic-{}",
+        std::process::id()
+    );
+    let mut server = PipeServer::bind(&name).unwrap();
+    let mut client = PipeClient::connect(&name, std::process::id()).unwrap();
+    client
+        .select_network(NetworkSelection::Interface(10))
+        .unwrap();
+    pipe_status(&mut server, &mut client);
+    client.request_collection(true).unwrap();
+    pipe_status(&mut server, &mut client);
+    let mut input = snapshot();
+    input.sequence = 5;
+    input.flows[1].source = "198.51.100.70:12345".parse().unwrap();
+    input.flows[1].destination = "203.0.113.80:53".parse().unwrap();
+    server.publish_network_snapshot(input, Ok(topology()));
+    let ordinary = pipe_snapshot(&mut server, &mut client);
+    assert_eq!(ordinary.state, CaptureState::Interrupted);
+    assert_eq!(ordinary.unattributed_events, 1);
+    assert_eq!(ordinary.processes[0].upload_bytes, 1000);
+    assert!(
+        serde_json::to_value(&ordinary)
+            .unwrap()
+            .get("attribution_diagnostics")
+            .is_none()
+    );
+    client
+        .request_snapshot_with_attribution_diagnostics()
+        .unwrap();
+    server.poll().unwrap();
+    let diagnostic = client.receive_snapshot().unwrap().unwrap();
+    assert_eq!(diagnostic.state, ordinary.state);
+    assert_eq!(
+        (
+            diagnostic.session_id,
+            diagnostic.sequence,
+            diagnostic.sampled_at_unix_ms,
+            diagnostic.interval_ns
+        ),
+        (20, 5, 2000, 2_000_000_000)
+    );
+    assert_eq!(diagnostic.selection, NetworkSelection::Interface(10));
+    assert_eq!(diagnostic.effective_interfaces, vec![10]);
+    assert_eq!(diagnostic.flows, ordinary.flows);
+    assert_eq!(diagnostic.processes, ordinary.processes);
+    assert_eq!(diagnostic.error, ordinary.error);
+    let value = serde_json::to_value(diagnostic).unwrap();
+    let evidence = &value["attribution_diagnostics"];
+    assert_eq!(evidence["omitted_flows"], 0);
+    assert_eq!(evidence["rejected_flows"].as_array().unwrap().len(), 1);
+    let rejected = &evidence["rejected_flows"][0];
+    assert_eq!(rejected["reason"], "NoExactConnectedAddress");
+    assert_eq!(rejected["flow"]["identity"]["pid"], 42);
+    assert_eq!(rejected["flow"]["identity"]["started_at_100ns"], 123);
+    assert_eq!(rejected["flow"]["protocol"], "Tcp");
+    assert_eq!(rejected["flow"]["source"], "198.51.100.70:12345");
+    assert_eq!(rejected["flow"]["destination"], "203.0.113.80:53");
+    assert_eq!(rejected["flow"]["upload_bytes"], 1000);
+    assert_eq!(rejected["flow"]["download_bytes"], 0);
+    assert_eq!(evidence["topology"]["automatic_interface"], 20);
+    assert_eq!(
+        evidence["topology"]["interfaces"][0]["addresses"][0],
+        serde_json::json!(["192.0.2.1", 24])
+    );
+    assert_eq!(
+        pipe_snapshot(&mut server, &mut client),
+        ordinary,
+        "diagnostics must be one response only"
+    );
+}
+
+fn pipe_diagnostic_snapshot(
+    server: &mut traffic_monitor_rs::service::PipeServer,
+    client: &mut traffic_monitor_rs::service::PipeClient,
+) -> traffic_monitor_rs::process_monitor::ProcessSnapshot {
+    client
+        .request_snapshot_with_attribution_diagnostics()
+        .unwrap();
+    server.poll().unwrap();
+    client.receive_snapshot().unwrap().unwrap()
+}
+
+#[test]
+fn diagnostic_reasons_distinguish_exact_address_collision_from_tun_prefix_conflict() {
+    use traffic_monitor_rs::{
+        monitor::NetworkSelection,
+        process_monitor::CaptureState,
+        service::{PipeClient, PipeServer},
+    };
+    for (case, reason) in [
+        ("multiple", "MultipleExactInterfaces"),
+        ("tun", "TunnelPrefixConflict"),
+    ] {
+        let name = format!(
+            r"\\.\pipe\TrafficMonitor-attribution-{case}-{}",
+            std::process::id()
+        );
+        let mut server = PipeServer::bind(&name).unwrap();
+        let mut client = PipeClient::connect(&name, std::process::id()).unwrap();
+        client
+            .select_network(NetworkSelection::Interface(10))
+            .unwrap();
+        pipe_status(&mut server, &mut client);
+        client.request_collection(true).unwrap();
+        pipe_status(&mut server, &mut client);
+        let mut input = snapshot();
+        input.sequence = 5;
+        input.flows.truncate(1);
+        let mut table = topology();
+        if case == "multiple" {
+            let mut duplicate = table.interfaces[0].clone();
+            duplicate.id = 40;
+            table.interfaces.push(duplicate);
+        } else {
+            input.flows[0].destination = "198.18.20.30:443".parse().unwrap();
+        }
+        server.publish_network_snapshot(input, Ok(table));
+        let ordinary = pipe_snapshot(&mut server, &mut client);
+        client
+            .request_snapshot_with_attribution_diagnostics()
+            .unwrap();
+        server.poll().unwrap();
+        let diagnostic = client.receive_snapshot().unwrap().unwrap();
+        assert_eq!(diagnostic.state, CaptureState::Interrupted);
+        assert_eq!(diagnostic.error, ordinary.error);
+        assert_eq!(diagnostic.unattributed_events, 1);
+        assert!(diagnostic.processes.is_empty());
+        assert!(diagnostic.flows.is_empty());
+        let value = serde_json::to_value(diagnostic).unwrap();
+        assert_eq!(
+            value["attribution_diagnostics"]["rejected_flows"][0]["reason"],
+            reason
+        );
+    }
+}
+
+#[test]
+fn attribution_diagnostics_bound_sensitive_rows_and_report_all_omissions() {
+    use traffic_monitor_rs::{
+        monitor::NetworkSelection,
+        process_monitor::{
+            CaptureState, NetworkEventBytes, NetworkInterface, NetworkTopology, ProcessIdentity,
+            TcpSampler,
+        },
+        service::{PipeClient, PipeServer},
+    };
+    let name = format!(
+        r"\\.\pipe\TrafficMonitor-attribution-bounds-{}",
+        std::process::id()
+    );
+    let mut server = PipeServer::bind(&name).unwrap();
+    let mut client = PipeClient::connect(&name, std::process::id()).unwrap();
+    client
+        .select_network(NetworkSelection::Interface(10))
+        .unwrap();
+    pipe_status(&mut server, &mut client);
+    client.request_collection(true).unwrap();
+    pipe_status(&mut server, &mut client);
+    let mut sampler = TcpSampler::new(20);
+    for port in 1000..1065 {
+        sampler.record_network(
+            ProcessIdentity {
+                pid: 42,
+                started_at_100ns: Some(123),
+                name: "界".repeat(300),
+            },
+            NetworkEventBytes {
+                pid: 42,
+                bytes: 1024,
+                direction: Direction::Download,
+                protocol: Protocol::Udp,
+                source: format!("[2001:db8:ffff::1]:{port}").parse().unwrap(),
+                destination: "[2001:db8:ffff::2]:53".parse().unwrap(),
+            },
+        );
+    }
+    let mut input = sampler.sample(std::time::Duration::from_secs(2), 2000);
+    input.sequence = 5;
+    let table = NetworkTopology {
+        automatic_interface: Some(10),
+        interfaces: (10..50)
+            .map(|id| NetworkInterface {
+                id,
+                connected: true,
+                loopback: false,
+                tunnel: false,
+                addresses: (1..=40)
+                    .map(|last| (format!("192.0.2.{last}").parse().unwrap(), 24))
+                    .collect(),
+            })
+            .collect(),
+    };
+    server.publish_network_snapshot(input, Ok(table));
+    let diagnostic = pipe_diagnostic_snapshot(&mut server, &mut client);
+    assert_eq!(diagnostic.state, CaptureState::Interrupted);
+    assert_eq!(diagnostic.unattributed_events, 65);
+    let bytes = serde_json::to_vec(&diagnostic).unwrap();
+    assert!(
+        bytes.len() < 1024 * 1024,
+        "the existing message cap must remain intact"
+    );
+    let value = serde_json::to_value(diagnostic).unwrap();
+    let evidence = &value["attribution_diagnostics"];
+    assert_eq!(evidence["rejected_flows"].as_array().unwrap().len(), 32);
+    assert_eq!(evidence["omitted_flows"], 33);
+    assert_eq!(
+        evidence["topology"]["interfaces"].as_array().unwrap().len(),
+        32
+    );
+    assert!(
+        evidence["topology"]["interfaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|interface| interface["addresses"].as_array().unwrap().len() == 32)
+    );
+    assert_eq!(evidence["omitted_interfaces"], 8);
+    assert_eq!(evidence["omitted_addresses"], 576);
+    assert_eq!(
+        evidence["rejected_flows"][0]["flow"]["identity"]["name"]
+            .as_str()
+            .unwrap()
+            .chars()
+            .count(),
+        256
+    );
+    assert_eq!(evidence["rejected_flows"][0]["omitted_name_chars"], 44);
+    assert_eq!(
+        evidence["rejected_flows"][0]["flow"]["download_bytes"],
+        1024
+    );
+    assert_eq!(evidence["rejected_flows"][0]["flow"]["protocol"], "Udp");
+    assert!(
+        serde_json::to_value(pipe_snapshot(&mut server, &mut client))
+            .unwrap()
+            .get("attribution_diagnostics")
+            .is_none()
+    );
+}
+
+#[test]
 fn native_network_topology_changes_discard_crossing_interval_and_then_recover() {
     use traffic_monitor_rs::{
         process_monitor::CaptureState,

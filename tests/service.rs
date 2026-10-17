@@ -222,14 +222,28 @@ fn invalid_protocol_messages_are_disconnected_without_affecting_other_clients() 
         Win32::{
             Foundation::CloseHandle,
             Storage::FileSystem::{
-                CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_MODE, OPEN_EXISTING, WriteFile,
+                CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_MODE, OPEN_EXISTING, ReadFile,
+                WriteFile,
             },
         },
         core::PCWSTR,
     };
-    for (index, frame) in [vec![0_u8; 15], vec![0; 17], vec![0; 16]]
-        .iter()
-        .enumerate()
+    let mut unsupported_diagnostics = vec![0; 16];
+    unsupported_diagnostics[..4].copy_from_slice(b"TMR1");
+    unsupported_diagnostics[4] = 3;
+    unsupported_diagnostics[5] = 2;
+    let mut reserved_diagnostics = unsupported_diagnostics.clone();
+    reserved_diagnostics[5] = 1;
+    reserved_diagnostics[6] = 1;
+    for (index, frame) in [
+        vec![0_u8; 15],
+        vec![0; 17],
+        vec![0; 16],
+        unsupported_diagnostics,
+        reserved_diagnostics,
+    ]
+    .iter()
+    .enumerate()
     {
         let name = format!(
             r"\\.\pipe\TrafficMonitor-rs-invalid-{}-{index}",
@@ -252,9 +266,16 @@ fn invalid_protocol_messages_are_disconnected_without_affecting_other_clients() 
             let mut count = 0;
             let result = WriteFile(pipe, Some(frame), Some(&raw mut count), None);
             let polled = server.poll();
+            let mut response = [0; 16];
+            let rejected = ReadFile(pipe, Some(&mut response), Some(&raw mut count), None)
+                .expect_err("invalid requests must disconnect rather than return a snapshot");
             CloseHandle(pipe).unwrap();
             result.unwrap();
             polled.unwrap();
+            assert!(
+                matches!(rejected.code().0 & 0xffff, 109 | 233),
+                "unexpected rejection: {rejected}"
+            );
         }
         server.poll().unwrap();
         assert_eq!(server.status().requests, 0);
