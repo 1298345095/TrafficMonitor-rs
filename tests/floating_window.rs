@@ -111,6 +111,10 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
         settings.click_through = true;
         settings.hide_fullscreen = true;
         view.apply(settings).unwrap();
+        assert_eq!(
+            SendMessageW(view.hwnd(), WM_NCHITTEST, None, None).0,
+            isize::try_from(HTCLIENT).unwrap()
+        );
         assert_ne!(
             u32::from_ne_bytes(GetWindowLongW(view.hwnd(), GWL_EXSTYLE).to_ne_bytes())
                 & WS_EX_TRANSPARENT.0,
@@ -129,6 +133,28 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
         assert!(IsWindowVisible(view.hwnd()).as_bool());
         assert!(!view.settings().click_through);
         assert!(!view.settings().locked);
+        SetWindowPos(
+            view.hwnd(),
+            None,
+            180,
+            240,
+            0,
+            0,
+            SWP_NOZORDER | SWP_NOSIZE | SWP_NOACTIVATE,
+        )
+        .unwrap();
+        SendMessageW(view.hwnd(), WM_EXITSIZEMOVE, None, None);
+        assert_eq!(view.settings().position, Some((180, 240)));
+        let mut s = view.settings();
+        s.always_on_top = false;
+        view.apply(s).unwrap();
+        view.observe_fullscreen(true);
+        assert!(IsWindowVisible(view.hwnd()).as_bool());
+        assert_eq!(
+            u32::from_ne_bytes(GetWindowLongW(view.hwnd(), GWL_EXSTYLE).to_ne_bytes())
+                & WS_EX_TOPMOST.0,
+            0
+        );
         assert_eq!(
             SendMessageW(view.hwnd(), WM_NCHITTEST, None, None).0,
             isize::try_from(HTCAPTION).unwrap()
@@ -157,4 +183,32 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
         SetThreadDesktop(previous).unwrap();
         CloseDesktop(desktop).unwrap();
     }
+}
+
+#[test]
+fn maximized_work_area_and_other_monitor_do_not_count_as_fullscreen() {
+    use traffic_monitor_rs::floating::foreground_covers_monitor;
+    use windows::Win32::Foundation::RECT;
+    let monitor = RECT {
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 1080,
+    };
+    assert!(foreground_covers_monitor(monitor, monitor));
+    assert!(!foreground_covers_monitor(
+        RECT {
+            bottom: 1040,
+            ..monitor
+        },
+        monitor
+    ));
+    assert!(!foreground_covers_monitor(
+        RECT {
+            left: 1920,
+            right: 3840,
+            ..monitor
+        },
+        monitor
+    ));
 }
