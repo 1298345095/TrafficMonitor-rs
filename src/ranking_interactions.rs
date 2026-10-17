@@ -43,14 +43,25 @@ impl PopupAvoidance {
         false
     }
 }
-/// Fixed popup placement relative to its anchor's physical monitor work area.
-/// Matches the pinned source's side preference and four-pass tooltip avoidance.
+/// Keeps the complete 650×620 logical layout readable within a smaller work area.
+/// Normal monitors use their actual DPI; only an oversized popup reduces density.
+#[must_use]
+pub fn popup_layout_dpi(work: RECT, dpi: u32) -> u32 {
+    let dpi = i64::from(dpi.max(1));
+    let margin = (4 * dpi / 96).max(4);
+    let width = (i64::from(work.right) - i64::from(work.left) - 2 * margin).max(1);
+    let height = (i64::from(work.bottom) - i64::from(work.top) - 2 * margin).max(1);
+    u32::try_from(dpi.min(width * 96 / 650).min(height * 96 / 620).max(1)).unwrap_or(1)
+}
+
+/// Placement on the anchor's monitor, with source side preference and tooltip avoidance.
 #[must_use]
 pub fn popup_position(anchor: RECT, work: RECT, size: (i32, i32), dpi: u32, tips: &[RECT]) -> RECT {
     let scale = |n: i32| n * i32::try_from(dpi).unwrap_or(96) / 96;
     let margin = scale(4).max(4);
     let gap = scale(8).max(4);
-    let (width, height) = size;
+    let width = size.0.min((work.right - work.left - 2 * margin).max(1));
+    let height = size.1.min((work.bottom - work.top - 2 * margin).max(1));
     let bottom = anchor.bottom >= work.bottom - 2;
     let top = !bottom && anchor.top <= work.top + 2;
     let left = !bottom && !top && anchor.left <= work.left + 2;

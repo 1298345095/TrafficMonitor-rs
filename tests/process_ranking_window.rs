@@ -217,6 +217,27 @@ fn top_five_window_keeps_width_closes_and_saves_its_name_preference() {
                 (after.right - after.left, after.bottom - after.top),
                 (650, 620)
             );
+            // Synthetic density exceeds this private desktop's work area: every
+            // native footer control must still remain reachable inside the popup.
+            SendMessageW(
+                hwnd,
+                WM_DPICHANGED,
+                Some(WPARAM((0x0180 << 16) | 0x0180)),
+                Some(LPARAM((&raw const suggested) as isize)),
+            );
+            let caller = windows::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(
+                windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+            );
+            GetWindowRect(hwnd, &raw mut after).unwrap();
+            assert!(after.left >= work.rcWork.left && after.top >= work.rcWork.top);
+            assert!(after.right <= work.rcWork.right && after.bottom <= work.rcWork.bottom);
+            for id in [41801, 42400, 41803, 41802] {
+                let mut control = RECT::default();
+                GetWindowRect(GetDlgItem(Some(hwnd), id).unwrap(), &raw mut control).unwrap();
+                assert!(control.left >= after.left && control.top >= after.top);
+                assert!(control.right <= after.right && control.bottom <= after.bottom);
+            }
+            windows::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(caller);
             window.show_options().unwrap();
             let options = FindWindowW(w!("TrafficMonitorRs.RankingOptions.v1"), None).unwrap();
             let area = GetDlgItem(Some(options), 3501).unwrap();

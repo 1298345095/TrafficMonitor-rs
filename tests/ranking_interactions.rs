@@ -172,6 +172,47 @@ fn popup_uses_anchor_monitor_and_steps_sideways_around_native_tooltip() {
 }
 
 #[test]
+fn popup_complete_layout_fits_a_small_work_area_at_high_dpi() {
+    let work = RECT {
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 1040,
+    };
+    let anchor = RECT {
+        left: 600,
+        top: 1040,
+        right: 840,
+        bottom: 1080,
+    };
+    let placed = popup_position(anchor, work, (1300, 1240), 192, &[]);
+    assert!(placed.left >= work.left && placed.top >= work.top);
+    assert!(
+        placed.right <= work.right && placed.bottom <= work.bottom,
+        "{placed:?}"
+    );
+    let layout_dpi = traffic_monitor_rs::ranking_interactions::popup_layout_dpi(work, 192);
+    assert!(
+        layout_dpi >= 144,
+        "the common small screen still has a readable layout density"
+    );
+    let scale = |value| value * i32::try_from(layout_dpi).unwrap() / 96;
+    let fitted = popup_position(anchor, work, (scale(650), scale(620)), 192, &[]);
+    for (left, top, width, height) in [
+        (18, 510, 260, 30),
+        (280, 510, 75, 30),
+        (365, 510, 115, 30),
+        (495, 510, 115, 30),
+    ] {
+        assert!(fitted.left + scale(left) >= work.left);
+        assert!(fitted.top + scale(top) >= work.top);
+        assert!(fitted.left + scale(left + width) <= fitted.right);
+        assert!(fitted.top + scale(top + height) <= fitted.bottom);
+        assert!(fitted.bottom <= work.bottom && fitted.right <= work.right);
+    }
+}
+
+#[test]
 fn tooltip_avoidance_freezes_the_button_approach_then_waits_for_clearance() {
     let mut avoidance = PopupAvoidance::default();
     assert!(!avoidance.update(1_000, true, true));

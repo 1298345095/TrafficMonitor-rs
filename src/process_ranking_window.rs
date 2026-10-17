@@ -11,7 +11,7 @@ use traffic_monitor_rs::{
     process_icons::ProcessIconCache,
     process_monitor::{CaptureState, Direction},
     process_ranking::{ProcessRanking, ProcessRankingSettings, RankingColorMode},
-    ranking_interactions::{PopupAvoidance, RankingInteraction, popup_position},
+    ranking_interactions::{PopupAvoidance, RankingInteraction, popup_layout_dpi, popup_position},
 };
 use windows::{
     Win32::{
@@ -101,6 +101,7 @@ struct State {
     default_icon: HICON,
     names: Cell<HWND>,
     dpi: Cell<u32>,
+    monitor_dpi: Cell<u32>,
     font: RefCell<Font>,
     dark: Cell<bool>,
     interaction: RefCell<traffic_monitor_rs::ranking_interactions::RankingInteraction>,
@@ -162,6 +163,7 @@ impl ProcessRankingWindow {
             default_icon: unsafe { LoadIconW(None, IDI_APPLICATION)? },
             names: Cell::new(HWND::default()),
             dpi: Cell::new(dpi),
+            monitor_dpi: Cell::new(dpi),
             font: RefCell::new(font),
             dark: Cell::new(false),
             interaction: RefCell::new(RankingInteraction::default()),
@@ -377,7 +379,7 @@ impl State {
             bounds,
             monitor.rcWork,
             (scale(650, dpi), scale(620, dpi)),
-            dpi,
+            self.monitor_dpi.get(),
             &interactions::native_tooltips(),
         );
         unsafe {
@@ -407,8 +409,21 @@ impl State {
         }
         Ok(())
     }
-    fn layout(&self, hwnd: HWND, dpi: u32) -> windows::core::Result<()> {
+    fn layout(&self, hwnd: HWND, monitor_dpi: u32) -> windows::core::Result<()> {
         let _dpi_context = DpiContext::enter()?;
+        let mut monitor = MONITORINFO {
+            cbSize: u32::try_from(std::mem::size_of::<MONITORINFO>()).unwrap_or(0),
+            ..Default::default()
+        };
+        // SAFETY: read the work area of the owned popup's current anchor monitor.
+        unsafe {
+            let handle = self.anchor.get().map_or_else(
+                || MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
+                |anchor| MonitorFromRect(&raw const anchor.bounds, MONITOR_DEFAULTTONEAREST),
+            );
+            GetMonitorInfoW(handle, &raw mut monitor).ok()?;
+        }
+        let dpi = popup_layout_dpi(monitor.rcWork, monitor_dpi);
         // Complete fallible layout before publishing a font to any live control.
         let font = Font(unsafe {
             CreateFontW(
@@ -480,6 +495,7 @@ impl State {
         }
         drop(previous);
         self.dpi.set(dpi);
+        self.monitor_dpi.set(monitor_dpi);
         self.update_theme();
         Ok(())
     }

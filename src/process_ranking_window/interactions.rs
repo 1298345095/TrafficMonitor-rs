@@ -370,14 +370,19 @@ impl ProcessRankingWindow {
                 unsafe {
                     GetWindowRect(self.hwnd, &raw mut current)?;
                 }
-                let margin = scale(8, self.state.dpi.get()).max(4);
+                let margin = scale(8, self.state.monitor_dpi.get()).max(4);
                 let overlap = native_tooltips().iter().any(|tip| {
                     current.left < tip.right + margin
                         && current.right > tip.left - margin
                         && current.top < tip.bottom + margin
                         && current.bottom > tip.top - margin
                 });
-                let near = cursor_near(point, current, scale(32, self.state.dpi.get()), region);
+                let near = cursor_near(
+                    point,
+                    current,
+                    scale(32, self.state.monitor_dpi.get()),
+                    region,
+                );
                 if self.state.avoidance.borrow_mut().update(now, overlap, near) {
                     self.show_at(anchor.bounds)?;
                 }
