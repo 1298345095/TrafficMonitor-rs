@@ -126,9 +126,9 @@ fn traffic_text(snapshot: &ProcessSnapshot) -> String {
         );
     }
     if snapshot.processes.is_empty() {
-        text.push_str("本区间未观察到 TCP 数据。\r\n");
+        text.push_str("本区间未观察到 TCP/UDP 数据。\r\n");
     }
-    text.push_str("统计 ETW TCP Send/Recv 的 size；不叠加重传/Copy 事件；不含 UDP。服务只保留当前区间。具体字节口径以受控实测为准。");
+    text.push_str("统计 ETW TCP/UDP Send/Recv 的 size（IPv4/IPv6）；不叠加重传/Copy 事件。服务只保留当前区间。具体字节口径以受控实测为准。");
     text
 }
 
@@ -189,7 +189,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                 if CreateWindowExW(
                     WINDOW_EX_STYLE::default(),
                     w!("EDIT"),
-                    w!("TCP 采集未启用。"),
+                    w!("TCP/UDP 采集未启用。"),
                     WS_CHILD
                         | WS_VISIBLE
                         | WS_VSCROLL
