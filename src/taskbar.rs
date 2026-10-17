@@ -10,10 +10,10 @@ use windows::{
         Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM},
         Graphics::Gdi::{
             BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET,
-            DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW, EndPaint, FillRect,
-            GetDC, GetStockObject, GetTextExtentPoint32W, HBRUSH, HFONT, InvalidateRect,
-            OUT_DEFAULT_PRECIS, PAINTSTRUCT, ReleaseDC, ScreenToClient, SelectObject, SetBkMode,
-            SetTextColor, TRANSPARENT, WHITE_BRUSH,
+            DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DeleteObject,
+            DrawTextW, EndPaint, FillRect, GetDC, GetStockObject, GetTextExtentPoint32W, HBRUSH,
+            HFONT, InvalidateRect, OUT_DEFAULT_PRECIS, PAINTSTRUCT, ReleaseDC, ScreenToClient,
+            SelectObject, SetBkMode, SetTextColor, TRANSPARENT, WHITE_BRUSH,
         },
         System::LibraryLoader::GetModuleHandleW,
         UI::{
@@ -28,8 +28,8 @@ use windows::{
                 GetWindowThreadProcessId, IsChild, IsWindow, IsWindowVisible, LWA_ALPHA,
                 PostMessageW, RegisterClassW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER,
                 SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, SetWindowTextW,
-                ShowWindow, WM_APP, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NCCREATE, WM_NCDESTROY,
-                WM_PAINT, WNDCLASSW, WS_CHILD, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+                ShowWindow, WM_APP, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NCCREATE,
+                WM_NCDESTROY, WM_PAINT, WNDCLASSW, WS_CHILD, WS_EX_LAYERED, WS_EX_NOACTIVATE,
             },
         },
     },
@@ -672,8 +672,14 @@ fn measure(
         {
             // Process names never control reserved width. The numeric field is measured
             // independently so even a rate wider than its usual hint remains complete.
-            let numeric = content.process_parts(index).map(|(_, rate)| format!("{rate}    "));
-            let texts = if let Some(numeric) = numeric.as_ref() { [hint, numeric] } else { [text, hint] };
+            let numeric = content
+                .process_parts(index)
+                .map(|(_, rate)| format!("{rate}    "));
+            let texts = if let Some(numeric) = numeric.as_ref() {
+                [hint, numeric]
+            } else {
+                [text, hint]
+            };
             for text in texts {
                 let mut size = SIZE::default();
                 success &= GetTextExtentPoint32W(
@@ -718,7 +724,11 @@ unsafe extern "system" fn view_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                 let y = i32::from(i16::from_le_bytes([packed[2], packed[3]]));
                 let mut client = RECT::default();
                 // SAFETY: this live child owns the client rectangle output.
-                if unsafe { GetClientRect(hwnd, &raw mut client) }.is_ok() && x >= 0 && y >= 0 && y < client.bottom {
+                if unsafe { GetClientRect(hwnd, &raw mut client) }.is_ok()
+                    && x >= 0
+                    && y >= 0
+                    && y < client.bottom
+                {
                     let content = state.content.borrow();
                     let widths = state.column_widths.get();
                     let mut left = 0;
@@ -733,7 +743,14 @@ unsafe extern "system" fn view_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                             };
                             if let Some(direction) = direction {
                                 // SAFETY: asynchronous scalar action carries no borrowed data.
-                                let _ = unsafe { PostMessageW(Some(state.controller), TASKBAR_PROCESS_MESSAGE, WPARAM(direction), LPARAM(0)) };
+                                let _ = unsafe {
+                                    PostMessageW(
+                                        Some(state.controller),
+                                        TASKBAR_PROCESS_MESSAGE,
+                                        WPARAM(direction),
+                                        LPARAM(0),
+                                    )
+                                };
                             }
                             break;
                         }
@@ -783,16 +800,36 @@ unsafe extern "system" fn view_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                         };
                         if let Some((name, rate)) = content.process_parts(index) {
                             let mut size = SIZE::default();
-                            let _ = GetTextExtentPoint32W(dc, &rate.encode_utf16().collect::<Vec<_>>(), &raw mut size);
-                            let padding = i32::try_from(client.bottom.max(1) / 8).unwrap_or(4).max(4);
+                            let _ = GetTextExtentPoint32W(
+                                dc,
+                                &rate.encode_utf16().collect::<Vec<_>>(),
+                                &raw mut size,
+                            );
+                            let padding =
+                                i32::try_from(client.bottom.max(1) / 8).unwrap_or(4).max(4);
                             bounds.left += padding;
                             bounds.right -= padding;
                             let mut name_bounds = bounds;
                             name_bounds.right = (bounds.right - size.cx - padding).max(bounds.left);
-                            DrawTextW(dc, &mut name.encode_utf16().collect::<Vec<_>>(), &raw mut name_bounds, DT_LEFT | DT_END_ELLIPSIS | DT_VCENTER | DT_SINGLELINE);
-                            DrawTextW(dc, &mut rate.encode_utf16().collect::<Vec<_>>(), &raw mut bounds, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+                            DrawTextW(
+                                dc,
+                                &mut name.encode_utf16().collect::<Vec<_>>(),
+                                &raw mut name_bounds,
+                                DT_LEFT | DT_END_ELLIPSIS | DT_VCENTER | DT_SINGLELINE,
+                            );
+                            DrawTextW(
+                                dc,
+                                &mut rate.encode_utf16().collect::<Vec<_>>(),
+                                &raw mut bounds,
+                                DT_RIGHT | DT_VCENTER | DT_SINGLELINE,
+                            );
                         } else {
-                            DrawTextW(dc, &mut text.encode_utf16().collect::<Vec<_>>(), &raw mut bounds, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                            DrawTextW(
+                                dc,
+                                &mut text.encode_utf16().collect::<Vec<_>>(),
+                                &raw mut bounds,
+                                DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                            );
                         }
                     }
                     SelectObject(dc, previous);

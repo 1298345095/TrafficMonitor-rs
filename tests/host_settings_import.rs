@@ -11,6 +11,58 @@ use traffic_monitor_rs::{
 
 struct Fixture(PathBuf);
 #[test]
+fn exact_process_plugin_ids_map_without_claiming_unknown_plugins_or_runtime_ordinals() {
+    let fixture = Fixture::new();
+    let source = fixture.0.join("process-config.ini");
+    fs::write(&source, "[task_bar]\ntbar_display_item=0\nplugin_display_item=SpdDn01,SpdUp01,TransparentArea,OtherPlugin\nitem_order=10,11,12\n").unwrap();
+    let data = UserData::open_at(fixture.0.join("process-user")).unwrap();
+    let store = HostSettingsStore::new(&data);
+    store
+        .commit(
+            &HostSettingsImport::read(&source).unwrap(),
+            ReimportPolicy::PreserveChanges,
+        )
+        .unwrap();
+    assert_eq!(
+        SettingsStore::new(&data).load().unwrap().settings.items(),
+        [MonitorItem::ProcessUpload, MonitorItem::ProcessDownload]
+    );
+    let retained = store.retained().unwrap().unwrap();
+    assert!(
+        retained
+            .entries
+            .iter()
+            .find(|entry| entry.key == "plugin_display_item")
+            .unwrap()
+            .status
+            .starts_with("部分应用")
+    );
+    assert!(
+        retained
+            .entries
+            .iter()
+            .find(|entry| entry.key == "item_order")
+            .unwrap()
+            .status
+            .contains("未生效")
+    );
+    let native = traffic_monitor_rs::display_settings::DisplaySettings::new(
+        vec![MonitorItem::ProcessDownload],
+        NetworkUnit::AutomaticBytes,
+        MemoryUnit::Percent,
+        1000,
+    )
+    .unwrap();
+    SettingsStore::new(&data).save(&native).unwrap();
+    store
+        .commit(
+            &HostSettingsImport::read(&source).unwrap(),
+            ReimportPolicy::PreserveChanges,
+        )
+        .unwrap();
+    assert_eq!(SettingsStore::new(&data).load().unwrap().settings, native);
+}
+#[test]
 fn cpu_frequency_uses_legacy_bit_eleven_and_lite_ordinal_seven_after_restart() {
     for (mask, order, expected) in [
         (2048, "7", vec![MonitorItem::CpuFrequency]),

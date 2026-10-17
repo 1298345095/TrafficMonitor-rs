@@ -166,7 +166,10 @@ impl HostSettingsImport {
                 .filter(|item| legacy_item(*item).is_some_and(|(bit, _)| mask & (1 << bit) != 0))
                 .collect();
             if !selected.is_empty() {
-                items = selected;
+                let native = items
+                    .into_iter()
+                    .filter(|item| legacy_item(*item).is_none());
+                items = selected.into_iter().chain(native).collect();
                 mapped.push(("task_bar", "tbar_display_item"));
             }
         }
@@ -195,8 +198,51 @@ impl HostSettingsImport {
                         }
                     }
                 }
+                ordered.extend(
+                    items
+                        .into_iter()
+                        .filter(|item| legacy_item(*item).is_none()),
+                );
                 items = ordered;
                 mapped.push(("task_bar", "item_order"));
+            }
+        }
+        // Pinned ProcessNetMonitor GetItemId(): SpdUp01 / SpdDn01. Host
+        // StringSet serializes exact IDs separated by commas; unrelated plugins
+        // and runtime-dependent plugin ordering ordinals remain retained only.
+        if let Some(selection) = self.get("task_bar", "plugin_display_item") {
+            let ids: Vec<_> = selection.split(',').map(str::trim).collect();
+            let mut selected: Vec<_> = items
+                .iter()
+                .copied()
+                .filter(|item| {
+                    !matches!(
+                        item,
+                        MonitorItem::ProcessUpload | MonitorItem::ProcessDownload
+                    )
+                })
+                .collect();
+            if self
+                .get("task_bar", "tbar_display_item")
+                .and_then(|value| value.parse::<u32>().ok())
+                == Some(0)
+            {
+                selected.retain(|item| legacy_item(*item).is_none());
+            }
+            for (id, item) in [
+                ("SpdUp01", MonitorItem::ProcessUpload),
+                ("SpdDn01", MonitorItem::ProcessDownload),
+            ] {
+                if ids.contains(&id) {
+                    selected.push(item);
+                }
+            }
+            if !selected.is_empty() {
+                items = selected;
+                mapped.push(("task_bar", "plugin_display_item"));
+                if self.get("task_bar", "tbar_display_item") == Some("0") {
+                    mapped.push(("task_bar", "tbar_display_item"));
+                }
             }
         }
         let mut network = current.network_unit();
@@ -581,6 +627,11 @@ impl HostSettingsStore {
                                         legacy_item(item).is_some_and(|(_, known)| known == ordinal)
                                     })
                                 }),
+                            "plugin_display_item" => {
+                                entry.value.split(',').map(str::trim).any(|id| {
+                                    !id.is_empty() && !matches!(id, "SpdUp01" | "SpdDn01")
+                                })
+                            }
                             _ => false,
                         };
                     entry.status = if partial {

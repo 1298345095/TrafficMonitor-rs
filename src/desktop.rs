@@ -12,6 +12,7 @@ use crate::host_settings_window::{
 };
 use crate::network_details_window::{NetworkDetailsWindow, OPEN_NETWORK_DETAILS};
 use crate::notification_window::{NotificationWindow, OPEN_NOTIFICATIONS};
+use crate::process_ranking_window::{OPEN_PROCESS_RANKING, ProcessRankingWindow};
 use crate::settings_controls::{APPLY_DISPLAY_SETTINGS, SettingsControls};
 use std::{
     cell::{Cell, RefCell},
@@ -23,12 +24,17 @@ use std::{
 use traffic_monitor_rs::{
     crashes::{self, CrashConfig},
     diagnostics::{BUILD_ID, Event, Level},
-    display_settings::{DisplayContent, DisplaySettings, SettingsStore},
+    display_settings::{DisplayContent, DisplaySettings, MonitorItem, SettingsStore},
     history::LocalDate,
     host_settings::HostSettingsStore,
     monitor::{BaseSnapshot, MemoryReading, MonitorWorker, NetworkSelection, Reading},
     notifications::Notification,
-    taskbar::{ReconcileOutcome, TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TaskbarDisplay},
+    process_monitor::{Direction, ProcessSnapshot},
+    process_ranking::{ProcessRanking, ProcessRankingSettings},
+    taskbar::{
+        ReconcileOutcome, TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TASKBAR_PROCESS_MESSAGE,
+        TaskbarDisplay,
+    },
     updates::UpdateStatus,
     user_data::{RunLog, UserData},
 };
@@ -104,6 +110,10 @@ impl Drop for DesktopWindow {
 }
 
 struct WindowState {
+    process_ranking: RefCell<Option<ProcessRankingWindow>>,
+    process_ranking_model: Rc<RefCell<ProcessRanking>>,
+    process_ranking_preferences: Rc<RefCell<ProcessRankingSettings>>,
+    process_ranking_revision: Cell<u64>,
     process_monitor: traffic_monitor_rs::process_monitor::ProcessMonitorController,
     notifications: RefCell<Option<NotificationWindow>>,
     history_import: RefCell<Option<HistoryImportWindow>>,
@@ -137,6 +147,43 @@ struct WindowState {
 }
 
 impl WindowState {
+    fn refresh_process_ranking(&self) {
+        let view = self.process_monitor.handle().snapshot();
+        if self.process_ranking_revision.replace(view.revision) != view.revision {
+            if view.tcp.is_none() && !view.requested {
+                self.process_ranking_model
+                    .borrow_mut()
+                    .observe(Some(&ProcessSnapshot::idle()));
+            } else {
+                self.process_ranking_model
+                    .borrow_mut()
+                    .observe(view.tcp.as_deref());
+            }
+        }
+        if let Some(window) = self.process_ranking.borrow().as_ref() {
+            window.refresh(self.display_settings.borrow().network_unit(), &view.text);
+        }
+    }
+    fn open_process_ranking(&self, direction: Option<Direction>) {
+        self.refresh_process_ranking();
+        if let Some(window) = self.process_ranking.borrow().as_ref() {
+            if let Some(direction) = direction {
+                window.show_direction(direction);
+            } else {
+                window.show();
+            }
+        }
+        self.record_event(Event {
+            level: Level::Info,
+            module: "process_ranking",
+            operation: "open",
+            result: "ok",
+            windows_error: None,
+            details: &format!(
+                "direction={direction:?}; shared process snapshot; no collection/lease change"
+            ),
+        });
+    }
     fn refresh_notifications(&self, hwnd: HWND) {
         let Some(window) = self.notifications.borrow().as_ref().map(|window| {
             for event in window.events() {
@@ -209,9 +256,11 @@ impl WindowState {
     }
 
     fn display_content(&self) -> DisplayContent {
-        self.display_settings
-            .borrow()
-            .content(self.snapshot.borrow().as_ref())
+        self.display_settings.borrow().content_with_processes(
+            self.snapshot.borrow().as_ref(),
+            &self.process_ranking_model.borrow(),
+            self.process_ranking_preferences.borrow().show_process_name,
+        )
     }
     fn apply_display_settings(&self, hwnd: HWND) {
         let candidate = self
@@ -713,6 +762,7 @@ impl WindowState {
         reason = "keep one snapshot refresh and its native control updates together"
     )]
     fn refresh_memory(&self, hwnd: HWND) {
+        self.refresh_process_ranking();
         self.refresh_history();
         let Some(snapshot) = self.monitor.snapshot() else {
             return;
@@ -1112,13 +1162,28 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             usize::from(OPEN_HOST_SETTINGS_IMPORT),
             w!("导入原版配置…"),
         )?;
+        AppendMenuW(
+            popup.0,
+            MF_STRING,
+            usize::from(OPEN_PROCESS_RANKING),
+            w!("进程 Top 5 排行"),
+        )?;
     }
     // SAFETY: registration copies the stable message string.
     let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
     if taskbar_created == 0 {
         return Err(windows::core::Error::from_thread().into());
     }
+    let (ranking_preferences, ranking_preferences_error) =
+        match ProcessRankingSettings::load(data.root()) {
+            Ok(settings) => (settings, None),
+            Err(error) => (ProcessRankingSettings::default(), Some(error)),
+        };
     let state = Box::new(WindowState {
+        process_ranking: RefCell::new(None),
+        process_ranking_model: Rc::new(RefCell::new(ProcessRanking::default())),
+        process_ranking_preferences: Rc::new(RefCell::new(ranking_preferences)),
+        process_ranking_revision: Cell::new(u64::MAX),
         process_monitor: traffic_monitor_rs::process_monitor::ProcessMonitorController::start(),
         notifications: RefCell::new(None),
         history_import: RefCell::new(None),
@@ -1173,7 +1238,8 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             CW_USEDEFAULT,
             CW_USEDEFAULT,
             1120,
-            680,
+            680 + i32::try_from(MonitorItem::ALL.len().saturating_sub(5)).expect("monitor rows")
+                * 32,
             None,
             None,
             Some(instance),
@@ -1229,6 +1295,24 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     state
         .host_settings_import
         .replace(Some(HostSettingsWindow::create(window.0)?));
+    state
+        .process_ranking
+        .replace(Some(ProcessRankingWindow::create(
+            window.0,
+            Rc::clone(&state.process_ranking_model),
+            Rc::clone(&state.process_ranking_preferences),
+            data.root().to_path_buf(),
+        )?));
+    if let Some(error) = ranking_preferences_error {
+        state.record_event(Event {
+            level: Level::Warning,
+            module: "process_ranking",
+            operation: "load_settings",
+            result: "defaults_used",
+            windows_error: error.raw_os_error(),
+            details: &error.to_string(),
+        });
+    }
     if let Some(import_window) = state.host_settings_import.borrow().as_ref() {
         match state.host_settings_store.retained() {
             Ok(Some(snapshot)) => import_window.set_result(&format!(
@@ -1376,6 +1460,11 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             .is_some_and(|details| details.navigate(&message));
         if !details_navigation
             && !state
+                .process_ranking
+                .borrow()
+                .as_ref()
+                .is_some_and(|window| window.translate_dialog(&message))
+            && !state
                 .notifications
                 .borrow()
                 .as_ref()
@@ -1518,6 +1607,14 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
             return LRESULT(0);
         }
         match message {
+            TASKBAR_PROCESS_MESSAGE => {
+                state.open_process_ranking(Some(if wp.0 == 1 {
+                    Direction::Download
+                } else {
+                    Direction::Upload
+                }));
+                return LRESULT(0);
+            }
             TASKBAR_OPEN_MESSAGE => {
                 restore(hwnd);
                 return LRESULT(0);
@@ -1680,6 +1777,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     return LRESULT(0);
                 }
                 match u16::try_from(wp.0 & 0xffff).expect("command ID is masked to 16 bits") {
+                    OPEN_PROCESS_RANKING => state.open_process_ranking(None),
                     APPLY_DISPLAY_SETTINGS => state.apply_display_settings(hwnd),
                     OPEN_COMMAND => restore(hwnd),
                     OPEN_HELP => {

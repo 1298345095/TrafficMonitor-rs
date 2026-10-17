@@ -6,19 +6,41 @@ use traffic_monitor_rs::{
 
 fn sample(sequence: u64, entries: &[(u32, u64, &str, u64, u64)]) -> ProcessSnapshot {
     ProcessSnapshot {
-        session_id: 1, sequence, sampled_at_unix_ms: sequence * 1000, interval_ns: 1_000_000_000,
-        state: CaptureState::Available, error: None, events_lost: 0, buffers_lost: 0,
-        processes: entries.iter().map(|&(pid, birth, name, upload_bytes, download_bytes)| ProcessTraffic {
-            identity: ProcessIdentity { pid, started_at_100ns: Some(birth), name: name.into() },
-            upload_bytes, download_bytes,
-        }).collect(),
+        session_id: 1,
+        sequence,
+        sampled_at_unix_ms: sequence * 1000,
+        interval_ns: 1_000_000_000,
+        state: CaptureState::Available,
+        error: None,
+        events_lost: 0,
+        buffers_lost: 0,
+        processes: entries
+            .iter()
+            .map(
+                |&(pid, birth, name, upload_bytes, download_bytes)| ProcessTraffic {
+                    identity: ProcessIdentity {
+                        pid,
+                        started_at_100ns: Some(birth),
+                        name: name.into(),
+                    },
+                    upload_bytes,
+                    download_bytes,
+                },
+            )
+            .collect(),
     }
 }
 
 #[test]
 fn ranking_retains_recent_identity_but_displays_current_zero_in_idle_intervals() {
     let mut ranking = ProcessRanking::default();
-    ranking.observe(Some(&sample(1, &[(10, 1, "same.exe", 4096, 1024), (11, 2, "same.exe", 1024, 8192)])));
+    ranking.observe(Some(&sample(
+        1,
+        &[
+            (10, 1, "same.exe", 4096, 1024),
+            (11, 2, "same.exe", 1024, 8192),
+        ],
+    )));
     assert_eq!(ranking.top(Direction::Upload)[0].identity.pid, 10);
     assert_eq!(ranking.top(Direction::Download)[0].identity.pid, 11);
     ranking.observe(Some(&sample(2, &[])));
@@ -41,6 +63,11 @@ fn interruptions_never_replay_rates_and_valid_intervals_expire_after_thirty_idle
     assert!(ranking.top(Direction::Download).is_empty());
     ranking.observe(None);
     assert!(ranking.top(Direction::Download).is_empty());
+    ranking.observe(Some(&first));
+    assert!(
+        ranking.top(Direction::Download).is_empty(),
+        "replaying an old snapshot after a gap cannot restore its rate"
+    );
     for sequence in 3..=32 {
         let idle = sample(sequence, &[]);
         ranking.observe(Some(&idle));
@@ -50,7 +77,10 @@ fn interruptions_never_replay_rates_and_valid_intervals_expire_after_thirty_idle
     ranking.observe(Some(&sample(33, &[])));
     assert!(ranking.top(Direction::Download).is_empty());
     ranking.observe(Some(&sample(34, &[(10, 2, "reused.exe", 1024, 0)])));
-    assert_eq!(ranking.top(Direction::Upload)[0].identity.started_at_100ns, Some(2));
+    assert_eq!(
+        ranking.top(Direction::Upload)[0].identity.started_at_100ns,
+        Some(2)
+    );
     let mut restarted = sample(1, &[]);
     restarted.session_id = 2;
     ranking.observe(Some(&restarted));
@@ -59,35 +89,71 @@ fn interruptions_never_replay_rates_and_valid_intervals_expire_after_thirty_idle
 
 #[test]
 fn process_items_save_in_order_and_taskbar_formats_same_valid_ranking() {
-    let root = std::env::temp_dir().join(format!("traffic-monitor-ranking-settings-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!(
+        "traffic-monitor-ranking-settings-{}",
+        std::process::id()
+    ));
     let data = traffic_monitor_rs::user_data::UserData::open_at(&root).unwrap();
     let store = SettingsStore::new(&data);
-    let settings = DisplaySettings::new(vec![MonitorItem::ProcessDownload, MonitorItem::ProcessUpload], NetworkUnit::Kibibytes, MemoryUnit::Percent, 750).unwrap();
+    let settings = DisplaySettings::new(
+        vec![MonitorItem::ProcessDownload, MonitorItem::ProcessUpload],
+        NetworkUnit::Kibibytes,
+        MemoryUnit::Percent,
+        750,
+    )
+    .unwrap();
     store.save(&settings).unwrap();
     assert_eq!(store.load().unwrap().settings, settings);
     let mut ranking = ProcessRanking::default();
-    ranking.observe(Some(&sample(1, &[(10, 1, "a-very-long-process-name.exe", 4096, 8192)])));
+    ranking.observe(Some(&sample(
+        1,
+        &[(10, 1, "a-very-long-process-name.exe", 4096, 8192)],
+    )));
     let content = settings.content_with_processes(None, &ranking, true);
     assert_eq!(content.process_parts(0).unwrap().1, "8.0 KiB/s");
     assert_eq!(content.process_parts(1).unwrap().1, "4.0 KiB/s");
     assert_eq!(content.item(0), Some(MonitorItem::ProcessDownload));
     ranking.observe(Some(&sample(2, &[])));
-    assert!(settings.content_with_processes(None, &ranking, false).lines()[0].ends_with("0.0 KiB/s"));
+    assert!(
+        settings
+            .content_with_processes(None, &ranking, false)
+            .lines()[0]
+            .ends_with("0.0 KiB/s")
+    );
     ranking.observe(None);
-    assert!(settings.content_with_processes(None, &ranking, true).lines()[0].ends_with("不可用"));
+    assert!(
+        settings
+            .content_with_processes(None, &ranking, true)
+            .lines()[0]
+            .ends_with("不可用")
+    );
     std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn ranking_name_preference_survives_restart_and_invalid_version_is_reported() {
-    let root = std::env::temp_dir().join(format!("traffic-monitor-ranking-preferences-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!(
+        "traffic-monitor-ranking-preferences-{}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&root).unwrap();
     let mut settings = ProcessRankingSettings::load(&root).unwrap();
     assert!(settings.show_process_name);
     settings.show_process_name = false;
     settings.save(&root).unwrap();
-    assert!(!ProcessRankingSettings::load(&root).unwrap().show_process_name);
-    std::fs::write(root.join("process-ranking-settings.json"), r#"{"version":99,"show_process_name":true}"#).unwrap();
-    assert_eq!(ProcessRankingSettings::load(&root).unwrap_err().kind(), std::io::ErrorKind::InvalidData);
+    assert!(
+        !ProcessRankingSettings::load(&root)
+            .unwrap()
+            .show_process_name
+    );
+    std::fs::write(
+        root.join("process-ranking-settings.json"),
+        r#"{"version":99,"show_process_name":true}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        ProcessRankingSettings::load(&root).unwrap_err().kind(),
+        std::io::ErrorKind::InvalidData
+    );
     std::fs::remove_dir_all(root).unwrap();
 }

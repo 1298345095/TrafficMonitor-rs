@@ -1,8 +1,14 @@
 //! Recent process ordering shared by taskbar rows and the Top 5 window.
-use crate::process_monitor::{CaptureState, Direction, MAX_PROCESSES, ProcessIdentity, ProcessSnapshot};
-use std::collections::BTreeMap;
+use crate::process_monitor::{
+    CaptureState, Direction, MAX_PROCESSES, ProcessIdentity, ProcessSnapshot,
+};
 use serde::{Deserialize, Serialize};
-use std::{fs, io::{self, Write}, path::Path};
+use std::collections::BTreeMap;
+use std::{
+    fs,
+    io::{self, Write},
+    path::Path,
+};
 
 /// Independent preferences also provide stable fields for legacy settings import.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -11,7 +17,12 @@ pub struct ProcessRankingSettings {
     pub show_process_name: bool,
 }
 impl Default for ProcessRankingSettings {
-    fn default() -> Self { Self { version: 1, show_process_name: true } }
+    fn default() -> Self {
+        Self {
+            version: 1,
+            show_process_name: true,
+        }
+    }
 }
 impl ProcessRankingSettings {
     /// # Errors
@@ -23,7 +34,12 @@ impl ProcessRankingSettings {
             Err(error) => return Err(error),
         };
         let value: Self = serde_json::from_slice(&bytes)?;
-        if value.version != 1 { return Err(io::Error::new(io::ErrorKind::InvalidData, "进程排行设置版本无效。")); }
+        if value.version != 1 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "进程排行设置版本无效。",
+            ));
+        }
         Ok(value)
     }
     /// # Errors
@@ -33,14 +49,19 @@ impl ProcessRankingSettings {
         let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
         let mut created = false;
         let result = (|| {
-            let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&temporary)?;
+            let mut file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temporary)?;
             created = true;
             file.write_all(&serde_json::to_vec_pretty(self)?)?;
             file.sync_all()?;
             drop(file);
             fs::rename(&temporary, &path)
         })();
-        if result.is_err() && created { let _ = fs::remove_file(&temporary); }
+        if result.is_err() && created {
+            let _ = fs::remove_file(&temporary);
+        }
         result
     }
 }
@@ -65,8 +86,13 @@ impl RankedProcess {
     }
     fn score(&self, direction: Direction) -> f64 {
         let rate = self.rate(direction);
-        if rate > 0.01 { rate } else {
-            0.5 * match direction { Direction::Upload => self.ema_upload, Direction::Download => self.ema_download }
+        if rate > 0.01 {
+            rate
+        } else {
+            0.5 * match direction {
+                Direction::Upload => self.ema_upload,
+                Direction::Download => self.ema_download,
+            }
         }
     }
 }
@@ -77,20 +103,44 @@ pub struct ProcessRanking {
     state: CaptureState,
 }
 impl Default for ProcessRanking {
-    fn default() -> Self { Self { rows: BTreeMap::new(), last: None, state: CaptureState::Idle } }
+    fn default() -> Self {
+        Self {
+            rows: BTreeMap::new(),
+            last: None,
+            state: CaptureState::Idle,
+        }
+    }
 }
 impl ProcessRanking {
     /// Consume each service interval once. Unavailable intervals freeze recent history
     /// but never expose its rates as live data. A new session starts fresh history.
     pub fn observe(&mut self, snapshot: Option<&ProcessSnapshot>) {
-        let Some(snapshot) = snapshot else { self.state = CaptureState::Failed; return; };
-        self.state = snapshot.state;
+        let Some(snapshot) = snapshot else {
+            self.state = CaptureState::Failed;
+            return;
+        };
         if snapshot.state != CaptureState::Available || snapshot.interval_ns == 0 {
-            if snapshot.state == CaptureState::Available { self.state = CaptureState::Interrupted; }
+            self.state = if snapshot.state == CaptureState::Available {
+                CaptureState::Interrupted
+            } else {
+                snapshot.state
+            };
             return;
         }
-        if self.last.is_some_and(|(session, _)| session != snapshot.session_id) { self.rows.clear(); self.last = None; }
-        if self.last.is_some_and(|(_, sequence)| sequence >= snapshot.sequence) { return; }
+        if self
+            .last
+            .is_some_and(|(session, _)| session != snapshot.session_id)
+        {
+            self.rows.clear();
+            self.last = None;
+        }
+        if self
+            .last
+            .is_some_and(|(_, sequence)| sequence >= snapshot.sequence)
+        {
+            return;
+        }
+        self.state = CaptureState::Available;
         self.last = Some((snapshot.session_id, snapshot.sequence));
         for row in self.rows.values_mut() {
             row.idle_rounds += 1;
@@ -99,13 +149,26 @@ impl ProcessRanking {
         }
         for process in &snapshot.processes {
             let identity = &process.identity;
-            self.rows.retain(|&(pid, birth), _| pid != identity.pid || birth == identity.started_at_100ns);
-            let row = self.rows.entry((identity.pid, identity.started_at_100ns)).or_insert_with(|| RankedProcess {
-                identity: identity.clone(), upload_bytes_per_second: 0.0, download_bytes_per_second: 0.0,
-                ema_upload: 0.0, ema_download: 0.0, idle_rounds: 0,
+            self.rows.retain(|&(pid, birth), _| {
+                pid != identity.pid || birth == identity.started_at_100ns
             });
-            let upload = process.upload_bytes_per_second(snapshot.interval_ns).unwrap_or(0.0);
-            let download = process.download_bytes_per_second(snapshot.interval_ns).unwrap_or(0.0);
+            let row = self
+                .rows
+                .entry((identity.pid, identity.started_at_100ns))
+                .or_insert_with(|| RankedProcess {
+                    identity: identity.clone(),
+                    upload_bytes_per_second: 0.0,
+                    download_bytes_per_second: 0.0,
+                    ema_upload: 0.0,
+                    ema_download: 0.0,
+                    idle_rounds: 0,
+                });
+            let upload = process
+                .upload_bytes_per_second(snapshot.interval_ns)
+                .unwrap_or(0.0);
+            let download = process
+                .download_bytes_per_second(snapshot.interval_ns)
+                .unwrap_or(0.0);
             if row.idle_rounds == 0 || row.ema_upload == 0.0 {
                 row.ema_upload = upload;
                 row.ema_download = download;
@@ -124,18 +187,31 @@ impl ProcessRanking {
             row.ema_download *= 0.7;
         }
         while self.rows.len() > MAX_PROCESSES {
-            let oldest = self.rows.iter().max_by_key(|(_, row)| row.idle_rounds).map(|(key, _)| *key);
-            if let Some(key) = oldest { self.rows.remove(&key); }
+            let oldest = self
+                .rows
+                .iter()
+                .max_by_key(|(_, row)| row.idle_rounds)
+                .map(|(key, _)| *key);
+            if let Some(key) = oldest {
+                self.rows.remove(&key);
+            }
         }
     }
     #[must_use]
-    pub const fn state(&self) -> CaptureState { self.state }
+    pub const fn state(&self) -> CaptureState {
+        self.state
+    }
     #[must_use]
     pub fn top(&self, direction: Direction) -> Vec<RankedProcess> {
-        if self.state != CaptureState::Available { return Vec::new(); }
-        let mut rows: Vec<_> = self.rows.values().cloned().collect();
-        rows.sort_by(|a, b| b.score(direction).total_cmp(&a.score(direction)).then_with(|| a.identity.cmp(&b.identity)));
-        rows.truncate(5);
-        rows
+        if self.state != CaptureState::Available {
+            return Vec::new();
+        }
+        let mut rows: Vec<_> = self.rows.values().collect();
+        rows.sort_by(|a, b| {
+            b.score(direction)
+                .total_cmp(&a.score(direction))
+                .then_with(|| a.identity.cmp(&b.identity))
+        });
+        rows.into_iter().take(5).cloned().collect()
     }
 }

@@ -133,11 +133,16 @@ pub struct DisplayContent {
 }
 impl DisplayContent {
     #[must_use]
-    pub fn item(&self, index: usize) -> Option<MonitorItem> { self.items.get(index).copied() }
+    pub fn item(&self, index: usize) -> Option<MonitorItem> {
+        self.items.get(index).copied()
+    }
     /// Separate name/label and rate let native drawing reserve the complete numeric column.
     #[must_use]
     pub fn process_parts(&self, index: usize) -> Option<(&str, &str)> {
-        self.process_parts.get(index)?.as_ref().map(|(name, rate)| (name.as_str(), rate.as_str()))
+        self.process_parts
+            .get(index)?
+            .as_ref()
+            .map(|(name, rate)| (name.as_str(), rate.as_str()))
     }
     #[must_use]
     pub fn lines(&self) -> &[String] {
@@ -225,7 +230,10 @@ impl DisplaySettings {
                 .iter()
                 .map(|item| {
                     let value = match item {
-                        MonitorItem::Upload | MonitorItem::Download | MonitorItem::ProcessUpload | MonitorItem::ProcessDownload => match self.network_unit {
+                        MonitorItem::Upload
+                        | MonitorItem::Download
+                        | MonitorItem::ProcessUpload
+                        | MonitorItem::ProcessDownload => match self.network_unit {
                             NetworkUnit::AutomaticBytes => "9999.9 GiB/s",
                             NetworkUnit::Kibibytes => "9999.9 KiB/s",
                             NetworkUnit::Mibibytes => "9999.9 MiB/s",
@@ -265,7 +273,9 @@ impl DisplaySettings {
                             Some(Reading::Unavailable(_)) => "不可用".into(),
                             _ => "采样中".into(),
                         },
-                        MonitorItem::ProcessUpload | MonitorItem::ProcessDownload => "不可用".into(),
+                        MonitorItem::ProcessUpload | MonitorItem::ProcessDownload => {
+                            "不可用".into()
+                        }
                         MonitorItem::CpuFrequency => match snapshot.map(|s| &s.cpu_frequency_ghz) {
                             Some(Reading::Available(value)) => format!("{value:.2} GHz"),
                             Some(Reading::Unavailable(_)) => "不可用".into(),
@@ -288,7 +298,12 @@ impl DisplaySettings {
     }
 
     #[must_use]
-    pub fn content_with_processes(&self, snapshot: Option<&BaseSnapshot>, ranking: &ProcessRanking, show_name: bool) -> DisplayContent {
+    pub fn content_with_processes(
+        &self,
+        snapshot: Option<&BaseSnapshot>,
+        ranking: &ProcessRanking,
+        show_name: bool,
+    ) -> DisplayContent {
         let mut content = self.content(snapshot);
         for (index, item) in self.items.iter().enumerate() {
             let direction = match item {
@@ -297,10 +312,16 @@ impl DisplaySettings {
                 _ => continue,
             };
             let top = ranking.top(direction);
-            let name = if show_name { top.first().map_or("-", |row| row.identity.name.as_str()) } else { "" };
+            let name = if show_name {
+                top.first().map_or("-", |row| row.identity.name.as_str())
+            } else {
+                ""
+            };
             let label = format!("{} {name}", item.label()).trim_end().to_owned();
             let rate = match ranking.state() {
-                CaptureState::Available => self.network_unit.format(top.first().map_or(0.0, |row| row.rate(direction))),
+                CaptureState::Available => self
+                    .network_unit
+                    .format(top.first().map_or(0.0, |row| row.rate(direction))),
                 CaptureState::Interrupted => "采样中断".into(),
                 CaptureState::Starting => "采样中".into(),
                 CaptureState::Idle => "未启用".into(),

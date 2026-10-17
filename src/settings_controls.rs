@@ -185,6 +185,11 @@ impl SettingsControls {
 }
 
 fn item_control_id(index: usize) -> usize {
+    match MonitorItem::ALL.get(index) {
+        Some(MonitorItem::ProcessUpload) => return 2900,
+        Some(MonitorItem::ProcessDownload) => return 2901,
+        _ => {}
+    }
     if index < 4 {
         1500 + index
     } else {
