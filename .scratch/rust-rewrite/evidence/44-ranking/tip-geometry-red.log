@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s
+     Running tests\ranking_interactions.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\ranking_interactions-0adf40d071524ecb.exe)
+
+running 1 test
+test measured_native_tooltip_fits_recorded_taskbar_edge_and_popup_avoids_it ... FAILED
+
+failures:
+
+---- measured_native_tooltip_fits_recorded_taskbar_edge_and_popup_avoids_it stdout ----
+
+thread 'measured_native_tooltip_fits_recorded_taskbar_edge_and_popup_avoids_it' (51572) panicked at tests\ranking_interactions.rs:241:5:
+(2119,1590)–(2539,1642)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    measured_native_tooltip_fits_recorded_taskbar_edge_and_popup_avoids_it
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--test ranking_interactions`

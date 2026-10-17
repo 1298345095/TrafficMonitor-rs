@@ -108,6 +108,7 @@ fn top_five_window_keeps_width_closes_and_saves_its_name_preference() {
                 };
                 if SendMessageW(*tip, windows::Win32::UI::Controls::TTM_ENUMTOOLSW, Some(WPARAM(0)), Some(LPARAM((&raw mut tool) as isize))).0 != 0 && tool.hwnd == parent && tool.uId == 1 {
                     tracking = Some(*tip);
+                    assert_eq!(GetWindow(*tip, GW_OWNER).unwrap(), parent);
                     tool.lpszText = windows::core::PWSTR(tooltip_text.as_ptr().cast_mut());
                     SendMessageW(*tip, windows::Win32::UI::Controls::TTM_UPDATETIPTEXTW, None, Some(LPARAM((&raw const tool) as isize)));
                     SendMessageW(*tip, windows::Win32::UI::Controls::TTM_TRACKPOSITION, None, Some(LPARAM((0x0064 << 16) | 0x0064)));
@@ -115,6 +116,7 @@ fn top_five_window_keeps_width_closes_and_saves_its_name_preference() {
                     assert!(IsWindowVisible(*tip).as_bool(), "tracking activation is immediate without an automatic initial-delay wait");
                     assert_ne!(tips.last(), Some(tip), "last class match is the unrelated hidden tooltip");
                     assert!(!IsWindowVisible(*tips.last().unwrap()).as_bool());
+                    assert_ne!(GetWindow(*tips.last().unwrap(), GW_OWNER).ok(), Some(parent));
                     println!("native tracking tooltip is visible immediately; last of {} class matches is hidden", tips.len());
                     SendMessageW(*tip, windows::Win32::UI::Controls::TTM_TRACKACTIVATE, Some(WPARAM(0)), Some(LPARAM((&raw const tool) as isize)));
                 }

@@ -1,0 +1,239 @@
+Owned fixture PID=46804 executable=E:/RIIR/TrafficMonitor-rs-notes/ticket44-artifacts/9e4652b/ranking_acceptance.exe store=E:/RIIR/TrafficMonitor-rs-notes/ticket44-v2-live-store
+{
+  "executable": "E:/RIIR/TrafficMonitor-rs-notes/ticket44-artifacts/9e4652b/ranking_acceptance.exe",
+  "sha256": "7A8E60BBDDE830513E74F1B9883FB72D5C3F8F81B717F1765A53C01681133932",
+  "store": "E:/RIIR/TrafficMonitor-rs-notes/ticket44-v2-live-store",
+  "input_limit_seconds": 60,
+  "pid": 46804,
+  "dpi": 144,
+  "taskbar_text": "CPU 采样中    内存 不可用",
+  "area": {
+    "left": 2013,
+    "top": 1540,
+    "right": 2193,
+    "bottom": 1600
+  },
+  "hover_before_400ms_hidden": true,
+  "floating_hover_open": true,
+  "light_popup": {
+    "left": 692,
+    "top": 604,
+    "right": 1667,
+    "bottom": 1534
+  },
+  "light-floating-popup-background-rgb": 16382457,
+  "floating_placement": {
+    "popup": {
+      "left": 692,
+      "top": 604,
+      "right": 1667,
+      "bottom": 1534
+    },
+    "work": {
+      "left": 0,
+      "top": 0,
+      "right": 2560,
+      "bottom": 1540
+    },
+    "controls": [
+      {
+        "id": 41801,
+        "bounds": {
+          "left": 719,
+          "top": 1369,
+          "right": 1109,
+          "bottom": 1414
+        }
+      },
+      {
+        "id": 42400,
+        "bounds": {
+          "left": 1112,
+          "top": 1369,
+          "right": 1224,
+          "bottom": 1414
+        }
+      },
+      {
+        "id": 41803,
+        "bounds": {
+          "left": 1239,
+          "top": 1369,
+          "right": 1411,
+          "bottom": 1414
+        }
+      },
+      {
+        "id": 41802,
+        "bounds": {
+          "left": 1434,
+          "top": 1369,
+          "right": 1606,
+          "bottom": 1414
+        }
+      }
+    ],
+    "same_anchor_monitor": true
+  },
+  "pointer_in_popup_keeps_open": true,
+  "leave_grace_keeps_open": true,
+  "leave_grace_expires": true,
+  "transparent_area_hover_open": true,
+  "taskbar": {
+    "left": 1892,
+    "top": 1540,
+    "right": 2013,
+    "bottom": 1600
+  },
+  "area_popup": {
+    "left": 1579,
+    "top": 604,
+    "right": 2554,
+    "bottom": 1534
+  },
+  "taskbar_placement": {
+    "popup": {
+      "left": 1579,
+      "top": 604,
+      "right": 2554,
+      "bottom": 1534
+    },
+    "work": {
+      "left": 0,
+      "top": 0,
+      "right": 2560,
+      "bottom": 1540
+    },
+    "controls": [
+      {
+        "id": 41801,
+        "bounds": {
+          "left": 1606,
+          "top": 1369,
+          "right": 1996,
+          "bottom": 1414
+        }
+      },
+      {
+        "id": 42400,
+        "bounds": {
+          "left": 1999,
+          "top": 1369,
+          "right": 2111,
+          "bottom": 1414
+        }
+      },
+      {
+        "id": 41803,
+        "bounds": {
+          "left": 2126,
+          "top": 1369,
+          "right": 2298,
+          "bottom": 1414
+        }
+      },
+      {
+        "id": 41802,
+        "bounds": {
+          "left": 2321,
+          "top": 1369,
+          "right": 2493,
+          "bottom": 1414
+        }
+      }
+    ],
+    "same_anchor_monitor": true
+  },
+  "tooltip_owner": 5180784,
+  "tooltip_identity": "fixture PID + unique GW_OWNER(main); private preflight confirms TTM_ENUMTOOLSW parent/uId1",
+  "native_tip": {
+    "left": 2119,
+    "top": 1590,
+    "right": 2539,
+    "bottom": 1642
+  },
+  "tooltip_does_not_overlap": true,
+  "qualified_coexistence": "visible owner-selected native tooltip and visible ranking; both captures passed five owned interior hit checks; physical bounds disjoint",
+  "click_pins_after_pointer_leaves": true,
+  "second_click_unpins_and_hides": true,
+  "dark_floating_hover_open": true,
+  "dark_popup": {
+    "left": 692,
+    "top": 604,
+    "right": 1667,
+    "bottom": 1534
+  },
+  "dark-floating-popup-background-rgb": 2105376,
+  "dark_placement": {
+    "popup": {
+      "left": 692,
+      "top": 604,
+      "right": 1667,
+      "bottom": 1534
+    },
+    "work": {
+      "left": 0,
+      "top": 0,
+      "right": 2560,
+      "bottom": 1540
+    },
+    "controls": [
+      {
+        "id": 41801,
+        "bounds": {
+          "left": 719,
+          "top": 1369,
+          "right": 1109,
+          "bottom": 1414
+        }
+      },
+      {
+        "id": 42400,
+        "bounds": {
+          "left": 1112,
+          "top": 1369,
+          "right": 1224,
+          "bottom": 1414
+        }
+      },
+      {
+        "id": 41803,
+        "bounds": {
+          "left": 1239,
+          "top": 1369,
+          "right": 1411,
+          "bottom": 1414
+        }
+      },
+      {
+        "id": 41802,
+        "bounds": {
+          "left": 1434,
+          "top": 1369,
+          "right": 1606,
+          "bottom": 1414
+        }
+      }
+    ],
+    "same_anchor_monitor": true
+  },
+  "context_menu_dismisses_popup": true,
+  "context_menu_observed": true,
+  "saved_settings": {
+    "version": 1,
+    "show_process_name": true,
+    "transparent_area": true,
+    "transparent_width": 120,
+    "popup_enabled": true,
+    "native_tooltip_enabled": true,
+    "taskbar_tooltip_enabled": true,
+    "floating_tooltip_enabled": true,
+    "color_mode": "dark"
+  },
+  "pointer_restore": true,
+  "input_elapsed_seconds": 6.0021741,
+  "normal_exit": true,
+  "exit_code": 0,
+  "area_removed": true,
+  "elapsed_seconds": 6.0577255
+}

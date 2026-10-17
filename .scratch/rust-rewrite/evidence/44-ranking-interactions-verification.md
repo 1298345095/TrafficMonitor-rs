@@ -223,3 +223,29 @@ SHA-256 `A5393C42CA1832E2D9A92ACE264F35BCD081EDF2991BB83A887AE28D9336432D`.
 The adjacent `artifact.json` records provenance; build log is
 `E:/RIIR/TrafficMonitor-rs-notes/ticket44-e3ec1d1-fixture-build.log`.
 No actual result is attributed to this corrected binary.
+
+## Authorized v2 actual step: tooltip edge red remains
+
+The owner-qualified helper and source `9e4652b` fixture ran once after explicit
+user/coordinator approval. PID 46804 exited normally with code 0, input elapsed
+6.0021741 seconds, total 6.0577255 seconds, child removed and pointer/context
+restored. The slot was released and the PID independently confirmed absent.
+Actual 144-DPI pin/unpin, Light → Dark Options/save/pixel checks, right-click/menu
+cancellation, hover/grace and popup/footer placement passed.
+
+Visual review then found the native tooltip clipped at the screen bottom:
+`(2119,1590)–(2539,1642)` exceeds bottom 1600. The raw report's optimistic
+`qualified_coexistence` string does not establish complete readable coexistence;
+ownership hit checks missed physical screen containment. Its exact origin matches
+the unclamped pointer+16/+20 tracking coordinates. Report/screenshots/log/receipt/
+hashes and explicit qualification are preserved under
+`44-ranking/actual-v2-9e4652b/`. No retry or source change followed. Ticket 44
+remains in progress; old failed `17a2dbe` evidence is unchanged.
+
+The subsequent narrow source correction is reviewed at `41fef0ac` against exact
+`c17c803f`: both independent reviews PASS0, with 224 passing all-target tests,
+two intentional ignored probes and strict Clippy/fmt/diff checks passing. It
+measures/clamps the native tooltip to its anchor work area and preserves existing
+popup avoidance. [Correction and future-step boundary](44-ranking/tip-edge-fix.md)
+records the exact private red/green and unexecuted edge-only v3 helper. No further
+live action has occurred; v2's valid checks and raw clipped evidence stay separate.

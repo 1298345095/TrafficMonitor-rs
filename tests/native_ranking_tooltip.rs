@@ -1,0 +1,196 @@
+#![allow(
+    unsafe_code,
+    reason = "exact production tooltip adapter on a private invisible desktop"
+)]
+#[path = "../src/process_ranking_window/native_tip.rs"]
+mod native_tip;
+use windows::{
+    Win32::{
+        Foundation::{HWND, LPARAM, POINT, WPARAM},
+        Graphics::Gdi::{
+            GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+        },
+        System::{
+            StationsAndDesktops::{
+                CloseDesktop, CreateDesktopW, DESKTOP_CONTROL_FLAGS, GetThreadDesktop, HDESK,
+                SetThreadDesktop,
+            },
+            Threading::GetCurrentThreadId,
+        },
+        UI::{
+            Controls::{TOOLTIPS_CLASS, TTM_GETTEXTW, TTTOOLINFOW},
+            HiDpi::{
+                AreDpiAwarenessContextsEqual, DPI_AWARENESS_CONTEXT,
+                DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetThreadDpiAwarenessContext,
+                SetThreadDpiAwarenessContext,
+            },
+            WindowsAndMessaging::*,
+        },
+    },
+    core::{PCWSTR, PWSTR, w},
+};
+struct Desktop(HDESK, HDESK);
+impl Drop for Desktop {
+    fn drop(&mut self) {
+        // SAFETY: every owned window has already been destroyed on this thread.
+        unsafe {
+            SetThreadDesktop(self.0).unwrap();
+            CloseDesktop(self.1).unwrap();
+        }
+    }
+}
+struct Dpi(DPI_AWARENESS_CONTEXT);
+impl Drop for Dpi {
+    fn drop(&mut self) {
+        // SAFETY: restore the exact context saved by this worker thread.
+        unsafe {
+            SetThreadDpiAwarenessContext(self.0);
+        }
+    }
+}
+struct Window(HWND);
+impl Drop for Window {
+    fn drop(&mut self) {
+        // SAFETY: owned same-thread parent outlives its tooltip.
+        unsafe {
+            DestroyWindow(self.0).unwrap();
+        }
+    }
+}
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one private fixture keeps native tooltip, retained text, DPI and desktop lifetimes together"
+)]
+fn production_tracking_tooltip_fits_the_anchor_work_area_at_recorded_pointer() {
+    std::thread::spawn(|| {
+        // SAFETY: fresh worker never switches the input desktop or mutates the pointer.
+        unsafe {
+            let name: Vec<_> = format!(
+                "TrafficMonitorRs.TipEdge.{}.{}",
+                std::process::id(),
+                GetCurrentThreadId()
+            )
+            .encode_utf16()
+            .chain(Some(0))
+            .collect();
+            let desktop = Desktop(
+                GetThreadDesktop(GetCurrentThreadId()).unwrap(),
+                CreateDesktopW(
+                    PCWSTR(name.as_ptr()),
+                    None,
+                    None,
+                    DESKTOP_CONTROL_FLAGS(0),
+                    0x01ff,
+                    None,
+                )
+                .unwrap(),
+            );
+            SetThreadDesktop(desktop.1).unwrap();
+            let context = GetThreadDpiAwarenessContext();
+            let dpi = Dpi(SetThreadDpiAwarenessContext(
+                DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+            ));
+            let parent = Window(
+                CreateWindowExW(
+                    WINDOW_EX_STYLE::default(),
+                    w!("STATIC"),
+                    w!("recorded taskbar anchor"),
+                    WS_POPUP,
+                    2013,
+                    1540,
+                    180,
+                    60,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+                .unwrap(),
+            );
+            let mut tip = native_tip::NativeTip::create(parent.0).unwrap();
+            let text = String::from("TrafficMonitor Rust\n未安装。基础监控可正常使用。");
+            tip.observe(0, Some(parent.0), POINT { x: 2103, y: 1570 }, &text)
+                .unwrap();
+            tip.observe(600, Some(parent.0), POINT { x: 2103, y: 1570 }, &text)
+                .unwrap();
+            drop(text);
+            let hwnd = FindWindowExW(None, None, TOOLTIPS_CLASS, None).unwrap();
+            assert_eq!(GetWindow(hwnd, GW_OWNER).unwrap(), parent.0);
+            assert!(IsWindowVisible(hwnd).as_bool());
+            let mut rect = windows::Win32::Foundation::RECT::default();
+            GetWindowRect(hwnd, &raw mut rect).unwrap();
+            let mut monitor = MONITORINFO {
+                cbSize: u32::try_from(std::mem::size_of::<MONITORINFO>()).unwrap(),
+                ..Default::default()
+            };
+            GetMonitorInfoW(
+                MonitorFromWindow(parent.0, MONITOR_DEFAULTTONEAREST),
+                &raw mut monitor,
+            )
+            .ok()
+            .unwrap();
+            assert!(
+                rect.left >= monitor.rcWork.left
+                    && rect.top >= monitor.rcWork.top
+                    && rect.right <= monitor.rcWork.right
+                    && rect.bottom <= monitor.rcWork.bottom,
+                "measured native tooltip {rect:?} exceeds anchor work area {:?}",
+                monitor.rcWork
+            );
+            let mut output = [0_u16; 512];
+            let info = TTTOOLINFOW {
+                cbSize: u32::try_from(std::mem::offset_of!(TTTOOLINFOW, lpReserved)).unwrap(),
+                hwnd: parent.0,
+                uId: 1,
+                lpszText: PWSTR(output.as_mut_ptr()),
+                ..Default::default()
+            };
+            SendMessageW(
+                hwnd,
+                TTM_GETTEXTW,
+                Some(WPARAM(output.len())),
+                Some(LPARAM((&raw const info) as isize)),
+            );
+            assert!(String::from_utf16_lossy(&output).starts_with("TrafficMonitor Rust"));
+            let stable = rect;
+            tip.observe(
+                700,
+                Some(parent.0),
+                POINT { x: 2103, y: 1570 },
+                "TrafficMonitor Rust\n未安装。基础监控可正常使用。",
+            )
+            .unwrap();
+            GetWindowRect(hwnd, &raw mut rect).unwrap();
+            assert_eq!(
+                rect, stable,
+                "repeated observations keep the measured clamped position"
+            );
+            let longer = format!("TrafficMonitor Rust\n{}", "更长的状态文本。".repeat(35));
+            tip.observe(800, Some(parent.0), POINT { x: 2103, y: 1570 }, &longer)
+                .unwrap();
+            GetWindowRect(hwnd, &raw mut rect).unwrap();
+            assert!(
+                rect.bottom - rect.top > stable.bottom - stable.top,
+                "new text must establish a new native extent"
+            );
+            assert!(
+                rect.top >= monitor.rcWork.top
+                    && rect.bottom <= monitor.rcWork.bottom
+                    && rect.left >= monitor.rcWork.left
+                    && rect.right <= monitor.rcWork.right
+            );
+            tip.hide();
+            assert!(!IsWindowVisible(hwnd).as_bool());
+            drop(tip);
+            assert!(!IsWindow(Some(hwnd)).as_bool());
+            drop(parent);
+            drop(dpi);
+            assert!(
+                AreDpiAwarenessContextsEqual(context, GetThreadDpiAwarenessContext()).as_bool()
+            );
+        }
+    })
+    .join()
+    .unwrap();
+}

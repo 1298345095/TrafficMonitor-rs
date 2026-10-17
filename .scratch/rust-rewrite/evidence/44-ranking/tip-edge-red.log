@@ -1,0 +1,25 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket44-ranking-interactions\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 15.45s
+     Running tests\native_ranking_tooltip.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\native_ranking_tooltip-0e0fdce8f5336361.exe)
+
+running 1 test
+test production_tracking_tooltip_fits_the_anchor_work_area_at_recorded_pointer ... FAILED
+
+failures:
+
+---- production_tracking_tooltip_fits_the_anchor_work_area_at_recorded_pointer stdout ----
+
+thread '<unnamed>' (20020) panicked at tests\native_ranking_tooltip.rs:127:13:
+measured native tooltip RECT { left: 2119, top: 1590, right: 2377, bottom: 1642 } exceeds anchor work area RECT { left: 0, top: 0, right: 2560, bottom: 1540 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'production_tracking_tooltip_fits_the_anchor_work_area_at_recorded_pointer' (10800) panicked at tests\native_ranking_tooltip.rs:162:6:
+called `Result::unwrap()` on an `Err` value: Any { .. }
+
+
+failures:
+    production_tracking_tooltip_fits_the_anchor_work_area_at_recorded_pointer
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+error: test failed, to rerun pass `--test native_ranking_tooltip`
