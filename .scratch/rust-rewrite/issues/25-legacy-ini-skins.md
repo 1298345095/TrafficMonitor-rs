@@ -10,9 +10,13 @@
 
 **依据：** [已确认规格](../spec.md)、[领域术语](../../../GLOSSARY.md)及规格引用的现行 ADR。ADR 0004 已被 ADR 0007 替代。
 
-**Progress:** pending
+**Progress:** in-progress
 
 **执行状态：** 2026-10-15 用户已授权按 implement-spec 开始实施；本票等待其阻塞任务完成后进入执行前沿。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
+
+## Comments
+
+- 2026-10-17：24 已合入并独立验收；认领 25 到独立工作树，由 GPT-6.1 Sol 按固定 Lite 源码核对 INI 皮肤解析与实际渲染。XML/PNG 透明资源保留给 26，不因本票提前宣称兼容。
 
 ## 验收条件
 
