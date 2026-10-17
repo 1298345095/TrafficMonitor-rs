@@ -152,5 +152,45 @@ Outside the managed worktree:
 The original resource files remain untouched. Independent Spec review reported
 zero actionable findings; the Standards P3 documentation finding was corrected
 and its narrow closure review passed. Original review reports are retained by the
-coordinator. Final root convergence and required shared gates will be recorded
-before the independent merger resolves the ticket.
+coordinator.
+
+## Final convergence and frozen delta
+
+Exact root `87f6da8a3ee2e6d8687b7baf1ad5e5b704fab5f9` was merged in
+`ef2ef99baf1961a96c98903a9f991d1d6e80d22a`. One mechanical conflict in the host
+import preview list was resolved by retaining the incoming
+`ranking_options_baseline` group and the existing `skins_baseline` group with its
+generic `皮肤` label. There were no other conflicts or authored integration
+behavior changes. The skin reader, renderer, floating native/mask/DPI files were
+byte-identical to reviewed f8471c82 after this merge. Shared typed records,
+`process_parts`, and zero-initialized ranking-area metadata remain intact.
+
+On exact **ef2ef99b**, all convergence gates passed: **72 focused/shared tests**,
+**214 all-target tests, 0 failed, 2 existing ignored**, formatting, strict
+all-target Clippy and desktop/service binary builds. Logs named
+`ticket26-convergence-*` preserve this completed run.
+
+Final product source is **`9094ee284b6ab41b7aa2edea1086427f7a9f413e`**. Its only
+product delta after the full convergence gates is the unavailable
+`today_traffic` fallback label `已用流量: ` → **`总流量: `**. The confirmed source
+is original `DisplayItem.cpp:117–118` (`IDS_TRAFFIC_USED`) and
+`language/Simplified_Chinese.ini:41` (`总流量`). The public reader/text regression
+failed on the exact former label, then all **six XML tests** passed with the
+correction; final formatting and diff checks passed. This default-label-only
+delta touches no available metric, font, image, renderer, native window, mask or
+DPI code and is absent from all reference/passive fixture layouts. At the
+coordinator's instruction the complete suite and actual desktop run were not
+repeated solely for this literal. The final binary packaging build also passed.
+
+Final exact source ZIP, desktop/service EXE/PDB and SHA-256 metadata are outside
+the worktree at
+`E:/RIIR/TrafficMonitor-rs-notes/ticket26-final/converged-9094ee2/`;
+`converged-artifacts.json` is the committed portable pointer. Earlier executed
+passive and independent-reference artifacts retain their original identities.
+Final original HEAD remained `930f17533d6098989ebad62f210aa97d75ef174b`, tracked
+original working tree clean.
+
+Final handoff adds only evidence/ticket commentary after 9094ee2. No ignored or
+untracked worktree artifact is needed beyond the committed evidence and retained
+external notes. The managed worktree may be archived after the independent
+merger completes; no manual artifact deletion was performed.
