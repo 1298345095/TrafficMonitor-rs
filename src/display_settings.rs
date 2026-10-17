@@ -140,8 +140,19 @@ pub struct DisplayContent {
     width_hints: Vec<String>,
     items: Vec<MonitorItem>,
     process_parts: Vec<Option<(String, String)>>,
+    ranking_area_width: u16,
 }
 impl DisplayContent {
+    /// A separate invisible entry keeps monitor rows and saved item order intact.
+    #[must_use]
+    pub fn with_ranking_area(mut self, logical_width: u16) -> Self {
+        self.ranking_area_width = logical_width.min(500);
+        self
+    }
+    #[must_use]
+    pub const fn ranking_area_width(&self) -> u16 {
+        self.ranking_area_width
+    }
     #[must_use]
     pub fn item(&self, index: usize) -> Option<MonitorItem> {
         self.items.get(index).copied()
@@ -264,6 +275,7 @@ impl DisplaySettings {
     #[must_use]
     pub fn content(&self, snapshot: Option<&BaseSnapshot>) -> DisplayContent {
         DisplayContent {
+            ranking_area_width: 0,
             items: self.items.clone(),
             process_parts: vec![None; self.items.len()],
             width_hints: self

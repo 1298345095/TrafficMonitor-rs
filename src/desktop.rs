@@ -16,7 +16,9 @@ use crate::login_window::{
 use crate::network_details_window::{NetworkDetailsWindow, OPEN_NETWORK_DETAILS};
 use crate::notification_window::{NotificationWindow, OPEN_NOTIFICATIONS};
 use crate::process_details_window::{OPEN_PROCESS_DETAILS, ProcessDetailsWindow};
-use crate::process_ranking_window::{OPEN_PROCESS_RANKING, ProcessRankingWindow};
+use crate::process_ranking_window::{
+    OPEN_PROCESS_RANKING, OPEN_RANKING_OPTIONS, ProcessRankingWindow,
+};
 use crate::settings_controls::{APPLY_DISPLAY_SETTINGS, SettingsControls};
 use std::{
     cell::{Cell, RefCell},
@@ -95,6 +97,7 @@ const LOGS_CONTROL: u16 = 1004;
 const CRASHES_CONTROL: u16 = 1300;
 const SAMPLE_TIMER: usize = 1;
 const TASKBAR_TIMER: usize = 2;
+const RANKING_TIMER: usize = 3;
 const CONNECTION_CHOICE: u16 = 1200;
 
 struct PopupMenu(HMENU);
@@ -490,11 +493,19 @@ impl WindowState {
     }
 
     fn display_content(&self) -> DisplayContent {
-        self.display_settings.borrow().content_with_processes(
-            self.snapshot.borrow().as_ref(),
-            &self.process_ranking_model.borrow(),
-            self.process_ranking_preferences.borrow().show_process_name,
-        )
+        let preferences = self.process_ranking_preferences.borrow();
+        self.display_settings
+            .borrow()
+            .content_with_processes(
+                self.snapshot.borrow().as_ref(),
+                &self.process_ranking_model.borrow(),
+                preferences.show_process_name,
+            )
+            .with_ranking_area(if preferences.transparent_area {
+                preferences.transparent_width
+            } else {
+                0
+            })
     }
     fn apply_display_settings(&self, hwnd: HWND) {
         let candidate = self
@@ -602,6 +613,11 @@ impl WindowState {
             };
             let executable=std::env::current_exe()?;
             let mut imported = self.host_settings_store.commit_with_login_registration(&import, policy,&LoginStartup::default(),&executable)?;
+            if imported.ranking_options_applied {
+                self.process_ranking_preferences.replace(ProcessRankingSettings::load(&self.data_root)?);
+                self.refresh_memory(hwnd);
+                self.reconcile_taskbar(hwnd);
+            }
             if imported.login_applied {
                 let settings=LoginSettings::load(&self.data_root)?;
                 self.login_settings.set(settings);
@@ -1395,6 +1411,30 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             format!("保留的进程任务栏选择未能应用：{error}")
         }
     };
+    // Resolve the older process-selection receipt before annotating its shared plugin-ID entry.
+    let ranking_promotion = HostSettingsStore::new(data).promote_retained_ranking_options();
+    run_log.borrow_mut().record(Event {
+        level: if ranking_promotion.is_err() {
+            Level::Error
+        } else {
+            Level::Info
+        },
+        module: "process_ranking",
+        operation: "promote_retained_options",
+        result: match &ranking_promotion {
+            Ok(true) => "applied",
+            Ok(false) => "unchanged",
+            Err(_) => "failed",
+        },
+        windows_error: ranking_promotion
+            .as_ref()
+            .err()
+            .and_then(std::io::Error::raw_os_error),
+        details: &ranking_promotion.map_or_else(
+            |error| error.to_string(),
+            |applied| format!("previous authorized host snapshot; applied={applied}"),
+        ),
+    })?;
     let promotion = HostSettingsStore::new(data).promote_retained_login();
     if let Err(ref error) = promotion {
         run_log.borrow_mut().record(Event {
@@ -1652,6 +1692,12 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             usize::from(OPEN_PROCESS_RANKING),
             w!("进程 Top 5 排行"),
         )?;
+        AppendMenuW(
+            popup.0,
+            MF_STRING,
+            usize::from(OPEN_RANKING_OPTIONS),
+            w!("进程排行与透明区域选项…"),
+        )?;
     }
     // SAFETY: registration copies the stable message string.
     let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
@@ -1870,6 +1916,10 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     }
     // SAFETY: a separate UI timer bounds taskbar discovery/recovery retries to 250 ms.
     if unsafe { SetTimer(Some(window.0), TASKBAR_TIMER, 250, None) } == 0 {
+        return Err(windows::core::Error::from_thread().into());
+    }
+    // SAFETY: same UI owner; the timer observes metadata and never waits for collection.
+    if unsafe { SetTimer(Some(window.0), RANKING_TIMER, 100, None) } == 0 {
         return Err(windows::core::Error::from_thread().into());
     }
     let details = wide(&format!(
@@ -2153,11 +2203,21 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
         }
         match message {
             TASKBAR_PROCESS_MESSAGE => {
-                state.open_process_ranking(Some(if wp.0 == 1 {
-                    Direction::Download
-                } else {
-                    Direction::Upload
-                }));
+                state.refresh_process_ranking();
+                let anchor = state.taskbar.borrow().as_ref().and_then(|display| {
+                    if wp.0 == 2 {
+                        display.ranking_area()
+                    } else {
+                        display.status().ok().map(|status| status.window)
+                    }
+                });
+                if let (Some(anchor), Some(window)) =
+                    (anchor, state.process_ranking.borrow().as_ref())
+                {
+                    if let Err(error) = window.taskbar_click(anchor) {
+                        state.windows_failure("ranking_taskbar_click", &error);
+                    }
+                }
                 return LRESULT(0);
             }
             TASKBAR_OPEN_MESSAGE => {
@@ -2165,6 +2225,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 return LRESULT(0);
             }
             TASKBAR_MENU_MESSAGE => {
+                if let Some(window) = state.process_ranking.borrow().as_ref() {
+                    window.dismiss();
+                }
                 state.floating_menu();
                 let position = if lp.0 == -1 {
                     None
@@ -2253,6 +2316,25 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 if let Some(view) = state.floating.borrow().as_ref() {
                     if let Err(error) = view.reconcile() {
                         state.windows_failure("floating_reconcile", &error);
+                    }
+                }
+                return LRESULT(0);
+            }
+            WM_TIMER if wp.0 == RANKING_TIMER => {
+                let floating = state.floating.borrow().as_ref().map(FloatingWindow::hwnd);
+                let taskbar = state.taskbar.borrow().as_ref().and_then(|display| {
+                    display
+                        .status()
+                        .ok()
+                        .map(|status| (status.window, display.ranking_area()))
+                });
+                if let Some(window) = state.process_ranking.borrow().as_ref() {
+                    if let Err(error) = window.observe_anchors(
+                        floating,
+                        taskbar.map(|(window, _)| window),
+                        taskbar.and_then(|(_, area)| area),
+                    ) {
+                        state.windows_failure("ranking_observe", &error);
                     }
                 }
                 return LRESULT(0);
@@ -2353,6 +2435,13 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 }
                 match u16::try_from(wp.0 & 0xffff).expect("command ID is masked to 16 bits") {
                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+                    OPEN_RANKING_OPTIONS => {
+                        if let Some(window) = state.process_ranking.borrow().as_ref() {
+                            if let Err(error) = window.show_options() {
+                                state.windows_failure("ranking_options", &error);
+                            }
+                        }
+                    }
                     OPEN_LOGIN_SETTINGS => {
                         if let Some(window) = state.login_window.borrow().as_ref() {
                             window.show();
@@ -2501,6 +2590,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 unsafe {
                     let _ = KillTimer(Some(hwnd), SAMPLE_TIMER);
                     let _ = KillTimer(Some(hwnd), TASKBAR_TIMER);
+                    let _ = KillTimer(Some(hwnd), RANKING_TIMER);
                     PostQuitMessage(0);
                 }
                 return LRESULT(0);

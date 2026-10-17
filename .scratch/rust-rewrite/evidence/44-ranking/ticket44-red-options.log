@@ -1,0 +1,67 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket44-ranking-interactions\TrafficMonitor-rs)
+error[E0432]: unresolved import `traffic_monitor_rs::process_ranking::RankingColorMode`
+ --> tests\ranking_interactions.rs:4:67
+  |
+4 | use traffic_monitor_rs::process_ranking::{ProcessRankingSettings, RankingColorMode};
+  |                                                                   ^^^^^^^^^^^^^^^^ no `RankingColorMode` in `process_ranking`
+
+error[E0609]: no field `popup_enabled` on type `ProcessRankingSettings`
+  --> tests\ranking_interactions.rs:52:22
+   |
+52 |     assert!(defaults.popup_enabled && defaults.native_tooltip_enabled);
+   |                      ^^^^^^^^^^^^^ unknown field
+   |
+   = note: available fields are: `version`, `show_process_name`
+
+error[E0609]: no field `native_tooltip_enabled` on type `ProcessRankingSettings`
+  --> tests\ranking_interactions.rs:52:48
+   |
+52 |     assert!(defaults.popup_enabled && defaults.native_tooltip_enabled);
+   |                                                ^^^^^^^^^^^^^^^^^^^^^^ unknown field
+   |
+   = note: available fields are: `version`, `show_process_name`
+
+error[E0609]: no field `transparent_area` on type `ProcessRankingSettings`
+  --> tests\ranking_interactions.rs:53:23
+   |
+53 |     assert!(!defaults.transparent_area);
+   |                       ^^^^^^^^^^^^^^^^ unknown field
+   |
+   = note: available fields are: `version`, `show_process_name`
+
+error[E0609]: no field `transparent_width` on type `ProcessRankingSettings`
+  --> tests\ranking_interactions.rs:54:25
+   |
+54 |     assert_eq!(defaults.transparent_width, 100);
+   |                         ^^^^^^^^^^^^^^^^^ unknown field
+   |
+   = note: available fields are: `version`, `show_process_name`
+
+error[E0599]: no method named `with_legacy_options` found for struct `ProcessRankingSettings` in the current scope
+  --> tests\ranking_interactions.rs:55:29
+   |
+55 |     let imported = defaults.with_legacy_options(br#"{
+   |                    ---------^^^^^^^^^^^^^^^^^^^ method not found in `ProcessRankingSettings`
+
+error[E0599]: no method named `with_legacy_options` found for struct `ProcessRankingSettings` in the current scope
+  --> tests\ranking_interactions.rs:63:22
+   |
+63 |     assert!(defaults.with_legacy_options(br#"{"transparent_width":501}"#).is_err());
+   |                      ^^^^^^^^^^^^^^^^^^^ method not found in `ProcessRankingSettings`
+
+error[E0599]: no method named `with_legacy_options` found for struct `ProcessRankingSettings` in the current scope
+  --> tests\ranking_interactions.rs:64:22
+   |
+64 |     assert!(defaults.with_legacy_options(br#"{"popup_enabled":"false"}"#).is_err());
+   |                      ^^^^^^^^^^^^^^^^^^^ method not found in `ProcessRankingSettings`
+
+error[E0599]: no method named `with_legacy_options` found for struct `ProcessRankingSettings` in the current scope
+  --> tests\ranking_interactions.rs:65:22
+   |
+65 |     assert!(defaults.with_legacy_options(br#"{"color_mode":3}"#).is_err());
+   |                      ^^^^^^^^^^^^^^^^^^^ method not found in `ProcessRankingSettings`
+
+Some errors have detailed explanations: E0432, E0599, E0609.
+For more information about an error, try `rustc --explain E0432`.
+error: could not compile `TrafficMonitor-rs` (test "ranking_interactions") due to 9 previous errors
+warning: build failed, waiting for other jobs to finish...

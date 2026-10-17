@@ -25,5 +25,5 @@
 
 ## Comments
 
-2026-10-17：协调器在 12 完成独立审查及合流验收后认领本票；专属实现者待分配。实现从本次干净集成 HEAD 创建隔离工作树，不与 25 的 INI 皮肤工作树共用写入。认领仅表示实施启动，不表示实际主题、DPI 或悬停验收已通过。
+2026-10-17：协调器在 12 完成独立审查及合流验收后认领本票；已分配独立 managed worktree `ticket44-ranking-interactions/TrafficMonitor-rs`、分支 `codex/ticket44-ranking-interactions`，精确基于干净集成 `33f7997d17b5494f4b2f3a2678eab547ccd300ba`。不与 25 的 INI 皮肤工作树共用写入，并在具体显示与悬浮窗 DPI 接口协调。认领仅表示实施启动，不表示实际主题、DPI 或悬停验收已通过。
 

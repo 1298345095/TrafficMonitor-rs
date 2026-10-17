@@ -13,6 +13,7 @@ pub mod process_details;
 pub mod process_icons;
 pub mod process_monitor;
 pub mod process_ranking;
+pub mod ranking_interactions;
 pub mod service;
 pub mod taskbar;
 pub mod updates;

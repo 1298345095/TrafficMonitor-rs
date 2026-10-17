@@ -1,0 +1,119 @@
+# 44: ranking interaction verification
+
+Implementation branch `codex/ticket44-ranking-interactions` starts exactly at
+`33f7997d17b5494f4b2f3a2678eab547ccd300ba` in the separate managed worktree
+`C:/Users/ctrls/.codex/worktrees/ticket44-ranking-interactions/TrafficMonitor-rs`.
+The ticket remains in progress pending complete runtime evidence, convergence,
+and independent review. This note is updated with the frozen final source later.
+
+## Pinned contracts
+
+Both reference repositories were clean when checked:
+
+- ProcessNetMonitor `45e192bad3ee275c5986f3a3194b2a8230a226a8`.
+  `plugin/src/plugin_main.cpp:270–318` defines `TransparentArea`, draws no text,
+  defaults width to 100 logical pixels and lets the host scale it. The options
+  clamp width to 0–500 at `1861–1869`.
+- `plugin_main.cpp:386–440` pins/unpins on taskbar click, dismisses for a context
+  menu and allows the same right click to open that menu. `1290–1435` specifies
+  400 ms hover, 300 ms leave grace, keeping the popup while traversing it,
+  suppression during menus, and following an unpinned floating anchor.
+- `plugin/src/tooltip_popup.cpp:644–779` chooses placement on the anchor's own
+  monitor, prefers above a floating anchor, follows the relevant work-area edge,
+  clamps and avoids native tooltips. `872–942` freezes movement within 32 scaled
+  pixels of the popup after leaving the anchor and waits 500 ms of clearance
+  before returning from avoidance. Tooltip changes alone do not cause movement.
+- `tooltip_popup.cpp:161–179,258–263,946–976` provides system/dark/light colors
+  and refreshes scaled resources when DPI changes. The Rust popup remains a
+  per-window PMv2/no-activation window; the main process manifest stays unchanged.
+- `plugin/src/detail_window.cpp:1253,1280–1284,1342–1399` identifies exact JSON
+  keys `transparent_width`, `popup_enabled`, `show_speed_items`, `color_mode`.
+  Color values 0/1/2 mean system/dark/light. `GetTooltipInfo` at
+  `plugin_main.cpp:949–954` uses `show_speed_items` to include process information
+  in the host tooltip. Unknown JSON values remain ticket 20's retained data.
+- TrafficMonitor Lite `930f17533d6098989ebad62f210aa97d75ef174b`.
+  `TrafficMonitor/TrafficMonitor.cpp:136,228,343,395` reads/writes independent
+  `[config] show_tool_tip` and `[task_bar] show_tool_tip`, default true.
+  `CommonData.cpp:117–138` serializes the exact comma-separated plugin IDs.
+
+The approved public seams are `RankingInteraction`/`PopupAvoidance` decisions,
+`popup_position`, ranking settings load/save and exact no-I/O legacy conversion,
+`HostSettingsStore` import/promotion, and the native view/window interfaces.
+No production source hooks, raw snapshot queues, extra collectors, IPC sessions,
+or collection leases were introduced.
+
+## Implemented surfaces
+
+- An optional taskbar entry is a separately owned layered child next to the
+  existing monitor rows. Alpha 1 is visually transparent while retaining layered
+  native hit testing; alpha 0 would pass clicks through. Width is configured in
+  logical pixels and scaled once to the taskbar's DPI. The entry has no metric
+  text and works with no selected visible process rows. Existing item order and
+  typed display records remain separate from this region's width metadata.
+- A 100 ms UI observation uses only owned floating/taskbar HWNDs and the same
+  published ranking model. It does not mutate input. The transient popup does
+  not activate; explicit options use a normal keyboard-operable window. Context
+  menus dismiss popup and native tooltip synchronously. A non-input desktop has
+  no observable cursor and dismisses transient UI without making exit fail.
+- Native `tooltips_class32` text is bounded to 499 UTF-16 units plus NUL, with
+  process information separately switchable from the host's per-window tooltip
+  switches. Popup avoidance reads visible native tooltip rectangles from this
+  process only and preserves the source's approach/clearance rules.
+- Popup creation and physical geometry use temporary PMv2 scopes and restore an
+  unaware caller. Anchor relocation first selects the anchor monitor, then reads
+  the popup's actual DPI rather than inheriting a parent's virtual 96 DPI.
+  DPI changes rebuild fonts/control geometry and re-clamp to the anchor work area.
+- Independent native ranking settings keep version-1 compatibility and provide
+  transparent-area/width, popup, tooltip and color controls. Existing name and
+  selected-monitor preferences are preserved. The tray menu always exposes
+  ranking options, including when popup/transparent entries are disabled.
+
+## Import boundary
+
+Host imports apply only exact `TransparentArea` and the two documented
+`show_tool_tip` keys, retain unknown plugin IDs, and protect newer native choices
+unless explicit replacement is selected. Older authorized host receipts activate
+these options once without reopening the original source. Receipt-save failure
+restores the exact older native bytes (or removes only a newly created file) so
+activation remains retryable. Existing process-selection promotion precedes this
+group's entry annotations; unresolved display saves retain their pending prefix.
+
+`ProcessRankingSettings::with_legacy_options` is the concrete no-I/O conversion
+for ticket 20 to call later. Ticket 20 is not implemented at this frontier, so
+this ticket does not invent a ProcessNetMonitor import receipt or claim to have
+performed that import. Unknown plugin settings/history remain ticket 20's scope.
+
+## Recorded red/green corrections
+
+Canonical raw logs use `E:/RIIR/TrafficMonitor-rs-notes/ticket44-*.log`; selected
+logs are copied beside this note before final freeze.
+
+- Public tests were introduced red before implementing hover, pin/menu/disable,
+  exact legacy options, placement and tooltip-avoidance decisions.
+- A native fixture first failed registering its tooltip. The existing app does
+  not request common-controls v6; using the v2 `TOOLINFO` layout through `lParam`
+  fixed registration without a manifest change. The failed diagnostic is kept.
+- An explicitly unaware caller's private native fixture caught an off-screen DPI
+  resize: popup `(200,916)–(1175,1846)` exceeded work area `(0,0)–(2560,1540)`.
+  After the correction, the physical 975×930 layout fits that work area and the
+  caller's unaware context is restored. These are private/synthetic DPI-message
+  observations, not a claim of changing actual system scaling.
+- The first all-target run caught `GetCursorPos` access denied on the invisible
+  non-input desktop and an incorrect failed-exit result. Transient observation
+  now dismisses normally there; all six public native exit regressions pass.
+- Private native controls save/reload width 246 and reject 501 without changing
+  the saved preference. Forced dark paint is checked at the native pixel boundary.
+  Host import tests cover fresh application, repeat/override, old receipts,
+  newer-choice protection and receipt failure/retry.
+
+## Runtime verification boundary
+
+The first complete source checkpoint passes `cargo test --all-targets`:
+**193 passed, 0 failed, 2 intentional ignored probes**. Strict all-target Clippy
+passes, as does `git diff --check`; formatting was applied before those checks.
+These are a checkpoint, not the final convergence/review result.
+
+No actual desktop, service, ETW, UAC, login/Run, Explorer, network configuration,
+or system DPI changes have been performed for ticket 44 at this checkpoint.
+Current-desktop hover/click, tooltip coexistence and light/dark captures require
+the parent-coordinated exclusive slot and an independent temporary data root.

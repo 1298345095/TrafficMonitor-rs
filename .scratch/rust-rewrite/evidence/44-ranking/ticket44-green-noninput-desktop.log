@@ -1,0 +1,14 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket44-ranking-interactions\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.86s
+     Running tests\desktop_exit.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket44\debug\deps\desktop_exit-3f5357e7a3620361.exe)
+
+running 6 tests
+test committed_session_message_stops_desktop_after_cancelled_query_kept_it_running ... ok
+test menu_exit_reports_failure_when_the_normal_exit_marker_cannot_be_written ... ok
+test menu_exit_succeeds_after_notification_icon_recovers ... ok
+test floating_and_taskbar_commands_preserve_collection_and_tray_recovery ... ok
+test successful_import_logs_completed_when_source_and_value_contain_failure_word ... ok
+test failed_retained_activation_survives_shutdown_and_applies_on_next_start ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.65s
+

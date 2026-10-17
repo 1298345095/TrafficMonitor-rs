@@ -1,0 +1,28 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket44-ranking-interactions\TrafficMonitor-rs)
+error[E0609]: no field `ranking_area_applied` on type `SettingsImportResult`
+  --> tests\host_settings_import.rs:24:76
+   |
+24 |     assert!(store.commit(&import,ReimportPolicy::PreserveChanges).unwrap().ranking_area_applied);
+   |                                                                            ^^^^^^^^^^^^^^^^^^^^ unknown field
+   |
+   = note: available fields are: `floating_applied`, `summary`, `display`, `notifications_applied`, `updates_applied` ... and 3 others
+
+error[E0609]: no field `ranking_area_applied` on type `SettingsImportResult`
+  --> tests\host_settings_import.rs:31:77
+   |
+31 |     assert!(!store.commit(&import,ReimportPolicy::PreserveChanges).unwrap().ranking_area_applied);
+   |                                                                             ^^^^^^^^^^^^^^^^^^^^ unknown field
+   |
+   = note: available fields are: `floating_applied`, `summary`, `display`, `notifications_applied`, `updates_applied` ... and 3 others
+
+error[E0609]: no field `ranking_area_applied` on type `SettingsImportResult`
+  --> tests\host_settings_import.rs:33:75
+   |
+33 |     assert!(store.commit(&import,ReimportPolicy::ReplaceChanges).unwrap().ranking_area_applied);
+   |                                                                           ^^^^^^^^^^^^^^^^^^^^ unknown field
+   |
+   = note: available fields are: `floating_applied`, `summary`, `display`, `notifications_applied`, `updates_applied` ... and 3 others
+
+For more information about this error, try `rustc --explain E0609`.
+error: could not compile `TrafficMonitor-rs` (test "host_settings_import") due to 3 previous errors
+warning: build failed, waiting for other jobs to finish...

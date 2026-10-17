@@ -24,6 +24,10 @@ use windows::{
 };
 
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one invisible desktop fixture verifies native controls and restores its caller context before cleanup"
+)]
 fn top_five_window_keeps_width_closes_and_saves_its_name_preference() {
     std::thread::spawn(|| {
         let root = std::env::temp_dir().join(format!(
@@ -33,6 +37,9 @@ fn top_five_window_keeps_width_closes_and_saves_its_name_preference() {
         std::fs::create_dir_all(&root).unwrap();
         // SAFETY: fresh thread has no windows; no SwitchDesktop changes the input desktop.
         unsafe {
+            let initial_context = windows::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(
+                windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_UNAWARE,
+            );
             let name: Vec<_> = format!(
                 "TrafficMonitorRs.Ranking.{}.{}",
                 std::process::id(),
@@ -117,9 +124,90 @@ fn top_five_window_keeps_width_closes_and_saves_its_name_preference() {
             assert!(IsWindowVisible(hwnd).as_bool());
             SendMessageW(hwnd, WM_COMMAND, Some(WPARAM(41802)), None);
             assert!(!IsWindowVisible(hwnd).as_bool());
+            window.show_anchored(parent).unwrap();
+            assert!(
+                windows::Win32::UI::HiDpi::AreDpiAwarenessContextsEqual(
+                    windows::Win32::UI::HiDpi::GetThreadDpiAwarenessContext(),
+                    windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_UNAWARE
+                )
+                .as_bool()
+            );
+            assert!(IsWindowVisible(hwnd).as_bool());
+            assert_ne!(
+                GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & isize::try_from(WS_EX_NOACTIVATE.0).unwrap(),
+                0
+            );
+            let suggested = RECT {
+                left: 100,
+                top: 100,
+                right: 1075,
+                bottom: 1030,
+            };
+            SendMessageW(
+                hwnd,
+                WM_DPICHANGED,
+                Some(WPARAM((0x0090 << 16) | 0x0090)),
+                Some(LPARAM((&raw const suggested) as isize)),
+            );
+            let caller = windows::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(
+                windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+            );
+            GetWindowRect(hwnd, &raw mut after).unwrap();
+            let mut work = windows::Win32::Graphics::Gdi::MONITORINFO {
+                cbSize: u32::try_from(std::mem::size_of::<
+                    windows::Win32::Graphics::Gdi::MONITORINFO,
+                >())
+                .unwrap(),
+                ..Default::default()
+            };
+            windows::Win32::Graphics::Gdi::GetMonitorInfoW(
+                windows::Win32::Graphics::Gdi::MonitorFromWindow(
+                    hwnd,
+                    windows::Win32::Graphics::Gdi::MONITOR_DEFAULTTONEAREST,
+                ),
+                &raw mut work,
+            )
+            .ok()
+            .unwrap();
+            assert!(
+                after.left >= work.rcWork.left
+                    && after.right <= work.rcWork.right
+                    && after.top >= work.rcWork.top
+                    && after.bottom <= work.rcWork.bottom,
+                "DPI resize must remain within physical work area: {after:?} / {:?}",
+                work.rcWork
+            );
+            windows::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(caller);
+            assert_eq!(
+                (after.right - after.left, after.bottom - after.top),
+                (975, 930)
+            );
+            preferences.borrow_mut().color_mode =
+                traffic_monitor_rs::process_ranking::RankingColorMode::Dark;
+            window.refresh(NetworkUnit::Kibibytes, "深色");
+            let _ = windows::Win32::Graphics::Gdi::UpdateWindow(hwnd);
+            let dc = windows::Win32::Graphics::Gdi::GetDC(Some(hwnd));
+            assert_eq!(
+                windows::Win32::Graphics::Gdi::GetPixel(dc, 4, 4).0,
+                0x0020_2020
+            );
+            windows::Win32::Graphics::Gdi::ReleaseDC(Some(hwnd), dc);
+            window.show_options().unwrap();
+            let options = FindWindowW(w!("TrafficMonitorRs.RankingOptions.v1"), None).unwrap();
+            let area = GetDlgItem(Some(options), 3501).unwrap();
+            SendMessageW(area, BM_SETCHECK, Some(WPARAM(1)), None);
+            SetWindowTextW(GetDlgItem(Some(options), 3502).unwrap(), w!("246")).unwrap();
+            SendMessageW(options, WM_COMMAND, Some(WPARAM(42401)), None);
+            let saved = ProcessRankingSettings::load(&root).unwrap();
+            assert!(saved.transparent_area);
+            assert_eq!(saved.transparent_width, 246);
+            SetWindowTextW(GetDlgItem(Some(options), 3502).unwrap(), w!("501")).unwrap();
+            SendMessageW(options, WM_COMMAND, Some(WPARAM(42401)), None);
+            assert_eq!(ProcessRankingSettings::load(&root).unwrap(), saved);
             drop(window);
             assert!(!IsWindow(Some(hwnd)).as_bool());
             DestroyWindow(parent).unwrap();
+            windows::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(initial_context);
         }
         std::fs::remove_dir_all(root).unwrap();
     })

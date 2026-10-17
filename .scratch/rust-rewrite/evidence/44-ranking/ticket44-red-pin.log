@@ -1,0 +1,28 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket44-ranking-interactions\TrafficMonitor-rs)
+error[E0599]: no method named `click` found for struct `RankingInteraction` in the current scope
+  --> tests\ranking_interactions.rs:29:21
+   |
+29 |         interaction.click(true),
+   |                     ^^^^^ method not found in `RankingInteraction`
+
+error[E0599]: no method named `click` found for struct `RankingInteraction` in the current scope
+  --> tests\ranking_interactions.rs:34:28
+   |
+34 |     assert_eq!(interaction.click(true), Some(RankingAction::Hide));
+   |                            ^^^^^ method not found in `RankingInteraction`
+
+error[E0599]: no method named `click` found for struct `RankingInteraction` in the current scope
+  --> tests\ranking_interactions.rs:35:28
+   |
+35 |     assert_eq!(interaction.click(true), Some(RankingAction::Show(RankingTarget::Taskbar)));
+   |                            ^^^^^ method not found in `RankingInteraction`
+
+error[E0599]: no method named `click` found for struct `RankingInteraction` in the current scope
+  --> tests\ranking_interactions.rs:43:28
+   |
+43 |     assert_eq!(interaction.click(false), None);
+   |                            ^^^^^ method not found in `RankingInteraction`
+
+For more information about this error, try `rustc --explain E0599`.
+error: could not compile `TrafficMonitor-rs` (test "ranking_interactions") due to 4 previous errors
+warning: build failed, waiting for other jobs to finish...

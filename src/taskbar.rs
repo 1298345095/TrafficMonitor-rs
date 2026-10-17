@@ -3,6 +3,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 use crate::display_settings::{DisplayContent, MonitorItem};
+mod ranking_area;
 use std::cell::{Cell, RefCell};
 const DISPLAY_COLUMNS: usize = MonitorItem::ALL.len().div_ceil(2);
 use windows::{
@@ -115,6 +116,7 @@ struct ViewState {
 /// This UI-thread-owned view never owns Explorer or its windows.
 pub struct TaskbarDisplay {
     window: HWND,
+    ranking_area: Option<ranking_area::RankingArea>,
     state: Box<ViewState>,
     root: HWND,
     parent: HWND,
@@ -228,7 +230,10 @@ impl TaskbarDisplay {
             ));
         }
         let column_widths = measure(parent, font.0, dpi, &content)?;
-        let width: i32 = column_widths.iter().sum();
+        let visible_width: i32 = column_widths.iter().sum();
+        let area_width =
+            i32::from(content.ranking_area_width()) * i32::try_from(dpi).unwrap_or(96) / 96;
+        let width = visible_width + area_width;
         if original_buttons.right - original_buttons.left <= width {
             return Err("taskbar has insufficient space for the monitor".into());
         }
@@ -261,6 +266,7 @@ impl TaskbarDisplay {
         });
         let view_rect = RECT {
             left: original_buttons.right - width,
+            right: original_buttons.right - area_width,
             ..original_buttons
         };
         let window = create_child(parent, view_rect, &state, &text)?;
@@ -270,6 +276,7 @@ impl TaskbarDisplay {
         };
         let display = Self {
             window,
+            ranking_area: None,
             state,
             root,
             parent,
@@ -283,6 +290,12 @@ impl TaskbarDisplay {
             dpi,
             right_inset: parent_rect.right - original_buttons.right,
         };
+        let mut display = display;
+        display.layout_ranking_area((area_width > 0).then_some(RECT {
+            left: view_rect.right,
+            right: original_buttons.right,
+            ..view_rect
+        }))?;
         // SAFETY: our child has its own opaque redirected surface; this prevents the shell's
         // composited taskbar background from interpreting GDI text pixels as transparent.
         unsafe { SetLayeredWindowAttributes(window, COLORREF(0), 255, LWA_ALPHA) }
@@ -355,6 +368,34 @@ impl TaskbarDisplay {
         })
     }
 
+    /// The separately owned transparent ranking entry, when enabled and still alive.
+    #[must_use]
+    pub fn ranking_area(&self) -> Option<HWND> {
+        self.ranking_area
+            .as_ref()
+            .and_then(ranking_area::RankingArea::hwnd)
+    }
+    fn layout_ranking_area(&mut self, bounds: Option<RECT>) -> Result<bool, String> {
+        let Some(bounds) = bounds else {
+            return Ok(self.ranking_area.take().is_some());
+        };
+        if let Some(window) = self.ranking_area() {
+            // SAFETY: metadata query verifies the owned child's original parent.
+            if unsafe { GetParent(window).ok() } == Some(self.parent) {
+                let changed = rect(window)? != bounds;
+                set_rect(window, self.parent, bounds)?;
+                return Ok(changed);
+            }
+        }
+        self.ranking_area = None;
+        self.ranking_area = Some(ranking_area::RankingArea::create(
+            self.parent,
+            self.state.controller,
+            bounds,
+        )?);
+        Ok(true)
+    }
+
     /// Reconcile the current host bounds and DPI, or reconstruct a destroyed taskbar view.
     /// Call on the UI thread at a bounded interval and after shell/environment notifications.
     ///
@@ -402,7 +443,11 @@ impl TaskbarDisplay {
             &self.state.content.borrow(),
         )?;
         self.state.column_widths.set(column_widths);
-        let width: i32 = column_widths.iter().sum();
+        let visible_width: i32 = column_widths.iter().sum();
+        let area_width = i32::from(self.state.content.borrow().ranking_area_width())
+            * i32::try_from(dpi).unwrap_or(96)
+            / 96;
+        let width = visible_width + area_width;
         let baseline = RECT {
             right: parent_rect.right - self.right_inset,
             ..current_buttons
@@ -417,6 +462,7 @@ impl TaskbarDisplay {
         }
         let view = RECT {
             left: baseline.right - width,
+            right: baseline.right - area_width,
             ..baseline
         };
         let reserved = RECT {
@@ -428,7 +474,13 @@ impl TaskbarDisplay {
             self.parent,
             self.buttons,
             self.owns_window().then_some(self.window),
+            self.ranking_area(),
         )?;
+        let area_changed = self.layout_ranking_area((area_width > 0).then_some(RECT {
+            left: view.right,
+            right: baseline.right,
+            ..view
+        }))?;
         if recreate {
             if self.owns_window() {
                 // SAFETY: a reparented child still carrying our state must be destroyed before reuse.
@@ -442,6 +494,7 @@ impl TaskbarDisplay {
                 .map_err(|e| failure("set recovered taskbar opacity", e))?;
         }
         if parent_rect == self.parent_rect
+            && !area_changed
             && current_buttons == reserved
             && rect(self.window)? == view
             && dpi == self.dpi
@@ -523,6 +576,7 @@ impl TaskbarDisplay {
             Ok(DetachOutcome::LayoutChanged)
         };
         self.reservation_active = false;
+        self.ranking_area = None;
         if self.owns_window() {
             // SAFETY: destroy our own state-bearing child even if an external actor reparented it.
             // It must never outlive the Box containing the callback's font/controller state.
@@ -605,12 +659,21 @@ fn create_child(parent: HWND, view: RECT, state: &ViewState, text: &[u16]) -> Re
     }
     .map_err(|e| failure("create taskbar child", e))
 }
-fn ensure_exclusive(parent: HWND, buttons: HWND, own: Option<HWND>) -> Result<(), String> {
+fn ensure_exclusive(
+    parent: HWND,
+    buttons: HWND,
+    own: Option<HWND>,
+    area: Option<HWND>,
+) -> Result<(), String> {
     // SAFETY: only direct-child metadata is inspected; no foreign pointers are dereferenced.
     unsafe {
         let mut child = GetWindow(parent, GW_CHILD).ok();
         while let Some(window) = child {
-            if window != buttons && Some(window) != own && IsWindowVisible(window).as_bool() {
+            if window != buttons
+                && Some(window) != own
+                && Some(window) != area
+                && IsWindowVisible(window).as_bool()
+            {
                 return Err(format!(
                     "taskbar occupied by another visible child: {window:?}"
                 ));
