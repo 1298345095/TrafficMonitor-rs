@@ -23,7 +23,9 @@
 - [ ] 不支持或暂不可用的采集组合在状态与日志中明确呈现，不显示为真实零流量。
 - [ ] 保留覆盖双协议、双地址族及 TUN 重复计数的针对性验证；这些语义继续用于后续历史统计。
 
-## Implementation evidence
+## Implementation evidence（批次前历史记录）
+
+以下实施 / 文案 / 静态准备及等待安排的记录保留原有时间与来源；其“尚未执行”状态已由本文末本次实际批次记录部分取代，不表示四组合均已通过。
 
 2026-10-17：实现已进入独立分支 `codex/ticket10-network-protocols`，包含经典 ETW TCP/UDP × IPv4/IPv6 解码、按连接传递自动/指定/全部网络选择、有界连接快照和地址归属不明状态。TUN 不采用按名称一律屏蔽的策略；保留不同进程/协议/连接的 socket transport 计量，排除已知 Copy/Retransmit 等非计量事件。见 [实现与证据](../evidence/10-verification.md)及 [实测步骤](../../../docs/testing/process-network.md)。尚未执行本票真实 ETW 四组合及 TUN/网络切换验收，Progress 保持 in-progress。
 
@@ -32,4 +34,10 @@
 2026-10-17：服务面板三个旧的 TCP-only / 不含 UDP 文案已在 `da24054` 修正，并由专属合并者在 `7274000` 合流。逐行核对现有 `decode_network_event` 的 TCP/UDP provider、IPv4/IPv6 Send/Recv opcode 及 `size` 字段后，文案准确描述当前采集口径；没有改变采集逻辑。作者已通过 offline 全目标 check 与 fmt；合流窄检查为 `git diff --check` 和 `cargo fmt --all -- --check`，均通过。未执行运行时操作或重复全套测试。本票实机验收继续待完成、Progress 保持 in-progress。已冻结的服务验证包仍对应 `33f7997`，其旧面板文案作为已知差异保留，本次不重建验证包。
 
 2026-10-17：冻结 `33f7997d` 的产品 / 独立工具包、身份及新鲜解压已通过独立静态复核，六次分别 UAC 的后续实测计划已复核；见 [静态准备证据](../evidence/process-validation-static.md)。这不是实测执行或新的许可记录；等待协调器安排新一批实际验证。本票四协议/地址族组合、TUN 等验收仍待完成，Progress 不变。
+
+### 最新实际批次（2026-10-17）
+
+协调器使用冻结 `33f7997d` 完成新批次，原始报告和限定见 [runtime evidence](../evidence/process-runtime-33f7997d.md)。TCP/IPv4、UDP/IPv6 各一次 strict PASS；UDP/IPv4、TCP/IPv6 各一次因全局网络归属 Interrupted 而 FAILED / unverified。四者均有预期不对称端点总量与释放后 Idle，但这些事实不能覆盖失败的完整区间判定；未弱化断言或重试求绿。18 / 15 计数为未归属聚合 flow 条目，不能冒称丢包或已证实分类器缺陷。
+
+实际任务栏正数据已观察；两个正流量 Top 5 截图均被遮挡，仍未验证。Specific-loopback 期间非 fixture 名称的物理接口泄漏假设为 UNPROVEN，缺少行级端点 / LUID / 拓扑证据，不由进程名推断。服务已卸载、受控进程已清理，四个原文件与 Run 保持不变。本票 Progress 保持 in-progress，验收框不变；TUN 与网络切换等仍待完成，后来源码修复也不回填冻结包的失败结果。
 

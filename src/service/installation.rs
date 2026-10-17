@@ -6,7 +6,7 @@ use std::{
 };
 use windows::{
     Win32::{
-        Foundation::ERROR_ALREADY_EXISTS,
+        Foundation::{ERROR_ALREADY_EXISTS, ERROR_SERVICE_NEVER_STARTED},
         Security::{
             DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION,
             PROTECTED_DACL_SECURITY_INFORMATION, SECURITY_ATTRIBUTES, SetFileSecurityW,
@@ -88,9 +88,17 @@ fn known_folder(id: &GUID) -> io::Result<PathBuf> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ServiceState {
     Missing,
+    /// Cleanly stopped or never started; ordinary requested activation is allowed.
     Stopped,
+    /// Failed lifetime: SCM owns the configured recovery action and its delay.
+    StoppedAfterFailure {
+        windows_error: u32,
+        service_error: u32,
+    },
     Starting,
-    Running { pid: u32 },
+    Running {
+        pid: u32,
+    },
     Stopping,
     Other(u32),
 }
@@ -133,7 +141,19 @@ fn status(service: &ServiceHandle) -> io::Result<ServiceState> {
         )
     }
     .map_err(win)?;
-    Ok(match value.dwCurrentState {
+    Ok(decode_status(&value))
+}
+fn decode_status(value: &SERVICE_STATUS_PROCESS) -> ServiceState {
+    match value.dwCurrentState {
+        SERVICE_STOPPED
+            if value.dwWin32ExitCode != 0
+                && value.dwWin32ExitCode != ERROR_SERVICE_NEVER_STARTED.0 =>
+        {
+            ServiceState::StoppedAfterFailure {
+                windows_error: value.dwWin32ExitCode,
+                service_error: value.dwServiceSpecificExitCode,
+            }
+        }
         SERVICE_STOPPED => ServiceState::Stopped,
         SERVICE_START_PENDING => ServiceState::Starting,
         SERVICE_RUNNING => ServiceState::Running {
@@ -141,7 +161,7 @@ fn status(service: &ServiceHandle) -> io::Result<ServiceState> {
         },
         SERVICE_STOP_PENDING => ServiceState::Stopping,
         value => ServiceState::Other(value.0),
-    })
+    }
 }
 /// Reads actual SCM state, without starting or installing anything.
 /// # Errors
@@ -265,7 +285,10 @@ fn record_recovery_policy(machine_root: &Path, result: &io::Result<()>) -> io::R
 }
 fn stop(service: &ServiceHandle) -> io::Result<()> {
     let state = status(service)?;
-    if state == ServiceState::Stopped {
+    if matches!(
+        state,
+        ServiceState::Stopped | ServiceState::StoppedAfterFailure { .. }
+    ) {
         return Ok(());
     }
     let mut value = SERVICE_STATUS::default();
@@ -275,7 +298,10 @@ fn stop(service: &ServiceHandle) -> io::Result<()> {
     }
     let deadline = Instant::now() + Duration::from_secs(15);
     while Instant::now() < deadline {
-        if status(service)? == ServiceState::Stopped {
+        if matches!(
+            status(service)?,
+            ServiceState::Stopped | ServiceState::StoppedAfterFailure { .. }
+        ) {
             return Ok(());
         }
         std::thread::sleep(Duration::from_millis(100));
@@ -493,7 +519,7 @@ fn update() -> io::Result<()> {
     verify_registration(&service)?;
     let running = match status(&service)? {
         ServiceState::Running { .. } => true,
-        ServiceState::Stopped => false,
+        ServiceState::Stopped | ServiceState::StoppedAfterFailure { .. } => false,
         state => {
             return Err(io::Error::other(format!(
                 "cannot update a service in transitional state {state:?}; refresh and retry"
@@ -682,6 +708,33 @@ pub fn request_elevation(action: ServiceAction) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_stopped_status_preserves_failure_and_initial_activation_boundary() {
+        for code in [0, ERROR_SERVICE_NEVER_STARTED.0] {
+            let status = SERVICE_STATUS_PROCESS {
+                dwCurrentState: SERVICE_STOPPED,
+                dwWin32ExitCode: code,
+                ..Default::default()
+            };
+            assert_eq!(decode_status(&status), ServiceState::Stopped);
+        }
+        for (windows_error, service_error) in [(1067, 0), (1066, 42)] {
+            let status = SERVICE_STATUS_PROCESS {
+                dwCurrentState: SERVICE_STOPPED,
+                dwWin32ExitCode: windows_error,
+                dwServiceSpecificExitCode: service_error,
+                ..Default::default()
+            };
+            assert_eq!(
+                decode_status(&status),
+                ServiceState::StoppedAfterFailure {
+                    windows_error,
+                    service_error
+                }
+            );
+        }
+    }
 
     #[test]
     fn successful_and_failed_maintenance_preserve_the_live_collector_marker() {

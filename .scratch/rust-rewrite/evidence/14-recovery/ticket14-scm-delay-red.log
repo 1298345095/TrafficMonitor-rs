@@ -1,0 +1,23 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.08s
+     Running unittests src\lib.rs (E:/notes/build-ticket14\debug\deps\traffic_monitor_rs-da0d3ceccf3f6489.exe)
+
+running 1 test
+test process_monitor::controller::tests::unexpected_service_exit_leaves_restart_to_scm_with_two_active_clients ... FAILED
+
+failures:
+
+---- process_monitor::controller::tests::unexpected_service_exit_leaves_restart_to_scm_with_two_active_clients stdout ----
+
+thread 'process_monitor::controller::tests::unexpected_service_exit_leaves_restart_to_scm_with_two_active_clients' (24968) panicked at src\process_monitor\controller.rs:1187:9:
+assertion `left == right` failed: ordinary clients must not bypass SCM failure-action delay after an observed running service exits
+  left: 2
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    process_monitor::controller::tests::unexpected_service_exit_leaves_restart_to_scm_with_two_active_clients
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 18 filtered out; finished in 0.62s
+
+error: test failed, to rerun pass `--lib`
