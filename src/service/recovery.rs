@@ -2,27 +2,27 @@
 use std::time::Duration;
 
 #[derive(Default)]
-pub(super) struct CaptureRetry {
+pub(crate) struct CaptureRetry {
     failures: u32,
     next: Duration,
     healthy_since: Option<Duration>,
 }
 impl CaptureRetry {
-    pub(super) fn due(&self, now: Duration) -> bool { now >= self.next }
-    pub(super) fn failed(&mut self, now: Duration) -> Duration {
+    pub(crate) fn due(&self, now: Duration) -> bool { now >= self.next }
+    pub(crate) fn failed(&mut self, now: Duration) -> Duration {
         let delay = Duration::from_secs((1_u64 << self.failures.min(6)).min(60));
         self.failures = self.failures.saturating_add(1);
         self.healthy_since = None;
         self.next = now.saturating_add(delay);
         delay
     }
-    pub(super) fn healthy(&mut self, now: Duration) {
+    pub(crate) fn healthy(&mut self, now: Duration) {
         let since = *self.healthy_since.get_or_insert(now);
         if now.saturating_sub(since) >= Duration::from_secs(60) {
             self.failures = 0;
         }
     }
-    pub(super) fn attempt(&self) -> u32 { self.failures.saturating_add(1) }
+    pub(crate) fn attempt(&self) -> u32 { self.failures.saturating_add(1) }
 }
 
 #[cfg(test)]

@@ -30,11 +30,11 @@ impl Provider {
     pub(super) fn enable(session: CONTROLTRACE_HANDLE) -> io::Result<Self> {
         let mut handle = REGHANDLE::default();
         // SAFETY: static GUID, no callback/context, unique output registration handle.
-        native(unsafe { EventRegister(&raw const PROVIDER, None, None, &raw mut handle) })?;
+        native(unsafe { EventRegister(&PROVIDER, None, None, &raw mut handle) })?;
         let provider = Self(handle);
         // SAFETY: only the collector's owned session receives this static private provider.
         unsafe {
-            EnableTraceEx2(session, &raw const PROVIDER, EVENT_CONTROL_CODE_ENABLE_PROVIDER.0,
+            EnableTraceEx2(session, &PROVIDER, EVENT_CONTROL_CODE_ENABLE_PROVIDER.0,
                 4, 1, 0, 1000, None)
         }.ok().map_err(win)?;
         Ok(provider)
@@ -50,7 +50,7 @@ impl Provider {
             ..Default::default()
         };
         // SAFETY: registration is live and the descriptor/payload remain valid for synchronous copy.
-        native(unsafe { EventWrite(self.0, &raw const EVENT, Some(&[descriptor])) })
+        native(unsafe { EventWrite(self.0, &EVENT, Some(&[descriptor])) })
     }
 }
 impl Drop for Provider {

@@ -1,10 +1,12 @@
 //! Owns only this application's system logger; never attaches to or stops another logger.
 #![allow(unsafe_code, reason = "owned ETW session and callback context")]
 #![deny(unsafe_op_in_unsafe_fn)]
+mod ownership;
 use super::{
     CaptureError, CaptureState, Direction, ProcessIdentity, ProcessSnapshot, Protocol, TcpSampler,
 };
 use crate::service::{Handle, win};
+use super::heartbeat::{self, Progress, Provider};
 use std::{
     collections::BTreeMap,
     io,
@@ -46,13 +48,13 @@ struct Properties {
     name: [u16; 128],
 }
 impl Properties {
-    fn new() -> Self {
+    fn new(session_id: u64) -> Self {
         let mut result = Self {
             value: EVENT_TRACE_PROPERTIES::default(),
             name: [0; 128],
         };
         result.value.Wnode.BufferSize = u32::try_from(size_of::<Self>()).unwrap_or(0);
-        result.value.Wnode.Guid = SESSION_GUID;
+        result.value.Wnode.Guid = GUID::from_u128(SESSION_GUID.to_u128() ^ u128::from(session_id));
         result.value.Wnode.ClientContext = 1;
         result.value.Wnode.Flags = WNODE_FLAG_TRACED_GUID;
         result.value.LoggerNameOffset =
@@ -75,6 +77,8 @@ struct Shared {
     buffers: u64,
     error: Option<CaptureError>,
     ended: bool,
+    started: Instant,
+    progress: Progress,
 }
 
 pub struct TcpCollector {
@@ -84,16 +88,29 @@ pub struct TcpCollector {
     started: Instant,
     worker: Option<JoinHandle<()>>,
     previous_loss: (u64, u64),
+    session_id: u64,
+    heartbeat: Provider,
+    owner: Option<ownership::Owner>,
     // Keep every pointer supplied to OpenTrace valid until the consumer has joined.
     _logger_name: Vec<u16>,
     _logfile: Box<EVENT_TRACE_LOGFILEW>,
 }
 impl TcpCollector {
+    pub(crate) fn start_owned(session_id: u64, path: &std::path::Path) -> io::Result<Self> {
+        let owner = ownership::Owner::claim(path, session_id)?;
+        let mut collector = match Self::start(session_id) {
+            Ok(collector) => collector,
+            Err(error) => { owner.failed_start(); return Err(error); }
+        };
+        collector.owner = Some(owner);
+        Ok(collector)
+    }
     /// Starts an independent real-time system session. Administrative privilege is required.
     /// # Errors
     /// Returns the exact Windows error; an existing logger is never taken over.
     pub fn start(session_id: u64) -> io::Result<Self> {
-        let mut properties = Properties::new();
+        let started = Instant::now();
+        let mut properties = Properties::new(session_id);
         let mut session = CONTROLTRACE_HANDLE::default();
         // SAFETY: C-aligned properties include the logger name; pointers remain live through StartTrace.
         unsafe {
@@ -111,7 +128,17 @@ impl TcpCollector {
             buffers: 0,
             error: None,
             ended: false,
+            started,
+            progress: Progress::new(session_id),
         }));
+        let heartbeat = match Provider::enable(session) {
+            Ok(provider) => provider,
+            Err(error) => {
+                // SAFETY: only this call's successfully-created session is stopped on setup failure.
+                let _ = unsafe { ControlTraceW(session, None, &raw mut properties.value, EVENT_TRACE_CONTROL_STOP) };
+                return Err(error);
+            }
+        };
         let mut logger_name: Vec<_> = SESSION_NAME.encode_utf16().chain(Some(0)).collect();
         let mut logfile = Box::new(EVENT_TRACE_LOGFILEW {
             LoggerName: PWSTR(logger_name.as_mut_ptr()),
@@ -174,9 +201,12 @@ impl TcpCollector {
             session,
             consumer,
             shared,
-            started: Instant::now(),
+            started,
             worker: Some(worker),
             previous_loss: (0, 0),
+            session_id,
+            heartbeat,
+            owner: None,
             _logger_name: logger_name,
             _logfile: logfile,
         })
@@ -185,7 +215,8 @@ impl TcpCollector {
     /// Copies the current interval. No history is retained in the service.
     #[must_use]
     pub fn snapshot(&mut self) -> ProcessSnapshot {
-        let mut properties = Properties::new();
+        let emitted = self.heartbeat.emit(self.session_id, self.started.elapsed());
+        let mut properties = Properties::new(self.session_id);
         // SAFETY: querying only our live session and a C-aligned writable properties buffer.
         let query = unsafe {
             ControlTraceW(
@@ -199,6 +230,12 @@ impl TcpCollector {
             .shared
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Err(error) = emitted {
+            state.error = Some(CaptureError {
+                operation: "ETW heartbeat write".into(), windows_error: error.raw_os_error(),
+                message: error.to_string(),
+            });
+        }
         assemble_snapshot(
             &mut state,
             self.started.elapsed(),
@@ -245,6 +282,12 @@ fn assemble_snapshot(
                 message: "ETW consumer ended".into(),
             }
         });
+    } else if state.progress.stalled(elapsed) {
+        snapshot.state = CaptureState::Failed;
+        snapshot.error = Some(CaptureError {
+            operation: "ETW consumer progress".into(), windows_error: None,
+            message: "no fresh heartbeat received through the ETW consumer for 10 seconds".into(),
+        });
     } else if loss_changed {
         snapshot.state = CaptureState::Interrupted;
         snapshot.error = Some(CaptureError {
@@ -252,26 +295,35 @@ fn assemble_snapshot(
             windows_error: None,
             message: "ETW events or real-time buffers were lost; interval is incomplete".into(),
         });
-    } else if state.buffers == 0 {
+    } else if state.buffers == 0 || !state.progress.received() {
         snapshot.state = CaptureState::Starting;
+    }
+    if snapshot.state != CaptureState::Available {
+        snapshot.processes.clear();
+        snapshot.flows.clear();
+        snapshot.interval_ns = 0;
     }
     snapshot
 }
 impl Drop for TcpCollector {
     fn drop(&mut self) {
-        let mut properties = Properties::new();
+        let mut properties = Properties::new(self.session_id);
         // SAFETY: stop only our own successfully-created session; CloseTrace cancels ProcessTrace.
-        unsafe {
-            let _ = ControlTraceW(
+        let stopped = unsafe {
+            let stopped = ControlTraceW(
                 self.session,
                 None,
                 &raw mut properties.value,
                 EVENT_TRACE_CONTROL_STOP,
             );
             let _ = CloseTrace(self.consumer);
-        }
+            stopped
+        };
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
+        }
+        if stopped.0 == 0 || stopped.0 == 4201 {
+            if let Some(owner) = self.owner.take() { owner.clear(); }
         }
     }
 }
@@ -337,6 +389,13 @@ unsafe fn on_event_with_identity(
     }
     // SAFETY: context was assigned from Arc<Mutex<Shared>> and kept alive by the consumer thread.
     let shared = unsafe { &*record.UserContext.cast::<Mutex<Shared>>() };
+    if record.EventHeader.ProviderId == heartbeat::PROVIDER {
+        let mut state = shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let elapsed = state.started.elapsed();
+        // SAFETY: this branch still uses the native callback's live initialized record/payload.
+        unsafe { state.progress.receive(record, elapsed); }
+        return;
+    }
     let provider = record.EventHeader.ProviderId;
     let opcode = record.EventHeader.EventDescriptor.Opcode;
     if provider == PROCESS_GUID && matches!(opcode, 1..=4) {
@@ -577,6 +636,8 @@ mod tests {
                 buffers: 0,
                 error: None,
                 ended: false,
+                started: Instant::now(),
+                progress: Progress::new(55),
             });
             let mut logfile = EVENT_TRACE_LOGFILEW {
                 Context: (&raw const shared).cast_mut().cast(),
@@ -584,6 +645,17 @@ mod tests {
             };
             // SAFETY: this owned native buffer carries a live callback context.
             assert_eq!(unsafe { buffer_callback(&raw mut logfile) }, 1);
+            let mut heartbeat_payload = [0_u8; 16];
+            heartbeat_payload[..8].copy_from_slice(&55_u64.to_le_bytes());
+            let mut heartbeat_record = EVENT_RECORD::default();
+            heartbeat_record.EventHeader.ProviderId = heartbeat::PROVIDER;
+            heartbeat_record.EventHeader.ProcessId = std::process::id();
+            heartbeat_record.EventHeader.EventDescriptor.Id = 1;
+            heartbeat_record.UserDataLength = 16;
+            heartbeat_record.UserData = heartbeat_payload.as_mut_ptr().cast();
+            heartbeat_record.UserContext = (&raw const shared).cast_mut().cast();
+            // SAFETY: fixture payload/context are initialized and live until the callback returns.
+            unsafe { on_event_with_identity(&raw const heartbeat_record, |_, _| unreachable!()); }
             let mut payload = [0_u8; 40];
             payload[..4].copy_from_slice(&42_u32.to_le_bytes());
             payload[4..8].copy_from_slice(&12_288_u32.to_le_bytes());

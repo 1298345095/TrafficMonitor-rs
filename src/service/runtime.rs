@@ -173,7 +173,7 @@ fn run() {
                         result: "starting", windows_error: None,
                         details: &format!("session_id={session_id}; attempt={attempt}; desktop_pids={:?}", pipe.requesting_processes()),
                     })?;
-                    match TcpCollector::start(session_id) {
+                    match TcpCollector::start_owned(session_id, &location.diagnostics.join("collector-session.json")) {
                         Ok(value) => {
                             collector = Some(value);
                             let mut snapshot = ProcessSnapshot::idle();
