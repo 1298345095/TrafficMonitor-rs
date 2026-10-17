@@ -34,8 +34,9 @@ try {
     $package = Join-Path $output "TrafficMonitor-rs-$buildId-windows-x64"
     New-Item -ItemType Directory -Path $package | Out-Null
     foreach ($entry in @(@{name='TrafficMonitor-rs'; role='desktop'}, @{name='traffic-monitor-service'; role='service'})) {
-        $archive = & "$PSScriptRoot/archive-symbols.ps1" -Executable (Join-Path $release "$($entry.name).exe") -Pdb (Join-Path $release "$($entry.name).pdb") -BuildId $buildId -Role $entry.role -DestinationRoot (Join-Path $output 'symbols') -ReadObj $ReadObj -PdbUtil $PdbUtil
-        Copy-Item -LiteralPath (Join-Path $archive "$($entry.name).exe"), (Join-Path $archive "$($entry.name).pdb") -Destination $package
+        $pdbName = $entry.name.Replace('-', '_') + '.pdb'
+        $archive = & "$PSScriptRoot/archive-symbols.ps1" -Executable (Join-Path $release "$($entry.name).exe") -Pdb (Join-Path $release $pdbName) -BuildId $buildId -Role $entry.role -DestinationRoot (Join-Path $output 'symbols') -ReadObj $ReadObj -PdbUtil $PdbUtil
+        Copy-Item -LiteralPath (Join-Path $archive "$($entry.name).exe"), (Join-Path $archive $pdbName) -Destination $package
         $symbolDirectory = Join-Path $package "symbols/$($entry.role)"
         New-Item -ItemType Directory -Path $symbolDirectory -Force | Out-Null
         foreach ($file in @('manifest.json', 'exe-codeview.txt', 'pdb-summary.txt')) { Copy-Item -LiteralPath (Join-Path $archive $file) -Destination $symbolDirectory }
