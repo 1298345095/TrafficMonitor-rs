@@ -35,3 +35,5 @@
 
 2026-10-17 用户说明仍在使用电脑，因此存在负载，使用完后会通知；27剩余空闲验收明确等待用户通知，停止新的quiet探测/采样/负载，不再自主寻找quiet时机。当前非空闲结果和预声明全部5样本≤10%的门槛不变。
 
+2026-10-17 专属合并者将最终 `adc626dc` 无冲突合入为 `6240131733b20b680750ed2ffbb0bb4e67555173`，核对 frozen test/lock 身份与五份 raw 的原件 SHA / size / blob，确认仅既有测试多一行 println、产品和断言不变。见 [窄合流记录](../evidence/27-frequency-merger.md)。无新的 build / suite / native / quiet 动作；13–23% 不达≤10%，provider UTC 不作时间对齐依据，仍等待用户通知，Progress / 最后一框 / 23-of-48 不变。
+
