@@ -150,3 +150,17 @@ separately exercised at the real asynchronous cache boundary, including wrong-
 birth rejection. The real service/TCP provider has the separate ticket 09
 evidence; this ticket did not perform a new positive live capture or claim a
 live positive Top 5 render while the service was uninstalled.
+
+## Independent review correction
+
+The standards review of frozen `ddcd599` identified one P3 exceptional-path leak
+in the acceptance fixture's screenshot allocation. A private RAII owner now takes
+each successfully acquired screen DC, memory DC, bitmap and selected-object
+restoration responsibility immediately. Failed later acquisitions release earlier
+resources; cleanup restores the borrowed object and destroys the memory DC before
+deleting the bitmap, including an unsuccessful explicit restoration path.
+
+`cargo check --example ranking_acceptance`, strict example Clippy, formatting and
+`git diff --check` passed after this narrow fix. Their logs are preserved in
+`12-ranking/ticket12-cleanup-*.log`. No UI, service or ETW run was performed for
+this correction. Optional display-row consolidation remains outside this fix.

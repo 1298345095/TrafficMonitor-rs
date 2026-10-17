@@ -15,8 +15,8 @@ use windows::{
         Foundation::{HWND, LPARAM, RECT, WPARAM},
         Graphics::Gdi::{
             BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleBitmap,
-            CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits,
-            ReleaseDC, SRCCOPY, SelectObject,
+            CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, HBITMAP,
+            HDC, HGDIOBJ, ReleaseDC, SRCCOPY, SelectObject,
         },
         System::{
             StationsAndDesktops::{GetThreadDesktop, SetThreadDesktop},
@@ -173,6 +173,34 @@ fn verify(root: &Path) -> io::Result<()> {
     }
     Ok(())
 }
+#[derive(Default)]
+struct CaptureResources {
+    screen: HDC,
+    memory: HDC,
+    bitmap: HBITMAP,
+    previous: HGDIOBJ,
+}
+impl Drop for CaptureResources {
+    fn drop(&mut self) {
+        // SAFETY: each non-null handle was acquired by this owner. Restore the borrowed
+        // selected object, then destroy its DC before deleting our bitmap so the bitmap
+        // is deselected even if restoration fails.
+        unsafe {
+            if !self.previous.is_invalid() {
+                SelectObject(self.memory, self.previous);
+            }
+            if !self.memory.is_invalid() {
+                let _ = DeleteDC(self.memory);
+            }
+            if !self.bitmap.is_invalid() {
+                let _ = DeleteObject(self.bitmap.into());
+            }
+            if !self.screen.is_invalid() {
+                ReleaseDC(None, self.screen);
+            }
+        }
+    }
+}
 fn capture(hwnd: HWND, path: &Path) -> io::Result<RECT> {
     // SAFETY: screenshot reads only this fixture's window bounds; all DC/bitmap resources
     // are restored/released before returning. GetDIBits writes into a correctly sized buffer.
@@ -184,25 +212,42 @@ fn capture(hwnd: HWND, path: &Path) -> io::Result<RECT> {
         if width <= 0 || height <= 0 {
             return Err(io::Error::other("empty screenshot"));
         }
-        let dc = GetDC(None);
-        let memory = CreateCompatibleDC(Some(dc));
-        let bitmap = CreateCompatibleBitmap(dc, width, height);
-        if dc.is_invalid() || memory.is_invalid() || bitmap.is_invalid() {
+        let mut resources = CaptureResources {
+            screen: GetDC(None),
+            ..Default::default()
+        };
+        if resources.screen.is_invalid() {
             return Err(io::Error::other("screenshot GDI allocation failed"));
         }
-        let previous = SelectObject(memory, bitmap.into());
+        resources.memory = CreateCompatibleDC(Some(resources.screen));
+        if resources.memory.is_invalid() {
+            return Err(io::Error::other("screenshot GDI allocation failed"));
+        }
+        resources.bitmap = CreateCompatibleBitmap(resources.screen, width, height);
+        if resources.bitmap.is_invalid() {
+            return Err(io::Error::other("screenshot GDI allocation failed"));
+        }
+        let previous = SelectObject(resources.memory, resources.bitmap.into());
+        if previous.is_invalid() || previous.0 as isize == -1 {
+            return Err(io::Error::other("screenshot bitmap selection failed"));
+        }
+        resources.previous = previous;
         let copied = BitBlt(
-            memory,
+            resources.memory,
             0,
             0,
             width,
             height,
-            Some(dc),
+            Some(resources.screen),
             bounds.left,
             bounds.top,
             SRCCOPY,
         );
-        SelectObject(memory, previous);
+        let restored = SelectObject(resources.memory, resources.previous);
+        if restored.is_invalid() || restored.0 as isize == -1 {
+            return Err(io::Error::other("screenshot bitmap restoration failed"));
+        }
+        resources.previous = HGDIOBJ::default();
         let mut pixels =
             vec![0_u8; usize::try_from(width).unwrap() * usize::try_from(height).unwrap() * 4];
         let mut info = BITMAPINFO {
@@ -218,17 +263,15 @@ fn capture(hwnd: HWND, path: &Path) -> io::Result<RECT> {
             ..Default::default()
         };
         let lines = GetDIBits(
-            dc,
-            bitmap,
+            resources.screen,
+            resources.bitmap,
             0,
             u32::try_from(height).unwrap(),
             Some(pixels.as_mut_ptr().cast()),
             &raw mut info,
             DIB_RGB_COLORS,
         );
-        let _ = DeleteObject(bitmap.into());
-        let _ = DeleteDC(memory);
-        ReleaseDC(None, dc);
+        drop(resources);
         copied.map_err(io::Error::other)?;
         if lines != height {
             return Err(io::Error::other("screenshot pixel read failed"));
