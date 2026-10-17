@@ -16,7 +16,7 @@ use windows::{
 
 pub const APPLY_DISPLAY_SETTINGS: u16 = 40400;
 pub struct SettingsControls {
-    items: [HWND; 4],
+    items: [HWND; MonitorItem::ALL.len()],
     network: HWND,
     memory: HWND,
     interval: HWND,
@@ -30,11 +30,13 @@ impl SettingsControls {
     ) -> windows::core::Result<Self> {
         label(parent, "任务栏显示设置", 680, 20, 390, 28)?;
         label(parent, "按下列顺序显示；“不显示”可留空。", 680, 48, 390, 24)?;
-        let mut items = [HWND::default(); 4];
+        let mut items = [HWND::default(); MonitorItem::ALL.len()];
+        let extra_height =
+            i32::try_from(MonitorItem::ALL.len().saturating_sub(4)).expect("monitor rows") * 32;
         for (index, item) in items.iter_mut().enumerate() {
-            let y = 80 + i32::try_from(index).expect("four rows") * 32;
+            let y = 80 + i32::try_from(index).expect("monitor rows") * 32;
             label(parent, &format!("第 {} 项", index + 1), 680, y, 70, 28)?;
-            *item = combo(parent, 1500 + index, 760, y, 305)?;
+            *item = combo(parent, item_control_id(index), 760, y, 305)?;
             add(*item, "不显示");
             for choice in MonitorItem::ALL {
                 add(*item, choice.label());
@@ -50,8 +52,8 @@ impl SettingsControls {
                 }),
             );
         }
-        label(parent, "网速单位", 680, 220, 80, 28)?;
-        let network = combo(parent, 1504, 760, 220, 305)?;
+        label(parent, "网速单位", 680, 220 + extra_height, 80, 28)?;
+        let network = combo(parent, 1504, 760, 220 + extra_height, 305)?;
         for unit in NetworkUnit::ALL {
             add(network, unit.label());
         }
@@ -62,8 +64,8 @@ impl SettingsControls {
                 .position(|unit| *unit == settings.network_unit())
                 .unwrap_or(0),
         );
-        label(parent, "内存单位", 680, 260, 80, 28)?;
-        let memory = combo(parent, 1505, 760, 260, 305)?;
+        label(parent, "内存单位", 680, 260 + extra_height, 80, 28)?;
+        let memory = combo(parent, 1505, 760, 260 + extra_height, 305)?;
         for unit in MemoryUnit::ALL {
             add(memory, unit.label());
         }
@@ -74,21 +76,21 @@ impl SettingsControls {
                 .position(|unit| *unit == settings.memory_unit())
                 .unwrap_or(0),
         );
-        label(parent, "刷新间隔", 680, 300, 80, 28)?;
+        label(parent, "刷新间隔", 680, 300 + extra_height, 80, 28)?;
         let interval = control(
             parent,
             w!("EDIT"),
             &settings.refresh_ms().to_string(),
             1506,
-            (760, 300, 110, 28),
+            (760, 300 + extra_height, 110, 28),
             WS_TABSTOP | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
         )?;
-        label(parent, "毫秒 (250–3000)", 880, 300, 185, 28)?;
+        label(parent, "毫秒 (250–3000)", 880, 300 + extra_height, 185, 28)?;
         label(
             parent,
             "字节按 1024 换算；比特按 1000 换算。",
             680,
-            338,
+            338 + extra_height,
             390,
             28,
         )?;
@@ -97,7 +99,7 @@ impl SettingsControls {
             w!("BUTTON"),
             "应用并保存",
             usize::from(APPLY_DISPLAY_SETTINGS),
-            (760, 375, 180, 32),
+            (760, 375 + extra_height, 180, 32),
             WS_TABSTOP,
         )?;
         let status = control(
@@ -105,7 +107,7 @@ impl SettingsControls {
             w!("EDIT"),
             status,
             1507,
-            (680, 425, 390, 160),
+            (680, 425 + extra_height, 390, 160),
             WS_TABSTOP
                 | WS_VSCROLL
                 | WINDOW_STYLE((ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL) as u32),
@@ -150,6 +152,14 @@ impl SettingsControls {
         let text = wide(message);
         // SAFETY: owned child and UTF-16 string live for the synchronous call.
         let _ = unsafe { SetWindowTextW(self.status, PCWSTR(text.as_ptr())) };
+    }
+}
+
+fn item_control_id(index: usize) -> usize {
+    if index < 4 {
+        1500 + index
+    } else {
+        2400 + index - 4
     }
 }
 

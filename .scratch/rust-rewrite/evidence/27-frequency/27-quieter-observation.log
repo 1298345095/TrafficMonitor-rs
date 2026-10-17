@@ -1,0 +1,16 @@
+
+running 1 test
+phase=no-added-load frequency_ghz=Available(3.569336180448259) cpu_percent=Available(88.82608695652173)
+phase=no-added-load frequency_ghz=Available(3.518069880674661) cpu_percent=Available(74.21875)
+phase=no-added-load frequency_ghz=Available(3.5300505847496098) cpu_percent=Available(81.38996138996139)
+bounded_load_threads=20 duration_seconds=3
+phase=added-load frequency_ghz=Available(3.4432103156226628) cpu_percent=Available(99.97393117831074)
+phase=added-load frequency_ghz=Available(3.454437563486538) cpu_percent=Available(94.88337095560571)
+phase=added-load frequency_ghz=Available(3.575335133439363) cpu_percent=Available(98.28358208955224)
+phase=after-load frequency_ghz=Available(3.553793291238742) cpu_percent=Available(91.875)
+phase=after-load frequency_ghz=Available(3.5565331155714106) cpu_percent=Available(92.8030303030303)
+phase=after-load frequency_ghz=Available(3.4437488988926055) cpu_percent=Available(93.76923076923077)
+test observe_frequency_before_during_and_after_bounded_cpu_load ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 11.94s
+

@@ -523,6 +523,11 @@ impl WindowState {
             previous.as_ref().map(|s| &s.cpu_percent),
             &current.cpu_percent,
         );
+        self.record_metric_transition(
+            "cpu_frequency_sample",
+            previous.as_ref().map(|s| &s.cpu_frequency_ghz),
+            &current.cpu_frequency_ghz,
+        );
     }
 
     fn toggle_debug(&self, hwnd: HWND) {

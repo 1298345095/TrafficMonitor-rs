@@ -1,0 +1,20 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\resume-27-frequency\TrafficMonitor-rs)
+warning: variable does not need to be mutable
+  --> tests\taskbar_display.rs:45:13
+   |
+45 |         let mut display = TaskbarDisplay::attach(host.root, settings.content(None)).unwrap();
+   |             ----^^^^^^^
+   |             |
+   |             help: remove this `mut`
+   |
+   = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: `TrafficMonitor-rs` (test "taskbar_display") generated 1 warning (run `cargo fix --test "taskbar_display" -p TrafficMonitor-rs` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.43s
+     Running tests\taskbar_display.rs (E:/RIIR/TrafficMonitor-rs-notes/build-resume27\debug\deps\taskbar_display-eea2925b4b3ab625.exe)
+
+running 1 test
+test all_monitor_items_fit_without_panicking_when_frequency_adds_a_third_column ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.29s
+
