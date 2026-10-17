@@ -2,6 +2,23 @@
 
 Ticket 21 remains **in-progress**: no real UAC, SCM install/update/uninstall or visible desktop launch was performed by this implementer. The coordinated real acceptance sequence is [ZIP maintenance](../../../docs/testing/zip-maintenance.md). Ticket 08's old administrator evidence remains scoped to its frozen build; it is not evidence that this new update operation passed.
 
+## Current corrected candidate5
+
+Independent Standards review's P2 is fixed in clean source `19e4af44ca3e8338a502273ca2a5f94b5fbb20ea`, tree `dd5ec3f11a714083625ae2a7cdbd6182da908acd`, including root `01ca895`. Maintenance now uses `RunLog::start_maintenance`, `maintenance-*.log` and `last-maintenance-run`, with its own retention limit. It never changes `last-service-run`.
+
+- BUILD_ID: `0.1.0-19e4af44ca3e-1792233645411`.
+- ZIP: `E:/RIIR/TrafficMonitor-rs-notes/package21-candidate5/TrafficMonitor-rs-0.1.0-19e4af44ca3e-1792233645411-windows-x64.zip`.
+- ZIP SHA-256: `AAEF48D0519D4220CB3A08347B410428A8BEAA1A5F772A2917D25EAD34804F8C`.
+- Clean extraction: `E:/RIIR/TrafficMonitor-rs-notes/package21-candidate5/clean-extraction`.
+- Archived symbols: `E:/RIIR/TrafficMonitor-rs-notes/package21-candidate5/symbols/0.1.0-19e4af44ca3e-1792233645411/{desktop,service}`.
+- Build: locked/offline x64 MSVC release, static CRT, `rustc 1.98.1 (48a229cea 2026-09-01)`; process-local `CARGO_BUILD_JOBS=2`, target `E:/RIIR/TrafficMonitor-rs-notes/build-resume21`.
+
+[Receipt](21-marker-package/receipt.json) inventories all twelve files. [PACKAGE](21-marker-package/PACKAGE.json) records exact clean source, build flags and hashes. The checked desktop EXE/PDB pair is `{884EAA01-126E-43AE-81C4-08510E1E696A}` / 1; service is `{A07B593E-E908-40C4-9F9E-4125EBE08DCE}` / 1. Both [desktop](21-marker-package/desktop-imports.txt) and [service](21-marker-package/service-imports.txt) dependency reports passed the unbundled-runtime check. All twelve [fresh extraction hashes](21-marker-package/extraction-verification.json) passed, and the actual extracted helper's read-only [status command](21-marker-package/extracted-service-status.json) returned Missing / exit 0.
+
+The regression invokes the same `record_maintenance` boundary as real management against actual private temporary log/marker files. [Red](21-marker-package/21-maintenance-marker-red.log) reproduced the collector marker being overwritten by a normal helper marker. [Green](21-marker-package/21-maintenance-marker-green.log) confirms an active collector marker remains byte-identical after both successful and failed maintenance, both outcomes are retained in distinct maintenance logs/marker without false collector previous-exit events, and a subsequent collector start still detects the prior collector's missing orderly exit. Only SCM outcomes are fixture values; no real SCM operation is performed. [All-target tests](21-marker-package/21-marker-tests.log) passed 90 tests; [strict Clippy](21-marker-package/21-marker-clippy.log) and [format check](21-marker-package/21-marker-fmt.log) exited 0. The production fix was frozen after those checks and candidate5 was built from its clean commit.
+
+Candidate4 and its earlier raw materials below are preserved as historical evidence, including an external `HISTORICAL-NOT-FOR-INSTALL.txt` beside that old archive. The original old ZIP, receipt and raw evidence were not changed. Only candidate5 is eligible for the coordinated real maintenance acceptance. Ticket 21 stays in-progress until that acceptance is recorded.
+
 ## Historical candidate4 — superseded after review
 
 Independent review found that candidate4's maintenance helper used the collector's run marker. It must not be installed: a helper could overwrite an active collector's `last-service-run` and hide or misreport a missing collector exit. The corrected source uses a separate maintenance role/marker. A behavioral regression reproduced the old marker mutation, then confirmed successful/failed maintenance both preserve the collector marker byte-for-byte and later collector missing-exit detection remains intact. The old package and raw evidence below remain historical; the corrected package freeze is recorded separately after verification.

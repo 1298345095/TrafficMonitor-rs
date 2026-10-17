@@ -26,5 +26,7 @@
 
 ## Comments
 
+- 2026-10-17：独立审查 P2 已修复：维护辅助进程不再使用 collector 的运行标记，改为独立 maintenance 日志/保留预算/`last-maintenance-run`。实际文件 red→green 回归证明成功及失败维护均逐字节保留活动 collector 的 `last-service-run`，后续仍能发现 collector 缺失正常退出。全目标 90 个测试及严格 Clippy/fmt 通过。旧候选 4 仅保留历史证据、不得安装；当前候选 5 的干净源码为 `19e4af4`，完整冻结身份见 [21 verification](../evidence/21-verification.md)。未操作真实 SCM/UAC，验收仍未完成。
+
 - 2026-10-17：独立分支 `codex/resume-21-package` 实现显式服务更新、固定目录 staged copy、停止/替换/恢复原运行状态、失败回滚及实际 SCM 状态报告；保留诊断和用户数据。三个实际临时文件事务测试及全目标 89 个测试、fmt/check/严格 Clippy 通过。提供 locked/offline x64 静态 CRT ZIP 打包、EXE/PDB 配对、完整哈希清单与干净解压验证。当前冻结候选 4 的源码为 `2d9a177`，包和验证原始材料见 [21 verification](../evidence/21-verification.md)。未触发 UAC、未操作真实服务、未启动可见桌面；新包基础启动、Update 取消、固定目录移动、安装/运行中跨构建更新/卸载仍待父代理协调，Progress 保持 in-progress。已停止状态有文件事务及 SCM 契约覆盖，额外真实已停止更新为可选覆盖；活动历史允许正常增长，验收保存已有历史贡献，原版文件仍须不变。
 

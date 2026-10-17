@@ -1,0 +1,7 @@
+{
+  "command": "clean-extraction/traffic-monitor-service.exe --status",
+  "build_id": "0.1.0-19e4af44ca3e-1792233645411",
+  "status": "Missing",
+  "exit_code": 0,
+  "scm_mutated": false
+}
