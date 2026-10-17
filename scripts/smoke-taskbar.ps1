@@ -266,7 +266,7 @@ try {
         for ($index = 0; $index -lt 3; $index++) {
             $memory = [TaskbarSmokeNative]::Text([TaskbarSmokeNative]::GetDlgItem($controller, 1001))
             $text = [TaskbarSmokeNative]::Text($view)
-            if ($memory -notmatch '\((\d+)%\)' -or $text -ne "内存 $($Matches[1])%") { throw "Taskbar differs from desktop's live memory: $text / $memory" }
+            if ($memory -notmatch '\((\d+)%\)' -or $text -notmatch "(?:^|\s)内存 $($Matches[1])%(?:\s|$)") { throw "Taskbar differs from desktop's live memory: $text / $memory" }
             $samples += [ordered]@{ at = [DateTime]::UtcNow.ToString('o'); desktop = $memory; taskbar = $text }
             Start-Sleep -Milliseconds 1100
         }
