@@ -1,0 +1,12 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket14-collection-recovery\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.63s
+     Running unittests src\lib.rs (E:/notes/build-ticket14\debug\deps\traffic_monitor_rs-c78a316fd0e66bb1.exe)
+
+running 4 tests
+test service::installation::tests::failed_new_service_start_restores_the_previous_binary_and_restarts_it ... ok
+test service::installation::tests::stop_failure_keeps_installed_binary_and_does_not_start_or_leave_staged_files ... ok
+test service::installation::tests::stopped_service_update_replaces_only_its_executable_without_starting_it ... ok
+test service::installation::tests::successful_and_failed_maintenance_preserve_the_live_collector_marker ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.03s
+

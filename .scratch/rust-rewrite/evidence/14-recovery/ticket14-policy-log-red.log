@@ -1,0 +1,9 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket14-collection-recovery\TrafficMonitor-rs)
+error[E0425]: cannot find function `record_recovery_policy` in this scope
+   --> src\service\installation.rs:679:13
+    |
+679 |             record_recovery_policy(&directory, &result).unwrap();
+    |             ^^^^^^^^^^^^^^^^^^^^^^ not found in this scope
+
+For more information about this error, try `rustc --explain E0425`.
+error: could not compile `TrafficMonitor-rs` (lib test) due to 1 previous error

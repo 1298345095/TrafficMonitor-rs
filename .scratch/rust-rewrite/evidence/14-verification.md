@@ -25,3 +25,9 @@
 当前机器服务在 09/21 批次后已卸载，本代理未执行 SCM 更改、真实 ETW session、桌面启动、实际用户注销、消费者暂停或服务终止。实际系统 logger 中 private provider 的 heartbeat 消费、10 秒停滞、30 秒独立 watchdog、SCM 重启、精确 orphan GUID 回收、普通权限 GUI/基础指标连续性、故障恢复耗时及最终清理都等待根代理协调。
 
 `EventWrite` 成功、synthetic callback、SCM Running 和服务新 PID 均不足以单独证明这些验收通过。详细有界步骤及官方 API 依据见 [collection-recovery.md](../../../docs/collection-recovery.md)。14 继续 `in-progress`。
+
+## 升级路径补充
+
+独立修复 `4e78e0b144f0b0d96e3210a29b1f9595b5cf6c1e` 让 Install 与 Update 共用 `configure_recovery`。源码路径检查：Update 在取得 SERVICE_ALL_ACCESS、核实注册/状态及固定目标目录后、进入 binary transaction 前应用 2/10/60 秒策略。若之后 binary rollback 恢复旧文件，新策略有意保留；没有声称所有配置字节不变。新增独立 `recovery_policy` maintenance 事件区分 applied / failed，保留精确 Windows 错误及策略确认状态，不覆盖 collector run marker。
+
+[诊断红阶段](14-recovery/ticket14-policy-log-red.log)、[4 个真实文件事务/maintenance marker 测试](14-recovery/ticket14-policy-log-green.log)、[strict Clippy](14-recovery/ticket14-policy-final-clippy.log)及 [fmt](14-recovery/ticket14-policy-final-fmt.log)通过。测试记录给定 native 结果的日志语义，没有调用 SCM，也不作为 native 策略修改证明。实际批次需对旧 09/21 注册先后执行 QueryServiceConfig2，并核对实际 2/10/60 秒重启；仍待根代理协调。
