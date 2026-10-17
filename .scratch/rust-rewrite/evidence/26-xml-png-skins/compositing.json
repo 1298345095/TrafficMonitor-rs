@@ -1,0 +1,4 @@
+[{"case":"xml_test-small","dpi":144,"width":348,"height":75,"owned":true,"checked_background_pixels":2448,"different_channels_over_one":0,"max_channel_difference":0},
+{"case":"xml_test-large","dpi":144,"width":348,"height":160,"owned":true,"checked_background_pixels":11616,"different_channels_over_one":0,"max_channel_difference":0},
+{"case":"png_default-small","dpi":144,"width":348,"height":60,"owned":true,"checked_background_pixels":8892,"different_channels_over_one":0,"max_channel_difference":0},
+{"case":"png_default-large","dpi":144,"width":348,"height":82,"owned":true,"checked_background_pixels":6558,"different_channels_over_one":0,"max_channel_difference":0}]

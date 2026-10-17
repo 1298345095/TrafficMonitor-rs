@@ -1,0 +1,39 @@
+diff --git a/src/skins/xml.rs b/src/skins/xml.rs
+index 820d88d..2a6ab4e 100644
+--- a/src/skins/xml.rs
++++ b/src/skins/xml.rs
+@@ -219,7 +219,7 @@ impl LegacySkin {
+             ("hdd", "硬盘: "),
+             ("cpu_freq", "CPU频率: "),
+             ("total_speed", "↑↓: "),
+-            ("today_traffic", "已用流量: "),
++            ("today_traffic", "总流量: "),
+         ] {
+             labels.entry(key.into()).or_insert_with(|| label.into());
+         }
+diff --git a/tests/xml_skins.rs b/tests/xml_skins.rs
+index 95348a8..ffd55f2 100644
+--- a/tests/xml_skins.rs
++++ b/tests/xml_skins.rs
+@@ -91,7 +91,7 @@ fn xml_precedence_lite_colors_and_missing_metrics_survive_unavailable_nodes() {
+         .unwrap();
+     }
+     std::fs::write(root.join("skin.ini"), b"[layout]\nwidth_l=999\n").unwrap();
+-    let xml = r#"<root><skin><text_color>1,2,3,4,5,6,7,8,9</text_color><specify_each_item_color>1</specify_each_item_color><display_text><gpu>GPU &amp; </gpu></display_text></skin><layout text_height="20" no_label="0"><layout_l width="300" height="60"><gpu x="1" y="0" width="90" show="1"/><unknown x="2" y="20" width="90" show="1"/><hdd x="3" y="0" width="90" show="1"/><cpu_freq x="4" y="0" width="90" show="false"/></layout_l><layout_s width="100" height="30"><up x="5" width="90" show="1"/></layout_s></layout></root>"#;
++    let xml = r#"<root><skin><text_color>1,2,3,4,5,6,7,8,9</text_color><specify_each_item_color>1</specify_each_item_color><display_text><gpu>GPU &amp; </gpu></display_text></skin><layout text_height="20" no_label="0"><layout_l width="300" height="60"><gpu x="1" y="0" width="90" show="1"/><unknown x="2" y="20" width="90" show="1"/><hdd x="3" y="0" width="90" show="1"/><cpu_freq x="4" y="0" width="90" show="false"/><today_traffic x="5" y="20" width="90" show="1"/></layout_l><layout_s width="100" height="30"><up x="5" width="90" show="1"/></layout_s></layout></root>"#;
+     std::fs::write(root.join("skin.xml"), xml).unwrap();
+     let skin = LegacySkin::read(&root).unwrap();
+     assert_eq!(skin.large.width, 300);
+@@ -126,6 +126,12 @@ fn xml_precedence_lite_colors_and_missing_metrics_survive_unavailable_nodes() {
+         (freq.placement.x, freq.color, &*freq.value),
+         (4, 8, "采样中")
+     );
++    // DisplayItem.cpp:117–118 -> Simplified_Chinese.ini:41 (IDS_TRAFFIC_USED).
++    let today = text
++        .iter()
++        .find(|p| p.placement.key == "today_traffic")
++        .unwrap();
++    assert_eq!((&*today.label, &*today.value), ("总流量: ", "不可用"));
+     assert_eq!(
+         text.iter()
+             .find(|p| p.placement.key == "unknown")

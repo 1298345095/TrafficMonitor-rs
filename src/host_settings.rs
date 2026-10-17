@@ -569,8 +569,7 @@ impl HostSettingsStore {
         native.save(&candidate)?;
         for entry in &mut import.entries {
             if entry.effective() && keys.contains(&(entry.section.clone(), entry.key.clone())) {
-                entry.status =
-                    "已应用并保存：INI 皮肤（保留快照；资源缺失时请重新选择目录）".into();
+                entry.status = "已应用并保存：皮肤（保留快照；资源缺失时请重新选择目录）".into();
             }
         }
         receipt["skins_baseline"] = json!(candidate);
@@ -855,7 +854,7 @@ impl HostSettingsStore {
                 ranking_keys,
             ),
             (
-                "INI 皮肤",
+                "皮肤",
                 "skins_baseline",
                 json!(skins),
                 format!("{skins:?}"),

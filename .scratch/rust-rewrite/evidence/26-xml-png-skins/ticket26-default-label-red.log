@@ -1,0 +1,24 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket26-xml-png-skins\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.66s
+     Running tests\xml_skins.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket26\debug\deps\xml_skins-02353d9996d69a0d.exe)
+
+running 1 test
+test xml_precedence_lite_colors_and_missing_metrics_survive_unavailable_nodes ... FAILED
+
+failures:
+
+---- xml_precedence_lite_colors_and_missing_metrics_survive_unavailable_nodes stdout ----
+
+thread 'xml_precedence_lite_colors_and_missing_metrics_survive_unavailable_nodes' (50320) panicked at tests\xml_skins.rs:131:5:
+assertion `left == right` failed
+  left: ("已用流量: ", "不可用")
+ right: ("总流量: ", "不可用")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    xml_precedence_lite_colors_and_missing_metrics_survive_unavailable_nodes
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--test xml_skins`

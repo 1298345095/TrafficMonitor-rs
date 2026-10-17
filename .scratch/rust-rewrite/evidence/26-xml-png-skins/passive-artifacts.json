@@ -1,0 +1,37 @@
+{
+  "compiled_source": "1a98a299ba45799e589e2ddca6cef13e650c1f49",
+  "pid": 48324,
+  "exit": 0,
+  "pid_absent": true,
+  "launch_count": 1,
+  "observed_dpi": 144,
+  "topmost": false,
+  "no_activate": true,
+  "artifacts": [
+    {
+      "name": "embedded.manifest",
+      "bytes": 671,
+      "sha256": "b56886e7ce2d01a7b1c42e7fd8137515225a299321cdb7cfe53488709ee6d624"
+    },
+    {
+      "name": "passive.rs",
+      "bytes": 9031,
+      "sha256": "8c03211ae9ad5dc20908bf889dbce8cc36f2b93e06e679ac80ad660c1bdba971"
+    },
+    {
+      "name": "skin26-passive.exe",
+      "bytes": 1538560,
+      "sha256": "ccca5e0777fa4b6cefa1f6e517e67d3768fab1482c488510f63b9e0ddc60ca04"
+    },
+    {
+      "name": "skin26-passive.pdb",
+      "bytes": 42471424,
+      "sha256": "a970969771eb6c2dc2cae843d1db8c2faf96e4b31065f95e0167ace2d9e6d143"
+    },
+    {
+      "name": "source-1a98a299.zip",
+      "bytes": 6574762,
+      "sha256": "d395a0d05aa6fd4dd7e2864abf6416ab2e0d105ed215469f5a05869e10ccfc74"
+    }
+  ]
+}

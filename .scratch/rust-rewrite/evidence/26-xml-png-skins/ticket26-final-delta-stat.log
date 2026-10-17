@@ -1,0 +1,27 @@
+ Cargo.lock                                        |  10 +
+ Cargo.toml                                        |   2 +
+ examples/skin_render_probe.rs                     |  59 ++++
+ src/desktop.rs                                    |  19 +-
+ src/floating/native.rs                            |  29 +-
+ src/floating/skin.rs                              |  70 +++-
+ src/host_settings.rs                              |   5 +-
+ src/skin_window.rs                                |   6 +-
+ src/skins.rs                                      | 150 +++++---
+ src/skins/image.rs                                | 101 ++++++
+ src/skins/render.rs                               | 396 ++++++++++++++++++++++
+ src/skins/xml.rs                                  | 261 ++++++++++++++
+ tests/fixtures/skins/README.md                    |  12 +
+ tests/fixtures/skins/png_crop/background.png      | Bin 0 -> 105 bytes
+ tests/fixtures/skins/png_crop/background_l.png    | Bin 0 -> 105 bytes
+ tests/fixtures/skins/png_crop/skin.xml            |   2 +
+ tests/fixtures/skins/png_default/background.png   | Bin 0 -> 10192 bytes
+ tests/fixtures/skins/png_default/background_l.png | Bin 0 -> 12125 bytes
+ tests/fixtures/skins/png_default/skin.ini         |  57 ++++
+ tests/fixtures/skins/xml_test/background.png      | Bin 0 -> 11479 bytes
+ tests/fixtures/skins/xml_test/background_l.png    | Bin 0 -> 22179 bytes
+ tests/fixtures/skins/xml_test/skin.xml            |  50 +++
+ tests/host_settings_import.rs                     |   2 +-
+ tests/legacy_skins.rs                             |   6 +-
+ tests/png_window.rs                               | 166 +++++++++
+ tests/xml_skins.rs                                | 245 +++++++++++++
+ 26 files changed, 1579 insertions(+), 69 deletions(-)

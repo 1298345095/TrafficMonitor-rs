@@ -1,0 +1,28 @@
+{
+  "source": "9094ee284b6ab41b7aa2edea1086427f7a9f413e",
+  "full_gates_source": "ef2ef99baf1961a96c98903a9f991d1d6e80d22a",
+  "source_archive_sha256": "630441c1ce76b818ac0b390a6c59a76f9ed68f488629ddac70b9cdfec11dae10",
+  "final_delta": "today_traffic default label only plus reader/text regression",
+  "artifacts": [
+    {
+      "name": "traffic_monitor_service.pdb",
+      "bytes": 42586112,
+      "sha256": "583f91b26784ea7d597c1a566d9a99e40b0ee9e8cecafc820dd527f279d496c3"
+    },
+    {
+      "name": "traffic-monitor-service.exe",
+      "bytes": 1871360,
+      "sha256": "c59bc51ab7689045efa8c9824d738ce3adde46980c9071ec69a8be0c01e44113"
+    },
+    {
+      "name": "TrafficMonitor_rs.pdb",
+      "bytes": 71323648,
+      "sha256": "ae64e61994d48282b9e7175aba44d9cc4785d308799292b0cc9a31d7616ae53b"
+    },
+    {
+      "name": "TrafficMonitor-rs.exe",
+      "bytes": 9729536,
+      "sha256": "987f1bf08958240c30e032f5e7d461e08c92f1025718e5995135d9a0cdc6bc5e"
+    }
+  ]
+}

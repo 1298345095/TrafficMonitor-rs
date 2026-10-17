@@ -1,10 +1,17 @@
-//! Read-only compatibility with `CSkinFile::LoadFromIni` at Lite baseline 930f1753.
+//! Read-only compatibility with `CSkinFile` at Lite baseline 930f1753.
+pub(crate) mod image;
+mod render;
+mod xml;
 use crate::{
     display_settings::{DisplayContent, MonitorItem},
     host_settings::HostSettingsImport,
 };
+pub(crate) use render::PngRenderer;
+pub use render::RenderedSkin;
+pub(crate) use render::Surface;
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeMap,
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
@@ -37,7 +44,9 @@ impl Default for SkinFont {
 }
 #[derive(Clone, Debug)]
 pub struct LayoutItem {
-    pub item: MonitorItem,
+    pub item: Option<MonitorItem>,
+    pub key: String,
+    pub plugin_id: Option<String>,
     pub x: i32,
     pub y: i32,
     pub width: i32,
@@ -63,9 +72,12 @@ pub struct LegacySkin {
     pub background_large: PathBuf,
     pub background_small: PathBuf,
     pub warnings: Vec<String>,
+    pub png: bool,
+    item_colors: BTreeMap<String, u32>,
+    item_labels: BTreeMap<String, String>,
 }
 impl LegacySkin {
-    /// Reads the original INI and fixed BMP resource names without modifying any skin bytes.
+    /// Reads the original XML/INI and fixed PNG/BMP resources without modifying any skin bytes.
     /// # Errors
     /// Identifies missing/unsupported resources and invalid configuration values.
     #[allow(
@@ -79,6 +91,9 @@ impl LegacySkin {
                 format!("无法打开皮肤目录 {}：{error}", directory.display()),
             )
         })?;
+        if directory.join("skin.xml").exists() {
+            return Self::read_xml(directory);
+        }
         let ini = HostSettingsImport::read(&directory.join("skin.ini"))?;
         let get = |section: &str, key: &str| ini.get(section, key);
         let number = |section: &str, key: &str, default: i32| -> io::Result<i32> {
@@ -139,7 +154,9 @@ impl LegacySkin {
                     return Err(invalid(format!("{key}_{suffix} 的位置、宽度或对齐无效")));
                 }
                 items.push(LayoutItem {
-                    item: SKIN_ITEMS[index],
+                    item: Some(SKIN_ITEMS[index]),
+                    key: (*key).into(),
+                    plugin_id: None,
                     x,
                     y,
                     width,
@@ -162,34 +179,20 @@ impl LegacySkin {
         let labels = ["up", "down", "cpu", "memory"].map(|key| {
             get("skin", &format!("{key}_string")).map_or_else(|| default_label(key), str::to_owned)
         });
-        let background_large = directory.join("background_l.bmp");
-        let background_small = directory.join("background.bmp");
-        for path in [&background_large, &background_small] {
-            let bytes = fs::read(path).map_err(|e| {
-                io::Error::new(
-                    e.kind(),
-                    format!(
-                        "无法读取 {}：{e}。本阶段支持 INI/BMP；PNG 透明皮肤稍后支持。",
-                        path.display()
-                    ),
-                )
-            })?;
-            if bytes.len() < 54 || &bytes[..2] != b"BM" {
-                return Err(invalid(format!("{} 不是有效 BMP 背景", path.display())));
-            }
-        }
-        let warnings = ini
-            .entries
-            .iter()
-            .filter(|e| {
-                e.section == "layout"
-                    && e.key.starts_with("show_")
-                    && !["show_up_", "show_down_", "show_cpu_", "show_memory_"]
-                        .iter()
-                        .any(|key| e.key.starts_with(key))
-            })
-            .map(|e| format!("未知监控项 {}；INI 基准仅支持上传、下载、CPU、内存", e.key))
-            .collect();
+        let (background_large, background_small, png, mut warnings) = backgrounds(&directory)?;
+        warnings.extend(
+            ini.entries
+                .iter()
+                .filter(|e| {
+                    e.section == "layout"
+                        && e.key.starts_with("show_")
+                        && !["show_up_", "show_down_", "show_cpu_", "show_memory_"]
+                            .iter()
+                            .any(|key| e.key.starts_with(key))
+                })
+                .map(|e| format!("未知监控项 {}；INI 基准仅支持上传、下载、CPU、内存", e.key))
+                .collect::<Vec<_>>(),
+        );
         Ok(Self {
             directory,
             large: layouts.remove(0),
@@ -202,6 +205,9 @@ impl LegacySkin {
             background_large,
             background_small,
             warnings,
+            png,
+            item_colors: BTreeMap::new(),
+            item_labels: BTreeMap::new(),
         })
     }
     #[must_use]
@@ -209,27 +215,89 @@ impl LegacySkin {
         if large { &self.large } else { &self.small }
     }
     #[must_use]
+    pub fn monitor_items(&self) -> Vec<MonitorItem> {
+        let mut items = Vec::new();
+        for item in self
+            .large
+            .items
+            .iter()
+            .chain(&self.small.items)
+            .filter_map(|p| p.item)
+        {
+            if !items.contains(&item) {
+                items.push(item);
+            }
+        }
+        items
+    }
+    #[must_use]
     pub fn text(&self, content: &DisplayContent, settings: &SkinSettings) -> Vec<SkinText> {
         self.layout(settings.large)
             .items
             .iter()
-            .enumerate()
-            .filter(|(_, p)| p.show)
-            .filter_map(|(i, p)| {
-                let metric = content.items().iter().find(|v| v.item == p.item)?;
-                Some(SkinText {
+            .filter(|p| p.show)
+            .map(|p| {
+                let metric = content.items().iter().find(|v| Some(v.item) == p.item);
+                let index = SKIN_ITEMS.iter().position(|item| Some(*item) == p.item);
+                SkinText {
                     placement: p.clone(),
                     label: if self.no_label {
                         String::new()
                     } else {
-                        settings.labels.as_ref().unwrap_or(&self.labels)[i].clone()
+                        index.map_or_else(
+                            || {
+                                self.item_labels
+                                    .get(&p.key)
+                                    .cloned()
+                                    .unwrap_or_else(|| format!("{}: ", p.key))
+                            },
+                            |i| settings.labels.as_ref().unwrap_or(&self.labels)[i].clone(),
+                        )
                     },
-                    value: metric.value.clone(),
-                    color: settings.colors.unwrap_or(self.colors)[i],
-                })
+                    value: metric.map_or_else(|| "不可用".into(), |v| v.value.clone()),
+                    color: index.map_or_else(
+                        || {
+                            self.item_colors
+                                .get(&p.key)
+                                .copied()
+                                .unwrap_or(self.colors[0])
+                        },
+                        |i| settings.colors.unwrap_or(self.colors)[i],
+                    ),
+                }
             })
             .collect()
     }
+}
+fn backgrounds(directory: &Path) -> io::Result<(PathBuf, PathBuf, bool, Vec<String>)> {
+    let large_png = directory.join("background_l.png");
+    let small_png = directory.join("background.png");
+    let mut warnings = Vec::new();
+    if large_png.exists() || small_png.exists() {
+        let result = image::Image::load(&large_png).and_then(|_| image::Image::load(&small_png));
+        match result {
+            Ok(_) => return Ok((large_png, small_png, true, warnings)),
+            Err(error) => warnings.push(error.to_string()),
+        }
+    }
+    let large = directory.join("background_l.bmp");
+    let small = directory.join("background.bmp");
+    for path in [&large, &small] {
+        let bytes = fs::read(path).map_err(|e| {
+            io::Error::new(
+                e.kind(),
+                format!("无法读取 {}：{e} {}", path.display(), warnings.join("；")),
+            )
+        })?;
+        if bytes.len() < 54 || &bytes[..2] != b"BM" {
+            return Err(invalid(format!(
+                "{} 不是有效 BMP 背景；{}",
+                path.display(),
+                warnings.join("；")
+            )));
+        }
+    }
+    Ok((large, small, false, warnings))
 }
 #[derive(Clone, Debug)]
 pub struct SkinText {

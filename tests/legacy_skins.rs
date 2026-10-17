@@ -10,7 +10,7 @@ fn reads_original_ini_layouts_and_resources_without_conversion() {
     assert_eq!(skin.font.points, 10);
     assert!(skin.no_label);
     let upload = &skin.large.items[0];
-    assert_eq!(upload.item, MonitorItem::Upload);
+    assert_eq!(upload.item, Some(MonitorItem::Upload));
     assert_eq!(
         (upload.x, upload.y, upload.width, upload.align),
         (16, 1, 69, 1)
@@ -120,9 +120,9 @@ fn skin_metrics_are_identified_independently_of_taskbar_selection() {
         },
     );
     assert_eq!(text.len(), 4);
-    assert_eq!(text[0].placement.item, MonitorItem::Upload);
+    assert_eq!(text[0].placement.item, Some(MonitorItem::Upload));
     assert_eq!(text[0].value, "采样中");
-    assert_eq!(text[3].placement.item, MonitorItem::Memory);
+    assert_eq!(text[3].placement.item, Some(MonitorItem::Memory));
     assert_eq!(text[3].value, "不可用");
     assert_eq!(settings.content(None).lines(), ["CPU 采样中"]);
 }

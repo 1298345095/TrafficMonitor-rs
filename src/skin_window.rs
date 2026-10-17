@@ -48,7 +48,7 @@ impl SkinWindow {
             let hwnd = CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
                 class.lpszClassName,
-                w!("TrafficMonitor Rust — INI 皮肤"),
+                w!("TrafficMonitor Rust — 皮肤"),
                 WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
@@ -60,7 +60,7 @@ impl SkinWindow {
                 None,
             )?;
             let view = Self { hwnd };
-            view.control(w!("STATIC"),"输入现有皮肤目录（包含 skin.ini、background.bmp、background_l.bmp）。\r\n保留原资源；更改仅保存在新版设置中。PNG / XML 透明皮肤尚待后续支持。",0,(16,12,710,54),WINDOW_STYLE::default())?;
+            view.control(w!("STATIC"),"输入现有皮肤目录（skin.xml 或 skin.ini，及两种大小的 PNG / BMP 背景）。\r\n支持 PNG 透明边缘；原资源保持不变，更改仅保存在新版设置中。",0,(16,12,710,54),WINDOW_STYLE::default())?;
             view.control(
                 w!("EDIT"),
                 "",
@@ -84,7 +84,7 @@ impl SkinWindow {
                     228,
                 ),
                 (
-                    "覆盖颜色（四个 COLORREF 整数；空白用皮肤颜色）",
+                    "覆盖颜色（上传/下载/CPU/内存；四个 COLORREF 整数）",
                     COLORS,
                     266,
                 ),
