@@ -1,0 +1,15 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket10-network-protocols\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.00s
+     Running tests\network_protocols.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket10\debug\deps\network_protocols-bfd514755d69c1e3.exe)
+
+running 7 tests
+test a_physical_local_address_does_not_prove_interface_when_remote_uses_tun_fake_ip_prefix ... ok
+test auto_specific_and_all_preserve_distinct_same_process_tun_and_physical_transports ... ok
+test unique_tun_traffic_survives_an_unrelated_physical_path_and_proxy_pid ... ok
+test network_changes_discard_the_previous_published_interval_for_each_lease ... ok
+test a_lease_never_replays_a_snapshot_published_before_its_request ... ok
+test native_network_topology_changes_discard_crossing_interval_and_then_recover ... ok
+test four_native_protocol_families_preserve_payload_owner_direction_and_endpoints ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.72s
+

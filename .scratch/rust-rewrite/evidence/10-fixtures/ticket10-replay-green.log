@@ -1,0 +1,12 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket10-network-protocols\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 22.44s
+     Running tests\network_protocols.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket10\debug\deps\network_protocols-91a96160e3ce4ec4.exe)
+
+running 4 tests
+test auto_specific_and_all_keep_selected_tun_but_deduplicate_inner_tun_when_physical_exists ... ok
+test a_lease_never_replays_a_snapshot_published_before_its_request ... ok
+test network_changes_discard_the_previous_published_interval_for_each_lease ... ok
+test four_native_protocol_families_preserve_payload_owner_direction_and_endpoints ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.52s
+
