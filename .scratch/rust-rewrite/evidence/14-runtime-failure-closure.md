@@ -1,6 +1,6 @@
 # 14 runtime fatal-stop recovery boundary
 
-The [original independent Standards report](14-recovery/recovery14-scm-delay-standards-original.md) is preserved verbatim, including its P2 finding against frozen `2114c6e`. Its source remains `E:/RIIR/TrafficMonitor-rs-notes/recovery14-scm-delay-standards-review.md`; no review result was overwritten. Root's separate Spec review had zero findings. This note records the author's correction and evidence; independent narrow re-review is still required.
+The [original independent Standards report](14-recovery/recovery14-scm-delay-standards-original.md) is preserved verbatim, including its P2 finding against frozen `2114c6e`. Its source remains `E:/RIIR/TrafficMonitor-rs-notes/recovery14-scm-delay-standards-review.md`; no review result was overwritten. Root's [separate original Spec review](14-recovery/recovery14-scm-delay-spec-original.md) had zero findings. This note records the author's correction and evidence; the later independent disposition is recorded below.
 
 ## Finding and boundary
 
@@ -15,3 +15,7 @@ The old completion branch was first extracted without changing its behavior into
 After the correction, three focused tests pass: a real service `RunLog` contains the raw failure code and remains marked unfinished before the fatal callback; successful completion after real `normal_exit` reports stopped 0 and retains its normal marker; unavailable diagnostics still take fatal exit without reporting stopped. This tests the actual production completion decision and file flush ordering, rather than mirroring the controller's status enum. Native callbacks are replaced at the boundary: the tests neither abort the test process nor register a service, and do not prove native SCM timing.
 
 The existing clean0/never-started1077 activation and failed-stop client behavior remain unchanged. All actual 14 restart timing and orphan acceptance gaps remain pending coordinated validation. No additional SCM, ETW, desktop, UAC, reboot or live fault operation was performed for this correction.
+
+## Independent closure and final convergence
+
+The [narrow Standards re-review](14-recovery/recovery14-runtime-failure-closure-review.md) passed exact `5b009d2..f574f226c7cf420e133a5bf25c49d476bdb08462`, resolving the preserved P2 with no new findings. Merge `250b9701a54ab5f5f29f4f1f07dab0716986408f` includes exact root `6f2b5436c667ab5cb3307722a3b9e20ec6960842` runtime evidence. `git diff --exit-code f574f22 HEAD -- src tests examples` confirmed source equality; no suite was repeated for this documentation-only merge. The frozen correction's three focused runtime regressions, all 25 library tests, strict all-target Clippy and formatting check pass. Live timing and orphan reacceptance are still pending and the historical source-33 failure is preserved.
