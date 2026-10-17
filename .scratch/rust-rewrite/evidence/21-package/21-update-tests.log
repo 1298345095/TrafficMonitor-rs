@@ -1,0 +1,11 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\resume-21-package\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.69s
+     Running unittests src\lib.rs (E:/RIIR/TrafficMonitor-rs-notes/build-resume21\debug\deps\traffic_monitor_rs-52ead67e59cda467.exe)
+
+running 3 tests
+test service::installation::tests::stop_failure_keeps_installed_binary_and_does_not_start_or_leave_staged_files ... ok
+test service::installation::tests::stopped_service_update_replaces_only_its_executable_without_starting_it ... ok
+test service::installation::tests::failed_new_service_start_restores_the_previous_binary_and_restarts_it ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

@@ -23,12 +23,48 @@ fn memory_content(memory: MemoryReading) -> traffic_monitor_rs::display_settings
         network: Reading::Sampling,
         cpu_percent: Reading::Sampling,
         gpu: traffic_monitor_rs::monitor::GpuSnapshot::default(),
+        cpu_frequency_ghz: Reading::Sampling,
         memory,
         interfaces: vec![],
         selection: NetworkSelection::Automatic,
         effective_interfaces: vec![],
         interval: None,
     }))
+}
+
+#[test]
+fn all_monitor_items_fit_without_panicking_when_frequency_adds_a_third_column() {
+    on_host(|host| {
+        let original = host.buttons_rect();
+        let four =
+            TaskbarDisplay::attach(host.root, DisplaySettings::default().content(None)).unwrap();
+        let four_bounds = four.status().unwrap().view;
+        four.detach().unwrap();
+        let settings = DisplaySettings::new(
+            vec![
+                MonitorItem::Upload,
+                MonitorItem::Download,
+                MonitorItem::Cpu,
+                MonitorItem::Memory,
+                MonitorItem::CpuFrequency,
+            ],
+            NetworkUnit::Kibibytes,
+            MemoryUnit::Percent,
+            1000,
+        )
+        .unwrap();
+        let display = TaskbarDisplay::attach(host.root, settings.content(None)).unwrap();
+        let status = display.status().unwrap();
+        assert_eq!(
+            status.text,
+            "上传 采样中    下载 采样中    CPU 采样中    内存 不可用    CPU频率 采样中"
+        );
+        assert!(status.view.left >= original.left);
+        assert!(status.view.right - status.view.left > four_bounds.right - four_bounds.left + 80);
+        assert_eq!(status.view.right, original.right);
+        display.detach().unwrap();
+        assert_eq!(host.buttons_rect(), original);
+    });
 }
 
 #[test]

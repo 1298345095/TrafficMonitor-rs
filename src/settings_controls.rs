@@ -50,11 +50,15 @@ impl SettingsControls {
             * 32;
         let mut items = [HWND::default(); MonitorItem::ALL.len()];
         for (index, item) in items.iter_mut().enumerate() {
-            let y = 80 + i32::try_from(index).expect("four rows") * 32;
+            let y = 80 + i32::try_from(index).expect("monitor rows") * 32;
             label(parent, &format!("第 {} 项", index + 1), 680, y, 70, 28)?;
             *item = combo(
                 parent,
-                if index < 4 { 1500 + index } else { 2600 },
+                if index == 5 {
+                    2600
+                } else {
+                    item_control_id(index)
+                },
                 760,
                 y,
                 305,
@@ -291,6 +295,14 @@ impl SettingsControls {
         let text = wide(message);
         // SAFETY: owned child and UTF-16 string live for the synchronous call.
         let _ = unsafe { SetWindowTextW(self.status, PCWSTR(text.as_ptr())) };
+    }
+}
+
+fn item_control_id(index: usize) -> usize {
+    if index < 4 {
+        1500 + index
+    } else {
+        2400 + index - 4
     }
 }
 

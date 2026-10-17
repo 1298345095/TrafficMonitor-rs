@@ -50,6 +50,7 @@ fn sample(second: u64, download: u64) -> CounterSample {
             kernel: second,
             user: second,
         }),
+        cpu_frequency_ghz: traffic_monitor_rs::monitor::Reading::Sampling,
         memory: MemoryReading::Unavailable { error_code: 0 },
     }
 }

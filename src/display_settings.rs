@@ -15,15 +15,17 @@ pub enum MonitorItem {
     Download,
     Cpu,
     Memory,
+    CpuFrequency,
     Gpu,
 }
 
 impl MonitorItem {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Upload,
         Self::Download,
         Self::Cpu,
         Self::Memory,
+        Self::CpuFrequency,
         Self::Gpu,
     ];
     #[must_use]
@@ -34,6 +36,7 @@ impl MonitorItem {
             Self::Cpu => "CPU",
             Self::Memory => "内存",
             Self::Gpu => "GPU",
+            Self::CpuFrequency => "CPU频率",
         }
     }
     fn key(self) -> &'static str {
@@ -43,6 +46,7 @@ impl MonitorItem {
             Self::Cpu => "cpu",
             Self::Memory => "memory",
             Self::Gpu => "gpu",
+            Self::CpuFrequency => "cpu-frequency",
         }
     }
 }
@@ -223,6 +227,7 @@ impl DisplaySettings {
                             NetworkUnit::AutomaticBits => "9999.9 Gbit/s",
                         },
                         MonitorItem::Cpu | MonitorItem::Gpu => "100.0%",
+                        MonitorItem::CpuFrequency => "99.99 GHz",
                         MonitorItem::Memory => match self.memory_unit {
                             MemoryUnit::Percent => "100%",
                             MemoryUnit::Mebibytes => "999999/999999 MiB",
@@ -257,6 +262,11 @@ impl DisplaySettings {
                         },
                         MonitorItem::Gpu => match snapshot.map(|s| &s.gpu.percent) {
                             Some(Reading::Available(value)) => format!("{value:.1}%"),
+                            Some(Reading::Unavailable(_)) => "不可用".into(),
+                            _ => "采样中".into(),
+                        },
+                        MonitorItem::CpuFrequency => match snapshot.map(|s| &s.cpu_frequency_ghz) {
+                            Some(Reading::Available(value)) => format!("{value:.2} GHz"),
                             Some(Reading::Unavailable(_)) => "不可用".into(),
                             _ => "采样中".into(),
                         },

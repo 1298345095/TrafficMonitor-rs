@@ -1,0 +1,11 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\resume-27-frequency\TrafficMonitor-rs)
+   Compiling windows v0.62.2
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 53.00s
+     Running tests\cpu_frequency.rs (E:/RIIR/TrafficMonitor-rs-notes/build-resume27\debug\deps\cpu_frequency-4259f0a4bb292347.exe)
+
+running 2 tests
+test cpu_frequency_selection_survives_restart_and_displays_fresh_failure_and_recovery ... ok
+test real_windows_cpu_frequency_is_available_without_service ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.70s
+

@@ -1,0 +1,22 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\resume-27-frequency\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.58s
+     Running tests\cpu_frequency.rs (E:/RIIR/TrafficMonitor-rs-notes/build-resume27\debug\deps\cpu_frequency-412d6ac8eddbe348.exe)
+
+running 1 test
+test real_windows_cpu_frequency_is_available_without_service ... FAILED
+
+failures:
+
+---- real_windows_cpu_frequency_is_available_without_service stdout ----
+
+thread 'real_windows_cpu_frequency_is_available_without_service' (5688) panicked at tests\cpu_frequency.rs:43:5:
+Sampling
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    real_windows_cpu_frequency_is_available_without_service
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 1.01s
+
+error: test failed, to rerun pass `--test cpu_frequency`

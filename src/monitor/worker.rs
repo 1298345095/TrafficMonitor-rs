@@ -211,6 +211,7 @@ impl MonitorWorker {
         if at.elapsed() > Duration::from_secs(5) {
             snapshot.network = Reading::Unavailable("采样已中断".into());
             snapshot.cpu_percent = Reading::Unavailable("采样已中断".into());
+            snapshot.cpu_frequency_ghz = Reading::Unavailable("采样已中断".into());
             snapshot.memory = super::MemoryReading::Unavailable { error_code: 1460 };
         }
         Some(snapshot)

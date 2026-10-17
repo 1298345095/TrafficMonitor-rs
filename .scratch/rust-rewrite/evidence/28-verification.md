@@ -3,11 +3,11 @@
 - Worktree: `resume28-gpu`; initial integration `fe7bcb9`; build output outside the repository in `E:/RIIR/TrafficMonitor-rs-notes/build-resume28`.
 - Pinned Lite source: `930f17533d6098989ebad62f210aa97d75ef174b:TrafficMonitor/PdhHardwareQuery/GpuUsage.cpp`. It sums process values by the final engine-type name across devices, takes the maximum type, and clamps to 0–100. Automatic mode preserves this aggregate definition. Explicit selection applies the same definition only to the chosen adapter. Percentages have one decimal place, matching existing Rust percentage formatting.
 - GPU inventory uses DXGI hardware adapter descriptors; rates use the language-neutral PDH `GPU Engine(*)/Utilization Percentage` counter. A dedicated `gpu-monitor` owner thread performs queries; CPU/network collection and UI only poll copied snapshots. Five-second stale output is unavailable. Query errors, adapter inventory changes, explicit resume reset and intervals over five seconds discard PDH baselines and rebuild. A missing adapter or missing/invalid engine counter never becomes a fake zero.
-- Saved `gpu_device` is a DXGI adapter LUID; same-name entries remain distinguishable. Missing saved devices stay selected and unavailable until they return or the user chooses another. LUIDs are scoped to the Windows session/boot; after an OS identity change the old choice may need explicit reselection. The application never guesses a same-name replacement.
+- Saved `gpu_device` is the concrete DXGI vendor/device/subsystem/revision/description key. A unique matching descriptor binds to its current PDH LUID even after Windows changes that LUID. If identical descriptors occur, a user can explicitly select a current LUID for this process only. That override is never persisted because Windows may reuse LUIDs after reboot. On the next launch an ambiguous descriptor remains unavailable until explicit reselection. A missing explicit duplicate selection never jumps to another identical card.
 
 ## Public boundary tests
 
-`tests/gpu_monitor.rs` covers the Lite aggregation with independently worked values (20 + 15 + 45 = 80 for 3D; selected A = 35), device restriction, saved item/order/cadence/device roundtrip, missing selected adapter and restoration, failed/no/sampling/valid-zero counters, and formatted taskbar content. Red compiler evidence precedes both implementation slices in `28-red.log` and `28-settings-red.log`.
+`tests/gpu_monitor.rs` covers the Lite aggregation with independently worked values (20 + 15 + 45 = 80 for 3D; selected A = 35), device restriction, saved item/order/cadence/device roundtrip, missing selected adapter and restoration, changed-LUID unique descriptor rebinding, ambiguous descriptors, explicit session disambiguation, failed/no/sampling/valid-zero counters, and formatted taskbar content. Red evidence precedes the implementation slices in `28-red.log`, `28-settings-red.log` and `28-stable-red.log`. An invisible native settings-control fixture verifies ambiguity, explicit A/B choice and keeping a removed explicit B unavailable while identical A remains; see `28-native-settings.log`.
 
 ## Native hardware evidence
 
@@ -19,7 +19,19 @@
 - The other three adapter entries had no usable PDH engine counters in this session and consistently reported unavailable, including the NVIDIA entry. They were never represented as measured idle hardware.
 - Explicit `SystemGpuCounters::reset()` yielded `Sampling`, then 25.72% for the same selected Intel adapter one second later.
 
-This demonstrates real sampling, bounded load response, actual unavailable adapter counters, multi-entry inventory/selection, and query reset recovery. It does not demonstrate two simultaneously measurable physical GPUs, physical hotplug, an actual OS suspend/resume cycle, a reboot with a stable LUID, or other Windows/driver versions. Fixture selection disappearance/reappearance is explicitly a controlled test, not hardware hotplug evidence.
+`28-stable-native.log` repeats native inventory and explicit current-session binding under the final stable-descriptor model without another GPU load. A six-second sampling gap yields `Sampling` and the next one-second interval recovers a valid Intel reading. The three Intel entries have identical descriptors, exercising the actual session ambiguity handled by the UI.
+
+This demonstrates real sampling, bounded load response, actual unavailable adapter counters, multi-entry inventory/selection, explicit query reset and elapsed-gap recovery. It does not demonstrate two simultaneously measurable physical GPUs, physical hotplug, an actual OS suspend/resume cycle, a reboot, or other Windows/driver versions. Fixture selection disappearance/reappearance is explicitly a controlled test, not hardware hotplug evidence.
+
+## Integrated native desktop
+
+After merging integration `9c6e5c8` (including ticket 27's dynamic taskbar columns), `28-gpu/desktop-smoke.ps1` launched ordinary-user desktop PIDs 38784 and 28428, both exiting normally. `28-gpu/live/report.json` contains executable SHA-256, actual native control and taskbar observations, GPU availability log transitions, and byte-for-byte original-settings restoration confirmation.
+
+- All six monitor items rendered together; `taskbar-six-items.png` is an actual taskbar crop, visually inspected for readable upload/download, CPU/memory, frequency/GPU columns. `28-settings.png` shows all six settings rows plus GPU selection/status and save confirmation inside the window.
+- Selecting the actual first Intel entry displayed 24.4% GPU. Selecting the actual NVIDIA entry showed unavailable counters while CPU remained numeric; selecting Intel again recovered its percentage.
+- The saved JSON contains the stable Intel descriptor and no LUID. Restart restored all six item choices and the descriptor; because the three Intel descriptors are identical, it explicitly displayed unavailable and asked for reselection. Explicit current-session Intel selection recovered a real percentage.
+- An initial harness attempt selected before enumeration populated the native combo and consequently left automatic mode active. It restored the original settings on failure; the final harness waits for inventory before selecting. This was a test synchronization correction, not hardware failure evidence.
+- No system DPI, Explorer, service, UAC or original application data changes were made. The harness's thread-local DPI awareness is only for accurate screenshot coordinates.
 
 ## API evidence
 
