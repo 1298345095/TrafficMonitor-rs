@@ -54,6 +54,7 @@ fn selected_content_uses_order_units_and_real_unavailable_states() {
         }),
         cpu_percent: Reading::Sampling,
         gpu: traffic_monitor_rs::monitor::GpuSnapshot::default(),
+        disk: traffic_monitor_rs::monitor::DiskSnapshot::default(),
         cpu_frequency_ghz: Reading::Sampling,
         memory: MemoryReading::Available {
             used_bytes: 2 * 1024 * 1024 * 1024,

@@ -4,15 +4,17 @@
 
 **Blocked by:** [05：基础显示设置与保存](05-basic-display-settings.md)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **阶段：** 后续功能补齐
 
 **依据：** [已确认规格](../spec.md)、[领域术语](../../../GLOSSARY.md)及规格引用的现行 ADR。ADR 0004 已被 ADR 0007 替代。
 
-**Progress:** pending
+**Progress:** in-progress
 
 **执行状态：** 2026-10-15 用户已授权按 implement-spec 开始实施；本票等待其阻塞任务完成后进入执行前沿。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
+
+2026-10-17：ticket29-disk 工作树从集成分支 `4908a34` 领取；按已确认的 metrics/settings/import/native UI 公共边界执行 TDD。固定 Lite `DiskUsage.cpp` 使用 `PhysicalDisk(*)\\% Idle Time`，将空闲比例限制至 0–100，再四舍五入 `100-idle`。命名设备必须核实硬件标识，不能仅持久化可复用的磁盘序号。
 
 ## 验收条件
 
