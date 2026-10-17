@@ -22,6 +22,7 @@ fn memory_content(memory: MemoryReading) -> traffic_monitor_rs::display_settings
         interface_session_traffic: vec![],
         network: Reading::Sampling,
         cpu_percent: Reading::Sampling,
+        gpu: traffic_monitor_rs::monitor::GpuSnapshot::default(),
         cpu_frequency_ghz: Reading::Sampling,
         memory,
         interfaces: vec![],

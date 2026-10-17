@@ -1,0 +1,70 @@
+{
+  "binary_sha256": "A96A50AF7ADE0E254DE7EE7F65AFF4270B5C9A123E37ED5F6183721FBE5177AF",
+  "ordinary_permissions": true,
+  "process_ids": [
+    38784,
+    28428
+  ],
+  "observations": [
+    {
+      "phase": "all-six-selected-intel",
+      "taskbar_text": "上传 854.1 KiB/s    下载 511.3 KiB/s    CPU 55.4%    内存 37%    CPU频率 3.18 GHz    GPU 24.4%",
+      "width": 468,
+      "status": "已应用并保存。\r\nC:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\display-settings.json",
+      "interval": "采样目标：750 毫秒；本次间隔：0.77 秒；1 KiB = 1024 字节",
+      "gpu": "Intel(R) Iris(R) Xe Graphics (luid_0x00000000_0x00016129)：24.4%。统计：按引擎类型合计进程利用率，取最大值并限制为 0–100%。",
+      "selected_gpu": "Intel(R) Iris(R) Xe Graphics (luid_0x00000000_0x00016129)"
+    },
+    {
+      "phase": "nvidia-counters-unavailable",
+      "taskbar_text": "上传 25.7 KiB/s    下载 535.5 KiB/s    CPU 58.4%    内存 37%    CPU频率 3.50 GHz    GPU 不可用",
+      "width": 468,
+      "status": "已应用并保存。\r\nC:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\display-settings.json",
+      "interval": "采样目标：750 毫秒；本次间隔：0.76 秒；1 KiB = 1024 字节",
+      "gpu": "NVIDIA GeForce RTX 4070 Laptop GPU (luid_0x00000000_0x0001cc42)：不可用：所选 GPU 没有可用的 GPU Engine 计数器（需要 WDDM 2.0 驱动）。统计：按引擎类型合计进程利用率，取最大值并限制为 0–100%。",
+      "selected_gpu": "NVIDIA GeForce RTX 4070 Laptop GPU (luid_0x00000000_0x0001cc42)"
+    },
+    {
+      "phase": "intel-reselected",
+      "taskbar_text": "上传 51.5 KiB/s    下载 906.0 KiB/s    CPU 50.8%    内存 37%    CPU频率 3.31 GHz    GPU 19.4%",
+      "width": 468,
+      "status": "已应用并保存。\r\nC:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\display-settings.json",
+      "interval": "采样目标：750 毫秒；本次间隔：0.76 秒；1 KiB = 1024 字节",
+      "gpu": "Intel(R) Iris(R) Xe Graphics (luid_0x00000000_0x00016129)：19.4%。统计：按引擎类型合计进程利用率，取最大值并限制为 0–100%。",
+      "selected_gpu": "Intel(R) Iris(R) Xe Graphics (luid_0x00000000_0x00016129)"
+    },
+    {
+      "phase": "restart-identical-descriptor-requires-reselection",
+      "taskbar_text": "上传 51.6 KiB/s    下载 542.7 KiB/s    CPU 24.2%    内存 37%    CPU频率 3.05 GHz    GPU 不可用",
+      "width": 468,
+      "status": "已恢复保存的显示设置。",
+      "interval": "采样目标：750 毫秒；本次间隔：0.76 秒；1 KiB = 1024 字节",
+      "gpu": "Intel(R) Iris(R) Xe Graphics：不可用：多个 GPU 具有相同硬件描述，无法唯一恢复所选设备；请重新选择本次使用的 GPU。统计：按引擎类型合计进程利用率，取最大值并限制为 0–100%。",
+      "selected_gpu": "所选 GPU 不可用或存在相同硬件；请重新选择"
+    },
+    {
+      "phase": "restart-explicit-intel-selection-recovers",
+      "taskbar_text": "上传 21.2 KiB/s    下载 658.0 KiB/s    CPU 21.6%    内存 36%    CPU频率 2.65 GHz    GPU 14.3%",
+      "width": 468,
+      "status": "已应用并保存。\r\nC:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\display-settings.json",
+      "interval": "采样目标：750 毫秒；本次间隔：0.76 秒；1 KiB = 1024 字节",
+      "gpu": "Intel(R) Iris(R) Xe Graphics (luid_0x00000000_0x00016129)：14.3%。统计：按引擎类型合计进程利用率，取最大值并限制为 0–100%。",
+      "selected_gpu": "Intel(R) Iris(R) Xe Graphics (luid_0x00000000_0x00016129)"
+    }
+  ],
+  "settings_json": "{\n  \"gpu_device\": \"8086:a7a0:14731043:00000004:Intel(R) Iris(R) Xe Graphics\",\n  \"items\": [\n    \"upload\",\n    \"download\",\n    \"cpu\",\n    \"memory\",\n    \"cpu-frequency\",\n    \"gpu\"\n  ],\n  \"memory_unit\": \"percent\",\n  \"network_unit\": \"kibibytes\",\n  \"refresh_ms\": 750,\n  \"version\": 1\n}",
+  "gpu_events": [
+    "timestamp_unix_ms=1792234408963 level=INFO version=0.1.0 build=0.1.0-f341c0ffdb15-1792234217075 run_id=1792234408485-38784-0 pid=38784 tid=43548 module=base_monitor operation=gpu_sample event=gpu_sample result=available windows_error=none details=\"有效区间采样已建立\" truncated=false",
+    "timestamp_unix_ms=1792234410667 level=WARN version=0.1.0 build=0.1.0-f341c0ffdb15-1792234217075 run_id=1792234408485-38784-0 pid=38784 tid=43548 module=base_monitor operation=gpu_sample event=gpu_sample result=unavailable windows_error=none details=\"所选 GPU 没有可用的 GPU Engine 计数器（需要 WDDM 2.0 驱动）\" truncated=false",
+    "timestamp_unix_ms=1792234412486 level=INFO version=0.1.0 build=0.1.0-f341c0ffdb15-1792234217075 run_id=1792234408485-38784-0 pid=38784 tid=43548 module=base_monitor operation=gpu_sample event=gpu_sample result=available windows_error=none details=\"有效区间采样已建立\" truncated=false",
+    "timestamp_unix_ms=1792234415304 level=WARN version=0.1.0 build=0.1.0-f341c0ffdb15-1792234217075 run_id=1792234414438-28428-0 pid=28428 tid=30080 module=base_monitor operation=gpu_sample event=gpu_sample result=unavailable windows_error=none details=\"多个 GPU 具有相同硬件描述，无法唯一恢复所选设备；请重新选择本次使用的 GPU\" truncated=false",
+    "timestamp_unix_ms=1792234416841 level=INFO version=0.1.0 build=0.1.0-f341c0ffdb15-1792234217075 run_id=1792234414438-28428-0 pid=28428 tid=30080 module=base_monitor operation=gpu_sample event=gpu_sample result=available windows_error=none details=\"有效区间采样已建立\" truncated=false"
+  ],
+  "log_paths": [
+    "C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\logs\\desktop-1792234408485-38784-0.log",
+    "C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\logs\\desktop-1792234414438-28428-0.log"
+  ],
+  "observed_utc": "2026-10-17T10:53:39.0625881Z",
+  "original_config_existed": false,
+  "original_config_restored": true
+}
