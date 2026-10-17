@@ -35,6 +35,12 @@ After merging integration `9c6e5c8` (including ticket 27's dynamic taskbar colum
 
 ## API evidence
 
+## Independent review correction: empty inventory
+
+The review found that explicit duplicate GPU B lost its session identity after an empty inventory. When only identical A returned, Apply could silently rebind the descriptor to A. The native-control regression now drives B → empty inventory → A → Apply arguments, requires B to remain selected/unavailable, and verifies only an explicit user selection adopts A. A session-only marker stays with the selection and its placeholder instead of being reconstructed from current inventory counts. `28-gap-red.log` records the failure and `28-gap-green.log` records the passing GPU/native-control tests. This is an invisible deterministic fixture; no GPU device was disabled or removed.
+
+## API evidence
+
 - [PdhGetFormattedCounterArrayW](https://learn.microsoft.com/en-us/windows/win32/api/pdh/nf-pdh-pdhgetformattedcounterarrayw): size-then-fill allocation, successful per-item status, and timed samples for rate counters.
 - [PdhAddEnglishCounterW](https://learn.microsoft.com/en-us/windows/win32/api/pdh/nf-pdh-pdhaddenglishcounterw): language-neutral counter registration.
 - [GPUs in the Task Manager](https://devblogs.microsoft.com/directx/gpus-in-the-task-manager/): GPU engine measurement and WDDM support context. The exact product aggregate is taken from the pinned local Lite source above.

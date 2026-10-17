@@ -1,0 +1,20 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\resume28-gpu\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.11s
+     Running tests\gpu_monitor.rs (E:/RIIR/TrafficMonitor-rs-notes/build-resume28\debug\deps\gpu_monitor-0e9411d8f8a939d0.exe)
+
+running 5 tests
+test gpu_display_uses_lite_engine_type_totals_and_selected_adapter ... ok
+test gpu_failure_missing_counters_and_real_zero_remain_distinct ... ok
+test saved_gpu_descriptor_rebinds_changed_luid_but_never_guesses_ambiguous_hardware ... ok
+test gpu_choice_and_display_survive_restart_and_missing_device_recovers ... ok
+test gpu_display_formats_percentage_and_never_formats_failed_read_as_zero ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.45s
+
+     Running tests\gpu_settings_controls.rs (E:/RIIR/TrafficMonitor-rs-notes/build-resume28\debug\deps\gpu_settings_controls-90f9ba6fd5d0f759.exe)
+
+running 1 test
+test native_gpu_choice_disambiguates_this_session_and_preserves_missing_selection ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+

@@ -31,7 +31,7 @@ impl Drop for HiddenWindow {
 }
 
 #[test]
-fn native_gpu_choice_disambiguates_this_session_and_preserves_missing_selection() {
+fn native_gpu_choice_survives_empty_inventory_until_explicit_reselection() {
     // SAFETY: built-in class, no user pointers, no visible style; all controls remain invisible.
     let parent = HiddenWindow(
         unsafe {
@@ -118,7 +118,15 @@ fn native_gpu_choice_disambiguates_this_session_and_preserves_missing_selection(
             .percent,
         Reading::Available(50.0)
     );
-    counters.devices.retain(|device| device.id != "B");
+    let remaining = counters.devices[0].clone();
+    counters.devices.clear();
+    controls.update_gpu(&counters.snapshot(None));
+    assert_eq!(
+        controls.gpu_current_luid().as_deref(),
+        Some("B"),
+        "empty inventory must preserve the explicit session selection"
+    );
+    counters.devices.push(remaining);
     controls.update_gpu(&counters.snapshot(None));
     assert_eq!(
         controls.gpu_current_luid().as_deref(),
@@ -134,4 +142,18 @@ fn native_gpu_choice_disambiguates_this_session_and_preserves_missing_selection(
             .percent,
         Reading::Unavailable(_)
     ));
+    // Applying the controls above must remain unavailable. Only an explicit user
+    // selection may adopt A after B -> empty inventory -> A.
+    // SAFETY: index-only selection of A in this test's owned native combo.
+    unsafe { SendMessageW(combo, CB_SETCURSEL, Some(WPARAM(1)), None) };
+    controls.update_gpu(&counters.snapshot(None));
+    assert_eq!(
+        counters
+            .snapshot_for_device(
+                controls.read().unwrap().gpu_device(),
+                controls.gpu_current_luid().as_deref()
+            )
+            .percent,
+        Reading::Available(35.0)
+    );
 }

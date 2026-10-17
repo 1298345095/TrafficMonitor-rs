@@ -21,6 +21,7 @@ pub const APPLY_DISPLAY_SETTINGS: u16 = 40400;
 struct GpuChoice {
     device: Option<String>,
     luid: Option<String>,
+    session_only: bool,
     label: String,
 }
 pub struct SettingsControls {
@@ -134,12 +135,14 @@ impl SettingsControls {
         let mut gpu_items = vec![GpuChoice {
             device: None,
             luid: None,
+            session_only: false,
             label: "自动：全部硬件 GPU".into(),
         }];
         if let Some(id) = settings.gpu_device() {
             gpu_items.push(GpuChoice {
                 device: Some(id.into()),
                 luid: None,
+                session_only: false,
                 label: "已保存 GPU（等待发现设备）".into(),
             });
         }
@@ -224,14 +227,7 @@ impl SettingsControls {
         let choice = items.get(selected(self.gpu).ok()?)?;
         // Persist only the descriptor. An explicit LUID disambiguates duplicate
         // hardware for this process, and is forgotten when the application exits.
-        (choice.device.is_some()
-            && items
-                .iter()
-                .filter(|item| item.device == choice.device)
-                .count()
-                > 1)
-        .then(|| choice.luid.clone())
-        .flatten()
+        choice.session_only.then(|| choice.luid.clone()).flatten()
     }
     pub fn update_gpu(&self, snapshot: &GpuSnapshot) {
         let old = self.gpu_items.borrow();
@@ -242,18 +238,30 @@ impl SettingsControls {
         let mut items = vec![GpuChoice {
             device: None,
             luid: None,
+            session_only: false,
             label: "自动：全部硬件 GPU".into(),
         }];
-        items.extend(snapshot.devices.iter().map(|d| GpuChoice {
-            device: Some(d.key.clone()),
-            luid: Some(d.id.clone()),
-            label: format!("{} ({})", d.name, d.id),
+        items.extend(snapshot.devices.iter().map(|d| {
+            GpuChoice {
+                device: Some(d.key.clone()),
+                luid: Some(d.id.clone()),
+                session_only: snapshot
+                    .devices
+                    .iter()
+                    .filter(|device| device.key == d.key)
+                    .count()
+                    > 1,
+                label: format!("{} ({})", d.name, d.id),
+            }
         }));
         let selected_index = previous.as_ref().map_or(0, |previous| {
             let exact = items
                 .iter()
                 .position(|item| item.device == previous.device && item.luid == previous.luid);
             if let Some(index) = exact {
+                // Once a duplicate adapter was explicitly chosen, inventory gaps
+                // cannot make its session identity interchangeable with another card.
+                items[index].session_only |= previous.session_only;
                 return index;
             }
             let matches: Vec<_> = items
@@ -261,17 +269,13 @@ impl SettingsControls {
                 .enumerate()
                 .filter(|(_, item)| item.device == previous.device)
                 .collect();
-            let was_ambiguous = old
-                .iter()
-                .filter(|item| item.device == previous.device)
-                .count()
-                > 1;
-            if matches.len() == 1 && !was_ambiguous {
+            if matches.len() == 1 && !previous.session_only {
                 return matches[0].0;
             }
             items.push(GpuChoice {
                 device: previous.device.clone(),
                 luid: previous.luid.clone(),
+                session_only: previous.session_only,
                 label: "所选 GPU 不可用或存在相同硬件；请重新选择".into(),
             });
             items.len() - 1
