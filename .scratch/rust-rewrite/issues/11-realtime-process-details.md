@@ -12,7 +12,7 @@
 
 **Progress:** in-progress
 
-**执行状态：** 2026-10-15 用户已授权按 implement-spec 开始实施；本票等待其阻塞任务完成后进入执行前沿。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
+**执行状态：** 2026-10-17 已实现共享桌面进程采集 controller 和原生实时详情表，并与 10 / 14 / 15 的网络选择、恢复和登录生命周期实现汇合。模型、私有桌面和真实可见合成数据窗口证据见下方记录；用户延后的实际系统 DPI 切换尚待验证，Progress 保持 in-progress。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
 
 ## 验收条件
 

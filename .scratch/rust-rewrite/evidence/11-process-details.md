@@ -44,6 +44,20 @@ Implementation: `d2b8648` (desktop collection controller and retained activity),
 
 ## Scope and remaining acceptance
 
+The branch converged through ancestry merges with controller/recovery freeze `0eb2f09`, login
+`90b1852` and selection/import follow-up `3c65e11`, and the current integration branch. Merge resolutions
+preserve GPU monitoring, the network-attribution system module, one details refresh method, and the
+same shutdown flag shared by the controller owner/worker. Network selection now follows explicit combo
+changes and actual base-monitor selection transitions, including applied imports.
+
+An unrestricted strict-Clippy run passed before the final selection/import merge; the log is
+[preserved](11-process-details/strict-clippy-before-selection-sync.log). A complete test run on that
+convergence passed the controller, desktop lifecycle and preceding suites, then encountered the known
+live-history fixture's fixed 2.3-second timing assumption. The [failure](11-process-details/pre-convergence-history-failure.log)
+and [one focused rerun passing without production changes](11-process-details/history-focused-rerun.log)
+are retained. The root integration owner is addressing that fixture and will run the final combined
+review/gate. This failed full run is not presented as a complete-suite pass.
+
 This is UI/model evidence, not a new actual-service traffic acceptance. Ticket 09's real TCP evidence
 remains its own source. No service installation/start, UAC, ETW start, system DPI change, process action
 or connection-details implementation was performed for this fixture.
