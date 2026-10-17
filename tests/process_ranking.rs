@@ -52,6 +52,20 @@ fn ranking_retains_recent_identity_but_displays_current_zero_in_idle_intervals()
 }
 
 #[test]
+fn recent_activity_score_decays_without_turning_the_score_into_a_displayed_rate() {
+    let mut ranking = ProcessRanking::default();
+    ranking.observe(Some(&sample(1, &[(1, 1, "previous.exe", 10_000, 0)])));
+    ranking.observe(Some(&sample(2, &[(2, 1, "current.exe", 1_000, 0)])));
+    // Pinned reference score: 10000 * 0.7 idle decay * 0.5 fallback = 3500.
+    let top = ranking.top(Direction::Upload);
+    assert_eq!(top[0].identity.pid, 1);
+    assert_eq!(top[0].upload_bytes_per_second, 0.0);
+    assert_eq!(top[1].upload_bytes_per_second, 1000.0);
+    ranking.observe(Some(&sample(3, &[(2, 1, "current.exe", 5_000, 0)])));
+    assert_eq!(ranking.top(Direction::Upload)[0].identity.pid, 2);
+}
+
+#[test]
 fn interruptions_never_replay_rates_and_valid_intervals_expire_after_thirty_idle_rounds() {
     let mut ranking = ProcessRanking::default();
     let first = sample(1, &[(10, 1, "download.exe", 0, 8192)]);

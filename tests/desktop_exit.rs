@@ -18,6 +18,8 @@ mod host_settings_window;
 mod network_details_window;
 #[path = "../src/notification_window.rs"]
 mod notification_window;
+#[path = "../src/process_details_window.rs"]
+mod process_details_window;
 #[path = "../src/process_ranking_window.rs"]
 mod process_ranking_window;
 #[path = "../src/service_panel.rs"]
