@@ -4,6 +4,7 @@
     reason = "audited native common-control and window ownership"
 )]
 #![deny(unsafe_op_in_unsafe_fn)]
+use std::fmt::Write as _;
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeSet,
@@ -16,7 +17,7 @@ use traffic_monitor_rs::{
         ProcessDetailsModel, ProcessDetailsRow, ProcessDetailsSettings, ProcessSort,
         format_process_start,
     },
-    process_monitor::ProcessMonitorHandle,
+    process_monitor::{ConnectionRow, ProcessIdentity, ProcessMonitorHandle, Protocol},
 };
 use windows::{
     Win32::{
@@ -42,15 +43,15 @@ use windows::{
             },
             WindowsAndMessaging::{
                 CREATESTRUCTW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow,
-                GW_OWNER, GWLP_USERDATA, GetClientRect, GetDlgItem, GetWindow, GetWindowLongPtrW,
-                GetWindowRect, HMENU, IDC_ARROW, IsDialogMessageW, IsIconic, IsWindow, IsZoomed,
-                LoadCursorW, MINMAXINFO, MSG, MoveWindow, PostMessageW, RegisterClassW, SW_HIDE,
-                SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SendMessageW,
-                SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
-                WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_DPICHANGED,
-                WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_NCCREATE, WM_NCDESTROY, WM_NOTIFY,
-                WM_SETFONT, WM_SIZE, WNDCLASSW, WS_BORDER, WS_CHILD, WS_HSCROLL,
-                WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+                ES_MULTILINE, ES_READONLY, GW_OWNER, GWLP_USERDATA, GetClientRect, GetDlgItem,
+                GetWindow, GetWindowLongPtrW, GetWindowRect, HMENU, IDC_ARROW, IsDialogMessageW,
+                IsIconic, IsWindow, IsZoomed, LoadCursorW, MINMAXINFO, MSG, MoveWindow,
+                PostMessageW, RegisterClassW, SW_HIDE, SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE,
+                SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
+                SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
+                WM_DESTROY, WM_DPICHANGED, WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_NCCREATE,
+                WM_NCDESTROY, WM_NOTIFY, WM_SETFONT, WM_SIZE, WNDCLASSW, WS_BORDER, WS_CHILD,
+                WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
             },
         },
     },
@@ -62,6 +63,9 @@ const LIST: i32 = 2800;
 const STATUS: i32 = 2801;
 const ENABLE: usize = 2802;
 const DISABLE: usize = 2803;
+const CONNECTION_TOGGLE: usize = 2804;
+const CONNECTION_INFO: i32 = 2805;
+const CONNECTION_LIST: i32 = 2806;
 // Desktop lifecycle commands persist the user's preference before changing the shared lease.
 const ENABLE_COLLECTION: usize = 42102;
 const DISABLE_COLLECTION: usize = 42103;
@@ -98,6 +102,11 @@ struct State {
     list: Cell<HWND>,
     status: Cell<HWND>,
     font: Cell<HFONT>,
+    connection_open: Cell<bool>,
+    connection_identity: RefCell<Option<ProcessIdentity>>,
+    connection_rows: RefCell<Vec<ConnectionRow>>,
+    connection_list: Cell<HWND>,
+    connection_info: Cell<HWND>,
 }
 pub struct ProcessDetailsWindow {
     hwnd: HWND,
@@ -150,6 +159,11 @@ impl ProcessDetailsWindow {
             list: Cell::new(HWND::default()),
             status: Cell::new(HWND::default()),
             font: Cell::new(HFONT::default()),
+            connection_open: Cell::new(false),
+            connection_identity: RefCell::new(None),
+            connection_rows: RefCell::new(Vec::new()),
+            connection_list: Cell::new(HWND::default()),
+            connection_info: Cell::new(HWND::default()),
         });
         // SAFETY: state is boxed at a stable address and outlives the HWND until Drop destroys it.
         let hwnd = unsafe {
@@ -190,6 +204,36 @@ impl ProcessDetailsWindow {
             i32::try_from(DISABLE).expect("control id"),
             WS_CHILD | WS_VISIBLE | WS_TABSTOP,
         )?;
+        child(
+            hwnd,
+            "BUTTON",
+            "连接详情",
+            i32::try_from(CONNECTION_TOGGLE).expect("id"),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+        )?;
+        window.state.connection_info.set(child(
+            hwnd,
+            "EDIT",
+            "",
+            CONNECTION_INFO,
+            WS_CHILD
+                | WS_BORDER
+                | WS_VSCROLL
+                | WS_TABSTOP
+                | WINDOW_STYLE(ES_MULTILINE as u32 | ES_READONLY as u32),
+        )?);
+        window.state.connection_list.set(child(
+            hwnd,
+            "SysListView32",
+            "",
+            CONNECTION_LIST,
+            WS_CHILD
+                | WS_TABSTOP
+                | WS_BORDER
+                | WS_HSCROLL
+                | WS_VSCROLL
+                | WINDOW_STYLE(LVS_REPORT | LVS_OWNERDATA | LVS_SHOWSELALWAYS),
+        )?);
         let list = child(
             hwnd,
             "SysListView32",
@@ -224,6 +268,7 @@ impl ProcessDetailsWindow {
                 ("累计上传 B", 125),
                 ("累计下载 B", 125),
                 ("状态", 190),
+                ("连接数（所有网卡）", 150),
             ]
             .into_iter()
             .enumerate()
@@ -237,6 +282,39 @@ impl ProcessDetailsWindow {
                 };
                 SendMessageW(
                     list,
+                    LVM_INSERTCOLUMNW,
+                    Some(WPARAM(index)),
+                    Some(LPARAM((&raw const column) as isize)),
+                );
+            }
+            let connections = window.state.connection_list.get();
+            SendMessageW(
+                connections,
+                LVM_SETEXTENDEDLISTVIEWSTYLE,
+                Some(WPARAM(0)),
+                Some(LPARAM(
+                    isize::try_from(LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_LABELTIP)
+                        .expect("flags"),
+                )),
+            );
+            for (index, (label, width)) in [
+                ("协议", 65),
+                ("本地端点", 230),
+                ("远端端点", 230),
+                ("状态", 130),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let mut title = wide(label);
+                let column = LVCOLUMNW {
+                    mask: LVCF_TEXT | LVCF_WIDTH,
+                    cx: width,
+                    pszText: PWSTR(title.as_mut_ptr()),
+                    ..Default::default()
+                };
+                SendMessageW(
+                    connections,
                     LVM_INSERTCOLUMNW,
                     Some(WPARAM(index)),
                     Some(LPARAM((&raw const column) as isize)),
@@ -368,6 +446,9 @@ impl State {
                     STATUS,
                     i32::try_from(ENABLE).expect("control id"),
                     i32::try_from(DISABLE).expect("control id"),
+                    i32::try_from(CONNECTION_TOGGLE).expect("control id"),
+                    CONNECTION_INFO,
+                    CONNECTION_LIST,
                 ] {
                     if let Ok(child) = GetDlgItem(Some(hwnd), id) {
                         SendMessageW(
@@ -383,12 +464,20 @@ impl State {
                     let _ = DeleteObject(old.into());
                 }
             }
-            for (index, width) in [250, 75, 205, 110, 110, 125, 125, 190]
+            for (index, width) in [250, 75, 205, 110, 110, 125, 125, 190, 150]
                 .into_iter()
                 .enumerate()
             {
                 SendMessageW(
                     self.list.get(),
+                    LVM_SETCOLUMNWIDTH,
+                    Some(WPARAM(index)),
+                    Some(LPARAM((width * dpi / 96) as isize)),
+                );
+            }
+            for (index, width) in [65, 230, 230, 130].into_iter().enumerate() {
+                SendMessageW(
+                    self.connection_list.get(),
                     LVM_SETCOLUMNWIDTH,
                     Some(WPARAM(index)),
                     Some(LPARAM((width * dpi / 96) as isize)),
@@ -427,14 +516,58 @@ impl State {
             let _ = InvalidateRect(Some(self.list.get()), None, false);
         }
         self.sort_indicator();
+        self.render_connections();
         self.layout(hwnd);
+    }
+    fn render_connections(&self) {
+        let identity = self.connection_identity.borrow();
+        let mut text = "请展开同名进程，再双击具体成员或选择成员后打开连接详情。".to_owned();
+        self.connection_rows.borrow_mut().clear();
+        if let Some(identity) = identity.as_ref() {
+            let model = self.model.borrow();
+            text = format!(
+                "PID {} — {}\r\n{}",
+                identity.pid,
+                identity.name,
+                model.connection_message(identity)
+            );
+            if let Some(process) = model.connection_details(identity) {
+                self.connection_rows.replace(process.rows.clone());
+                text.push_str("\r\n路径：");
+                if let Some(path) = &process.path {
+                    text.push_str(path);
+                } else if let Some(error) = &process.path_error {
+                    let _ = write!(
+                        text,
+                        "不可用 — {} ({:?}) {}",
+                        error.operation, error.windows_error, error.message
+                    );
+                } else {
+                    text.push_str("不可用：未提供路径。");
+                }
+            }
+        }
+        // SAFETY: UI-thread-owned children; all strings live through synchronous calls.
+        unsafe {
+            let text = wide(&text);
+            let _ = SetWindowTextW(self.connection_info.get(), PCWSTR(text.as_ptr()));
+            SendMessageW(
+                self.connection_list.get(),
+                LVM_SETITEMCOUNT,
+                Some(WPARAM(self.connection_rows.borrow().len())),
+                Some(LPARAM(
+                    isize::try_from(LVSICF_NOINVALIDATEALL | LVSICF_NOSCROLL).expect("flags"),
+                )),
+            );
+            let _ = InvalidateRect(Some(self.connection_list.get()), None, false);
+        }
     }
     fn sort_indicator(&self) {
         let settings = self.settings.borrow();
         // SAFETY: synchronous header messages and initialized stack item buffers.
         unsafe {
             let header = HWND(SendMessageW(self.list.get(), LVM_GETHEADER, None, None).0 as *mut _);
-            for index in 0..8 {
+            for index in 0..9 {
                 let mut item = HDITEMW {
                     mask: HDI_FORMAT,
                     ..Default::default()
@@ -509,30 +642,75 @@ impl State {
                 scale(52),
                 true,
             );
-            for (id, x) in [(ENABLE, 12), (DISABLE, 168)] {
+            for (id, x) in [(ENABLE, 12), (DISABLE, 168), (CONNECTION_TOGGLE, 324)] {
                 if let Ok(control) = GetDlgItem(Some(hwnd), i32::try_from(id).expect("id")) {
                     let _ = MoveWindow(control, scale(x), scale(68), scale(144), scale(28), true);
                 }
             }
+            let available = (rect.bottom - top - margin).max(1);
+            let main_height = if self.connection_open.get() {
+                (available - scale(72)) / 2
+            } else {
+                available
+            };
             let _ = MoveWindow(
                 self.list.get(),
                 margin,
                 top,
                 rect.right - 2 * margin,
-                (rect.bottom - top - margin).max(1),
+                main_height.max(1),
                 true,
             );
+            let info_top = top + main_height + scale(4);
+            let connection_top = info_top + scale(64) + scale(4);
+            let _ = MoveWindow(
+                self.connection_info.get(),
+                margin,
+                info_top,
+                rect.right - 2 * margin,
+                scale(64),
+                true,
+            );
+            let _ = MoveWindow(
+                self.connection_list.get(),
+                margin,
+                connection_top,
+                rect.right - 2 * margin,
+                (rect.bottom - margin - connection_top).max(1),
+                true,
+            );
+            let visible = if self.connection_open.get() {
+                windows::Win32::UI::WindowsAndMessaging::SW_SHOWNA
+            } else {
+                SW_HIDE
+            };
+            let _ = ShowWindow(self.connection_info.get(), visible);
+            let _ = ShowWindow(self.connection_list.get(), visible);
+            if let Ok(button) =
+                GetDlgItem(Some(hwnd), i32::try_from(CONNECTION_TOGGLE).expect("id"))
+            {
+                let text = wide(if self.connection_open.get() {
+                    "收起连接详情"
+                } else {
+                    "连接详情"
+                });
+                let _ = SetWindowTextW(button, PCWSTR(text.as_ptr()));
+            }
         }
     }
     fn toggle(&self, hwnd: HWND, index: i32) {
         if let Some(row) = usize::try_from(index)
             .ok()
             .and_then(|index| self.rows.borrow().get(index).cloned())
-            .filter(|row| row.group)
         {
-            let key = row.name.to_lowercase();
-            if !self.expanded.borrow_mut().remove(&key) {
-                self.expanded.borrow_mut().insert(key);
+            if row.group {
+                let key = row.name.to_lowercase();
+                if !self.expanded.borrow_mut().remove(&key) {
+                    self.expanded.borrow_mut().insert(key);
+                }
+            } else {
+                self.connection_identity.replace(row.identity);
+                self.connection_open.set(true);
             }
             self.render(hwnd);
         }
@@ -580,6 +758,9 @@ fn cell(row: &ProcessDetailsRow, column: i32, expanded: bool) -> String {
             .map_or_else(|| "不可用".into(), |rate| format!("{rate:.0}")),
         5 => row.upload_total.to_string(),
         6 => row.download_total.to_string(),
+        8 => row
+            .connection_count
+            .map_or_else(|| "不可用".into(), |count| count.to_string()),
         _ => if row
             .identity
             .as_ref()
@@ -644,6 +825,25 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                 return LRESULT(0);
             }
             WM_COMMAND => {
+                if wp.0 & 0xffff == CONNECTION_TOGGLE {
+                    if state.connection_open.replace(!state.connection_open.get()) {
+                        state.connection_identity.replace(None);
+                        state.render_connections();
+                        state.layout(hwnd);
+                    } else {
+                        let selected = SendMessageW(
+                            state.list.get(),
+                            LVM_GETNEXTITEM,
+                            Some(WPARAM(usize::MAX)),
+                            Some(LPARAM(isize::try_from(LVNI_SELECTED).expect("flags"))),
+                        )
+                        .0;
+                        state.toggle(hwnd, i32::try_from(selected).unwrap_or(-1));
+                        state.render_connections();
+                        state.layout(hwnd);
+                    }
+                    return LRESULT(0);
+                }
                 let command = match wp.0 & 0xffff {
                     ENABLE => Some(ENABLE_COLLECTION),
                     DISABLE => Some(DISABLE_COLLECTION),
@@ -658,6 +858,42 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
             }
             WM_NOTIFY => {
                 let header = &*(lp.0 as *const NMHDR);
+                if header.idFrom == CONNECTION_LIST as usize && header.code == LVN_GETDISPINFOW {
+                    let info = &mut *(lp.0 as *mut NMLVDISPINFOW);
+                    if info.item.mask.contains(LVIF_TEXT)
+                        && !info.item.pszText.is_null()
+                        && info.item.cchTextMax > 0
+                    {
+                        if let Some(row) = usize::try_from(info.item.iItem)
+                            .ok()
+                            .and_then(|index| state.connection_rows.borrow().get(index).cloned())
+                        {
+                            let text = match info.item.iSubItem {
+                                0 => {
+                                    if row.protocol == Protocol::Tcp {
+                                        "TCP".into()
+                                    } else {
+                                        "UDP".into()
+                                    }
+                                }
+                                1 => row.local_text(),
+                                2 => row.remote_text(),
+                                _ => row.state_text().into(),
+                            };
+                            let text: Vec<_> = text.encode_utf16().collect();
+                            let count = text
+                                .len()
+                                .min(usize::try_from(info.item.cchTextMax - 1).unwrap_or(0));
+                            std::ptr::copy_nonoverlapping(
+                                text.as_ptr(),
+                                info.item.pszText.0,
+                                count,
+                            );
+                            *info.item.pszText.0.add(count) = 0;
+                        }
+                    }
+                    return LRESULT(0);
+                }
                 if header.idFrom == LIST as usize {
                     match header.code {
                         LVN_GETDISPINFOW => {
@@ -731,6 +967,9 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                 }
             }
             WM_CLOSE => {
+                state.connection_open.set(false);
+                state.connection_identity.replace(None);
+                state.connection_rows.borrow_mut().clear();
                 state.save(hwnd);
                 state.visible.set(false);
                 let _ = ShowWindow(hwnd, SW_HIDE);

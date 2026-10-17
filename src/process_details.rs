@@ -1,6 +1,9 @@
 //! Retained process activity and the sortable projection consumed by native views.
-use crate::process_monitor::{CaptureState, ProcessIdentity, ProcessSnapshot};
+use crate::process_monitor::{
+    CaptureState, ConnectionSnapshot, ProcessConnections, ProcessIdentity, ProcessSnapshot,
+};
 use serde::{Deserialize, Serialize};
+use std::fmt::Write as _;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -111,12 +114,75 @@ pub struct ProcessDetailsRow {
     pub upload_total: u64,
     pub download_total: u64,
     pub active: bool,
+    /// Exact only when all system tables and this lifetime were verified.
+    pub connection_count: Option<usize>,
 }
 #[derive(Clone, Default)]
 pub struct ProcessDetailsModel {
     state: Arc<ActivityState>,
 }
 impl ProcessDetailsModel {
+    #[must_use]
+    pub fn connection_message(&self, identity: &ProcessIdentity) -> String {
+        let Some(snapshot) = self.state.connections.as_ref() else {
+            return "连接不可用：尚未提供、已过期或采集已停止。".into();
+        };
+        if identity.started_at_100ns.is_none() || self.connection_details(identity).is_none() {
+            let issue = snapshot
+                .processes
+                .iter()
+                .find(|process| {
+                    process.identity.pid == identity.pid
+                        && process.identity.started_at_100ns.is_none()
+                })
+                .and_then(|process| process.path_error.as_ref());
+            let mut text = issue.map_or_else(
+                || {
+                    "连接身份不可用：进程已退出、身份不完整、未跟踪/目标超限或生命周期已变化。"
+                        .into()
+                },
+                |error| {
+                    format!(
+                        "连接身份不可用：{} ({:?}) {}",
+                        error.operation, error.windows_error, error.message
+                    )
+                },
+            );
+            for error in &snapshot.errors {
+                let _ = write!(
+                    text,
+                    " {} ({:?}): {}",
+                    error.operation, error.windows_error, error.message
+                );
+            }
+            return text;
+        }
+        let mut text = "所有网卡系统连接（含监听及 UDP 端点）；约每 3 秒刷新。".to_owned();
+        if snapshot.truncated || !snapshot.errors.is_empty() {
+            text.push_str(" 快照不完整；未列成员或不完整行集的计数不可用。");
+        }
+        for error in &snapshot.errors {
+            let _ = write!(
+                text,
+                " {} ({:?}): {}",
+                error.operation, error.windows_error, error.message
+            );
+        }
+        text
+    }
+    #[must_use]
+    pub fn connection_details(&self, identity: &ProcessIdentity) -> Option<&ProcessConnections> {
+        identity.started_at_100ns?;
+        self.state
+            .connections
+            .as_ref()?
+            .processes
+            .iter()
+            .find(|process| {
+                process.identity.pid == identity.pid
+                    && process.identity.started_at_100ns == identity.started_at_100ns
+            })
+    }
     /// Accumulates each accepted interval on its owner; cloning a display view is inexpensive.
     pub fn update(&mut self, snapshot: Option<&ProcessSnapshot>) {
         Arc::make_mut(&mut self.state).update(snapshot);
@@ -135,9 +201,24 @@ impl ProcessDetailsModel {
 struct ActivityState {
     retained: BTreeMap<ProcessKey, ProcessDetailsRow>,
     latest: Option<(u64, u64)>,
+    connections: Option<ConnectionSnapshot>,
 }
 impl ActivityState {
     fn update(&mut self, snapshot: Option<&ProcessSnapshot>) {
+        self.connections = snapshot.and_then(|snapshot| {
+            snapshot
+                .connections
+                .as_ref()
+                .filter(|connections| {
+                    snapshot.state == CaptureState::Available
+                        && connections.session_id == snapshot.session_id
+                        && snapshot
+                            .sampled_at_unix_ms
+                            .saturating_sub(connections.sampled_at_unix_ms)
+                            <= 6500
+                })
+                .cloned()
+        });
         let Some(snapshot) = snapshot else {
             self.invalidate();
             return;
@@ -181,6 +262,7 @@ impl ActivityState {
                     upload_total: 0,
                     download_total: 0,
                     active: false,
+                    connection_count: None,
                 });
             // A later failed query must never erase a name already obtained for this lifetime.
             if !identity.name.is_empty() && !identity.name.starts_with("PID ") {
@@ -221,6 +303,22 @@ impl ActivityState {
     ) -> Vec<ProcessDetailsRow> {
         let mut groups: BTreeMap<String, Vec<ProcessDetailsRow>> = BTreeMap::new();
         for (key, row) in &self.retained {
+            let mut row = row.clone();
+            row.connection_count = self
+                .connections
+                .as_ref()
+                .filter(|connections| connections.errors.is_empty())
+                .and_then(|connections| {
+                    key.born
+                        .and_then(|born| {
+                            connections.processes.iter().find(|process| {
+                                process.identity.pid == key.pid
+                                    && process.identity.started_at_100ns == Some(born)
+                                    && process.rows_complete
+                            })
+                        })
+                        .map(|process| process.rows.len())
+                });
             let group = key.unresolved_observation.map_or_else(
                 || row.name.to_lowercase(),
                 |stamp| {
@@ -233,7 +331,7 @@ impl ActivityState {
                     )
                 },
             );
-            groups.entry(group).or_default().push(row.clone());
+            groups.entry(group).or_default().push(row);
         }
         let mut groups: Vec<_> = groups
             .into_iter()
@@ -252,6 +350,7 @@ impl ActivityState {
                     parent.upload_rate = children.iter().map(|row| row.upload_rate).sum();
                     parent.download_rate = children.iter().map(|row| row.download_rate).sum();
                     parent.active = children.iter().any(|row| row.active);
+                    parent.connection_count = children.iter().map(|row| row.connection_count).sum();
                 }
                 (key, parent, children)
             })

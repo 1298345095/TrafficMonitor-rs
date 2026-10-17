@@ -3,7 +3,10 @@ use super::{recovery::CaptureRetry, watchdog::Watchdog};
 use crate::{
     crashes::{self, CrashConfig},
     diagnostics::{Event, Level, RunLog},
-    process_monitor::{CaptureError, CaptureState, NetworkTopology, ProcessSnapshot, TcpCollector},
+    process_monitor::{
+        CaptureError, CaptureState, ConnectionMonitor, NetworkTopology, ProcessSnapshot,
+        TcpCollector,
+    },
 };
 use std::{
     io,
@@ -130,6 +133,9 @@ fn run() {
         let origin = Instant::now();
         let mut retry = CaptureRetry::default();
         let mut collector = None;
+        let mut connections = None;
+        let mut connection_status = None;
+        let mut target_budget_reported = false;
         let mut active = false;
         let mut session_id = 0;
         let mut sampled = Instant::now();
@@ -151,6 +157,9 @@ fn run() {
                 } else {
                     // Keep the watchdog armed until native cleanup has completed.
                     collector = None;
+                    connections = None;
+                    connection_status = None;
+                    target_budget_reported = false;
                     watchdog.tick(false);
                     pipe.publish_snapshot(ProcessSnapshot::idle());
                     capture_status = None;
@@ -192,6 +201,7 @@ fn run() {
                 ) {
                     Ok(value) => {
                         collector = Some(value);
+                        connections = Some(ConnectionMonitor::start(session_id));
                         let mut snapshot = ProcessSnapshot::idle();
                         snapshot.session_id = session_id;
                         snapshot.state = CaptureState::Starting;
@@ -226,7 +236,33 @@ fn run() {
             }
             if sampled.elapsed() >= Duration::from_secs(1) {
                 if let Some(current_collector) = collector.as_mut() {
-                    let snapshot = current_collector.snapshot();
+                    let mut snapshot = current_collector.snapshot();
+                    if snapshot.state == CaptureState::Available {
+                        if let Some(connections) = connections.as_ref() {
+                            let identities: Vec<_> = snapshot
+                                .processes
+                                .iter()
+                                .map(|process| process.identity.clone())
+                                .collect();
+                            if connections.observe(&identities) && !target_budget_reported {
+                                log.record(Event {level: Level::Warning, module: "process_connections", operation: "target_budget", result: "degraded", windows_error: None, details: &format!("session_id={session_id}; at most 512 recently active lifetime targets; evicted members are unavailable, not zero; other verified targets remain exact")})?;
+                                target_budget_reported = true;
+                            }
+                            snapshot.connections = connections.snapshot();
+                            if let Some(tables) = snapshot.connections.as_ref() {
+                                let unavailable = tables
+                                    .processes
+                                    .iter()
+                                    .filter(|process| process.identity.started_at_100ns.is_none())
+                                    .count();
+                                let status = (tables.errors.clone(), tables.truncated, unavailable);
+                                if connection_status.as_ref() != Some(&status) {
+                                    log.record(Event {level: if status.0.is_empty() && !status.1 && unavailable == 0 {Level::Info} else {Level::Warning}, module: "process_connections", operation: "table_state", result: if status.0.is_empty() && !status.1 && unavailable == 0 {"available"} else {"partial"}, windows_error: status.0.iter().find_map(|error| error.windows_error), details: &format!("session_id={session_id}; table_sequence={}; targets={}; unavailable_identities={unavailable}; truncated={}; errors={:?}; four all-interface tables; no endpoints or paths logged", tables.sequence, tables.processes.len(), tables.truncated, tables.errors)})?;
+                                    connection_status = Some(status);
+                                }
+                            }
+                        }
+                    }
                     let events_lost = snapshot.events_lost;
                     let failed = snapshot.state == CaptureState::Failed;
                     let fault = if snapshot
@@ -268,6 +304,9 @@ fn run() {
                             ),
                         })?;
                         collector = None;
+                        connections = None;
+                        connection_status = None;
+                        target_budget_reported = false;
                     }
                 }
                 sampled = Instant::now();

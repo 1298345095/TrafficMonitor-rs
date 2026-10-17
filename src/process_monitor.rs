@@ -1,5 +1,6 @@
 //! Session-scoped network measurements. Rates always use measured monotonic intervals.
 mod attribution;
+pub(crate) mod connections;
 mod controller;
 mod etw;
 mod heartbeat;
@@ -8,6 +9,7 @@ pub use attribution::{
     AttributionDiagnostics, AttributionFailure, NetworkInterface, NetworkTopology, RejectedFlow,
     select_snapshot,
 };
+pub use connections::{ConnectionMonitor, ConnectionRow, ConnectionSnapshot, ProcessConnections};
 pub use controller::{
     CollectionStopReason, ProcessMonitorController, ProcessMonitorHandle, ProcessMonitorView,
 };
@@ -126,6 +128,9 @@ pub struct ProcessSnapshot {
     /// Explicitly requested, bounded attribution inputs for this interval only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attribution_diagnostics: Option<AttributionDiagnostics>,
+    /// Independent live system tables; never inferred from interval traffic flows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connections: Option<ConnectionSnapshot>,
 }
 impl ProcessSnapshot {
     #[must_use]
@@ -147,6 +152,7 @@ impl ProcessSnapshot {
             effective_interfaces: Vec::new(),
             unattributed_events: 0,
             attribution_diagnostics: None,
+            connections: None,
         }
     }
 }
@@ -252,6 +258,7 @@ impl TcpSampler {
             effective_interfaces: Vec::new(),
             unattributed_events: 0,
             attribution_diagnostics: None,
+            connections: None,
             processes: std::mem::take(&mut self.rows)
                 .into_iter()
                 .map(

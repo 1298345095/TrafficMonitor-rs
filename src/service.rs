@@ -326,10 +326,32 @@ impl PipeServer {
                         snapshot.error = None;
                         snapshot.processes.clear();
                         snapshot.flows.clear();
+                        snapshot.connections = None;
                         snapshot.attribution_diagnostics = None;
                         snapshot.interval_ns = 0;
                     }
                     snapshot.selection = connection.selection;
+                }
+                if snapshot.state != CaptureState::Available {
+                    snapshot.connections = None;
+                }
+                if let Some(mut connections) = snapshot.connections.take() {
+                    // Reserve actual serialized traffic bytes, including escaped names/diagnostics.
+                    // Dropping connection rows never changes traffic or claims a complete count.
+                    let base = serde_json::to_vec(&snapshot)
+                        .map_err(io::Error::other)?
+                        .len();
+                    let budget = MAX_MESSAGE
+                        .saturating_sub(base + 32)
+                        .min(crate::process_monitor::connections::MAX_CONNECTION_BYTES);
+                    connections.limit_bytes(budget);
+                    if serde_json::to_vec(&connections)
+                        .map_err(io::Error::other)?
+                        .len()
+                        <= budget
+                    {
+                        snapshot.connections = Some(connections);
+                    }
                 }
                 let reply = serde_json::to_vec(&snapshot).map_err(io::Error::other)?;
                 if reply.len() > MAX_MESSAGE || write_message(connection.pipe.0, &reply).is_err() {
@@ -562,6 +584,10 @@ impl PipeClient {
         let snapshot: ProcessSnapshot = serde_json::from_slice(&bytes)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
         if snapshot.processes.len() > MAX_PROCESSES
+            || snapshot
+                .connections
+                .as_ref()
+                .is_some_and(|connections| !connections.within_limits())
             || snapshot.flows.len() > MAX_FLOWS
             || snapshot
                 .attribution_diagnostics
