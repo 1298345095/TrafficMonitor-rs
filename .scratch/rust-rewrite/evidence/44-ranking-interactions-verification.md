@@ -212,3 +212,12 @@ Clippy-only hexadecimal literal correction; strict all-target Clippy, formatting
 and whitespace checks pass. Production source is unchanged from `aff675a`; the
 remaining tail consists of fixture diagnostics and evidence. The frozen old
 actual-run executable remains preserved and is not reused to validate the fixes.
+
+The distinct, **unexecuted** corrected fixture was built from clean
+`e3ec1d1a557c3642c22f6273b12341f080b61da6` with the unchanged production
+compatibility manifest. It is archived at
+`E:/RIIR/TrafficMonitor-rs-notes/ticket44-artifacts/e3ec1d1/ranking_acceptance.exe`,
+SHA-256 `A5393C42CA1832E2D9A92ACE264F35BCD081EDF2991BB83A887AE28D9336432D`.
+The adjacent `artifact.json` records provenance; build log is
+`E:/RIIR/TrafficMonitor-rs-notes/ticket44-e3ec1d1-fixture-build.log`.
+No actual result is attributed to this corrected binary.
