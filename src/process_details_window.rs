@@ -36,18 +36,21 @@ use windows::{
                 LVS_REPORT, LVS_SHOWSELALWAYS, LVSICF_NOINVALIDATEALL, LVSICF_NOSCROLL, NM_DBLCLK,
                 NMHDR, NMITEMACTIVATE, NMLISTVIEW, NMLVDISPINFOW, NMLVKEYDOWN,
             },
-            HiDpi::GetDpiForWindow,
+            HiDpi::{
+                DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
+                SetThreadDpiAwarenessContext,
+            },
             WindowsAndMessaging::{
                 CREATESTRUCTW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow,
                 GW_OWNER, GWLP_USERDATA, GetClientRect, GetDlgItem, GetWindow, GetWindowLongPtrW,
                 GetWindowRect, HMENU, IDC_ARROW, IsDialogMessageW, IsIconic, IsWindow, IsZoomed,
                 LoadCursorW, MINMAXINFO, MSG, MoveWindow, PostMessageW, RegisterClassW, SW_HIDE,
-                SW_RESTORE, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetForegroundWindow,
-                SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE,
-                WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_DPICHANGED, WM_EXITSIZEMOVE,
-                WM_GETMINMAXINFO, WM_NCCREATE, WM_NCDESTROY, WM_NOTIFY, WM_SETFONT, WM_SIZE,
-                WNDCLASSW, WS_BORDER, WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_TABSTOP,
-                WS_VISIBLE, WS_VSCROLL,
+                SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SendMessageW,
+                SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
+                WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_DPICHANGED,
+                WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_NCCREATE, WM_NCDESTROY, WM_NOTIFY,
+                WM_SETFONT, WM_SIZE, WNDCLASSW, WS_BORDER, WS_CHILD, WS_HSCROLL,
+                WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
             },
         },
     },
@@ -62,6 +65,27 @@ const DISABLE: usize = 2803;
 // Desktop lifecycle commands persist the user's preference before changing the shared lease.
 const ENABLE_COLLECTION: usize = 42102;
 const DISABLE_COLLECTION: usize = 42103;
+struct DpiContext(DPI_AWARENESS_CONTEXT);
+impl DpiContext {
+    fn enter() -> windows::core::Result<Self> {
+        // SAFETY: changes only this UI thread and retains its prior context for restoration.
+        let previous =
+            unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+        if previous.0.is_null() {
+            Err(windows::core::Error::from_thread())
+        } else {
+            Ok(Self(previous))
+        }
+    }
+}
+impl Drop for DpiContext {
+    fn drop(&mut self) {
+        // SAFETY: restores the same UI thread's context captured by enter.
+        unsafe {
+            SetThreadDpiAwarenessContext(self.0);
+        }
+    }
+}
 struct State {
     model: Rc<RefCell<ProcessDetailsModel>>,
     monitor: ProcessMonitorHandle,
@@ -90,6 +114,7 @@ impl ProcessDetailsWindow {
         model: Rc<RefCell<ProcessDetailsModel>>,
         monitor: ProcessMonitorHandle,
     ) -> windows::core::Result<Self> {
+        let _dpi_context = DpiContext::enter()?;
         let loaded = ProcessDetailsSettings::load(&root);
         let error = loaded.as_ref().err().map(|e| format!("设置读取失败：{e}"));
         let settings = loaded.unwrap_or_default();
@@ -126,8 +151,6 @@ impl ProcessDetailsWindow {
             status: Cell::new(HWND::default()),
             font: Cell::new(HFONT::default()),
         });
-        // SAFETY: parent is a live desktop-owned HWND; use its current monitor DPI for restored DIPs.
-        let dpi = i32::try_from(unsafe { GetDpiForWindow(parent) }.max(96)).unwrap_or(96);
         // SAFETY: state is boxed at a stable address and outlives the HWND until Drop destroys it.
         let hwnd = unsafe {
             CreateWindowExW(
@@ -137,8 +160,8 @@ impl ProcessDetailsWindow {
                 WS_OVERLAPPEDWINDOW,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
-                settings.width * dpi / 96,
-                settings.height * dpi / 96,
+                settings.width,
+                settings.height,
                 Some(parent),
                 None,
                 None,
@@ -220,11 +243,28 @@ impl ProcessDetailsWindow {
                 );
             }
         }
+        // SAFETY: the top-level window captures PMv2 independently of its unaware owner.
+        // Restore saved outer DIPs using its actual monitor DPI exactly once, after HWND creation.
+        unsafe {
+            let dpi = i32::try_from(GetDpiForWindow(hwnd).max(96)).unwrap_or(96);
+            SetWindowPos(
+                hwnd,
+                None,
+                0,
+                0,
+                settings.width * dpi / 96,
+                settings.height * dpi / 96,
+                SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOZORDER,
+            )?;
+        }
         window.state.apply_dpi(hwnd);
         window.layout();
         Ok(window)
     }
     pub fn show(&self) {
+        let Ok(_dpi_context) = DpiContext::enter() else {
+            return;
+        };
         self.state.visible.set(true);
         self.refresh();
         // SAFETY: HWND is owned and live on this UI thread.
@@ -234,11 +274,17 @@ impl ProcessDetailsWindow {
         }
     }
     pub fn refresh(&self) {
+        let Ok(_dpi_context) = DpiContext::enter() else {
+            return;
+        };
         if self.state.visible.get() {
             self.state.render(self.hwnd);
         }
     }
     pub fn handle_message(&self, message: &MSG) -> bool {
+        let Ok(_dpi_context) = DpiContext::enter() else {
+            return false;
+        };
         // SAFETY: dialog navigation is synchronous for this owned live top-level HWND.
         self.state.visible.get() && unsafe { IsDialogMessageW(self.hwnd, message) }.as_bool()
     }
@@ -295,6 +341,9 @@ fn child(
 }
 impl State {
     fn apply_dpi(&self, hwnd: HWND) {
+        let Ok(_dpi_context) = DpiContext::enter() else {
+            return;
+        };
         // SAFETY: all children belong to this UI-thread window; each font remains live until
         // it has been replaced on every child. The last font is released after window destruction.
         unsafe {
@@ -414,6 +463,9 @@ impl State {
         }
     }
     fn save(&self, hwnd: HWND) {
+        let Ok(_dpi_context) = DpiContext::enter() else {
+            return;
+        };
         let mut rect = RECT::default();
         // SAFETY: writable RECT receives the live window's bounds; minimized/maximized size isn't persisted.
         unsafe {
@@ -436,6 +488,9 @@ impl State {
             }));
     }
     fn layout(&self, hwnd: HWND) {
+        let Ok(_dpi_context) = DpiContext::enter() else {
+            return;
+        };
         let mut rect = RECT::default();
         // SAFETY: bounds/child handles belong to this window; sizes remain positive at the minimum size.
         unsafe {
