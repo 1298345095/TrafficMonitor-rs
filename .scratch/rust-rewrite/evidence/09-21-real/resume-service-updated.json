@@ -1,0 +1,9 @@
+{
+  "utc": "2026-10-17T11:00:20.1293479Z",
+  "previous_pid": 49424,
+  "service_pid": 38400,
+  "state": "Running",
+  "path": "\"C:\\Program Files\\TrafficMonitor-rs\\traffic-monitor-service.exe\" --service",
+  "sha256": "A336C0247916152AE258CC4A8F8CCFEC6DEB3304AAA555F8EE5CF087D306027E",
+  "account": "LocalSystem"
+}

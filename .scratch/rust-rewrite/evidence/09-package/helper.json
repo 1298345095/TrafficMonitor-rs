@@ -1,0 +1,7 @@
+{
+  "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\package09-candidate1\\validation-tools\\tcp_acceptance.exe",
+  "sha256": "59F0F454F2E017945A62412A89104F6FEAAAB62D889662D28EFFA0D5930C53E3",
+  "source_commit": "8ce25a1087a12ad327d33955c1d6d075da342791",
+  "rustflags": "-C target-feature=+crt-static",
+  "executed": false
+}
