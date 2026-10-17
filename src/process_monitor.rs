@@ -111,6 +111,9 @@ pub struct ProcessSnapshot {
     /// Age of the newest heartbeat actually received by the native ETW consumer.
     #[serde(default)]
     pub consumer_heartbeat_age_ms: Option<u64>,
+    /// Native consumer thread, for correlated diagnostics and external debugger selection.
+    #[serde(default)]
+    pub consumer_thread_id: Option<u32>,
     pub processes: Vec<ProcessTraffic>,
     pub flows: Vec<FlowTraffic>,
     pub selection: NetworkSelection,
@@ -130,6 +133,7 @@ impl ProcessSnapshot {
             events_lost: 0,
             buffers_lost: 0,
             consumer_heartbeat_age_ms: None,
+            consumer_thread_id: None,
             processes: Vec::new(),
             flows: Vec::new(),
             selection: NetworkSelection::Automatic,
@@ -218,6 +222,7 @@ impl TcpSampler {
             events_lost: 0,
             buffers_lost: 0,
             consumer_heartbeat_age_ms: None,
+            consumer_thread_id: None,
             flows: std::mem::take(&mut self.flows)
                 .into_iter()
                 .map(

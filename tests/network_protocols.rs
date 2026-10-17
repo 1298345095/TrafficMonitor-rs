@@ -100,6 +100,11 @@ fn four_native_protocol_families_preserve_payload_owner_direction_and_endpoints(
                     (0, 12288)
                 }
             );
+            for excluded in [12, 13, 14, 18, 28, 29, 30, 34] {
+                event.EventHeader.EventDescriptor.Opcode = excluded;
+                // SAFETY: same live record; only the event kind changes.
+                assert!(unsafe { decode_network_event(&event) }.unwrap().is_none());
+            }
         }
     }
 }
@@ -219,6 +224,67 @@ fn unique_tun_traffic_survives_an_unrelated_physical_path_and_proxy_pid() {
             .upload_bytes,
         1000
     );
+}
+
+#[test]
+fn a_physical_local_address_does_not_prove_interface_when_remote_uses_tun_fake_ip_prefix() {
+    use traffic_monitor_rs::{
+        monitor::NetworkSelection,
+        process_monitor::{CaptureState, select_snapshot},
+    };
+    let mut input = snapshot();
+    input
+        .flows
+        .retain(|flow| flow.source.ip().to_string() == "192.0.2.1");
+    input.flows[0].destination = "198.18.20.30:443".parse().unwrap();
+    let output = select_snapshot(input, NetworkSelection::Interface(10), &topology());
+    assert_eq!(output.state, CaptureState::Interrupted);
+    assert_eq!(output.unattributed_events, 1);
+    assert!(output.processes.is_empty());
+}
+
+#[test]
+fn native_network_topology_changes_discard_crossing_interval_and_then_recover() {
+    use traffic_monitor_rs::{
+        process_monitor::CaptureState,
+        service::{PipeClient, PipeServer},
+    };
+    let name = format!(
+        r"\\.\pipe\TrafficMonitor-rs.Network10Topology.{}",
+        std::process::id()
+    );
+    let mut server = PipeServer::bind(&name).unwrap();
+    let mut client = PipeClient::connect(&name, std::process::id()).unwrap();
+    client.request_collection(true).unwrap();
+    server.poll().unwrap();
+    client.receive().unwrap().unwrap();
+    server.publish_network_snapshot(snapshot(), Ok(topology()));
+    client.request_snapshot().unwrap();
+    server.poll().unwrap();
+    let first = client.receive_snapshot().unwrap().unwrap();
+    assert_eq!(first.effective_interfaces, vec![20]);
+    assert_eq!(first.processes[0].upload_bytes, 1000);
+    let mut table = topology();
+    table.automatic_interface = Some(10);
+    let mut changed = snapshot();
+    changed.sequence = 2;
+    server.publish_network_snapshot(changed, Ok(table.clone()));
+    client.request_snapshot().unwrap();
+    server.poll().unwrap();
+    let crossing = client.receive_snapshot().unwrap().unwrap();
+    assert_eq!(crossing.state, CaptureState::Interrupted);
+    assert!(crossing.processes.is_empty());
+    assert!(crossing.flows.is_empty());
+    let mut fresh = snapshot();
+    fresh.sequence = 3;
+    server.publish_network_snapshot(fresh, Ok(table));
+    client.request_snapshot().unwrap();
+    server.poll().unwrap();
+    let fresh = client.receive_snapshot().unwrap().unwrap();
+    assert_eq!(fresh.state, CaptureState::Available);
+    assert_eq!(fresh.sequence, 3);
+    assert_eq!(fresh.effective_interfaces, vec![10]);
+    assert_eq!(fresh.processes[0].upload_bytes, 1000);
 }
 
 #[test]

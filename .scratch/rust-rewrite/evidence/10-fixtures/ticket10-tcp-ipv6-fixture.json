@@ -1,0 +1,12 @@
+{
+  "application_payload_upload_download": [
+    65536,
+    32768
+  ],
+  "capture_verified": false,
+  "client_pid": 32636,
+  "ipv6": true,
+  "peer_pid": 15704,
+  "protocol": "TCP",
+  "transport_passed": true
+}
