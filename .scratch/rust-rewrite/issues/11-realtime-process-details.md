@@ -12,7 +12,7 @@
 
 **Progress:** in-progress
 
-**执行状态：** 2026-10-17 已实现共享桌面进程采集 controller 和原生实时详情表，并与 10 / 14 / 15 的网络选择、恢复和登录生命周期实现汇合。模型、私有桌面和真实可见合成数据窗口证据见下方记录；用户已愿意配合实际系统 DPI 切换，但两次 observer pre-READY 失败阻止了真实缩放，当前待工具修复后的协调执行，非用户继续延期。Progress 保持 in-progress。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
+**执行状态：** 2026-10-17 已实现共享桌面进程采集 controller 和原生实时详情表，并与 10 / 14 / 15 的网络选择、恢复和登录生命周期实现汇合。第三次实际尝试已在 150% / DPI144 通过 READY；411 次详情观察仍全为144，无 DPI120 或捕获。用户报告 custom scaling 状态禁用正常百分比选择并要求注销，根要求不注销；当前待用户解决该系统状态后重新协调，非新的 app 故障或用户延期。前两次 pre-READY 失败仍保留。Progress 保持 in-progress。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
 
 ## 验收条件
 
@@ -24,6 +24,8 @@
 - [ ] 验证多进程同名、短命进程、退出、PID 重用、排序恢复和窗口缩放；连接内容由 13 补齐。
 
 ## Comments
+
+- 2026-10-17：第三次实际 READY / 三次数值匹配已通过，但没有实际125%→150%过渡或PNG，合成详情411次观察均144；用户报告自定义缩放灰显 / 注销要求，未执行注销，仍150%。取消后的详情 exit1 / manual_end false 与 observer exit1 不能算实际 DPI 失败或通过；桌面 exit0 / restore、0 owned 和保存比较均限定在[脱敏摘要](../evidence/03-11-dpi-third-attempt.md)，[合流核对](../evidence/03-11-dpi-third-attempt-merger.md)已核22 raw hashes及60秒计划 / 实际102.123秒关闭差别。Progress / 框不变；本轮仅收尾记证，后续真实过渡需新协调。
 
 - 2026-10-17 当前 DPI 状态更新：完整 pre-READY 工具修复 `23609f7d` 已两轴 PASS 0 并合入 `a95abec988f1b6f15f183a712657e6f438d59da0`；九例 actual-function 私有结果不替代真实系统过渡。第二次实际尝试通过诊断 child1002 gate 后，因任务栏内存不可用 / 主窗采样中而失败，未 READY / scale / pixels；原 raw 及中断详情 exit1 保留。用户已愿配合，历史“用户延期”说明不再表示当前原因。见[完整 pre-READY 合流](../evidence/03-dpi-preready-merger.md)。生产 / 旧冻结双 EXE 未变，未构建或实测，Progress / 未完成框 / 23 of 48 不变。
 
