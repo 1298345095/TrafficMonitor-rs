@@ -77,6 +77,23 @@ fn published_ranking_remains_an_immutable_interval_while_worker_accepts_the_next
 }
 
 #[test]
+fn unverified_pid_observations_do_not_carry_recent_names_or_scores_into_another_interval() {
+    let mut ranking = ProcessRanking::default();
+    let mut first = sample(1, &[(1, 1, "verified.exe", 1024, 0), (2, 2, "unverified.exe", 10_000, 0)]);
+    first.processes[1].identity.started_at_100ns = None;
+    ranking.observe(Some(&first));
+    assert_eq!(ranking.top(Direction::Upload)[0].identity.pid, 2);
+    ranking.observe(Some(&sample(2, &[])));
+    let retained = ranking.top(Direction::Upload);
+    assert_eq!(retained.len(), 1);
+    assert_eq!(retained[0].identity.pid, 1);
+    let mut reused = sample(3, &[(2, 2, "new-unverified.exe", 0, 0), (3, 3, "active.exe", 1000, 0)]);
+    reused.processes[0].identity.started_at_100ns = None;
+    ranking.observe(Some(&reused));
+    assert_eq!(ranking.top(Direction::Upload)[0].identity.pid, 3);
+}
+
+#[test]
 fn interruptions_never_replay_rates_and_valid_intervals_expire_after_thirty_idle_rounds() {
     let mut ranking = ProcessRanking::default();
     let first = sample(1, &[(10, 1, "download.exe", 0, 8192)]);

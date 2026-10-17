@@ -145,6 +145,9 @@ impl ProcessRanking {
         self.state = CaptureState::Available;
         self.last = Some((snapshot.session_id, snapshot.sequence));
         let rows = Arc::make_mut(&mut self.rows);
+        // A PID without its creation time is only a current-interval observation.
+        // It cannot prove the same lifetime in the next interval, even if the name matches.
+        rows.retain(|&(_, birth), _| birth.is_some());
         for row in rows.values_mut() {
             row.idle_rounds += 1;
             row.upload_bytes_per_second = 0.0;
