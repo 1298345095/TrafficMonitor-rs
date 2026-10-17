@@ -43,3 +43,5 @@
 
 2026-10-17 最终收尾：用户明确批准 ≤30秒 hover-only v3，冻结 EXE/helper/native 哈希及 fresh store 先核对，实际只执行一次，无点击/菜单/主题/缩放/服务操作。协调器独立查看 raw report/两张PNG，接受当前144DPI完整提示、排行/footer及互不遮挡；清理一致。按 [六项映射](../evidence/44-ranking/final-acceptance.md) 勾选并 resolved，README 合计23/48。旧失败原件、执行前 receipt 与新 raw/hash身份均分开保留。
 
+2026-10-17 专属合并者已核对六项映射、两张完整可读 PNG、五份 raw 的外部 / 复制 SHA 与提交 blob 字节，以及旧失败记录未变。仅 docs/evidence 的 `b4e9b1f` 无冲突合入为 `8cad112f61a5c8e3910b907d1d1958c317f7bfe6`，保留 `4421e6d` 的 03/11 工具；无 source / examples / scripts / manifest / build 改动，不重建或重复实机 / suite。48 票依赖核对仅本票新增 resolved，合计23，无新未认领前沿。
+

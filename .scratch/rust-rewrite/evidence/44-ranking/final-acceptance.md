@@ -72,3 +72,23 @@ OS DPI transition, physical multi-monitor traversal, live positive Top-5/ETW
 collection or successful basic metric sampling is asserted by these UI fixtures.
 Those broader runtime obligations remain with their own tickets; they do not
 alter the accepted interaction/layout/settings scope of ticket 44.
+
+## Dedicated evidence closeout merge
+
+The dedicated merger accepted this six-item mapping and inspected the retained
+v3 report and both PNGs. All five raw copies match their canonical external
+SHA-256 values and the exact committed blob bytes; the pre-execution ready
+receipt stays unchanged. Old `17a2dbe` and clipped-v2 raw/qualification trees
+were verified unchanged.
+
+Docs/evidence closeout `b4e9b1f47056443e6f7f857b98663b3fcf6a8005` merged without
+conflicts as `8cad112f61a5c8e3910b907d1d1958c317f7bfe6`, preserving exact
+03/11 tooling root `4421e6d`. There is no source/example/script/manifest/build
+delta from that root; the reviewed ranking source and frozen v3 executable
+identity are not relabeled. No rebuild, test suite or live/native action was
+performed for this documentation-only merge.
+
+The 48-ticket dependency graph was checked: only ticket44 changes to resolved,
+total **23 / 48**; active tickets are **03 / 10 / 11 / 14 / 15 / 27**. No pending
+unclaimed ticket is newly unblocked. The first-preview, seven-day and final
+acceptance milestones remain incomplete.
