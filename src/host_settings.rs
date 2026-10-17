@@ -7,7 +7,6 @@ use crate::{
 };
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeSet,
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
@@ -45,6 +44,8 @@ pub struct SettingsImportResult {
     pub notifications_applied: bool,
     pub updates_applied: bool,
     pub windows_error: Option<i32>,
+    /// Actual validation/save/application failures, independent of source names and values.
+    pub has_failures: bool,
 }
 
 impl HostSettingsImport {
@@ -71,17 +72,16 @@ impl HostSettingsImport {
             };
             let mut entries = Vec::new();
             let mut section = String::new();
-            let mut sections = BTreeSet::new();
-            let mut keys = BTreeSet::new();
-            let mut duplicate_section = false;
-            for (index, line) in text.lines().enumerate() {
-                let line = line.trim();
+            let mut offset = 0;
+            for (index, raw_line) in text.split_inclusive('\n').enumerate() {
+                let line_offset = offset;
+                offset += raw_line.len();
+                let line = raw_line.trim();
                 if line.is_empty() || line.starts_with(';') || line.starts_with('#') {
                     continue;
                 }
                 if line.starts_with('[') && line.ends_with(']') {
                     section = line[1..line.len() - 1].trim().into();
-                    duplicate_section = !sections.insert(section.clone());
                     continue;
                 }
                 let Some((key, value)) = line.split_once('=') else {
@@ -93,8 +93,7 @@ impl HostSettingsImport {
                 if section.is_empty() || key.trim().is_empty() {
                     return Err(io::Error::other(format!("第 {} 行缺少节或键名", index + 1)));
                 }
-                let duplicate =
-                    duplicate_section || !keys.insert((section.clone(), key.trim().to_owned()));
+                let duplicate = legacy_key_line(&text, &section, key.trim()) != Some(line_offset);
                 let value = value.trim();
                 let value = value.strip_prefix(['\"', '$']).unwrap_or(value);
                 let value = value.strip_suffix(['\"', '$']).unwrap_or(value);
@@ -103,7 +102,7 @@ impl HostSettingsImport {
                     key: key.trim().into(),
                     value: value.into(),
                     status: if duplicate {
-                        "未生效：重复节或键；遵循原版首个值，原文保留"
+                        "未生效：重复节/键或原版键格式未匹配；遵循原版空格优先查找，原文保留"
                     } else {
                         pending_status(&section, key.trim(), value)
                     }
@@ -622,11 +621,14 @@ impl HostSettingsStore {
         );
         self.write(&value)
             .map_err(|e| at_context("更新偏好保存已尝试，但导入状态未能保存".into(), e))?;
+        let has_failures = entries
+            .iter()
+            .any(|entry| entry.status.starts_with("失败："));
         Ok(SettingsImportResult {
             summary: format!(
                 "{}导入完成{}。\r\n{}\r\n{}",
                 if prior.is_some() { "再次" } else { "" },
-                if entries.iter().any(|entry| entry.status.starts_with("失败")) {
+                if has_failures {
                     "（有失败项）"
                 } else {
                     ""
@@ -642,6 +644,7 @@ impl HostSettingsStore {
             notifications_applied,
             updates_applied,
             windows_error: notification_error.or(update_error),
+            has_failures,
         })
     }
     fn write(&self, value: &Value) -> io::Result<()> {
@@ -667,6 +670,26 @@ impl HostSettingsStore {
             at_context(format!("无法保存 {}", self.path().display()), e)
         })
     }
+}
+
+/// Fixed Lite `IniHelper::_GetString` searches the first matching section for
+/// newline+key+' ' before trying newline+key+'=', regardless of their line order.
+fn legacy_key_line(text: &str, section: &str, key: &str) -> Option<usize> {
+    let marker = format!("[{section}]");
+    let start = text.find(&marker)?;
+    let after_header = start + marker.len();
+    let end = text[after_header..]
+        .find("\n[")
+        .map_or(text.len(), |offset| after_header + offset + 1);
+    for separator in [' ', '='] {
+        if let Some(offset) = text[start..].find(&format!("\n{key}{separator}")) {
+            let newline = start + offset;
+            if newline < end {
+                return Some(newline + 1);
+            }
+        }
+    }
+    None
 }
 
 #[derive(Debug)]

@@ -11,6 +11,107 @@ use traffic_monitor_rs::{
 
 struct Fixture(PathBuf);
 #[test]
+fn cpu_frequency_uses_legacy_bit_eleven_and_lite_ordinal_seven_after_restart() {
+    for (mask, order, expected) in [
+        (2048, "7", vec![MonitorItem::CpuFrequency]),
+        (
+            2051,
+            "7,1,0",
+            vec![
+                MonitorItem::CpuFrequency,
+                MonitorItem::Download,
+                MonitorItem::Upload,
+            ],
+        ),
+    ] {
+        let fixture = Fixture::new();
+        let source = fixture.0.join("config.ini");
+        fs::write(
+            &source,
+            format!("[task_bar]\ntbar_display_item={mask}\nitem_order={order}\n"),
+        )
+        .unwrap();
+        let user_root = fixture.0.join("rust-user");
+        {
+            let data = UserData::open_at(&user_root).unwrap();
+            let result = HostSettingsStore::new(&data)
+                .commit(
+                    &HostSettingsImport::read(&source).unwrap(),
+                    ReimportPolicy::PreserveChanges,
+                )
+                .unwrap();
+            assert!(!result.has_failures);
+        }
+        let reopened = UserData::open_at(&user_root).unwrap();
+        let loaded = SettingsStore::new(&reopened).load().unwrap();
+        assert!(!loaded.used_defaults);
+        assert_eq!(loaded.settings.items(), expected);
+        assert!(loaded.settings.content(None).text().contains("CPU频率"));
+    }
+}
+#[test]
+fn duplicate_key_spacing_uses_lites_space_before_equals_search_precedence() {
+    // Independent expected values from fixed IniHelper.cpp::_GetString lines374–414:
+    // search newline+key+' ' throughout the first section before newline+key+'='.
+    for (text, expected) in [
+        (
+            "[general]\nmonitor_time_span=500\nmonitor_time_span = 2000\n",
+            2000,
+        ),
+        (
+            "[general]\nmonitor_time_span = 500\nmonitor_time_span=2000\n",
+            500,
+        ),
+        (
+            "[general]\nmonitor_time_span=500\nmonitor_time_span=2000\n",
+            500,
+        ),
+        (
+            "[general]\nmonitor_time_span\t=2000\nmonitor_time_span=500\n",
+            500,
+        ),
+        (
+            "[general]\n monitor_time_span = 2000\nmonitor_time_span=500\n",
+            500,
+        ),
+        (
+            "[general]\nmonitor_time_span=500\n[general]\nmonitor_time_span = 2000\n",
+            500,
+        ),
+    ] {
+        let fixture = Fixture::new();
+        let source = fixture.0.join("config.ini");
+        fs::write(&source, text).unwrap();
+        let data = UserData::open_at(fixture.0.join("rust-user")).unwrap();
+        let store = HostSettingsStore::new(&data);
+        store
+            .commit(
+                &HostSettingsImport::read(&source).unwrap(),
+                ReimportPolicy::PreserveChanges,
+            )
+            .unwrap();
+        assert_eq!(
+            SettingsStore::new(&data)
+                .load()
+                .unwrap()
+                .settings
+                .refresh_ms(),
+            expected,
+            "{text}"
+        );
+        let retained = store.retained().unwrap().unwrap();
+        assert_eq!(retained.source_bytes, text.as_bytes());
+        assert_eq!(
+            retained
+                .entries
+                .iter()
+                .filter(|e| e.status.starts_with("已应用"))
+                .count(),
+            1
+        );
+    }
+}
+#[test]
 fn partial_save_failure_keeps_its_os_reason_and_can_be_retried_without_losing_native_settings() {
     let fixture = Fixture::new();
     let source = fixture.0.join("config.ini");
@@ -29,6 +130,7 @@ fn partial_save_failure_keeps_its_os_reason_and_can_be_retried_without_losing_na
     let result = store
         .commit(&import, ReimportPolicy::PreserveChanges)
         .unwrap();
+    assert!(result.has_failures);
     assert!(result.summary.contains("有失败项"), "{}", result.summary);
     assert_eq!(
         result.windows_error,
@@ -69,6 +171,7 @@ fn invalid_supported_values_report_failure_and_keep_current_values() {
             ReimportPolicy::PreserveChanges,
         )
         .unwrap();
+    assert!(result.has_failures);
     assert!(
         result.summary.contains("有失败项") && result.summary.contains("250–3000"),
         "{}",

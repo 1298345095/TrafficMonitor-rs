@@ -77,7 +77,7 @@ fn native_source_confirmation_cancel_commit_and_result_preserve_original_file() 
     ));
     fs::create_dir_all(&root).unwrap();
     let source = root.join("config.ini");
-    let bytes=b"[general]\nmonitor_time_span=500\ncheck_update_when_start=false\n[config]\nskin_selected=Future\n[notify_tip]\nmemory_usage_tip_enable=true\nmemory_tip_value=90\n";
+    let bytes=b"[general]\nmonitor_time_span=500\ncheck_update_when_start=false\n[task_bar]\ntbar_display_item=2051\nitem_order=7,1,0\n[config]\nskin_selected=Future\n[notify_tip]\nmemory_usage_tip_enable=true\nmemory_tip_value=90\n";
     fs::write(&source, bytes).unwrap();
     let data = UserData::open_at(root.join("rust-user")).unwrap();
     let store = HostSettingsStore::new(&data);
@@ -195,6 +195,14 @@ fn native_source_confirmation_cancel_commit_and_result_preserve_original_file() 
         );
         controls.set_settings(&SettingsStore::new(&data).load().unwrap().settings);
         assert_eq!(controls.read().unwrap().refresh_ms(), 500);
+        assert_eq!(
+            controls.read().unwrap().items(),
+            &[
+                traffic_monitor_rs::display_settings::MonitorItem::CpuFrequency,
+                traffic_monitor_rs::display_settings::MonitorItem::Download,
+                traffic_monitor_rs::display_settings::MonitorItem::Upload,
+            ]
+        );
         notifications.reload().unwrap();
         assert_eq!(
             notifications

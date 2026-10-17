@@ -298,20 +298,19 @@ impl WindowState {
         let Some(window) = import_window.as_ref() else {
             return;
         };
-        let result = (|| -> std::io::Result<Option<(String, Option<i32>)>> {
+        let result = (|| -> std::io::Result<Option<traffic_monitor_rs::host_settings::SettingsImportResult>> {
             let Some((import, policy)) = window.confirmed_snapshot(&self.host_settings_store)?
             else {
                 return Ok(None);
             };
-            let imported = self.host_settings_store.commit(&import, policy)?;
-            let mut summary = imported.summary;
-            let mut windows_error = imported.windows_error;
-            if let Some(settings) = imported.display {
+            let mut imported = self.host_settings_store.commit(&import, policy)?;
+            if let Some(settings) = imported.display.take() {
                 if let Err(error) = self
                     .monitor
                     .set_refresh_interval(settings.refresh_interval())
                 {
-                    let _ = write!(summary, "\r\n显示设置已保存，但采样间隔未生效：{error}");
+                    imported.has_failures=true;
+                    let _ = write!(imported.summary, "\r\n显示设置已保存，但采样间隔未生效：{error}");
                 }
                 self.display_settings.replace(settings.clone());
                 if let Some(controls) = self.settings_controls.borrow().as_ref() {
@@ -324,39 +323,41 @@ impl WindowState {
             if imported.notifications_applied {
                 if let Some(notifications) = self.notifications.borrow().as_ref() {
                     if let Err(error) = notifications.reload() {
-                        windows_error = windows_error.or_else(|| error.raw_os_error());
-                        let _ = write!(summary, "\r\n提醒设置已保存，但本次读取失败：{error}");
+                        imported.has_failures=true;
+                        imported.windows_error = imported.windows_error.or_else(|| error.raw_os_error());
+                        let _ = write!(imported.summary, "\r\n提醒设置已保存，但本次读取失败：{error}");
                     }
                 }
             }
             if imported.updates_applied {
                 if let Some(help) = self.help.borrow().as_ref() {
                     if let Err(error) = help.reload() {
-                        windows_error = windows_error.or_else(|| error.raw_os_error());
-                        let _ = write!(summary, "\r\n更新设置已保存，但本次读取失败：{error}");
+                        imported.has_failures=true;
+                        imported.windows_error = imported.windows_error.or_else(|| error.raw_os_error());
+                        let _ = write!(imported.summary, "\r\n更新设置已保存，但本次读取失败：{error}");
                     }
                 }
             }
-            Ok(Some((summary, windows_error)))
+            Ok(Some(imported))
         })();
         match result {
-            Ok(Some((summary, windows_error))) => {
-                window.set_result(&summary);
+            Ok(Some(imported)) => {
+                window.set_result(&imported.summary);
                 self.record_event(Event {
-                    level: if summary.contains("失败") {
+                    level: if imported.has_failures {
                         Level::Warning
                     } else {
                         Level::Info
                     },
                     module: "host_settings",
                     operation: "import",
-                    result: if summary.contains("失败") {
+                    result: if imported.has_failures {
                         "partial_failure"
                     } else {
                         "completed"
                     },
-                    windows_error,
-                    details: &summary,
+                    windows_error: imported.windows_error,
+                    details: &imported.summary,
                 });
             }
             Ok(None) => window.set_result("已取消；没有提交这个配置快照。"),
