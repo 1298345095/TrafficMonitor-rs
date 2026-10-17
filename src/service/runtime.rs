@@ -298,8 +298,23 @@ fn run() {
         drop(pipe);
         log.normal_exit()
     })();
-    if let Err(error) = &result {
-        if let Ok(log) = &mut log {
+    finish(
+        result,
+        &mut log,
+        |error| {
+            let _ = report(handle, SERVICE_STOPPED, error);
+        },
+        || std::process::abort(),
+    );
+}
+fn finish(
+    result: io::Result<()>,
+    log: &mut io::Result<RunLog>,
+    report_stopped: impl FnOnce(u32),
+    fatal_exit: impl FnOnce(),
+) {
+    if let Err(error) = result {
+        if let Ok(log) = log {
             let _ = log.record(Event {
                 level: Level::Error,
                 module: "service",
@@ -309,9 +324,95 @@ fn run() {
                 details: &error.to_string(),
             });
         }
+        // Reporting STOPPED with an error would require the non-crash failure flag,
+        // whose changes take effect only after a system restart. Keep this fatal
+        // lifetime eligible for the installed crash actions in the current boot.
+        fatal_exit();
+    } else {
+        report_stopped(0);
     }
-    let error = result.err().map_or(0, |error| {
-        u32::try_from(error.raw_os_error().unwrap_or(1)).unwrap_or(1)
-    });
-    let _ = report(handle, SERVICE_STOPPED, error);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{cell::Cell, fs};
+
+    #[test]
+    fn failed_runtime_flushes_diagnostic_then_exits_without_reporting_stopped() {
+        let root = std::env::temp_dir().join(format!(
+            "TrafficMonitor-runtime-failure-{}",
+            std::process::id()
+        ));
+        let mut log = RunLog::start_service(&root);
+        let path = log.as_ref().unwrap().path().to_owned();
+        let stopped = Cell::new(None);
+        let fatal = Cell::new(false);
+        finish(
+            Err(io::Error::from_raw_os_error(109)),
+            &mut log,
+            |error| stopped.set(Some(error)),
+            || {
+                let contents = fs::read_to_string(&path).unwrap();
+                assert!(contents.contains("operation=run"));
+                assert!(contents.contains("result=failed windows_error=109"));
+                assert!(!contents.contains("operation=normal_exit"));
+                assert!(
+                    fs::read_to_string(root.join("last-service-run"))
+                        .unwrap()
+                        .starts_with("running ")
+                );
+                fatal.set(true);
+            },
+        );
+        assert_eq!(
+            stopped.get(),
+            None,
+            "a failed loop must remain eligible for the current-boot crash recovery policy"
+        );
+        assert!(
+            fatal.get(),
+            "fatal process exit must follow the flushed diagnostic"
+        );
+        drop(log);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn successful_runtime_stop_reports_zero_without_fatal_exit() {
+        let root = std::env::temp_dir().join(format!(
+            "TrafficMonitor-runtime-stop-{}",
+            std::process::id()
+        ));
+        let mut log = RunLog::start_service(&root);
+        log.as_mut().unwrap().normal_exit().unwrap();
+        let stopped = Cell::new(None);
+        finish(
+            Ok(()),
+            &mut log,
+            |error| stopped.set(Some(error)),
+            || panic!("normal shutdown must not trigger recovery"),
+        );
+        assert_eq!(stopped.get(), Some(0));
+        assert!(
+            fs::read_to_string(root.join("last-service-run"))
+                .unwrap()
+                .starts_with("normal ")
+        );
+        drop(log);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn unavailable_runtime_log_still_exits_without_reporting_stopped() {
+        let mut log = Err(io::Error::from_raw_os_error(5));
+        let fatal = Cell::new(false);
+        finish(
+            Err(io::Error::other("diagnostic initialization failed")),
+            &mut log,
+            |_| panic!("failed runtime must not report stopped"),
+            || fatal.set(true),
+        );
+        assert!(fatal.get());
+    }
 }

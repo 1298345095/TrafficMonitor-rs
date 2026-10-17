@@ -1,0 +1,25 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket14-collection-recovery\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.98s
+     Running unittests src\lib.rs (E:/notes/build-ticket14\debug\deps\traffic_monitor_rs-da0d3ceccf3f6489.exe)
+
+running 2 tests
+test service::runtime::tests::successful_runtime_stop_reports_zero_without_fatal_exit ... ok
+test service::runtime::tests::failed_runtime_flushes_diagnostic_then_exits_without_reporting_stopped ... FAILED
+
+failures:
+
+---- service::runtime::tests::failed_runtime_flushes_diagnostic_then_exits_without_reporting_stopped stdout ----
+
+thread 'service::runtime::tests::failed_runtime_flushes_diagnostic_then_exits_without_reporting_stopped' (2116) panicked at src\service\runtime.rs:357:9:
+assertion `left == right` failed: a failed loop must remain eligible for the current-boot crash recovery policy
+  left: Some(109)
+ right: None
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    service::runtime::tests::failed_runtime_flushes_diagnostic_then_exits_without_reporting_stopped
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 22 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`
