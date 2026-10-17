@@ -3,8 +3,10 @@
 Implementation branch `codex/ticket44-ranking-interactions` starts exactly at
 `33f7997d17b5494f4b2f3a2678eab547ccd300ba` in the separate managed worktree
 `C:/Users/ctrls/.codex/worktrees/ticket44-ranking-interactions/TrafficMonitor-rs`.
-The ticket remains in progress pending complete runtime evidence, convergence,
-and independent review. This note is updated with the frozen final source later.
+The ticket remains in progress pending complete runtime evidence. Source
+convergence and independent finding closures are complete; see the
+[dedicated merger record](44-merger-review.md). Historical checkpoints below
+retain their own source and execution identities.
 
 ## Pinned contracts
 
