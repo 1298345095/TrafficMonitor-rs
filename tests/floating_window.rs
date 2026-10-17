@@ -38,7 +38,14 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
         Win32::{
             Foundation::{LPARAM, WPARAM},
             System::{StationsAndDesktops::*, Threading::GetCurrentThreadId},
-            UI::WindowsAndMessaging::*,
+            UI::{
+                HiDpi::{
+                    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, DPI_AWARENESS_PER_MONITOR_AWARE,
+                    GetAwarenessFromDpiAwarenessContext, GetThreadDpiAwarenessContext,
+                    GetWindowDpiAwarenessContext, SetThreadDpiAwarenessContext,
+                },
+                WindowsAndMessaging::*,
+            },
         },
         core::{PCWSTR, w},
     };
@@ -93,9 +100,84 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
         )
         .unwrap();
         let content = DisplaySettings::default().content(None);
+        let caller = GetThreadDpiAwarenessContext();
         let view =
             FloatingWindow::create(parent, FloatingSettings::default(), content.clone()).unwrap();
+        assert_eq!(GetThreadDpiAwarenessContext(), caller);
+        assert_eq!(
+            GetAwarenessFromDpiAwarenessContext(caller),
+            windows::Win32::UI::HiDpi::DPI_AWARENESS_UNAWARE
+        );
+        assert_eq!(
+            GetAwarenessFromDpiAwarenessContext(GetWindowDpiAwarenessContext(view.hwnd())),
+            DPI_AWARENESS_PER_MONITOR_AWARE
+        );
+        view.environment_changed().unwrap();
+        view.update(content.clone()).unwrap();
+        let physical_bounds = view.bounds().unwrap();
+        assert_eq!(GetThreadDpiAwarenessContext(), caller);
+        // The remaining external geometry calls use physical pixels; this does not alter OS DPI.
+        let previous_dpi = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let mut native_bounds = windows::Win32::Foundation::RECT::default();
+        GetWindowRect(view.hwnd(), &raw mut native_bounds).unwrap();
+        assert_eq!(
+            (
+                physical_bounds.left,
+                physical_bounds.top,
+                physical_bounds.right,
+                physical_bounds.bottom
+            ),
+            (
+                native_bounds.left,
+                native_bounds.top,
+                native_bounds.right,
+                native_bounds.bottom
+            )
+        );
         assert!(IsWindowVisible(view.hwnd()).as_bool());
+        // An original BMP mask uses mean RGB > 128, with a rectangular fallback for empty masks.
+        {
+            use traffic_monitor_rs::skins::{LegacySkin, SkinSettings};
+            use windows::Win32::Graphics::Gdi::{
+                CreateRectRgn, DeleteObject, GetWindowRgn, PtInRegion,
+            };
+            let root = std::env::temp_dir().join(format!("tm-skin-mask-{}", std::process::id()));
+            std::fs::create_dir_all(&root).unwrap();
+            for name in ["skin.ini", "background.bmp", "background_l.bmp"] {
+                std::fs::copy(
+                    std::path::Path::new("tests/fixtures/skins/legacy11").join(name),
+                    root.join(name),
+                )
+                .unwrap();
+            }
+            // 2x1 24-bit BMP: black at left, white at right; nearest-neighbor stretch to layout.
+            let mut mask = vec![0u8; 62];
+            mask[..2].copy_from_slice(b"BM");
+            mask[2..6].copy_from_slice(&62u32.to_le_bytes());
+            mask[10..14].copy_from_slice(&54u32.to_le_bytes());
+            mask[14..18].copy_from_slice(&40u32.to_le_bytes());
+            mask[18..22].copy_from_slice(&2i32.to_le_bytes());
+            mask[22..26].copy_from_slice(&1i32.to_le_bytes());
+            mask[26..28].copy_from_slice(&1u16.to_le_bytes());
+            mask[28..30].copy_from_slice(&24u16.to_le_bytes());
+            mask[57..60].fill(255);
+            std::fs::write(root.join("background_mask.bmp"), mask).unwrap();
+            view.set_skin(
+                Some(LegacySkin::read(&root).unwrap()),
+                SkinSettings {
+                    directory: Some(root.clone()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let region = CreateRectRgn(0, 0, 0, 0);
+            assert!(GetWindowRgn(view.hwnd(), region).0 > 0);
+            assert!(!PtInRegion(region, 2, 10).as_bool());
+            assert!(PtInRegion(region, 80, 10).as_bool());
+            let _ = DeleteObject(region.into());
+            view.set_skin(None, SkinSettings::default()).unwrap();
+            std::fs::remove_dir_all(root).unwrap();
+        }
         let mut text = [0u16; 512];
         let count = GetWindowTextW(view.hwnd(), &mut text);
         assert_eq!(
@@ -179,6 +261,7 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
         assert!(IsWindow(view.hwnd().into()).as_bool());
         assert!(IsWindow(parent.into()).as_bool());
         drop(view);
+        SetThreadDpiAwarenessContext(previous_dpi);
         DestroyWindow(parent).unwrap();
         SetThreadDesktop(previous).unwrap();
         CloseDesktop(desktop).unwrap();

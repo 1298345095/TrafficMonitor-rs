@@ -1,0 +1,41 @@
+production_manifest=app.manifest OS_DPI_unchanged=true optional_process_capture=false
+exe=E:/RIIR/TrafficMonitor-rs-notes/build-ticket25/debug/examples/skin_desktop_probe.exe pid=36848 store=E:/RIIR/TrafficMonitor-rs-notes/ticket25-actual-pmv2/data controller=23401732 float=2297322
+legacy11-small rect=40,200,135x61 dpi=144 awareness=2 title=上传 52.2 KiB/s    下载 360.7 KiB/s    CPU 37.6%    内存 40%
+legacy11-large rect=40,200,261x61 dpi=144 awareness=2 title=上传 100.8 KiB/s    下载 385.4 KiB/s    CPU 43.9%    内存 40%
+legacy03-large rect=40,200,330x64 dpi=144 awareness=2 title=上传 49.8 KiB/s    下载 439.8 KiB/s    CPU 33.4%    内存 40%
+unknown-item-feedback rect=39,39,1140x810 dpi=96 awareness=0 title=TrafficMonitor Rust — INI 皮肤
+unknown=已应用并保存。未知监控项 show_gpu_l；INI 基准仅支持上传、下载、CPU、内存
+bad-config-feedback rect=39,39,1140x810 dpi=96 awareness=0 title=TrafficMonitor Rust — INI 皮肤
+badconfig=皮肤未能应用：[layout] width_l 须为整数
+仍可修改路径或恢复默认外观。
+legacy03-overrides rect=40,200,330x64 dpi=144 awareness=2 title=上传 49.5 KiB/s    下载 1123.9 KiB/s    CPU 22.7%    内存 40%
+missing-feedback rect=39,39,1140x810 dpi=96 awareness=0 title=TrafficMonitor Rust — INI 皮肤
+after-missing-operable rect=40,200,330x64 dpi=144 awareness=2 title=上传 73.6 KiB/s    下载 1200.7 KiB/s    CPU 33.3%    内存 40%
+error=皮肤未能应用：无法打开皮肤目录 E:/RIIR/TrafficMonitor-rs-notes/ticket25-actual-pmv2/missing-skin：系统找不到指定的文件。 (os error 2)
+仍可修改路径或恢复默认外观。
+exe=E:/RIIR/TrafficMonitor-rs-notes/build-ticket25/debug/examples/skin_desktop_probe.exe pid=20436 store=E:/RIIR/TrafficMonitor-rs-notes/ticket25-actual-pmv2/data controller=4460542 float=3280720
+restart-legacy03-large rect=40,200,330x64 dpi=144 awareness=2 title=上传 74.4 KiB/s    下载 1713.7 KiB/s    CPU 36.0%    内存 41%
+{
+  "settings": {
+    "colors": [
+      16777215,
+      65535,
+      16776960,
+      16777215
+    ],
+    "directory": "C:/Users/ctrls/.codex/worktrees/ticket25-ini-skins/TrafficMonitor-rs/tests/fixtures/skins/legacy03",
+    "font": {
+      "name": "Segoe UI Semibold",
+      "points": 11,
+      "style": 3
+    },
+    "labels": [
+      "TX: ",
+      "RX: ",
+      "CPU: ",
+      "RAM: "
+    ],
+    "large": true
+  },
+  "version": 1
+}

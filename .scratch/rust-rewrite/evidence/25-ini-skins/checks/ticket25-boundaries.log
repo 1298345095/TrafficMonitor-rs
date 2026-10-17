@@ -1,0 +1,59 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket25-ini-skins\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.67s
+     Running tests\display_settings.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket25\debug\deps\display_settings-77687a27adb0340c.exe)
+
+running 3 tests
+test selected_content_uses_order_units_and_real_unavailable_states ... ok
+test chosen_items_order_units_and_interval_survive_restart ... ok
+test invalid_settings_are_rejected_and_failed_save_remains_visible ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\floating_import.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket25\debug\deps\floating_import-498e20bd9177ef1b.exe)
+
+running 4 tests
+test retained_ticket16_preferences_activate_once_and_retry_without_reopening_the_source ... ok
+test invalid_floating_values_report_partial_failure_and_preserve_valid_native_preferences ... ok
+test a_previously_unmapped_group_protects_later_edits_and_failed_replacement_does_not_advance_it ... ok
+test fresh_import_applies_only_mapped_preferences_and_reimport_preserves_newer_native_choices ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests\floating_window.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket25\debug\deps\floating_window-799e30a0c6019f26.exe)
+
+running 3 tests
+test maximized_work_area_and_other_monitor_do_not_count_as_fullscreen ... ok
+test floating_preferences_survive_restart_and_removed_monitor_positions_are_reachable ... ok
+test native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_through ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+
+     Running tests\host_settings_import.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket25\debug\deps\host_settings_import-dff278061cb45f68.exe)
+
+running 14 tests
+test bomless_config_uses_windows_ansi_codepage_and_preserves_original_bytes ... ok
+test preview_names_the_actual_source_changes_and_repeat_policy_without_writing ... ok
+test unreadable_sources_and_unwritable_destination_report_paths_without_applying_settings ... ok
+test invalid_supported_values_report_failure_and_keep_current_values ... ok
+test duplicate_sections_and_keys_keep_the_original_readers_first_occurrence_rule ... ok
+test unsupported_monitor_items_are_pending_while_available_items_apply ... ok
+test notifications_and_startup_update_choice_apply_without_using_old_project_release_source ... ok
+test explicit_import_applies_display_and_preserves_future_preferences_after_restart ... ok
+test partial_save_failure_keeps_its_os_reason_and_can_be_retried_without_losing_native_settings ... ok
+test cpu_frequency_uses_legacy_bit_eleven_and_lite_ordinal_seven_after_restart ... ok
+test repeated_import_keeps_later_rust_changes_unless_replacement_is_explicit ... ok
+test newer_gpu_choice_preserves_the_display_group_until_explicit_reimport_override ... ok
+test gpu_import_uses_legacy_bit_four_and_ordinal_four_without_guessing_adapter_names ... ok
+test duplicate_key_spacing_uses_lites_space_before_equals_search_precedence ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running tests\legacy_skins.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket25\debug\deps\legacy_skins-b96ac449325d9f43.exe)
+
+running 3 tests
+test reads_original_ini_layouts_and_resources_without_conversion ... ok
+test original_ini_spacing_precedence_defaults_and_unknown_items_have_explicit_results ... ok
+test retained_skin_selection_and_overrides_activate_once_and_protect_native_changes ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+

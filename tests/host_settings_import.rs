@@ -611,7 +611,7 @@ fn invalid_supported_values_report_failure_and_keep_current_values() {
         retained
             .entries
             .iter()
-            .any(|entry| entry.key == "skin_selected" && entry.status.starts_with("未生效"))
+            .any(|entry| entry.key == "skin_selected" && entry.status.starts_with("已保存"))
     );
 }
 #[test]
@@ -827,7 +827,7 @@ fn preview_names_the_actual_source_changes_and_repeat_policy_without_writing() {
         "{preview}"
     );
     assert!(
-        preview.contains("未生效") && preview.contains("skin_selected"),
+        preview.contains("INI 皮肤") && preview.contains("skin_selected"),
         "{preview}"
     );
     assert!(SettingsStore::new(&data).load().unwrap().used_defaults);
@@ -908,7 +908,7 @@ fn explicit_import_applies_display_and_preserves_future_preferences_after_restar
             .any(|entry| entry.section == "config"
                 && entry.key == "skin_selected"
                 && entry.value == "FutureSkin"
-                && entry.status.contains("未生效"))
+                && entry.status.contains("已保存"))
     );
     assert_eq!(fs::read(&source).unwrap(), bytes);
 }

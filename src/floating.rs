@@ -6,6 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 mod native;
+mod skin;
 pub use native::{FloatingWindow, foreground_covers_monitor};
 
 pub const SHOW_FLOATING: u16 = 41400;
