@@ -1,5 +1,5 @@
 //! A small event traverses the same ETW session and consumer as network traffic.
-//! Successful EventWrite is not health evidence; only a fresh callback receipt is.
+//! Successful `EventWrite` is not health evidence; only a fresh callback receipt is.
 #![allow(unsafe_code, reason = "owned ETW provider and native callback payload")]
 #![deny(unsafe_op_in_unsafe_fn)]
 use crate::service::win;
@@ -7,8 +7,8 @@ use std::{io, time::Duration};
 use windows::{
     Win32::System::Diagnostics::Etw::{
         CONTROLTRACE_HANDLE, EVENT_CONTROL_CODE_ENABLE_PROVIDER, EVENT_DATA_DESCRIPTOR,
-        EVENT_DESCRIPTOR, EVENT_RECORD, EnableTraceEx2, EventRegister, EventUnregister,
-        EventWrite, REGHANDLE,
+        EVENT_DESCRIPTOR, EVENT_RECORD, EnableTraceEx2, EventRegister, EventUnregister, EventWrite,
+        REGHANDLE,
     },
     core::GUID,
 };
@@ -34,9 +34,19 @@ impl Provider {
         let provider = Self(handle);
         // SAFETY: only the collector's owned session receives this static private provider.
         unsafe {
-            EnableTraceEx2(session, &PROVIDER, EVENT_CONTROL_CODE_ENABLE_PROVIDER.0,
-                4, 1, 0, 1000, None)
-        }.ok().map_err(win)?;
+            EnableTraceEx2(
+                session,
+                &PROVIDER,
+                EVENT_CONTROL_CODE_ENABLE_PROVIDER.0,
+                4,
+                1,
+                0,
+                1000,
+                None,
+            )
+        }
+        .ok()
+        .map_err(win)?;
         Ok(provider)
     }
 
@@ -56,12 +66,18 @@ impl Provider {
 impl Drop for Provider {
     fn drop(&mut self) {
         // SAFETY: this object uniquely owns this provider registration; no callback is registered.
-        unsafe { EventUnregister(self.0); }
+        unsafe {
+            EventUnregister(self.0);
+        }
     }
 }
 fn native(code: u32) -> io::Result<()> {
-    if code == 0 { Ok(()) } else {
-        Err(io::Error::from_raw_os_error(i32::try_from(code).unwrap_or(1)))
+    if code == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::from_raw_os_error(
+            i32::try_from(code).unwrap_or(1),
+        ))
     }
 }
 fn millis(elapsed: Duration) -> u64 {
@@ -74,27 +90,42 @@ pub(super) struct Progress {
 }
 impl Progress {
     pub(super) fn new(session_id: u64) -> Self {
-        Self { session_id, last_sent_ms: None }
+        Self {
+            session_id,
+            last_sent_ms: None,
+        }
     }
     /// # Safety
-    /// The event and its UserData must remain live initialized ETW buffers for this call.
+    /// The event and its `UserData` must remain live initialized ETW buffers for this call.
     pub(super) unsafe fn receive(&mut self, record: &EVENT_RECORD, elapsed: Duration) {
         if record.EventHeader.ProviderId != PROVIDER
             || record.EventHeader.EventDescriptor.Id != EVENT.Id
             || record.EventHeader.ProcessId != std::process::id()
-            || record.UserDataLength != 16 || record.UserData.is_null() { return; }
+            || record.UserDataLength != 16
+            || record.UserData.is_null()
+        {
+            return;
+        }
         // SAFETY: caller guarantees the native payload, whose exact length was checked above.
         let payload = unsafe { std::slice::from_raw_parts(record.UserData.cast::<u8>(), 16) };
         let session_id = u64::from_le_bytes(payload[..8].try_into().unwrap_or_default());
         let sent_ms = u64::from_le_bytes(payload[8..].try_into().unwrap_or_default());
         let now = millis(elapsed);
-        if session_id == self.session_id && sent_ms <= now
+        if session_id == self.session_id
+            && sent_ms <= now
             && now - sent_ms < millis(LIMIT)
-            && self.last_sent_ms.is_none_or(|last| sent_ms > last) {
+            && self.last_sent_ms.is_none_or(|last| sent_ms > last)
+        {
             self.last_sent_ms = Some(sent_ms);
         }
     }
-    pub(super) fn received(&self) -> bool { self.last_sent_ms.is_some() }
+    pub(super) fn received(&self) -> bool {
+        self.last_sent_ms.is_some()
+    }
+    pub(super) fn age_ms(&self, elapsed: Duration) -> Option<u64> {
+        self.last_sent_ms
+            .map(|sent| millis(elapsed).saturating_sub(sent))
+    }
     pub(super) fn stalled(&self, elapsed: Duration) -> bool {
         millis(elapsed).saturating_sub(self.last_sent_ms.unwrap_or(0)) >= millis(LIMIT)
     }
@@ -118,19 +149,27 @@ mod tests {
         record.UserData = payload.as_mut_ptr().cast();
         record.UserDataLength = 16;
         // SAFETY: record and its exact 16-byte payload are live initialized local fixtures.
-        unsafe { progress.receive(&record, Duration::from_secs(2)); }
+        unsafe {
+            progress.receive(&record, Duration::from_secs(2));
+        }
         assert!(progress.received());
         assert!(!progress.stalled(Duration::from_secs(10)));
         // Replaying a once-valid callback must not refresh the watchdog.
-        unsafe { progress.receive(&record, Duration::from_secs(10)); }
+        unsafe {
+            progress.receive(&record, Duration::from_secs(10));
+        }
         assert!(progress.stalled(Duration::from_secs(11)));
         payload[8..].copy_from_slice(&11_000_u64.to_le_bytes());
-        unsafe { progress.receive(&record, Duration::from_secs(11)); }
+        unsafe {
+            progress.receive(&record, Duration::from_secs(11));
+        }
         assert!(!progress.stalled(Duration::from_secs(20)));
         assert!(progress.stalled(Duration::from_secs(21)));
         payload[..8].copy_from_slice(&999_u64.to_le_bytes());
         payload[8..].copy_from_slice(&21_000_u64.to_le_bytes());
-        unsafe { progress.receive(&record, Duration::from_secs(21)); }
+        unsafe {
+            progress.receive(&record, Duration::from_secs(21));
+        }
         assert!(progress.stalled(Duration::from_secs(21)));
     }
 }

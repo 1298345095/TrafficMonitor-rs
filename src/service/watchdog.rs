@@ -3,7 +3,11 @@ use crate::diagnostics::{Event, Level, RunLog};
 use std::{
     io,
     path::Path,
-    sync::{Arc, atomic::{AtomicBool, AtomicU64, Ordering}, mpsc},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        mpsc,
+    },
     thread::JoinHandle,
     time::{Duration, Instant},
 };
@@ -23,7 +27,9 @@ impl Watchdog {
         let mut log = RunLog::start_watchdog(root)?;
         let monitored_run = monitored_run.to_owned();
         let progress = Arc::new(Progress {
-            armed: AtomicBool::new(false), tick_ms: AtomicU64::new(0), origin: Instant::now(),
+            armed: AtomicBool::new(false),
+            tick_ms: AtomicU64::new(0),
+            origin: Instant::now(),
         });
         let shared = Arc::clone(&progress);
         let (stop, stopped) = mpsc::channel();
@@ -43,10 +49,17 @@ impl Watchdog {
             }
             let _ = log.normal_exit();
         })?;
-        Ok(Self { progress, stop, worker: Some(worker) })
+        Ok(Self {
+            progress,
+            stop,
+            worker: Some(worker),
+        })
     }
     pub(super) fn tick(&self, armed: bool) {
-        self.progress.tick_ms.store(u64::try_from(self.progress.origin.elapsed().as_millis()).unwrap_or(u64::MAX), Ordering::Release);
+        self.progress.tick_ms.store(
+            u64::try_from(self.progress.origin.elapsed().as_millis()).unwrap_or(u64::MAX),
+            Ordering::Release,
+        );
         self.progress.armed.store(armed, Ordering::Release);
     }
 }
@@ -54,6 +67,8 @@ impl Drop for Watchdog {
     fn drop(&mut self) {
         self.tick(false);
         let _ = self.stop.send(());
-        if let Some(worker) = self.worker.take() { let _ = worker.join(); }
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
     }
 }

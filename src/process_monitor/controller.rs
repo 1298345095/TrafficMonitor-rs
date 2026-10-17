@@ -4,7 +4,8 @@ use crate::monitor::NetworkSelection;
 use crate::service::{self, CollectionState, PIPE_NAME, PipeClient, ServiceAction, ServiceState};
 use std::{
     sync::{
-        Arc, Mutex, atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
         mpsc::{self, Receiver, Sender},
     },
     time::{Duration, Instant},
@@ -20,7 +21,10 @@ enum Command {
 
 /// Terminal desktop lifecycle events are distinct from a capture-service failure.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CollectionStopReason { UserExit, SessionEnding }
+pub enum CollectionStopReason {
+    UserExit,
+    SessionEnding,
+}
 struct Update {
     text: String,
     operation: &'static str,
@@ -54,19 +58,27 @@ impl ProcessMonitorHandle {
         )
     }
     pub fn request_collection(&self, enabled: bool) {
-        if self.stopped.load(Ordering::Acquire) { return; }
+        if self.stopped.load(Ordering::Acquire) {
+            return;
+        }
         let _ = self.commands.send(Command::Request(enabled));
     }
     pub fn refresh(&self) {
-        if self.stopped.load(Ordering::Acquire) { return; }
+        if self.stopped.load(Ordering::Acquire) {
+            return;
+        }
         let _ = self.commands.send(Command::Refresh);
     }
     pub fn select_network(&self, selection: NetworkSelection) {
-        if self.stopped.load(Ordering::Acquire) { return; }
+        if self.stopped.load(Ordering::Acquire) {
+            return;
+        }
         let _ = self.commands.send(Command::SelectNetwork(selection));
     }
     pub fn manage(&self, action: ServiceAction) {
-        if self.stopped.load(Ordering::Acquire) { return; }
+        if self.stopped.load(Ordering::Acquire) {
+            return;
+        }
         let _ = self.commands.send(Command::Manage(action));
     }
     /// Permanently releases this desktop's collection request; later requests cannot resume it.
@@ -116,7 +128,11 @@ impl ProcessMonitorController {
             worker_with_service(&requests, &publisher, &pipe, query, manage, recover);
         });
         Self {
-            handle: ProcessMonitorHandle { commands, view, stopped },
+            handle: ProcessMonitorHandle {
+                commands,
+                view,
+                stopped,
+            },
             events: receiver,
         }
     }
@@ -202,7 +218,19 @@ fn worker_with_service(
         match requests.recv_timeout(Duration::from_millis(200)) {
             Ok(Command::Quit(reason)) => {
                 updates.requested(false);
-                updates.send(Update { text: match reason { CollectionStopReason::UserExit => "应用主动退出，已释放采集请求。", CollectionStopReason::SessionEnding => "用户会话结束，已释放采集请求。" }.into(), operation: match reason { CollectionStopReason::UserExit => "user_exit", CollectionStopReason::SessionEnding => "session_ending" }, error: None, tcp: None });
+                updates.send(Update {
+                    text: match reason {
+                        CollectionStopReason::UserExit => "应用主动退出，已释放采集请求。",
+                        CollectionStopReason::SessionEnding => "用户会话结束，已释放采集请求。",
+                    }
+                    .into(),
+                    operation: match reason {
+                        CollectionStopReason::UserExit => "user_exit",
+                        CollectionStopReason::SessionEnding => "session_ending",
+                    },
+                    error: None,
+                    tcp: None,
+                });
                 break;
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -248,7 +276,7 @@ fn worker_with_service(
                     requested = false;
                     updates.requested(false);
                 }
-                let _ = updates.send(Update {
+                updates.send(Update {
                     text: "正在处理服务操作…基础监控继续运行。".into(),
                     operation: "manage",
                     error: None,
@@ -257,7 +285,7 @@ fn worker_with_service(
                 let result = manage(action);
                 match result {
                     Ok(()) => {
-                        let _ = updates.send(Update {
+                        updates.send(Update {
                             text: "操作完成，正在读取实际服务状态…".into(),
                             operation: "manage_ok",
                             error: None,
@@ -273,7 +301,7 @@ fn worker_with_service(
                                 query()
                             )
                         };
-                        let _ = updates.send(Update {
+                        updates.send(Update {
                             text,
                             operation: "manage_failed",
                             error: error.raw_os_error(),
@@ -289,7 +317,9 @@ fn worker_with_service(
             continue;
         }
         let state = query();
-        if updates.stopped.load(Ordering::Acquire) { continue; }
+        if updates.stopped.load(Ordering::Acquire) {
+            continue;
+        }
         let text = match state {
             Ok(ServiceState::Missing) => {
                 client = None;
@@ -318,14 +348,21 @@ fn worker_with_service(
                     waiting = None;
                     awaiting_snapshot = false;
                     latest_capture_state = None;
-                    updates.send(Update { text: "服务进程已更换，正在重新建立采集会话。".into(), operation: "service_restarted", error: None, tcp: None });
+                    updates.send(Update {
+                        text: "服务进程已更换，正在重新建立采集会话。".into(),
+                        operation: "service_restarted",
+                        error: None,
+                        tcp: None,
+                    });
                 }
                 connected_pid = Some(pid);
                 if client.is_none() {
-                    if !retry.due(origin.elapsed()) { continue; }
+                    if !retry.due(origin.elapsed()) {
+                        continue;
+                    }
                     match PipeClient::connect(pipe_name, pid) {
                         Ok(mut value) => {
-                            if value.select_network(network_selection.clone()).is_ok() {
+                            if value.select_network(network_selection).is_ok() {
                                 client = Some(value);
                                 awaiting_selection = true;
                                 awaiting_snapshot = false;
@@ -337,9 +374,12 @@ fn worker_with_service(
                         }
                         Err(error) => {
                             let delay = retry.failed(origin.elapsed());
-                            let text = format!("服务运行中，通信断开：{error}；{} 秒后重试。", delay.as_secs());
+                            let text = format!(
+                                "服务运行中，通信断开：{error}；{} 秒后重试。",
+                                delay.as_secs()
+                            );
                             if text != previous {
-                                let _ = updates.send(Update {
+                                updates.send(Update {
                                     text: text.clone(),
                                     operation: "connect_failed",
                                     error: error.raw_os_error(),
@@ -361,23 +401,36 @@ fn worker_with_service(
                                     (snapshot.session_id, snapshot.sequence, snapshot.state);
                                 let state =
                                     (snapshot.session_id, snapshot.state, snapshot.error.clone());
-                                let old_session = latest_sequence.as_ref().map(|(session, _, _)| *session);
-                                let valid = !retired_sessions.contains(&snapshot.session_id)
-                                    && latest_sequence.as_ref().is_none_or(|(session, seq, capture)|
-                                        *session != snapshot.session_id || snapshot.sequence > *seq
-                                        || (snapshot.sequence == *seq && snapshot.state != *capture));
+                                let old_session =
+                                    latest_sequence.as_ref().map(|(session, _, _)| *session);
+                                let valid = (snapshot.session_id != 0 || !requested)
+                                    && !retired_sessions.contains(&snapshot.session_id)
+                                    && latest_sequence.as_ref().is_none_or(
+                                        |(session, seq, capture)| {
+                                            *session != snapshot.session_id
+                                                || snapshot.sequence > *seq
+                                                || (snapshot.sequence == *seq
+                                                    && snapshot.state != *capture)
+                                        },
+                                    );
                                 if valid {
-                                    if let Some(old) = old_session.filter(|old| *old != snapshot.session_id) {
+                                    if let Some(old) =
+                                        old_session.filter(|old| *old != snapshot.session_id)
+                                    {
                                         retired_sessions.push_back(old);
-                                        if retired_sessions.len() > 16 { retired_sessions.pop_front(); }
+                                        if retired_sessions.len() > 16 {
+                                            retired_sessions.pop_front();
+                                        }
                                     }
                                     fresh_at = Instant::now();
-                                    if snapshot.state == CaptureState::Available { retry.healthy(origin.elapsed()); }
+                                    if snapshot.state == CaptureState::Available {
+                                        retry.healthy(origin.elapsed());
+                                    }
                                     previous = format!(
                                         "服务可用（应用请求数 {active_requests}）。{}",
                                         capture_text(&snapshot)
                                     );
-                                    let _ = updates.send(Update {
+                                    updates.send(Update {
                                         text: previous.clone(),
                                         operation: if latest_capture_state.as_ref() == Some(&state)
                                         {
@@ -389,13 +442,21 @@ fn worker_with_service(
                                             .error
                                             .as_ref()
                                             .and_then(|error| error.windows_error),
-                                        tcp: (snapshot.state == CaptureState::Available).then_some(snapshot),
+                                        tcp: (snapshot.state == CaptureState::Available)
+                                            .then_some(snapshot),
                                     });
                                     latest_sequence = Some(sequence);
                                     latest_capture_state = Some(state);
-                                } else if requested && fresh_at.elapsed() >= Duration::from_secs(5)
-                                    && matches!(snapshot.state, CaptureState::Available) {
-                                    updates.send(Update { text: "快照进度停滞；进程数据不可用，正在重新连接。".into(), operation: "snapshot_stalled", error: None, tcp: None });
+                                } else if requested
+                                    && fresh_at.elapsed() >= Duration::from_secs(5)
+                                    && matches!(snapshot.state, CaptureState::Available)
+                                {
+                                    updates.send(Update {
+                                        text: "快照进度停滞；进程数据不可用，正在重新连接。".into(),
+                                        operation: "snapshot_stalled",
+                                        error: None,
+                                        tcp: None,
+                                    });
                                     client = None;
                                     latest_capture_state = None;
                                     retry.failed(origin.elapsed());
@@ -411,10 +472,10 @@ fn worker_with_service(
                             }
                             result => {
                                 let text = match result {
-                                    Err(error) => format!("TCP 快照连接失败：{error}"),
-                                    _ => "TCP 快照响应超时".into(),
+                                    Err(error) => format!("进程快照连接失败：{error}"),
+                                    _ => "进程快照响应超时".into(),
                                 };
-                                let _ = updates.send(Update {
+                                updates.send(Update {
                                     text,
                                     operation: "snapshot_failed",
                                     error: Some(1460),
@@ -449,7 +510,7 @@ fn worker_with_service(
                                 previous.clone()
                             } else {
                                 format!(
-                                    "服务可用：{}（应用请求数 {}）。TCP IPv4；IPv6 尚未验收；UDP 尚不支持。",
+                                    "服务可用：{}（应用请求数 {}）。进程网络采集准备中。",
                                     if status.state == CollectionState::Idle {
                                         "空闲"
                                     } else {
@@ -483,6 +544,7 @@ fn worker_with_service(
                         Err(error) => {
                             client = None;
                             retry.failed(origin.elapsed());
+                            latest_capture_state = None;
                             format!("服务断开：{error}；基础监控继续运行。")
                         }
                     }
@@ -496,7 +558,7 @@ fn worker_with_service(
             }
         };
         if text != previous {
-            let _ = updates.send(Update {
+            updates.send(Update {
                 text: text.clone(),
                 operation: "state",
                 error: None,
@@ -507,6 +569,26 @@ fn worker_with_service(
     }
     // Only desktop-owner shutdown releases this application's request.
     drop(client);
+}
+
+fn capture_text(snapshot: &ProcessSnapshot) -> String {
+    let state = match snapshot.state {
+        CaptureState::Idle => "空闲",
+        CaptureState::Starting => "采样准备中（尚无有效区间）",
+        CaptureState::Available => "可用",
+        CaptureState::Interrupted => "采样中断（速率不可用）",
+        CaptureState::Failed => "采集失败（速率不可用）",
+    };
+    let error = snapshot.error.as_ref().map_or_else(String::new, |error| {
+        let code = error
+            .windows_error
+            .map_or_else(String::new, |code| format!(" (Windows {code})"));
+        format!(" {}: {}{code}", error.operation, error.message)
+    });
+    format!(
+        "进程网络 {state}；会话 {}，快照 {}。{error}",
+        snapshot.session_id, snapshot.sequence
+    )
 }
 
 #[cfg(test)]
@@ -603,7 +685,9 @@ mod tests {
         );
         let handle = controller.handle();
         handle.request_collection(true);
-        wait(&mut server, &handle, |view| view.text.contains("应用请求数 1"));
+        wait(&mut server, &handle, |view| {
+            view.text.contains("应用请求数 1")
+        });
         server.publish_snapshot(expected.clone());
         wait(&mut server, &handle, |view| {
             view.tcp.as_deref() == Some(&expected)
@@ -627,72 +711,126 @@ mod tests {
     fn disconnect_clears_rates_and_reconnection_never_replays_a_consumed_interval() {
         let name = format!(r"\\.\pipe\TrafficMonitor-reconnect-{}", std::process::id());
         let mut server = PipeServer::bind(&name).unwrap();
-        let controller = ProcessMonitorController::spawn(name.clone(), || Ok(ServiceState::Running { pid: std::process::id() }), |_| panic!("automatic recovery must not elevate"), |_| Ok(()));
+        let controller = ProcessMonitorController::spawn(
+            name.clone(),
+            || {
+                Ok(ServiceState::Running {
+                    pid: std::process::id(),
+                })
+            },
+            |_| panic!("automatic recovery must not elevate"),
+            |_| Ok(()),
+        );
         let handle = controller.handle();
         handle.request_collection(true);
-        wait(&mut server, &handle, |view| view.text.contains("应用请求数 1"));
+        wait(&mut server, &handle, |view| {
+            view.text.contains("应用请求数 1")
+        });
         let mut sampler = TcpSampler::new(900);
         let first = sampler.sample(Duration::from_secs(1), 1000);
         server.publish_snapshot(first);
-        wait(&mut server, &handle, |view| view.tcp.as_ref().is_some_and(|snapshot| snapshot.sequence == 1));
+        wait(&mut server, &handle, |view| {
+            view.tcp
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.sequence == 1)
+        });
         drop(server);
         let deadline = Instant::now() + Duration::from_secs(4);
-        while Instant::now() < deadline && handle.snapshot().tcp.is_some() { std::thread::sleep(Duration::from_millis(5)); }
-        assert!(handle.snapshot().tcp.is_none(), "disconnected rates must disappear");
+        while Instant::now() < deadline && handle.snapshot().tcp.is_some() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(
+            handle.snapshot().tcp.is_none(),
+            "disconnected rates must disappear"
+        );
         let mut server = PipeServer::bind(&name).unwrap();
-        wait(&mut server, &handle, |view| view.text.contains("应用请求数 1"));
+        wait(&mut server, &handle, |view| {
+            view.text.contains("应用请求数 1")
+        });
         server.publish_snapshot(sampler.sample(Duration::from_secs(2), 2000));
-        wait(&mut server, &handle, |view| view.tcp.as_ref().is_some_and(|snapshot| snapshot.sequence == 2));
+        wait(&mut server, &handle, |view| {
+            view.tcp
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.sequence == 2)
+        });
         handle.refresh();
         let deadline = Instant::now() + Duration::from_secs(1);
-        while Instant::now() < deadline { server.poll().unwrap(); std::thread::sleep(Duration::from_millis(5)); }
-        assert_eq!(handle.snapshot().tcp.as_ref().unwrap().sequence, 2);
-        assert_eq!(controller.events().filter(|view| view.tcp.as_ref().is_some_and(|snapshot| snapshot.session_id == 900 && snapshot.sequence == 1)).count(), 1);
+        while Instant::now() < deadline {
+            server.poll().unwrap();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(
+            handle.snapshot().tcp.is_none(),
+            "refresh cannot republish an already consumed interval"
+        );
+        server.publish_snapshot(sampler.sample(Duration::from_secs(3), 3000));
+        wait(&mut server, &handle, |view| {
+            view.tcp
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.sequence == 3)
+        });
+        assert_eq!(
+            controller
+                .events()
+                .filter(|view| view
+                    .tcp
+                    .as_ref()
+                    .is_some_and(|snapshot| snapshot.session_id == 900 && snapshot.sequence == 1))
+                .count(),
+            1
+        );
         handle.shutdown(CollectionStopReason::SessionEnding);
         handle.request_collection(true);
         handle.refresh();
-        wait(&mut server, &handle, |view| view.operation == "session_ending" && !view.requested);
-        server.poll().unwrap();
+        wait(&mut server, &handle, |view| {
+            view.operation == "session_ending" && !view.requested
+        });
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while server.status().requests != 0 && Instant::now() < deadline {
+            server.poll().unwrap();
+            std::thread::sleep(Duration::from_millis(5));
+        }
         assert_eq!(server.status().requests, 0);
     }
 
     #[test]
     fn stopped_service_recovery_uses_the_noninteractive_start_boundary() {
-        let name = format!(r"\\.\pipe\TrafficMonitor-recovery-start-{}", std::process::id());
+        let name = format!(
+            r"\\.\pipe\TrafficMonitor-recovery-start-{}",
+            std::process::id()
+        );
         let mut server = PipeServer::bind(&name).unwrap();
         let running = Arc::new(AtomicBool::new(false));
         let observed = Arc::clone(&running);
         let started = Arc::clone(&running);
-        let controller = ProcessMonitorController::spawn(name,
-            move || Ok(if observed.load(Ordering::Acquire) { ServiceState::Running { pid: std::process::id() } } else { ServiceState::Stopped }),
+        let controller = ProcessMonitorController::spawn(
+            name,
+            move || {
+                Ok(if observed.load(Ordering::Acquire) {
+                    ServiceState::Running {
+                        pid: std::process::id(),
+                    }
+                } else {
+                    ServiceState::Stopped
+                })
+            },
             |_| panic!("automatic recovery must not invoke elevation"),
-            move |action| { assert_eq!(action, ServiceAction::Start); started.store(true, Ordering::Release); Ok(()) });
+            move |action| {
+                assert_eq!(action, ServiceAction::Start);
+                started.store(true, Ordering::Release);
+                Ok(())
+            },
+        );
         let handle = controller.handle();
         handle.request_collection(true);
-        wait(&mut server, &handle, |view| view.text.contains("应用请求数 1"));
+        wait(&mut server, &handle, |view| {
+            view.text.contains("应用请求数 1")
+        });
         assert!(running.load(Ordering::Acquire));
-        assert!(controller.events().any(|view| view.operation == "service_exited"));
+        assert!(
+            controller
+                .events()
+                .any(|view| view.operation == "service_exited")
+        );
     }
-}
-
-fn capture_text(snapshot: &ProcessSnapshot) -> String {
-    let state = match snapshot.state {
-        CaptureState::Idle => "空闲",
-        CaptureState::Starting => "采样准备中（尚无有效区间）",
-        CaptureState::Available => "可用",
-        CaptureState::Interrupted => "采样中断（速率不可用）",
-        CaptureState::Failed => "采集失败（速率不可用）",
-    };
-    format!(
-        "TCP {state}；会话 {}，快照 {}。UDP 尚不支持。{}",
-        snapshot.session_id,
-        snapshot.sequence,
-        snapshot
-            .error
-            .as_ref()
-            .map_or_else(String::new, |error| format!(
-                " {}: {} (Windows {:?})",
-                error.operation, error.message, error.windows_error
-            ))
-    )
 }

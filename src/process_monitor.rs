@@ -1,10 +1,12 @@
 //! Session-scoped network measurements. Rates always use measured monotonic intervals.
 mod attribution;
 mod controller;
-mod heartbeat;
 mod etw;
-pub use controller::{CollectionStopReason, ProcessMonitorController, ProcessMonitorHandle, ProcessMonitorView};
+mod heartbeat;
 pub use attribution::{NetworkInterface, NetworkTopology, select_snapshot};
+pub use controller::{
+    CollectionStopReason, ProcessMonitorController, ProcessMonitorHandle, ProcessMonitorView,
+};
 pub use etw::{
     NetworkEventBytes, TcpCollector, TcpEventBytes, decode_network_event, decode_tcp_event,
 };
@@ -106,6 +108,9 @@ pub struct ProcessSnapshot {
     pub error: Option<CaptureError>,
     pub events_lost: u64,
     pub buffers_lost: u64,
+    /// Age of the newest heartbeat actually received by the native ETW consumer.
+    #[serde(default)]
+    pub consumer_heartbeat_age_ms: Option<u64>,
     pub processes: Vec<ProcessTraffic>,
     pub flows: Vec<FlowTraffic>,
     pub selection: NetworkSelection,
@@ -124,6 +129,7 @@ impl ProcessSnapshot {
             error: None,
             events_lost: 0,
             buffers_lost: 0,
+            consumer_heartbeat_age_ms: None,
             processes: Vec::new(),
             flows: Vec::new(),
             selection: NetworkSelection::Automatic,
@@ -211,6 +217,7 @@ impl TcpSampler {
             }),
             events_lost: 0,
             buffers_lost: 0,
+            consumer_heartbeat_age_ms: None,
             flows: std::mem::take(&mut self.flows)
                 .into_iter()
                 .map(

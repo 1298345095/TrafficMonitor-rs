@@ -2,8 +2,8 @@
 #![allow(unsafe_code, reason = "owned Windows service and pipe handles")]
 #![deny(unsafe_op_in_unsafe_fn)]
 mod installation;
-mod runtime;
 pub(crate) mod recovery;
+mod runtime;
 mod watchdog;
 pub use installation::{
     ServiceAction, ServiceLocation, ServiceState, manage, query, request_elevation,

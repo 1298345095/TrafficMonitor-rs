@@ -165,39 +165,48 @@ fn run() {
                 }
             }
             if active && collector.is_none() && retry.due(origin.elapsed()) {
-                    watchdog.tick(true);
-                    let attempt = retry.attempt();
-                    session_id = u64::try_from(
-                        SystemTime::now()
-                            .duration_since(UNIX_EPOCH)
-                            .unwrap_or_default()
-                            .as_nanos(),
-                    )
-                    .unwrap_or(session_id + 1);
-                    log.record(Event {
-                        level: Level::Info, module: "process_monitor", operation: "recovery_attempt",
-                        result: "starting", windows_error: None,
-                        details: &format!("session_id={session_id}; attempt={attempt}; desktop_pids={:?}", pipe.requesting_processes()),
-                    })?;
-                    match TcpCollector::start_owned(session_id, &location.diagnostics.join("collector-session.json")) {
-                        Ok(value) => {
-                            collector = Some(value);
-                            let mut snapshot = ProcessSnapshot::idle();
-                            snapshot.session_id = session_id;
-                            snapshot.state = CaptureState::Starting;
-                            pipe.publish_snapshot(snapshot);
-                        }
-                        Err(error) => {
-                            let delay = retry.failed(origin.elapsed());
-                            let mut snapshot = ProcessSnapshot::idle();
-                            snapshot.session_id = session_id;
-                            snapshot.state = CaptureState::Failed;
-                            snapshot.error = Some(CaptureError {
-                                operation: "StartTrace/OpenTrace".into(),
-                                windows_error: error.raw_os_error(),
-                                message: error.to_string(),
-                            });
-                            log.record(Event {
+                watchdog.tick(true);
+                let attempt = retry.attempt();
+                session_id = u64::try_from(
+                    SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_nanos(),
+                )
+                .unwrap_or(session_id + 1);
+                log.record(Event {
+                    level: Level::Info,
+                    module: "process_monitor",
+                    operation: "recovery_attempt",
+                    result: "starting",
+                    windows_error: None,
+                    details: &format!(
+                        "session_id={session_id}; attempt={attempt}; desktop_pids={:?}",
+                        pipe.requesting_processes()
+                    ),
+                })?;
+                match TcpCollector::start_owned(
+                    session_id,
+                    &location.diagnostics.join("collector-session.json"),
+                ) {
+                    Ok(value) => {
+                        collector = Some(value);
+                        let mut snapshot = ProcessSnapshot::idle();
+                        snapshot.session_id = session_id;
+                        snapshot.state = CaptureState::Starting;
+                        pipe.publish_snapshot(snapshot);
+                    }
+                    Err(error) => {
+                        let delay = retry.failed(origin.elapsed());
+                        let mut snapshot = ProcessSnapshot::idle();
+                        snapshot.session_id = session_id;
+                        snapshot.state = CaptureState::Failed;
+                        snapshot.error = Some(CaptureError {
+                            operation: "StartTrace/OpenTrace".into(),
+                            windows_error: error.raw_os_error(),
+                            message: error.to_string(),
+                        });
+                        log.record(Event {
                                 level: Level::Error,
                                 module: "process_monitor",
                                 operation: "session_start",
@@ -209,10 +218,10 @@ fn run() {
                                     pipe.requesting_processes()
                                 ),
                             })?;
-                            pipe.publish_snapshot(snapshot);
-                        }
+                        pipe.publish_snapshot(snapshot);
                     }
-                    sampled = Instant::now();
+                }
+                sampled = Instant::now();
             }
             if sampled.elapsed() >= Duration::from_secs(1) {
                 if let Some(current_collector) = collector.as_mut() {
@@ -236,9 +245,16 @@ fn run() {
                     if failed {
                         let delay = retry.failed(origin.elapsed());
                         log.record(Event {
-                            level: Level::Warning, module: "process_monitor", operation: "recovery_scheduled",
-                            result: "capture_unavailable", windows_error: None,
-                            details: &format!("session_id={session_id}; retry_ms={}; next_attempt={}", delay.as_millis(), retry.attempt()),
+                            level: Level::Warning,
+                            module: "process_monitor",
+                            operation: "recovery_scheduled",
+                            result: "capture_unavailable",
+                            windows_error: None,
+                            details: &format!(
+                                "session_id={session_id}; retry_ms={}; next_attempt={}",
+                                delay.as_millis(),
+                                retry.attempt()
+                            ),
                         })?;
                         collector = None;
                     }

@@ -2,11 +2,11 @@
 #![allow(unsafe_code, reason = "owned ETW session and callback context")]
 #![deny(unsafe_op_in_unsafe_fn)]
 mod ownership;
+use super::heartbeat::{self, Progress, Provider};
 use super::{
     CaptureError, CaptureState, Direction, ProcessIdentity, ProcessSnapshot, Protocol, TcpSampler,
 };
 use crate::service::{Handle, win};
-use super::heartbeat::{self, Progress, Provider};
 use std::{
     collections::BTreeMap,
     io,
@@ -100,7 +100,10 @@ impl TcpCollector {
         let owner = ownership::Owner::claim(path, session_id)?;
         let mut collector = match Self::start(session_id) {
             Ok(collector) => collector,
-            Err(error) => { owner.failed_start(); return Err(error); }
+            Err(error) => {
+                owner.failed_start();
+                return Err(error);
+            }
         };
         collector.owner = Some(owner);
         Ok(collector)
@@ -108,6 +111,10 @@ impl TcpCollector {
     /// Starts an independent real-time system session. Administrative privilege is required.
     /// # Errors
     /// Returns the exact Windows error; an existing logger is never taken over.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "ETW setup and failure cleanup retain one resource owner"
+    )]
     pub fn start(session_id: u64) -> io::Result<Self> {
         let started = Instant::now();
         let mut properties = Properties::new(session_id);
@@ -135,7 +142,14 @@ impl TcpCollector {
             Ok(provider) => provider,
             Err(error) => {
                 // SAFETY: only this call's successfully-created session is stopped on setup failure.
-                let _ = unsafe { ControlTraceW(session, None, &raw mut properties.value, EVENT_TRACE_CONTROL_STOP) };
+                let _ = unsafe {
+                    ControlTraceW(
+                        session,
+                        None,
+                        &raw mut properties.value,
+                        EVENT_TRACE_CONTROL_STOP,
+                    )
+                };
                 return Err(error);
             }
         };
@@ -232,7 +246,8 @@ impl TcpCollector {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Err(error) = emitted {
             state.error = Some(CaptureError {
-                operation: "ETW heartbeat write".into(), windows_error: error.raw_os_error(),
+                operation: "ETW heartbeat write".into(),
+                windows_error: error.raw_os_error(),
                 message: error.to_string(),
             });
         }
@@ -260,6 +275,7 @@ fn assemble_snapshot(
     let mut snapshot = state.sampler.sample(elapsed, unix_ms);
     snapshot.events_lost = loss.0;
     snapshot.buffers_lost = loss.1;
+    snapshot.consumer_heartbeat_age_ms = state.progress.age_ms(elapsed);
     let loss = (snapshot.events_lost, snapshot.buffers_lost);
     let loss_changed = loss != *previous_loss;
     *previous_loss = loss;
@@ -285,7 +301,8 @@ fn assemble_snapshot(
     } else if state.progress.stalled(elapsed) {
         snapshot.state = CaptureState::Failed;
         snapshot.error = Some(CaptureError {
-            operation: "ETW consumer progress".into(), windows_error: None,
+            operation: "ETW consumer progress".into(),
+            windows_error: None,
             message: "no fresh heartbeat received through the ETW consumer for 10 seconds".into(),
         });
     } else if loss_changed {
@@ -323,7 +340,9 @@ impl Drop for TcpCollector {
             let _ = worker.join();
         }
         if stopped.0 == 0 || stopped.0 == 4201 {
-            if let Some(owner) = self.owner.take() { owner.clear(); }
+            if let Some(owner) = self.owner.take() {
+                owner.clear();
+            }
         }
     }
 }
@@ -390,10 +409,14 @@ unsafe fn on_event_with_identity(
     // SAFETY: context was assigned from Arc<Mutex<Shared>> and kept alive by the consumer thread.
     let shared = unsafe { &*record.UserContext.cast::<Mutex<Shared>>() };
     if record.EventHeader.ProviderId == heartbeat::PROVIDER {
-        let mut state = shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut state = shared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let elapsed = state.started.elapsed();
         // SAFETY: this branch still uses the native callback's live initialized record/payload.
-        unsafe { state.progress.receive(record, elapsed); }
+        unsafe {
+            state.progress.receive(record, elapsed);
+        }
         return;
     }
     let provider = record.EventHeader.ProviderId;
@@ -634,6 +657,62 @@ mod tests {
     };
 
     #[test]
+    fn idle_capture_requires_consumer_receipts_and_polling_cannot_hide_a_stall() {
+        let mut state = Shared {
+            sampler: TcpSampler::new(18),
+            identities: BTreeMap::new(),
+            buffers: 1,
+            error: None,
+            ended: false,
+            started: Instant::now(),
+            progress: Progress::new(18),
+        };
+        let mut record = EVENT_RECORD::default();
+        let mut payload = [0_u8; 16];
+        payload[..8].copy_from_slice(&18_u64.to_le_bytes());
+        record.EventHeader.ProviderId = heartbeat::PROVIDER;
+        record.EventHeader.ProcessId = std::process::id();
+        record.EventHeader.EventDescriptor.Id = 1;
+        record.UserDataLength = 16;
+        record.UserData = payload.as_mut_ptr().cast();
+        // SAFETY: the exact-length initialized fixture payload remains live during receipt parsing.
+        unsafe {
+            state.progress.receive(&record, Duration::ZERO);
+        }
+        let mut losses = (0, 0);
+        for second in 1..10 {
+            let snapshot = assemble_snapshot(
+                &mut state,
+                Duration::from_secs(second),
+                second * 1000,
+                0,
+                (0, 0),
+                &mut losses,
+            );
+            assert_eq!(
+                snapshot.state,
+                CaptureState::Available,
+                "idle traffic is healthy while the receipt is fresh"
+            );
+            assert!(snapshot.processes.is_empty());
+        }
+        let snapshot = assemble_snapshot(
+            &mut state,
+            Duration::from_secs(10),
+            10_000,
+            0,
+            (0, 0),
+            &mut losses,
+        );
+        assert_eq!(snapshot.sequence, 10, "snapshot polling itself continues");
+        assert_eq!(snapshot.state, CaptureState::Failed);
+        assert_eq!(snapshot.consumer_heartbeat_age_ms, Some(10_000));
+        assert_eq!(snapshot.error.unwrap().operation, "ETW consumer progress");
+        assert_eq!(snapshot.interval_ns, 0);
+        assert!(snapshot.processes.is_empty() && snapshot.flows.is_empty());
+    }
+
+    #[test]
     fn loss_does_not_reuse_an_old_process_identity_in_later_available_snapshots() {
         // Losing either event or real-time buffer records may hide both ProcessStop
         // and ProcessStart for a reused PID. Mock only the Windows identity query;
@@ -664,7 +743,9 @@ mod tests {
             heartbeat_record.UserData = heartbeat_payload.as_mut_ptr().cast();
             heartbeat_record.UserContext = (&raw const shared).cast_mut().cast();
             // SAFETY: fixture payload/context are initialized and live until the callback returns.
-            unsafe { on_event_with_identity(&raw const heartbeat_record, |_, _| unreachable!()); }
+            unsafe {
+                on_event_with_identity(&raw const heartbeat_record, |_, _| unreachable!());
+            }
             let mut payload = [0_u8; 40];
             payload[..4].copy_from_slice(&42_u32.to_le_bytes());
             payload[4..8].copy_from_slice(&12_288_u32.to_le_bytes());

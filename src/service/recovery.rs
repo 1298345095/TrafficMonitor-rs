@@ -8,7 +8,9 @@ pub(crate) struct CaptureRetry {
     healthy_since: Option<Duration>,
 }
 impl CaptureRetry {
-    pub(crate) fn due(&self, now: Duration) -> bool { now >= self.next }
+    pub(crate) fn due(&self, now: Duration) -> bool {
+        now >= self.next
+    }
     pub(crate) fn failed(&mut self, now: Duration) -> Duration {
         let delay = Duration::from_secs((1_u64 << self.failures.min(6)).min(60));
         self.failures = self.failures.saturating_add(1);
@@ -22,7 +24,9 @@ impl CaptureRetry {
             self.failures = 0;
         }
     }
-    pub(crate) fn attempt(&self) -> u32 { self.failures.saturating_add(1) }
+    pub(crate) fn attempt(&self) -> u32 {
+        self.failures.saturating_add(1)
+    }
 }
 
 #[cfg(test)]
@@ -39,13 +43,22 @@ mod tests {
         assert_eq!(retry.failed(Duration::from_secs(1)), Duration::from_secs(2));
         retry.healthy(Duration::from_secs(3));
         retry.healthy(Duration::from_secs(32));
-        assert_eq!(retry.failed(Duration::from_secs(33)), Duration::from_secs(4));
+        assert_eq!(
+            retry.failed(Duration::from_secs(33)),
+            Duration::from_secs(4)
+        );
         for second in 34..50 {
             assert!(retry.failed(Duration::from_secs(second)) <= Duration::from_secs(60));
         }
-        assert_eq!(retry.failed(Duration::from_secs(51)), Duration::from_secs(60));
+        assert_eq!(
+            retry.failed(Duration::from_secs(51)),
+            Duration::from_secs(60)
+        );
         retry.healthy(Duration::from_secs(111));
         retry.healthy(Duration::from_secs(171));
-        assert_eq!(retry.failed(Duration::from_secs(172)), Duration::from_secs(1));
+        assert_eq!(
+            retry.failed(Duration::from_secs(172)),
+            Duration::from_secs(1)
+        );
     }
 }
