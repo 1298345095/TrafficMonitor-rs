@@ -89,6 +89,28 @@ impl LoginSettings {
 pub struct LoginStartup {
     key: String,
 }
+#[derive(Debug, PartialEq, Eq)]
+pub enum LoginRegistrationStatus {
+    Enabled,
+    Disabled,
+    PendingEnable,
+    PendingDisable,
+}
+impl LoginRegistrationStatus {
+    #[must_use]
+    pub const fn description(&self) -> &'static str {
+        match self {
+            Self::Enabled => "实际登录启动项与当前程序匹配。",
+            Self::Disabled => "实际登录启动项已关闭。",
+            Self::PendingEnable => {
+                "已保存希望登录自启的选择，但实际启动项未匹配当前程序；请在登录设置按“应用并保存”完成注册。"
+            }
+            Self::PendingDisable => {
+                "已保存关闭登录自启的选择，但实际启动项仍存在；请在登录设置按“应用并保存”移除。"
+            }
+        }
+    }
+}
 struct RegistryKey(HKEY);
 impl Drop for RegistryKey {
     fn drop(&mut self) {
@@ -102,6 +124,32 @@ impl Default for LoginStartup {
     }
 }
 impl LoginStartup {
+    /// Reads actual registration independently of the desired saved setting.
+    /// # Errors
+    /// Reports registry reads or invalid executable paths; never changes registration.
+    pub fn status(
+        &self,
+        settings: LoginSettings,
+        executable: &Path,
+    ) -> io::Result<LoginRegistrationStatus> {
+        let actual = self.command()?;
+        if settings.login_startup_enabled {
+            Ok(
+                if actual.as_deref() == Some(LoginStartup::executable_command(executable)?.as_str())
+                {
+                    LoginRegistrationStatus::Enabled
+                } else {
+                    LoginRegistrationStatus::PendingEnable
+                },
+            )
+        } else {
+            Ok(if actual.is_none() {
+                LoginRegistrationStatus::Disabled
+            } else {
+                LoginRegistrationStatus::PendingDisable
+            })
+        }
+    }
     /// Explicit key seam permits real registry tests without using a startup location.
     #[must_use]
     pub fn at_user_key(key: &str) -> Self {
