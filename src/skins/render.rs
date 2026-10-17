@@ -274,6 +274,8 @@ unsafe fn draw(
 struct Graphics(*mut GpGraphics);
 impl Drop for Graphics {
     fn drop(&mut self) {
+        // SAFETY: this wrapper owns the graphics from GdipCreateFromHDC; it is dropped before
+        // the frame's surface/DC and the renderer images' GDI+ runtimes leave scope.
         unsafe {
             GdipDeleteGraphics(self.0);
         }
@@ -282,6 +284,8 @@ impl Drop for Graphics {
 struct Font(*mut GpFont);
 impl Drop for Font {
     fn drop(&mut self) {
+        // SAFETY: GdipCreateFontFromDC returned this exclusively owned font. All synchronous
+        // measurement/drawing has finished, and the renderer keeps GDI+ initialized through Drop.
         unsafe {
             GdipDeleteFont(self.0);
         }
@@ -290,6 +294,8 @@ impl Drop for Font {
 struct Format(*mut GpStringFormat);
 impl Drop for Format {
     fn drop(&mut self) {
+        // SAFETY: this format was allocated by GdipCreateStringFormat, is no longer borrowed by
+        // synchronous drawing, and is disposed while the renderer's GDI+ runtimes remain live.
         unsafe {
             GdipDeleteStringFormat(self.0);
         }
@@ -298,6 +304,8 @@ impl Drop for Format {
 struct Brush(*mut GpSolidFill);
 impl Drop for Brush {
     fn drop(&mut self) {
+        // SAFETY: this exclusively owned solid brush is used only by completed synchronous
+        // draw calls and is deleted before its renderer images' GDI+ runtimes are shut down.
         unsafe {
             GdipDeleteBrush(self.0.cast());
         }
