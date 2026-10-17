@@ -12,7 +12,7 @@
 
 **Progress:** in-progress
 
-**执行状态：** 2026-10-15 用户已授权按 implement-spec 开始实施；本票等待其阻塞任务完成后进入执行前沿。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
+**执行状态：** 实现、真实普通权限显示/保存、导入及故障恢复已验证；2026-10-17 单次 quiet-slot 观测仍超过预声明 CPU 空闲门槛，保持 in-progress。未完成的验收不得标为 resolved。
 
 ## 验收条件
 
@@ -30,4 +30,8 @@
 仍保持 in-progress：受控 20 线程 3 秒负载已测，但两次无额外负载观察仍有 44–94% 背景 CPU，不能冒称空闲。父代理将在编译/其他负载结束后协调短时空闲比较。完整事实、构建 SHA、错误/恢复、测试、截图和命令见 [27 实施验证](../evidence/27-frequency-verification.md)。
 
 2026-10-17 导入验收补充：16 已按 `cpu-frequency` / 原版 bit 11、Lite ordinal 7 应用频率选择及顺序，字面配置保存重开和真实私有原生控件验证均通过，并经独立复核合入。见 [16 验证记录的“27 的合入验证”及“独立复核批准与集成”](../evidence/16-host-settings-import.md)。因此勾选导入条件；本次未执行新的 CPU 负载或空闲探针，空闲比较仍未完成。
+
+2026-10-17 单次 quiet-stage：干净工作树FF到 `5b92d586`，`c2cab0d` 仅在原普通频率测试assert前增加一行数值diagnostic；offline/jobs2窄no-run build后才经协调释放quiet slot执行一次。Rust有效3.1257605752386644GHz，独立5×1秒CPU为13.4701–23.1757%，未达预声明全部≤10%，故空闲仍未验收，无重试/新增负载/GUI。正常Exit0、PID31716消失并立即释放slot。raw provider-derived Timestamp UTC值与外部UTC包络不一致，分别原样保留并限定，不纠正/猜因/宣称同步；具体身份、哈希及全部样本见 [本次限定记录](../evidence/27-frequency/quiet-c2cab0d/qualification.md)。最后一框不勾，27仍in-progress，README仍23/48。
+
+2026-10-17 用户说明仍在使用电脑，因此存在负载，使用完后会通知；27剩余空闲验收明确等待用户通知，停止新的quiet探测/采样/负载，不再自主寻找quiet时机。当前非空闲结果和预声明全部5样本≤10%的门槛不变。
 

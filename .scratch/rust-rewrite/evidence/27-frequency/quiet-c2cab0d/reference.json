@@ -1,0 +1,57 @@
+[
+  {
+    "timestamp_utc": "2026-10-18T05:50:53.3438040Z",
+    "performance_path": "\\\\laptop-9d2in3nl\\processor information(_total)\\% processor performance",
+    "performance_status": 0,
+    "performance_percent": 117.18031657307712,
+    "nominal_mhz": 2600,
+    "reference_estimate_ghz": 3.0466882309000054,
+    "cpu_path": "\\\\laptop-9d2in3nl\\processor(_total)\\% processor time",
+    "cpu_status": 0,
+    "cpu_percent": 22.383977725205995
+  },
+  {
+    "timestamp_utc": "2026-10-18T05:50:54.3517236Z",
+    "performance_path": "\\\\laptop-9d2in3nl\\processor information(_total)\\% processor performance",
+    "performance_status": 0,
+    "performance_percent": 114.14536451292469,
+    "nominal_mhz": 2600,
+    "reference_estimate_ghz": 2.9677794773360424,
+    "cpu_path": "\\\\laptop-9d2in3nl\\processor(_total)\\% processor time",
+    "cpu_status": 0,
+    "cpu_percent": 18.30325553744565
+  },
+  {
+    "timestamp_utc": "2026-10-18T05:50:55.3560731Z",
+    "performance_path": "\\\\laptop-9d2in3nl\\processor information(_total)\\% processor performance",
+    "performance_status": 0,
+    "performance_percent": 115.68567220294968,
+    "nominal_mhz": 2600,
+    "reference_estimate_ghz": 3.0078274772766918,
+    "cpu_path": "\\\\laptop-9d2in3nl\\processor(_total)\\% processor time",
+    "cpu_status": 0,
+    "cpu_percent": 23.175725171389672
+  },
+  {
+    "timestamp_utc": "2026-10-18T05:50:56.3719849Z",
+    "performance_path": "\\\\laptop-9d2in3nl\\processor information(_total)\\% processor performance",
+    "performance_status": 0,
+    "performance_percent": 112.05401080216043,
+    "nominal_mhz": 2600,
+    "reference_estimate_ghz": 2.9134042808561715,
+    "cpu_path": "\\\\laptop-9d2in3nl\\processor(_total)\\% processor time",
+    "cpu_status": 0,
+    "cpu_percent": 15.223114791016702
+  },
+  {
+    "timestamp_utc": "2026-10-18T05:50:57.3798647Z",
+    "performance_path": "\\\\laptop-9d2in3nl\\processor information(_total)\\% processor performance",
+    "performance_status": 0,
+    "performance_percent": 114.13132815404786,
+    "nominal_mhz": 2600,
+    "reference_estimate_ghz": 2.967414532005245,
+    "cpu_path": "\\\\laptop-9d2in3nl\\processor(_total)\\% processor time",
+    "cpu_status": 0,
+    "cpu_percent": 13.470081975015624
+  }
+]
