@@ -1,0 +1,24 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket10-network-protocols\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.57s
+     Running tests\network_protocols.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket10\debug\deps\network_protocols-16f824861ae376bf.exe)
+
+running 1 test
+test diagnostic_snapshot_retains_rejected_flow_and_same_interval_inputs_without_relaxing_verdict ... FAILED
+
+failures:
+
+---- diagnostic_snapshot_retains_rejected_flow_and_same_interval_inputs_without_relaxing_verdict stdout ----
+
+thread 'diagnostic_snapshot_retains_rejected_flow_and_same_interval_inputs_without_relaxing_verdict' (28976) panicked at tests\network_protocols.rs:302:5:
+assertion `left == right` failed
+  left: Null
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    diagnostic_snapshot_retains_rejected_flow_and_same_interval_inputs_without_relaxing_verdict
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--test network_protocols`
