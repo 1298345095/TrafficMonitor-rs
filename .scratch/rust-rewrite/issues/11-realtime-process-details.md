@@ -29,3 +29,5 @@
 
 - 2026-10-17：实现与独立私有桌面 / 真实可见合成数据窗口验证见 [11 verification](../evidence/11-process-details.md)。桌面持有共享采集 controller；服务面板、详情和排行使用 handle，关闭详情不释放采集。已确认身份以 PID + 创建时间区分生命周期，无法确认身份的观测仅保留当前区间并明确标注，避免错误累计和无界条目增长。实际最小窗口 640×360 与排序 / 分组 / 双向滚动像素已核对；实际系统 DPI 切换按用户要求延后，相关验收项保持未勾选，Progress 保持 in-progress。未执行 UAC、服务安装或真实 ETW 采集。
 
+- 2026-10-17：打包 DPI 预检确认实际生产详情窗口此前继承 unaware 控制线程：私有非输入桌面上 details 及四个子控件均 awareness0 / DPI96。`da489c8f` 在生产 create/children 与公开调用/布局中加入可恢复的 PMv2 作用域，并以详情自身 DPI 恢复保存的 DIP 尺寸一次；全局 manifest、排序/存储格式与采集语义不变。公开原生 red/green 在实际报告144DPI的私有 HWND 上验证精确 PMv2、调用者恢复、640×360DIP 最小尺寸、21px 字体、列表/状态/按钮边界和保存重建，既有5000行排序/滚动回归不改即通过；11项聚焦与11项controller、fmt及严格全目标Clippy通过。详见验证记录的“DPI preflight correction”。这不是用户实际系统缩放过渡证据，相关验收仍待协调，Progress 保持 in-progress。
+

@@ -109,3 +109,67 @@ The private fixture sends the DPI-change message at 96 DPI and verifies resultin
 system/monitor DPI transition remains user-deferred; it is not claimed as verified. Persistent process
 history and service recovery/login behavior belong to their own tickets. The retained activity here
 lasts for this desktop run and is independent of details visibility.
+
+## DPI preflight correction — production creation context
+
+Preflight on integration `a8444cdd` found a concrete gap in the earlier DPI
+evidence: the global manifest remains unaware, and details creation inherited
+the calling thread's context. A manually sent WM_DPICHANGED did not prove that
+Windows would naturally deliver that message to the production HWND.
+
+Public native red: on a private **non-input** desktop, explicitly set the caller
+and ordinary owner HWND to DPI-unaware, then call unchanged production
+`ProcessDetailsWindow::create`. The actual details HWND reported awareness **0**,
+DPI **96**; list 2800, status 2801 and buttons 2802/2803 all reported awareness 0,
+DPI 96. Caller restoration was true. The test expected the actual target to be
+PMv2 and failed. [Original red log](11-process-details/ticket11-dpi-red.log).
+No helper-level PMv2 creation bootstrap or actual system DPI action was used.
+
+Fix source **`da489c8f1d6ec297dbc59cdcef7f8a684231eb3d`**, after a clean
+fast-forward of the active ticket 11 branch from af63bd0 to a8444cdd:
+
+- A private RAII guard scopes production creation/children and view
+  show/refresh/dialog calls to PMv2 and restores the prior caller context.
+  Geometry, font/layout and save paths also retain that coordinate context.
+- After creating the HWND, restored outer dimensions use the **details HWND's
+  own actual DPI**, rather than an unaware owner's 96. Saved DIPs are applied
+  once. The global manifest is unchanged; other top-level UI contexts remain
+  deliberate and independent.
+- The existing settings file stays unchanged in format/units: the original
+  save path stored logical dimensions by dividing bounds by the HWND's DPI.
+  The corrected PMv2 path divides physical bounds by actual DPI, retaining those
+  same DIPs. No user-data migration or collector/model behavior was introduced.
+
+The same public regression passed with an unaware owner still at 96 and actual
+production details/each child at exact **PMv2**, reported **144 DPI**. Caller
+awareness was restored after create, show, refresh and dialog navigation. Native
+physical metadata checks on that private desktop additionally verified:
+
+- Saved 900×520 DIPs restore as 1350×780 physical pixels, not the owner's size.
+- The actual WM_GETMINMAXINFO minimum is 960×540 physical pixels for 640×360 DIPs.
+  At that minimum the client is 938×484; list bounds are (18,156)–(920,466),
+  retaining an 18-pixel bottom margin. Status is (18,18)–(920,96); buttons are
+  (18,102)–(234,144) and (252,102)–(468,144), inside the client and nonoverlapping.
+- Every control's native font has height -21; first list column width is 375.
+  Status height scales to 78, and the list retains over 500×150 logical pixels.
+- Public refresh from the unaware caller does not shrink/misplace controls.
+  Save/recreate preserves 640×360 DIPs and reproduces the same physical layout.
+- The existing 5,000-row sort/expansion/scroll/close/reopen fixture passed
+  **unchanged**, retaining prior sort/store and collector ownership semantics.
+
+[Geometry/context green](11-process-details/ticket11-dpi-geometry-green.log)
+and [final focused log](11-process-details/ticket11-dpi-focused.log) retain native
+metadata. Final checks on da489c8: **11 focused UI/model/desktop tests + 11
+controller tests passed**, formatter and strict unrestricted all-target Clippy
+passed. The first focused command used two nonexistent target names and stopped
+before running tests; its CLI error was corrected before the final focused run.
+It is not presented as a product failure or a pass. Build target stayed at
+`E:/RIIR/TrafficMonitor-rs-notes/build-ticket11`, jobs=2, SDK rc PATH process-only.
+
+This correction has **no ordinary desktop, current input, service/SCM mutation,
+actual user store or OS DPI transition observation**. Preferences used only a
+private temporary fixture directory. Earlier screenshots remain preserved as
+their original synthetic-window evidence; they are not retroactively relabeled
+as PMv2/real-transition proof. Actual user-coordinated monitor/system DPI
+transition and final acceptance remain pending under ticket 11. Independent
+review/convergence will be recorded before handoff; Progress stays in-progress.
