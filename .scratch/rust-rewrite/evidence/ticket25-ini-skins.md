@@ -1,8 +1,9 @@
 # Ticket 25 implementation and acceptance evidence
 
 Implementation branch: `codex/ticket25-ini-skins`. Baseline: fixed Lite source
-`930f17533d6098989ebad62f210aa97d75ef174b`. Progress remains in progress until the
-independent merger verifies this branch.
+`930f17533d6098989ebad62f210aa97d75ef174b`. Independent review and merge verification
+are complete; ticket 25 is resolved. See [final merger evidence](25-merger-review.md)
+for the exact merged source, checks and remaining scope.
 
 ## Concrete compatibility
 
