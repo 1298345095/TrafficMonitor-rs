@@ -42,6 +42,40 @@ Implementation: `d2b8648` (desktop collection controller and retained activity),
   inspected the expanded screenshot. [Actual report](11-process-details/actual-report.json).
   The title explicitly labels synthetic data. No actual user data was imported or altered.
 
+## Independent review correction: unpolled desktop intervals
+
+The independent spec review found a confirmed P2 in source `439af8a`: synchronous host-settings
+import can keep the desktop message loop busy across multiple intervals. The controller received
+a confirmed short-lived process in one interval, then an empty interval, but the desktop fed only
+the latest transport snapshot into its retained model. The earlier window-hidden fixture did not
+cover a paused message loop, so it did not prove retention under this condition.
+
+Source fix `12cf8d307d22cf9894ce80a2361cfe8b347efbac` moves retained activity ownership into the
+controller publisher. It consumes every accepted snapshot before replacing the latest view.
+The immutable view exposes that retained state; the desktop takes a cheap clone instead of
+accumulating only its last observed raw snapshot. Copy-on-write state changes and retained-map
+copies run on the worker before taking the short UI view mutex. This introduces no per-interval
+raw snapshot queue or persistent process-history facility. Storage remains one record per confirmed
+lifetime plus current-interval incomplete identities, rather than one record per observed interval.
+Request/unavailable transitions invalidate rates without discarding confirmed totals. Existing
+worker sequence and retired-session fences remain upstream and unchanged.
+
+- [Real-pipe red](11-process-details/unpolled-red.log): latest-only reconstruction at the public
+  snapshot boundary produced zero rows after the A → empty transition; the test expected A.
+- [Real-pipe green](11-process-details/unpolled-green.log): the same public handle test resumes
+  consumption only after both intervals arrived and sees A with 4,096 bytes exactly once and zero
+  idle rate. It also checks confirmed PID reuse, bounded current-only incomplete identities,
+  immutable held views, unavailable rates, refresh without repeated totals, a new session and
+  rejection of a retired session's replay.
+- [Controller regressions](11-process-details/unpolled-controller.log): all five real-pipe controller
+  tests passed. [Retained model tests](11-process-details/unpolled-model.log): all three passed.
+- [Unrestricted all-target strict Clippy](11-process-details/unpolled-clippy.log) and
+  [formatter check](11-process-details/unpolled-fmt.log) passed.
+
+The service query/action functions are injected private fixture functions; all would fail the test
+if a real service action were attempted. No actual UI, ETW, SCM mutation or user-data import was run
+for this correction. Ticket 12 will accumulate ranking/EMA at the same accepted-update seam.
+
 ## Scope and remaining acceptance
 
 The branch converged through ancestry merges with controller/recovery freeze `0eb2f09`, login
