@@ -3,7 +3,7 @@ use super::{CaptureState, ProcessSnapshot};
 use crate::service::{self, CollectionState, PIPE_NAME, PipeClient, ServiceAction, ServiceState};
 use std::{
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, atomic::{AtomicBool, Ordering},
         mpsc::{self, Receiver, Sender},
     },
     time::{Duration, Instant},
@@ -13,8 +13,12 @@ enum Command {
     Manage(ServiceAction),
     Request(bool),
     Refresh,
-    Quit,
+    Quit(CollectionStopReason),
 }
+
+/// Terminal desktop lifecycle events are distinct from a capture-service failure.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CollectionStopReason { UserExit, SessionEnding }
 struct Update {
     text: String,
     operation: &'static str,
@@ -35,6 +39,7 @@ pub struct ProcessMonitorView {
 pub struct ProcessMonitorHandle {
     commands: Sender<Command>,
     view: Arc<Mutex<Arc<ProcessMonitorView>>>,
+    stopped: Arc<AtomicBool>,
 }
 impl ProcessMonitorHandle {
     #[must_use]
@@ -47,13 +52,21 @@ impl ProcessMonitorHandle {
         )
     }
     pub fn request_collection(&self, enabled: bool) {
+        if self.stopped.load(Ordering::Acquire) { return; }
         let _ = self.commands.send(Command::Request(enabled));
     }
     pub fn refresh(&self) {
         let _ = self.commands.send(Command::Refresh);
     }
     pub fn manage(&self, action: ServiceAction) {
+        if self.stopped.load(Ordering::Acquire) { return; }
         let _ = self.commands.send(Command::Manage(action));
+    }
+    /// Permanently releases this desktop's collection request; later requests cannot resume it.
+    pub fn shutdown(&self, reason: CollectionStopReason) {
+        if !self.stopped.swap(true, Ordering::AcqRel) {
+            let _ = self.commands.send(Command::Quit(reason));
+        }
     }
 }
 pub struct ProcessMonitorController {
@@ -92,7 +105,7 @@ impl ProcessMonitorController {
             worker_with_service(&requests, &publisher, &pipe, query, manage)
         });
         Self {
-            handle: ProcessMonitorHandle { commands, view },
+            handle: ProcessMonitorHandle { commands, view, stopped: Arc::new(AtomicBool::new(false)) },
             events: receiver,
         }
     }
@@ -106,7 +119,7 @@ impl ProcessMonitorController {
 }
 impl Drop for ProcessMonitorController {
     fn drop(&mut self) {
-        let _ = self.handle.commands.send(Command::Quit);
+        self.handle.shutdown(CollectionStopReason::UserExit);
     }
 }
 struct Publisher {
@@ -167,7 +180,12 @@ fn worker_with_service(
     let mut active_requests = 0;
     loop {
         match requests.recv_timeout(Duration::from_millis(200)) {
-            Ok(Command::Quit) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Ok(Command::Quit(reason)) => {
+                updates.requested(false);
+                updates.send(Update { text: match reason { CollectionStopReason::UserExit => "应用主动退出，已释放采集请求。", CollectionStopReason::SessionEnding => "用户会话结束，已释放采集请求。" }.into(), operation: match reason { CollectionStopReason::UserExit => "user_exit", CollectionStopReason::SessionEnding => "session_ending" }, error: None, tcp: None });
+                break;
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
             Ok(Command::Request(value)) => {
                 failed_operation = false;
                 previous.clear();

@@ -1,7 +1,7 @@
 //! Session-scoped TCP measurements. Rates always use measured monotonic intervals.
 mod controller;
 mod etw;
-pub use controller::{ProcessMonitorController, ProcessMonitorHandle, ProcessMonitorView};
+pub use controller::{CollectionStopReason, ProcessMonitorController, ProcessMonitorHandle, ProcessMonitorView};
 pub use etw::{TcpCollector, TcpEventBytes, decode_tcp_event};
 
 use serde::{Deserialize, Serialize};
