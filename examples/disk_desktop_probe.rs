@@ -21,6 +21,8 @@ mod network_details_window;
 mod notification_window;
 #[path = "../src/process_details_window.rs"]
 mod process_details_window;
+#[path = "../src/process_ranking_window.rs"]
+mod process_ranking_window;
 #[path = "../src/service_panel.rs"]
 mod service_panel;
 #[path = "../src/settings_controls.rs"]

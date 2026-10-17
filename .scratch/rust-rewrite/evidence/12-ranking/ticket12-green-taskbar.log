@@ -1,0 +1,9 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket12-ranking\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.08s
+     Running tests\taskbar_display.rs (E:/notes/build-ticket12\debug\deps\taskbar_display-8010d8aac3b8e24d.exe)
+
+running 1 test
+test process_rows_keep_width_for_long_names_and_post_the_clicked_direction ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.33s
+

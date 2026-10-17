@@ -1,0 +1,12 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket12-ranking\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.84s
+     Running tests\process_ranking.rs (E:/notes/build-ticket12\debug\deps\process_ranking-1fc05cddaca7999f.exe)
+
+running 4 tests
+test interruptions_never_replay_rates_and_valid_intervals_expire_after_thirty_idle_rounds ... ok
+test process_items_save_in_order_and_taskbar_formats_same_valid_ranking ... ok
+test ranking_retains_recent_identity_but_displays_current_zero_in_idle_intervals ... ok
+test ranking_name_preference_survives_restart_and_invalid_version_is_reported ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+

@@ -1,0 +1,22 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket12-ranking\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.62s
+     Running tests\host_settings_import.rs (E:/notes/build-ticket12\debug\deps\host_settings_import-da4c8fae51dced3c.exe)
+
+running 14 tests
+test bomless_config_uses_windows_ansi_codepage_and_preserves_original_bytes ... ok
+test preview_names_the_actual_source_changes_and_repeat_policy_without_writing ... ok
+test unreadable_sources_and_unwritable_destination_report_paths_without_applying_settings ... ok
+test invalid_supported_values_report_failure_and_keep_current_values ... ok
+test unsupported_monitor_items_are_pending_while_available_items_apply ... ok
+test explicit_import_applies_display_and_preserves_future_preferences_after_restart ... ok
+test duplicate_sections_and_keys_keep_the_original_readers_first_occurrence_rule ... ok
+test notifications_and_startup_update_choice_apply_without_using_old_project_release_source ... ok
+test retained_process_selection_promotes_once_and_preserves_newer_native_choices ... ok
+test exact_process_plugin_ids_map_without_claiming_unknown_plugins_or_runtime_ordinals ... ok
+test partial_save_failure_keeps_its_os_reason_and_can_be_retried_without_losing_native_settings ... ok
+test repeated_import_keeps_later_rust_changes_unless_replacement_is_explicit ... ok
+test cpu_frequency_uses_legacy_bit_eleven_and_lite_ordinal_seven_after_restart ... ok
+test duplicate_key_spacing_uses_lites_space_before_equals_search_precedence ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+

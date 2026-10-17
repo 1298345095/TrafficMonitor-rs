@@ -10,10 +10,10 @@ use windows::{
         Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM},
         Graphics::Gdi::{
             BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET,
-            DT_CENTER, DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW, EndPaint, FillRect,
-            GetDC, GetStockObject, GetTextExtentPoint32W, HBRUSH, HFONT, InvalidateRect,
-            OUT_DEFAULT_PRECIS, PAINTSTRUCT, ReleaseDC, ScreenToClient, SelectObject, SetBkMode,
-            SetTextColor, TRANSPARENT, WHITE_BRUSH,
+            DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DeleteObject,
+            DrawTextW, EndPaint, FillRect, GetDC, GetStockObject, GetTextExtentPoint32W, HBRUSH,
+            HFONT, InvalidateRect, OUT_DEFAULT_PRECIS, PAINTSTRUCT, ReleaseDC, ScreenToClient,
+            SelectObject, SetBkMode, SetTextColor, TRANSPARENT, WHITE_BRUSH,
         },
         System::LibraryLoader::GetModuleHandleW,
         UI::{
@@ -28,8 +28,8 @@ use windows::{
                 GetWindowThreadProcessId, IsChild, IsWindow, IsWindowVisible, LWA_ALPHA,
                 PostMessageW, RegisterClassW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER,
                 SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, SetWindowTextW,
-                ShowWindow, WM_APP, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_NCCREATE, WM_NCDESTROY,
-                WM_PAINT, WNDCLASSW, WS_CHILD, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+                ShowWindow, WM_APP, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NCCREATE,
+                WM_NCDESTROY, WM_PAINT, WNDCLASSW, WS_CHILD, WS_EX_LAYERED, WS_EX_NOACTIVATE,
             },
         },
     },
@@ -41,6 +41,8 @@ const CLASS: PCWSTR = w!("TrafficMonitorRs.Taskbar.v1");
 pub const TASKBAR_MENU_MESSAGE: u32 = WM_APP + 2;
 /// Posted to the desktop controller when the taskbar display is double-clicked.
 pub const TASKBAR_OPEN_MESSAGE: u32 = WM_APP + 3;
+/// Posted for a process row click: wParam 0 = upload, 1 = download.
+pub const TASKBAR_PROCESS_MESSAGE: u32 = WM_APP + 4;
 
 /// Actual native window state, in screen coordinates, for attachment diagnostics.
 #[derive(Debug)]
@@ -668,7 +670,17 @@ fn measure(
             .zip(content.width_hints())
             .enumerate()
         {
-            for text in [text, hint] {
+            // Process names never control reserved width. The numeric field is measured
+            // independently so even a rate wider than its usual hint remains complete.
+            let numeric = content
+                .process_parts(index)
+                .map(|(_, rate)| format!("{rate}    "));
+            let texts = if let Some(numeric) = numeric.as_ref() {
+                [hint, numeric]
+            } else {
+                [text, hint]
+            };
+            for text in texts {
                 let mut size = SIZE::default();
                 success &= GetTextExtentPoint32W(
                     dc,
@@ -694,6 +706,10 @@ fn measure(
     }
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "keep child mouse dispatch and GDI paint lifetime together"
+)]
 unsafe extern "system" fn view_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if message == WM_NCCREATE {
         // SAFETY: Windows supplies CREATESTRUCTW with the stable boxed state passed at creation.
@@ -706,6 +722,47 @@ unsafe extern "system" fn view_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
         // SAFETY: immutable state contains only the controller handle and owned font.
         let state = unsafe { &*pointer };
         match message {
+            WM_LBUTTONUP => {
+                let packed = lp.0.to_le_bytes();
+                let x = i32::from(i16::from_le_bytes([packed[0], packed[1]]));
+                let y = i32::from(i16::from_le_bytes([packed[2], packed[3]]));
+                let mut client = RECT::default();
+                // SAFETY: this live child owns the client rectangle output.
+                if unsafe { GetClientRect(hwnd, &raw mut client) }.is_ok()
+                    && x >= 0
+                    && y >= 0
+                    && y < client.bottom
+                {
+                    let content = state.content.borrow();
+                    let widths = state.column_widths.get();
+                    let mut left = 0;
+                    for (column, width) in widths.into_iter().enumerate() {
+                        if x >= left && x < left + width {
+                            let rows = if content.lines().len() > 1 { 2 } else { 1 };
+                            let row = usize::from(rows == 2 && y >= client.bottom / 2);
+                            let direction = match content.item(column * 2 + row) {
+                                Some(MonitorItem::ProcessUpload) => Some(0),
+                                Some(MonitorItem::ProcessDownload) => Some(1),
+                                _ => None,
+                            };
+                            if let Some(direction) = direction {
+                                // SAFETY: asynchronous scalar action carries no borrowed data.
+                                let _ = unsafe {
+                                    PostMessageW(
+                                        Some(state.controller),
+                                        TASKBAR_PROCESS_MESSAGE,
+                                        WPARAM(direction),
+                                        LPARAM(0),
+                                    )
+                                };
+                            }
+                            break;
+                        }
+                        left += width;
+                    }
+                }
+                return LRESULT(0);
+            }
             WM_CONTEXTMENU | WM_LBUTTONDBLCLK => {
                 let action = if message == WM_CONTEXTMENU {
                     TASKBAR_MENU_MESSAGE
@@ -745,12 +802,38 @@ unsafe extern "system" fn view_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                             top: client.top + row * height,
                             bottom: client.top + (row + 1) * height,
                         };
-                        DrawTextW(
-                            dc,
-                            &mut text.encode_utf16().collect::<Vec<_>>(),
-                            &raw mut bounds,
-                            DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-                        );
+                        if let Some((name, rate)) = content.process_parts(index) {
+                            let mut size = SIZE::default();
+                            let _ = GetTextExtentPoint32W(
+                                dc,
+                                &rate.encode_utf16().collect::<Vec<_>>(),
+                                &raw mut size,
+                            );
+                            let padding = (client.bottom.max(1) / 8).max(4);
+                            bounds.left += padding;
+                            bounds.right -= padding;
+                            let mut name_bounds = bounds;
+                            name_bounds.right = (bounds.right - size.cx - padding).max(bounds.left);
+                            DrawTextW(
+                                dc,
+                                &mut name.encode_utf16().collect::<Vec<_>>(),
+                                &raw mut name_bounds,
+                                DT_LEFT | DT_END_ELLIPSIS | DT_VCENTER | DT_SINGLELINE,
+                            );
+                            DrawTextW(
+                                dc,
+                                &mut rate.encode_utf16().collect::<Vec<_>>(),
+                                &raw mut bounds,
+                                DT_RIGHT | DT_VCENTER | DT_SINGLELINE,
+                            );
+                        } else {
+                            DrawTextW(
+                                dc,
+                                &mut text.encode_utf16().collect::<Vec<_>>(),
+                                &raw mut bounds,
+                                DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                            );
+                        }
                     }
                     SelectObject(dc, previous);
                     let _ = EndPaint(hwnd, &raw const paint);

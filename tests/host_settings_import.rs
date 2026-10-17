@@ -10,6 +10,147 @@ use traffic_monitor_rs::{
 };
 
 struct Fixture(PathBuf);
+fn old_process_receipt(data: &UserData) {
+    SettingsStore::new(data)
+        .save(&traffic_monitor_rs::display_settings::DisplaySettings::default())
+        .unwrap();
+    let source =
+        b"[task_bar]\ntbar_display_item=15\nplugin_display_item=SpdUp01,SpdDn01,OtherPlugin\n";
+    let receipt = serde_json::json!({
+        "version":1, "source":"removed-original/config.ini", "encoding":"ASCII (ACP compatible)", "source_bytes":source.as_slice(),
+        "display_baseline":{"items":["upload","download","cpu","memory"],"network":"kibibytes","memory":"percent","refresh_ms":1000},
+        "entries":[
+            {"section":"task_bar","key":"tbar_display_item","value":"15","status":"已应用：显示设置"},
+            {"section":"task_bar","key":"plugin_display_item","value":"SpdUp01,SpdDn01,OtherPlugin","status":"未生效：此值或格式尚未映射；原值已保留"}
+        ]
+    });
+    fs::write(
+        data.root().join("host-settings-import.json"),
+        serde_json::to_vec_pretty(&receipt).unwrap(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn retained_process_selection_promotes_once_and_preserves_newer_native_choices() {
+    for newer in [false, true] {
+        let fixture = Fixture::new();
+        let data = UserData::open_at(fixture.0.join("old-process-user")).unwrap();
+        old_process_receipt(&data);
+        let native = traffic_monitor_rs::display_settings::DisplaySettings::new(
+            vec![MonitorItem::ProcessDownload],
+            NetworkUnit::AutomaticBytes,
+            MemoryUnit::Percent,
+            750,
+        )
+        .unwrap();
+        if newer {
+            SettingsStore::new(&data).save(&native).unwrap();
+        }
+        let store = HostSettingsStore::new(&data);
+        assert_eq!(store.promote_retained_process_display().unwrap(), !newer);
+        let settings = SettingsStore::new(&data).load().unwrap().settings;
+        if newer {
+            assert_eq!(settings, native);
+        } else {
+            assert_eq!(
+                settings.items(),
+                [
+                    MonitorItem::Upload,
+                    MonitorItem::Download,
+                    MonitorItem::Cpu,
+                    MonitorItem::Memory,
+                    MonitorItem::ProcessUpload,
+                    MonitorItem::ProcessDownload
+                ]
+            );
+            assert!(
+                store.retained().unwrap().unwrap().entries[1]
+                    .status
+                    .starts_with("部分应用")
+            );
+        }
+        assert!(!store.promote_retained_process_display().unwrap());
+    }
+}
+
+#[test]
+fn retained_process_promotion_restores_native_choices_if_its_receipt_cannot_save() {
+    let fixture = Fixture::new();
+    let data = UserData::open_at(fixture.0.join("promotion-retry-user")).unwrap();
+    old_process_receipt(&data);
+    let receipt = data.root().join("host-settings-import.json");
+    let before = fs::read(&receipt).unwrap();
+    let blocked = data
+        .root()
+        .join(format!("host-settings-import.{}.tmp", std::process::id()));
+    fs::write(&blocked, "previous interrupted receipt").unwrap();
+    let store = HostSettingsStore::new(&data);
+    assert!(store.promote_retained_process_display().is_err());
+    assert_eq!(
+        SettingsStore::new(&data).load().unwrap().settings,
+        traffic_monitor_rs::display_settings::DisplaySettings::default()
+    );
+    assert_eq!(fs::read(&receipt).unwrap(), before);
+    assert_eq!(
+        fs::read_to_string(&blocked).unwrap(),
+        "previous interrupted receipt"
+    );
+    fs::remove_file(blocked).unwrap();
+    assert!(store.promote_retained_process_display().unwrap());
+}
+#[test]
+fn exact_process_plugin_ids_map_without_claiming_unknown_plugins_or_runtime_ordinals() {
+    let fixture = Fixture::new();
+    let source = fixture.0.join("process-config.ini");
+    fs::write(&source, "[task_bar]\ntbar_display_item=0\nplugin_display_item=SpdDn01,SpdUp01,TransparentArea,OtherPlugin\nitem_order=10,11,12\n").unwrap();
+    let data = UserData::open_at(fixture.0.join("process-user")).unwrap();
+    let store = HostSettingsStore::new(&data);
+    store
+        .commit(
+            &HostSettingsImport::read(&source).unwrap(),
+            ReimportPolicy::PreserveChanges,
+        )
+        .unwrap();
+    assert_eq!(
+        SettingsStore::new(&data).load().unwrap().settings.items(),
+        [MonitorItem::ProcessUpload, MonitorItem::ProcessDownload]
+    );
+    let retained = store.retained().unwrap().unwrap();
+    assert!(
+        retained
+            .entries
+            .iter()
+            .find(|entry| entry.key == "plugin_display_item")
+            .unwrap()
+            .status
+            .starts_with("部分应用")
+    );
+    assert!(
+        retained
+            .entries
+            .iter()
+            .find(|entry| entry.key == "item_order")
+            .unwrap()
+            .status
+            .contains("未生效")
+    );
+    let native = traffic_monitor_rs::display_settings::DisplaySettings::new(
+        vec![MonitorItem::ProcessDownload],
+        NetworkUnit::AutomaticBytes,
+        MemoryUnit::Percent,
+        1000,
+    )
+    .unwrap();
+    SettingsStore::new(&data).save(&native).unwrap();
+    store
+        .commit(
+            &HostSettingsImport::read(&source).unwrap(),
+            ReimportPolicy::PreserveChanges,
+        )
+        .unwrap();
+    assert_eq!(SettingsStore::new(&data).load().unwrap().settings, native);
+}
 #[test]
 fn gpu_import_uses_legacy_bit_four_and_ordinal_four_without_guessing_adapter_names() {
     for (mask, order, expected, partial) in [

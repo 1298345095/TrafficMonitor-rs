@@ -1,0 +1,416 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling find-msvc-tools v0.1.14
+   Compiling shlex v2.0.1
+   Compiling windows-link v0.2.1
+   Compiling syn v2.0.119
+   Compiling cc v1.8.0
+   Compiling cfg-if v1.0.5
+   Compiling ring v0.17.14
+   Compiling windows-interface v0.59.3
+   Compiling windows-implement v0.60.2
+   Compiling windows-result v0.4.1
+   Compiling windows-strings v0.5.1
+   Compiling zeroize v1.9.1
+   Compiling rustls-pki-types v1.15.1
+   Compiling windows-core v0.62.2
+   Compiling getrandom v0.2.17
+   Compiling httparse v1.10.1
+   Compiling serde_core v1.0.229
+   Compiling crc32fast v1.5.2
+   Compiling itoa v1.0.18
+   Compiling untrusted v0.9.0
+   Compiling adler2 v2.0.1
+   Compiling bytes v1.12.1
+   Compiling simd-adler32 v0.3.10
+   Compiling rustls v0.23.46
+   Compiling log v0.4.34
+   Compiling miniz_oxide v0.9.1
+   Compiling http v1.5.0
+   Compiling rustls-webpki v0.103.15
+   Compiling windows-threading v0.2.1
+   Compiling syn v3.0.9
+   Compiling serde_json v1.0.145
+   Compiling subtle v2.6.1
+   Compiling once_cell v1.21.4
+   Compiling base64 v0.22.1
+   Compiling serde v1.0.229
+   Compiling serde_derive v1.0.229
+   Compiling ureq-proto v0.5.3
+   Compiling windows-future v0.3.2
+   Compiling flate2 v1.1.10
+   Compiling windows-numerics v0.3.1
+   Compiling windows-collections v0.3.2
+   Compiling webpki-roots v1.0.9
+   Compiling percent-encoding v2.3.2
+   Compiling memchr v2.8.3
+   Compiling TrafficMonitor-rs v0.1.0 (E:\RIIR\TrafficMonitor-rs)
+   Compiling utf-8 v0.7.6
+   Compiling ryu v1.0.23
+   Compiling ureq v3.1.3
+   Compiling windows v0.62.2
+   Compiling semver v1.0.27
+error[E0432]: unresolved import `crate::process_ranking_window`
+  --> examples\..\src\desktop.rs:19:12
+   |
+19 | use crate::process_ranking_window::{OPEN_PROCESS_RANKING, ProcessRankingWindow};
+   |            ^^^^^^^^^^^^^^^^^^^^^^ could not find `process_ranking_window` in the crate root
+
+warning: unreachable pattern
+    --> examples\..\src\desktop.rs:2356:21
+     |
+2355 |                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+     |                     -------------------- matches any value
+2356 |                     OPEN_LOGIN_SETTINGS => {
+     |                     ^^^^^^^^^^^^^^^^^^^ no value can reach this
+     |
+     = note: `#[warn(unreachable_patterns)]` (part of `#[warn(unused)]`) on by default
+help: you might have meant to pattern match against the value of similarly named constant `OPEN_PROCESS_DETAILS` instead of introducing a new catch-all binding
+     |
+2355 -                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+2355 +                     OPEN_PROCESS_DETAILS => state.open_process_ranking(None),
+     |
+
+warning: unreachable pattern
+    --> examples\..\src\desktop.rs:2361:21
+     |
+2355 |                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+     |                     -------------------- matches any value
+...
+2361 |                     APPLY_LOGIN_SETTINGS => state.apply_login_settings(),
+     |                     ^^^^^^^^^^^^^^^^^^^^ no value can reach this
+     |
+help: you might have meant to pattern match against the value of similarly named constant `OPEN_PROCESS_DETAILS` instead of introducing a new catch-all binding
+     |
+2355 -                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+2355 +                     OPEN_PROCESS_DETAILS => state.open_process_ranking(None),
+     |
+
+warning: unreachable pattern
+    --> examples\..\src\desktop.rs:2362:21
+     |
+2355 |                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+     |                     -------------------- matches any value
+...
+2362 |                     ENABLE_COLLECTION => state.set_collection_preference(true),
+     |                     ^^^^^^^^^^^^^^^^^ no value can reach this
+     |
+help: you might have meant to pattern match against the value of similarly named constant `OPEN_PROCESS_DETAILS` instead of introducing a new catch-all binding
+     |
+2355 -                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+2355 +                     OPEN_PROCESS_DETAILS => state.open_process_ranking(None),
+     |
+
+warning: unreachable pattern
+    --> examples\..\src\desktop.rs:2363:21
+     |
+2355 |                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+     |                     -------------------- matches any value
+...
+2363 |                     DISABLE_COLLECTION => state.set_collection_preference(false),
+     |                     ^^^^^^^^^^^^^^^^^^ no value can reach this
+     |
+help: you might have meant to pattern match against the value of similarly named constant `OPEN_PROCESS_DETAILS` instead of introducing a new catch-all binding
+     |
+2355 -                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+2355 +                     OPEN_PROCESS_DETAILS => state.open_process_ranking(None),
+     |
+
+warning: unreachable pattern
+    --> examples\..\src\desktop.rs:2364:21
+     |
+2355 |                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+     |                     -------------------- matches any value
+...
+2364 |                     APPLY_DISPLAY_SETTINGS => state.apply_display_settings(hwnd),
+     |                     ^^^^^^^^^^^^^^^^^^^^^^ no value can reach this
+     |
+help: you might have meant to pattern match against the value of similarly named constant `OPEN_PROCESS_DETAILS` instead of introducing a new catch-all binding
+     |
+2355 -                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+2355 +                     OPEN_PROCESS_DETAILS => state.open_process_ranking(None),
+     |
+
+warning: unreachable pattern
+    --> examples\..\src\desktop.rs:2365:21
+     |
+2355 |                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+     |                     -------------------- matches any value
+...
+2365 |                     OPEN_COMMAND => restore(hwnd),
+     |                     ^^^^^^^^^^^^ no value can reach this
+     |
+help: you might have meant to pattern match against the value of similarly named constant `OPEN_PROCESS_DETAILS` instead of introducing a new catch-all binding
+     |
+2355 -                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+2355 +                     OPEN_PROCESS_DETAILS => state.open_process_ranking(None),
+     |
+
+warning: unreachable pattern
+    --> examples\..\src\desktop.rs:2366:21
+     |
+2355 |                       OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+     |                       -------------------- matches any value
+...
+2366 | /                     SHOW_FLOATING
+2367 | |                     | TOPMOST_FLOATING
+2368 | |                     | LOCK_FLOATING
+2369 | |                     | MOUSE_THROUGH_FLOATING
+2370 | |                     | FULLSCREEN_FLOATING
+2371 | |                     | RECOVER_FLOATING
+2372 | |                     | SHOW_TASKBAR => {
+     | |__________________________________^ no value can reach this
+     |
+help: you might have meant to pattern match against the value of similarly named constant `OPEN_PROCESS_DETAILS` instead of introducing a new catch-all binding
+     |
+2355 -                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+2355 +                     OPEN_PROCESS_DETAILS => state.open_process_ranking(None),
+     |
+
+warning: unreachable pattern
+    --> examples\..\src\desktop.rs:2378:21
+     |
+2355 |                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+     |                     -------------------- matches any value
+...
+2378 |                     OPEN_HELP => {
+     |                     ^^^^^^^^^ no value can reach this
+     |
+help: you might have meant to pattern match against the value of similarly named constant `OPEN_PROCESS_DETAILS` instead of introducing a new catch-all binding
+     |
+2355 -                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+2355 +                     OPEN_PROCESS_DETAILS => state.open_process_ranking(None),
+     |
+
+warning: unreachable pattern
+    --> examples\..\src\desktop.rs:2383:21
+     |
+2355 |                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+     |                     -------------------- matches any value
+...
+2383 |                     OPEN_NETWORK_DETAILS => {
+     |                     ^^^^^^^^^^^^^^^^^^^^ no value can reach this
+     |
+help: you might have meant to pattern match against the value of similarly named constant `OPEN_PROCESS_DETAILS` instead of introducing a new catch-all binding
+     |
+2355 -                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+2355 +                     OPEN_PROCESS_DETAILS => state.open_process_ranking(None),
+     |
+
+warning: unreachable pattern
+    --> examples\..\src\desktop.rs:2396:21
+     |
+2355 |                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+     |                     -------------------- matches any value
+...
+2396 |                     OPEN_HISTORY => {
+     |                     ^^^^^^^^^^^^ no value can reach this
+     |
+help: you might have meant to pattern match against the value of similarly named constant `OPEN_PROCESS_DETAILS` instead of introducing a new catch-all binding
+     |
+2355 -                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+2355 +                     OPEN_PROCESS_DETAILS => state.open_process_ranking(None),
+     |
+
+warning: unreachable pattern
+    --> examples\..\src\desktop.rs:2402:21
+     |
+2355 |                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+     |                     -------------------- matches any value
+...
+2402 |                     OPEN_NOTIFICATIONS => {
+     |                     ^^^^^^^^^^^^^^^^^^ no value can reach this
+     |
+help: you might have meant to pattern match against the value of similarly named constant `OPEN_PROCESS_DETAILS` instead of introducing a new catch-all binding
+     |
+2355 -                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+2355 +                     OPEN_PROCESS_DETAILS => state.open_process_ranking(None),
+     |
+
+warning: unreachable pattern
+    --> examples\..\src\desktop.rs:2407:21
+     |
+2355 |                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+     |                     -------------------- matches any value
+...
+2407 |                     OPEN_HISTORY_IMPORT => {
+     |                     ^^^^^^^^^^^^^^^^^^^ no value can reach this
+     |
+help: you might have meant to pattern match against the value of similarly named constant `OPEN_PROCESS_DETAILS` instead of introducing a new catch-all binding
+     |
+2355 -                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+2355 +                     OPEN_PROCESS_DETAILS => state.open_process_ranking(None),
+     |
+
+warning: unreachable pattern
+    --> examples\..\src\desktop.rs:2412:21
+     |
+2355 |                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+     |                     -------------------- matches any value
+...
+2412 |                     OPEN_HOST_SETTINGS_IMPORT => {
+     |                     ^^^^^^^^^^^^^^^^^^^^^^^^^ no value can reach this
+     |
+help: you might have meant to pattern match against the value of similarly named constant `OPEN_PROCESS_DETAILS` instead of introducing a new catch-all binding
+     |
+2355 -                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+2355 +                     OPEN_PROCESS_DETAILS => state.open_process_ranking(None),
+     |
+
+warning: unreachable pattern
+    --> examples\..\src\desktop.rs:2417:21
+     |
+2355 |                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+     |                     -------------------- matches any value
+...
+2417 |                     PREVIEW_HOST_SETTINGS_IMPORT => state.import_host_settings(hwnd),
+     |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no value can reach this
+     |
+help: you might have meant to pattern match against the value of similarly named constant `OPEN_PROCESS_DETAILS` instead of introducing a new catch-all binding
+     |
+2355 -                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+2355 +                     OPEN_PROCESS_DETAILS => state.open_process_ranking(None),
+     |
+
+warning: unreachable pattern
+    --> examples\..\src\desktop.rs:2418:21
+     |
+2355 |                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+     |                     -------------------- matches any value
+...
+2418 |                     PREVIEW_HISTORY_IMPORT => {
+     |                     ^^^^^^^^^^^^^^^^^^^^^^ no value can reach this
+     |
+help: you might have meant to pattern match against the value of similarly named constant `OPEN_PROCESS_DETAILS` instead of introducing a new catch-all binding
+     |
+2355 -                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+2355 +                     OPEN_PROCESS_DETAILS => state.open_process_ranking(None),
+     |
+
+warning: unreachable pattern
+    --> examples\..\src\desktop.rs:2444:21
+     |
+2355 |                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+     |                     -------------------- matches any value
+...
+2444 |                     DEBUG_CONTROL => state.toggle_debug(hwnd),
+     |                     ^^^^^^^^^^^^^ no value can reach this
+     |
+help: you might have meant to pattern match against the value of similarly named constant `OPEN_PROCESS_DETAILS` instead of introducing a new catch-all binding
+     |
+2355 -                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+2355 +                     OPEN_PROCESS_DETAILS => state.open_process_ranking(None),
+     |
+
+warning: unreachable pattern
+    --> examples\..\src\desktop.rs:2445:21
+     |
+2355 |                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+     |                     -------------------- matches any value
+...
+2445 |                     LOGS_CONTROL => state.open_logs(hwnd),
+     |                     ^^^^^^^^^^^^ no value can reach this
+     |
+help: you might have meant to pattern match against the value of similarly named constant `OPEN_PROCESS_DETAILS` instead of introducing a new catch-all binding
+     |
+2355 -                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+2355 +                     OPEN_PROCESS_DETAILS => state.open_process_ranking(None),
+     |
+
+warning: unreachable pattern
+    --> examples\..\src\desktop.rs:2446:21
+     |
+2355 |                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+     |                     -------------------- matches any value
+...
+2446 |                     crate::service_panel::OPEN => {
+     |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^ no value can reach this
+     |
+help: you might have meant to pattern match against the value of similarly named constant `OPEN_PROCESS_DETAILS` instead of introducing a new catch-all binding
+     |
+2355 -                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+2355 +                     OPEN_PROCESS_DETAILS => state.open_process_ranking(None),
+     |
+
+warning: unreachable pattern
+    --> examples\..\src\desktop.rs:2453:21
+     |
+2355 |                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+     |                     -------------------- matches any value
+...
+2453 |                     OPEN_PROCESS_DETAILS => {
+     |                     ^^^^^^^^^^^^^^^^^^^^ no value can reach this
+     |
+help: you might have meant to pattern match against the value of similarly named constant `OPEN_PROCESS_DETAILS` instead of introducing a new catch-all binding
+     |
+2355 -                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+2355 +                     OPEN_PROCESS_DETAILS => state.open_process_ranking(None),
+     |
+
+warning: unreachable pattern
+    --> examples\..\src\desktop.rs:2459:21
+     |
+2355 |                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+     |                     -------------------- matches any value
+...
+2459 |                     CRASHES_CONTROL => state.show_crash_details(hwnd),
+     |                     ^^^^^^^^^^^^^^^ no value can reach this
+     |
+help: you might have meant to pattern match against the value of similarly named constant `OPEN_PROCESS_DETAILS` instead of introducing a new catch-all binding
+     |
+2355 -                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+2355 +                     OPEN_PROCESS_DETAILS => state.open_process_ranking(None),
+     |
+
+warning: unreachable pattern
+    --> examples\..\src\desktop.rs:2460:21
+     |
+2355 |                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+     |                     -------------------- matches any value
+...
+2460 |                     EXIT_COMMAND => {
+     |                     ^^^^^^^^^^^^ no value can reach this
+     |
+help: you might have meant to pattern match against the value of similarly named constant `OPEN_PROCESS_DETAILS` instead of introducing a new catch-all binding
+     |
+2355 -                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+2355 +                     OPEN_PROCESS_DETAILS => state.open_process_ranking(None),
+     |
+
+warning: unreachable pattern
+    --> examples\..\src\desktop.rs:2475:21
+     |
+2355 |                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+     |                     -------------------- matches any value
+...
+2475 |                     _ => {}
+     |                     ^ no value can reach this
+     |
+help: you might have meant to pattern match against the value of similarly named constant `OPEN_PROCESS_DETAILS` instead of introducing a new catch-all binding
+     |
+2355 -                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+2355 +                     OPEN_PROCESS_DETAILS => state.open_process_ranking(None),
+     |
+
+warning: unused variable: `OPEN_PROCESS_RANKING`
+    --> examples\..\src\desktop.rs:2355:21
+     |
+2355 |                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+     |                     ^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+help: you might have meant to pattern match on the similarly named constant `OPEN_PROCESS_DETAILS`
+     |
+2355 -                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+2355 +                     process_details_window::OPEN_PROCESS_DETAILS => state.open_process_ranking(None),
+     |
+help: if this is intentional, prefix it with an underscore
+     |
+2355 |                     _OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+     |                     +
+
+For more information about this error, try `rustc --explain E0432`.
+warning: `TrafficMonitor-rs` (example "disk_desktop_probe" test) generated 23 warnings
+error: could not compile `TrafficMonitor-rs` (example "disk_desktop_probe" test) due to 1 previous error; 23 warnings emitted
+warning: build failed, waiting for other jobs to finish...

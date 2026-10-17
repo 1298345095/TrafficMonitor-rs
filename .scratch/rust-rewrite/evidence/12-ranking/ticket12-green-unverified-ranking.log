@@ -1,0 +1,15 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket12-ranking\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.39s
+     Running tests\process_ranking.rs (E:/notes/build-ticket12\debug\deps\process_ranking-e75d3688108339a0.exe)
+
+running 7 tests
+test unverified_pid_observations_do_not_carry_recent_names_or_scores_into_another_interval ... ok
+test published_ranking_remains_an_immutable_interval_while_worker_accepts_the_next_one ... ok
+test interruptions_never_replay_rates_and_valid_intervals_expire_after_thirty_idle_rounds ... ok
+test ranking_retains_recent_identity_but_displays_current_zero_in_idle_intervals ... ok
+test recent_activity_score_decays_without_turning_the_score_into_a_displayed_rate ... ok
+test ranking_name_preference_survives_restart_and_invalid_version_is_reported ... ok
+test process_items_save_in_order_and_taskbar_formats_same_valid_ranking ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

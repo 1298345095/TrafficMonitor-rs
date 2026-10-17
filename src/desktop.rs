@@ -16,6 +16,7 @@ use crate::login_window::{
 use crate::network_details_window::{NetworkDetailsWindow, OPEN_NETWORK_DETAILS};
 use crate::notification_window::{NotificationWindow, OPEN_NOTIFICATIONS};
 use crate::process_details_window::{OPEN_PROCESS_DETAILS, ProcessDetailsWindow};
+use crate::process_ranking_window::{OPEN_PROCESS_RANKING, ProcessRankingWindow};
 use crate::settings_controls::{APPLY_DISPLAY_SETTINGS, SettingsControls};
 use crate::skin_window::{APPLY_SKIN, SkinWindow};
 use std::{
@@ -39,12 +40,16 @@ use traffic_monitor_rs::{
     login::{LoginSettings, LoginStartup},
     monitor::{BaseSnapshot, MemoryReading, MonitorWorker, NetworkSelection, Reading},
     notifications::Notification,
-    process_monitor::CollectionStopReason,
+    process_monitor::{CollectionStopReason, Direction},
+    process_ranking::{ProcessRanking, ProcessRankingSettings},
     skins::{
         CHOOSE_SKIN, LARGE_SKIN, LegacySkin, RESET_SKIN, SKIN_ITEMS, SkinSettings,
         SkinSettingsStore,
     },
-    taskbar::{ReconcileOutcome, TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TaskbarDisplay},
+    taskbar::{
+        ReconcileOutcome, TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TASKBAR_PROCESS_MESSAGE,
+        TaskbarDisplay,
+    },
     updates::UpdateStatus,
     user_data::{RunLog, UserData},
 };
@@ -123,6 +128,10 @@ struct WindowState {
     skin_window: RefCell<Option<SkinWindow>>,
     skin_store: SkinSettingsStore,
     skin_settings: RefCell<SkinSettings>,
+    process_ranking: RefCell<Option<ProcessRankingWindow>>,
+    process_ranking_model: Rc<RefCell<ProcessRanking>>,
+    process_ranking_preferences: Rc<RefCell<ProcessRankingSettings>>,
+    process_ranking_revision: Cell<u64>,
     process_details: RefCell<Option<ProcessDetailsWindow>>,
     process_details_model: Rc<RefCell<traffic_monitor_rs::process_details::ProcessDetailsModel>>,
     process_details_revision: Cell<u64>,
@@ -250,6 +259,35 @@ impl WindowState {
                 window.show(&self.skin_settings.borrow());
             }
         }
+    }
+    fn refresh_process_ranking(&self) {
+        let view = self.process_monitor.handle().snapshot();
+        if self.process_ranking_revision.replace(view.revision) != view.revision {
+            self.process_ranking_model.replace((*view.ranking).clone());
+        }
+        if let Some(window) = self.process_ranking.borrow().as_ref() {
+            window.refresh(self.display_settings.borrow().network_unit(), &view.text);
+        }
+    }
+    fn open_process_ranking(&self, direction: Option<Direction>) {
+        self.refresh_process_ranking();
+        if let Some(window) = self.process_ranking.borrow().as_ref() {
+            if let Some(direction) = direction {
+                window.show_direction(direction);
+            } else {
+                window.show();
+            }
+        }
+        self.record_event(Event {
+            level: Level::Info,
+            module: "process_ranking",
+            operation: "open",
+            result: "ok",
+            windows_error: None,
+            details: &format!(
+                "direction={direction:?}; shared process snapshot; no collection/lease change"
+            ),
+        });
     }
     fn stop_collection(&self, reason: CollectionStopReason) {
         if self.ending.replace(true) {
@@ -543,9 +581,11 @@ impl WindowState {
     }
 
     fn display_content(&self) -> DisplayContent {
-        self.display_settings
-            .borrow()
-            .content(self.snapshot.borrow().as_ref())
+        self.display_settings.borrow().content_with_processes(
+            self.snapshot.borrow().as_ref(),
+            &self.process_ranking_model.borrow(),
+            self.process_ranking_preferences.borrow().show_process_name,
+        )
     }
     fn apply_display_settings(&self, hwnd: HWND) {
         let candidate = self
@@ -1147,6 +1187,7 @@ impl WindowState {
         reason = "keep one snapshot refresh and its native control updates together"
     )]
     fn refresh_memory(&self, hwnd: HWND) {
+        self.refresh_process_ranking();
         self.refresh_history();
         let Some(snapshot) = self.monitor.snapshot() else {
             return;
@@ -1434,6 +1475,22 @@ pub fn run_with_data(data: &UserData) -> Result<(), Box<dyn Error>> {
     reason = "native resource setup and lifetime-ordered teardown"
 )]
 fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box<dyn Error>> {
+    let process_promotion = HostSettingsStore::new(data).promote_retained_process_display();
+    let process_promotion_status = match process_promotion {
+        Ok(true) => "已应用先前导入保留的进程任务栏选择。".to_owned(),
+        Ok(false) => String::new(),
+        Err(error) => {
+            let _ = run_log.borrow_mut().record(Event {
+                level: Level::Error,
+                module: "host_settings",
+                operation: "promote_process_display",
+                result: "failed",
+                windows_error: error.raw_os_error(),
+                details: &error.to_string(),
+            });
+            format!("保留的进程任务栏选择未能应用：{error}")
+        }
+    };
     let promotion = HostSettingsStore::new(data).promote_retained_login();
     if let Err(ref error) = promotion {
         run_log.borrow_mut().record(Event {
@@ -1542,7 +1599,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         traffic_monitor_rs::floating::FloatingSettings::default()
     });
     let settings_store = SettingsStore::new(data);
-    let (display_settings, settings_status) = match settings_store.load() {
+    let (display_settings, mut settings_status) = match settings_store.load() {
         Ok(loaded) => {
             let result = if loaded.used_defaults {
                 "defaults"
@@ -1581,6 +1638,9 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             )
         }
     };
+    if !process_promotion_status.is_empty() {
+        let _ = write!(settings_status, "\r\n{process_promotion_status}");
+    }
     let monitor = MonitorWorker::start_with_history(data.root().to_path_buf())?;
     monitor.set_refresh_interval(display_settings.refresh_interval())?;
     monitor.select_gpu(display_settings.gpu_device().map(str::to_owned));
@@ -1696,16 +1756,31 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             usize::from(OPEN_HOST_SETTINGS_IMPORT),
             w!("导入原版配置…"),
         )?;
+        AppendMenuW(
+            popup.0,
+            MF_STRING,
+            usize::from(OPEN_PROCESS_RANKING),
+            w!("进程 Top 5 排行"),
+        )?;
     }
     // SAFETY: registration copies the stable message string.
     let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
     if taskbar_created == 0 {
         return Err(windows::core::Error::from_thread().into());
     }
+    let (ranking_preferences, ranking_preferences_error) =
+        match ProcessRankingSettings::load(data.root()) {
+            Ok(settings) => (settings, None),
+            Err(error) => (ProcessRankingSettings::default(), Some(error)),
+        };
     let state = Box::new(WindowState {
         skin_window: RefCell::new(None),
         skin_store,
         skin_settings: RefCell::new(skin_settings),
+        process_ranking: RefCell::new(None),
+        process_ranking_model: Rc::new(RefCell::new(ProcessRanking::default())),
+        process_ranking_preferences: Rc::new(RefCell::new(ranking_preferences)),
+        process_ranking_revision: Cell::new(u64::MAX),
         process_details: RefCell::new(None),
         process_details_model: Rc::new(RefCell::new(
             traffic_monitor_rs::process_details::ProcessDetailsModel::default(),
@@ -1880,6 +1955,24 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     state
         .host_settings_import
         .replace(Some(HostSettingsWindow::create(window.0)?));
+    state
+        .process_ranking
+        .replace(Some(ProcessRankingWindow::create(
+            window.0,
+            Rc::clone(&state.process_ranking_model),
+            Rc::clone(&state.process_ranking_preferences),
+            data.root().to_path_buf(),
+        )?));
+    if let Some(error) = ranking_preferences_error {
+        state.record_event(Event {
+            level: Level::Warning,
+            module: "process_ranking",
+            operation: "load_settings",
+            result: "defaults_used",
+            windows_error: error.raw_os_error(),
+            details: &error.to_string(),
+        });
+    }
     if let Some(import_window) = state.host_settings_import.borrow().as_ref() {
         match state.host_settings_store.retained() {
             Ok(Some(snapshot)) => import_window.set_result(&format!(
@@ -2034,6 +2127,11 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
                 .as_ref()
                 .is_some_and(|window| window.navigate(&message))
             && !state
+                .process_ranking
+                .borrow()
+                .as_ref()
+                .is_some_and(|window| window.translate_dialog(&message))
+            && !state
                 .login_window
                 .borrow()
                 .as_ref()
@@ -2186,6 +2284,14 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
             return LRESULT(0);
         }
         match message {
+            TASKBAR_PROCESS_MESSAGE => {
+                state.open_process_ranking(Some(if wp.0 == 1 {
+                    Direction::Download
+                } else {
+                    Direction::Upload
+                }));
+                return LRESULT(0);
+            }
             TASKBAR_OPEN_MESSAGE => {
                 restore(hwnd);
                 return LRESULT(0);
@@ -2381,6 +2487,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     CHOOSE_SKIN | APPLY_SKIN | LARGE_SKIN | RESET_SKIN => {
                         state.skin_command(u16::try_from(wp.0 & 0xffff).expect("masked command"));
                     }
+                    OPEN_PROCESS_RANKING => state.open_process_ranking(None),
                     OPEN_LOGIN_SETTINGS => {
                         if let Some(window) = state.login_window.borrow().as_ref() {
                             window.show();

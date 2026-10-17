@@ -1,0 +1,26 @@
+Comparison: git diff 439af8a8777c18717c8641f1af08b855ae127da7...ddcd59961410822efa8b5129fa51475471e53ffb
+ddcd59961410822efa8b5129fa51475471e53ffb Freeze process ranking candidate and verification evidence
+8e54c3cf51755cc069741b47894e55299ad24216 Accumulate process ranking on the shared worker before UI coalescing
+a444224b0a36da84c927a802935df5742033486d Merge commit '12cf8d307d22cf9894ce80a2361cfe8b347efbac' into codex/ticket12-ranking
+6d4d2d8b99608fdb9b0832b6a362ffa90727d11a Keep unverified PID ranking observations within their current interval
+12cf8d307d22cf9894ce80a2361cfe8b347efbac Accumulate retained process activity before latest-view coalescing
+3b7ccbcbb3ec4e144405564370f9f009194b228d Share immutable bounded ranking rows across worker publications
+7ee86fc34b18d95004198b20b5fd3740ddac1664 Merge commit '439af8a8777c18717c8641f1af08b855ae127da7' into codex/ticket12-ranking
+88b6ac73aa7bbb5a36e908f6f60eac1578b286eb Merge commit '5c28ad8bc3ab1bab5ee446836ea33f73f463a6d9' into codex/ticket11-process-details
+5c28ad8bc3ab1bab5ee446836ea33f73f463a6d9 Merge branch 'codex/rust-rewrite' into codex/ticket14-collection-recovery
+779f64900701822d94fd436d81c3f27006eb7f6c docs: resolve floating window and record integration verification
+38098d636e3472b8fb8a38c9e6c9714c178ce336 Document independent restoration for scoped consumer suspension
+570b0c46cadc83b68de7ebcfc3fb809046b4aeed Promote retained process display choices with receipt rollback and add live fixture driver
+7d307a77379fb6753f66bcf4b4dd718ccdfdccb2 Document shared final source resolution and verification scope
+6232414eee685c8570add813550a8b566398cb0a Merge branch 'codex/rust-rewrite' into codex/ticket11-process-details
+2abaccf55abce547e953050d043cb1e53fc15cd9 Merge commit '17b601b329e348709388a0ea7e15ecb6ac6c8081' into codex/ticket11-process-details
+3991d0d76f62174ba047be6e0238e41ba9bd981f Freeze process details verification with convergence checks
+593b215442f114cb48f9c9d39021be5276b61aa0 Merge commit '2ff2d10748d45b917a0958f24c7579fb647581af' into codex/rust-rewrite
+f7c9df5925af31b6b834305e9419e790ce8bc932 Merge commit 'f495601' into codex/ticket12-ranking
+2ff2d10748d45b917a0958f24c7579fb647581af Merge commit '4908a34b1bd55b6dd20b868413704c3b858b9d75' into codex/ticket-03-recovery
+29db80c31c5b6d1d135c50e8b7672c77d88b330a test: capture coherent initial taskbar geometry without relaxing assertions
+3b75bbe7126c38753f181d70b3942d2749943a9b Wire shared ranking snapshots into desktop and map exact legacy process IDs
+514e87105e9ecfaeaebc658775d039dbcd9c53c9 Merge branch 'codex/rust-rewrite' into codex/ticket12-ranking
+4582ef1dbe38fae98db9c46db599f82f618722ee Add persistent Top 5 window with asynchronous process icons
+6bac4a8d979802e4bf2d624566f80661ed6394e9 Merge commit 'd2b8648' into codex/ticket12-ranking
+0cf021d97caaac2f867ca4edaef8dd99dc8c2e6f Add recent process ranking and taskbar process rows

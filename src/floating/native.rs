@@ -143,6 +143,18 @@ impl FloatingWindow {
     pub const fn hwnd(&self) -> HWND {
         self.hwnd
     }
+    /// Returns this owned view's physical screen bounds, independent of caller DPI awareness.
+    /// # Errors
+    /// Reports an invalid native HWND or failed thread DPI context change.
+    pub fn bounds(&self) -> windows::core::Result<RECT> {
+        let _dpi = DpiContext::enter()?;
+        let mut bounds = RECT::default();
+        // SAFETY: the owned live HWND is queried synchronously into a writable RECT.
+        unsafe {
+            GetWindowRect(self.hwnd, &raw mut bounds)?;
+        }
+        Ok(bounds)
+    }
     #[must_use]
     pub fn has_skin(&self) -> bool {
         self.state.skin.borrow().is_some()

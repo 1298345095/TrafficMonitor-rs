@@ -114,9 +114,26 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
         );
         view.environment_changed().unwrap();
         view.update(content.clone()).unwrap();
+        let physical_bounds = view.bounds().unwrap();
         assert_eq!(GetThreadDpiAwarenessContext(), caller);
         // The remaining external geometry calls use physical pixels; this does not alter OS DPI.
         let previous_dpi = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let mut native_bounds = windows::Win32::Foundation::RECT::default();
+        GetWindowRect(view.hwnd(), &raw mut native_bounds).unwrap();
+        assert_eq!(
+            (
+                physical_bounds.left,
+                physical_bounds.top,
+                physical_bounds.right,
+                physical_bounds.bottom
+            ),
+            (
+                native_bounds.left,
+                native_bounds.top,
+                native_bounds.right,
+                native_bounds.bottom
+            )
+        );
         assert!(IsWindowVisible(view.hwnd()).as_bool());
         // An original BMP mask uses mean RGB > 128, with a rectangular fallback for empty masks.
         {
