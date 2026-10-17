@@ -53,6 +53,7 @@ fn selected_content_uses_order_units_and_real_unavailable_states() {
             upload_bytes_per_second: 250_000.0,
         }),
         cpu_percent: Reading::Sampling,
+        gpu: traffic_monitor_rs::monitor::GpuSnapshot::default(),
         memory: MemoryReading::Available {
             used_bytes: 2 * 1024 * 1024 * 1024,
             total_bytes: 8 * 1024 * 1024 * 1024,

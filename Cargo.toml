@@ -28,6 +28,9 @@ windows = { version = "=0.62.2", features = [
     "Win32_System_Registry",
     "Win32_System_Services",
     "Win32_Graphics_Gdi",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_System_Performance",
     "Win32_NetworkManagement_IpHelper",
     "Win32_NetworkManagement_Ndis",
     "Win32_Networking_WinSock",
@@ -50,6 +53,8 @@ strip = "none"
 
 [dev-dependencies]
 windows = { version = "=0.62.2", features = [
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
     "Win32_Security",
     "Win32_System_StationsAndDesktops",
     "Win32_System_Threading",

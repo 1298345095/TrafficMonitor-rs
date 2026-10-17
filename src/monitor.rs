@@ -6,7 +6,9 @@ use std::mem::size_of;
 use std::time::Duration;
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 
+mod gpu;
 mod system;
+pub use gpu::{GpuCounters, GpuDevice, GpuEngineCounter, GpuSnapshot, SystemGpuCounters};
 pub use system::SystemCounters;
 mod worker;
 pub use worker::{HistoryEvent, HistorySnapshot, MonitorWorker};
@@ -100,6 +102,7 @@ pub struct BaseSnapshot {
     pub measured_traffic: Option<MeasuredTraffic>,
     pub network: Reading<NetworkRate>,
     pub cpu_percent: Reading<f64>,
+    pub gpu: GpuSnapshot,
     pub memory: MemoryReading,
     pub interfaces: Vec<InterfaceCounters>,
     pub selection: NetworkSelection,
@@ -349,6 +352,7 @@ impl BaseMonitor {
             measured_traffic,
             network,
             cpu_percent,
+            gpu: GpuSnapshot::default(),
             memory: current.memory,
             selection: self.selection,
             effective_interfaces: selected.iter().map(|i| i.id).collect(),

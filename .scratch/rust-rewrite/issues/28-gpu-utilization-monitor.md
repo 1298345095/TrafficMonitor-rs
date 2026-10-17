@@ -10,7 +10,7 @@
 
 **依据：** [已确认规格](../spec.md)、[领域术语](../../../GLOSSARY.md)及规格引用的现行 ADR。ADR 0004 已被 ADR 0007 替代。
 
-**Progress:** pending
+**Progress:** in-progress
 
 **执行状态：** 2026-10-15 用户已授权按 implement-spec 开始实施；本票等待其阻塞任务完成后进入执行前沿。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
 
@@ -22,4 +22,8 @@
 - [ ] 设备变化、休眠恢复后重建必要采样，其他指标与 UI 不受阻塞。
 - [ ] 不把温度监控或要求管理员权限的额外硬件功能纳入本票。
 - [ ] 保留至少可用设备、读取失败及设备选择恢复的验证；缺少多 GPU 实机时明确哪些场景尚未验证。
+
+## 实施记录
+
+- 2026-10-17：独立工作树 `resume28-gpu`，分支 `codex/resume28-gpu`，基于集成提交 `fe7bcb9`。公开验证边界为 GPU 计数器快照、显示设置存储与格式；另保留实际 Windows 普通权限采样证据。
 
