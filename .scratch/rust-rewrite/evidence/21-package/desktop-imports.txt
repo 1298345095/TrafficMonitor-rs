@@ -1,0 +1,333 @@
+
+File: E:\RIIR\TrafficMonitor-rs-notes\package21-candidate3\TrafficMonitor-rs-0.1.0-8eb1cd5b993b-1792232981181-windows-x64\TrafficMonitor-rs.exe
+Format: COFF-x86-64
+Arch: x86_64
+AddressSize: 64bit
+Import {
+  Name: user32.dll
+  ImportLookupTableRVA: 0x337370
+  ImportAddressTableRVA: 0x257618
+  Symbol: DestroyMenu (0)
+  Symbol: EndPaint (0)
+  Symbol: DrawTextW (0)
+  Symbol: FillRect (0)
+  Symbol: BeginPaint (0)
+  Symbol: SetWindowPos (0)
+  Symbol: ReleaseDC (0)
+  Symbol: GetDC (0)
+  Symbol: GetWindowRect (0)
+  Symbol: ScreenToClient (0)
+  Symbol: IsChild (0)
+  Symbol: GetParent (0)
+  Symbol: SetLayeredWindowAttributes (0)
+  Symbol: GetDpiForWindow (0)
+  Symbol: AppendMenuW (0)
+  Symbol: GetWindowDpiAwarenessContext (0)
+  Symbol: IsWindowVisible (0)
+  Symbol: GetWindowThreadProcessId (0)
+  Symbol: FindWindowExW (0)
+  Symbol: GetWindow (0)
+  Symbol: GetWindowTextLengthW (0)
+  Symbol: FindWindowW (0)
+  Symbol: GetWindowTextW (0)
+  Symbol: InvalidateRect (0)
+  Symbol: MoveWindow (0)
+  Symbol: GetClientRect (0)
+  Symbol: GetDlgItem (0)
+  Symbol: DefWindowProcW (0)
+  Symbol: PostQuitMessage (0)
+  Symbol: KillTimer (0)
+  Symbol: GetWindowLongPtrW (0)
+  Symbol: SetWindowLongPtrW (0)
+  Symbol: TranslateMessage (0)
+  Symbol: DispatchMessageW (0)
+  Symbol: IsDialogMessageW (0)
+  Symbol: GetMessageW (0)
+  Symbol: ShowWindow (0)
+  Symbol: SetTimer (0)
+  Symbol: CreateWindowExW (0)
+  Symbol: RegisterClassW (0)
+  Symbol: RegisterWindowMessageW (0)
+  Symbol: CreatePopupMenu (0)
+  Symbol: LoadIconW (0)
+  Symbol: PostMessageW (0)
+  Symbol: TrackPopupMenu (0)
+  Symbol: SetForegroundWindow (0)
+  Symbol: GetCursorPos (0)
+  Symbol: DestroyWindow (0)
+  Symbol: SetThreadDpiAwarenessContext (0)
+  Symbol: SetWindowTextW (0)
+  Symbol: MessageBoxW (0)
+  Symbol: SendMessageW (0)
+  Symbol: LoadCursorW (0)
+  Symbol: IsWindow (0)
+}
+Import {
+  Name: kernel32.dll
+  ImportLookupTableRVA: 0x337168
+  ImportAddressTableRVA: 0x257410
+  Symbol: GetSystemTimes (0)
+  Symbol: GetCurrentProcess (0)
+  Symbol: SetEvent (0)
+  Symbol: CreateEventW (0)
+  Symbol: GetLastError (0)
+  Symbol: SetLastError (0)
+  Symbol: RtlVirtualUnwind (0)
+  Symbol: GetActiveProcessorGroupCount (0)
+  Symbol: GetCurrentThreadId (0)
+  Symbol: GetFileAttributesW (0)
+  Symbol: CreateDirectoryW (0)
+  Symbol: GetExitCodeProcess (0)
+  Symbol: WaitForSingleObject (0)
+  Symbol: WriteFile (0)
+  Symbol: PeekNamedPipe (0)
+  Symbol: ReadFile (0)
+  Symbol: SetNamedPipeHandleState (0)
+  Symbol: GetNamedPipeServerProcessId (0)
+  Symbol: CreateFileW (0)
+  Symbol: LocalFree (0)
+  Symbol: LoadLibraryExA (0)
+  Symbol: GetLocalTime (0)
+  Symbol: GetProcAddress (0)
+  Symbol: FreeLibrary (0)
+  Symbol: GetProcessHeap (0)
+  Symbol: HeapFree (0)
+  Symbol: HeapAlloc (0)
+  Symbol: FormatMessageW (0)
+  Symbol: GetSystemTimeAsFileTime (0)
+  Symbol: InitializeSListHead (0)
+  Symbol: GetStartupInfoW (0)
+  Symbol: GlobalMemoryStatusEx (0)
+  Symbol: RtlUnwindEx (0)
+  Symbol: RtlPcToFileHeader (0)
+  Symbol: RaiseException (0)
+  Symbol: FlsGetValue (0)
+  Symbol: EncodePointer (0)
+  Symbol: EnterCriticalSection (0)
+  Symbol: LeaveCriticalSection (0)
+  Symbol: InitializeCriticalSectionEx (0)
+  Symbol: DeleteCriticalSection (0)
+  Symbol: IsProcessorFeaturePresent (0)
+  Symbol: IsDebuggerPresent (0)
+  Symbol: UnhandledExceptionFilter (0)
+  Symbol: VirtualProtect (0)
+  Symbol: LoadLibraryExW (0)
+  Symbol: HeapSize (0)
+  Symbol: GetModuleHandleW (0)
+  Symbol: GetVersionExW (0)
+  Symbol: CloseHandle (0)
+  Symbol: SetUnhandledExceptionFilter (0)
+}
+Import {
+  Name: shell32.dll
+  ImportLookupTableRVA: 0x337348
+  ImportAddressTableRVA: 0x2575F0
+  Symbol: Shell_NotifyIconW (0)
+  Symbol: ShellExecuteW (0)
+  Symbol: SHGetKnownFolderPath (0)
+  Symbol: ShellExecuteExW (0)
+}
+Import {
+  Name: api-ms-win-core-synch-l1-2-0.dll
+  ImportLookupTableRVA: 0x337078
+  ImportAddressTableRVA: 0x257320
+  Symbol: WakeByAddressSingle (0)
+  Symbol: WakeByAddressAll (0)
+  Symbol: WaitOnAddress (0)
+}
+Import {
+  Name: comctl32.dll
+  ImportLookupTableRVA: 0x3370D8
+  ImportAddressTableRVA: 0x257380
+  Symbol: InitCommonControlsEx (0)
+}
+Import {
+  Name: gdi32.dll
+  ImportLookupTableRVA: 0x3370F8
+  ImportAddressTableRVA: 0x2573A0
+  Symbol: CreateFontW (0)
+  Symbol: GetTextExtentPoint32W (0)
+  Symbol: GetStockObject (0)
+  Symbol: DeleteObject (0)
+  Symbol: SetTextColor (0)
+  Symbol: SelectObject (0)
+  Symbol: SetBkMode (0)
+}
+Import {
+  Name: advapi32.dll
+  ImportLookupTableRVA: 0x336FF8
+  ImportAddressTableRVA: 0x2572A0
+  Symbol: SetFileSecurityW (0)
+  Symbol: OpenServiceW (0)
+  Symbol: CloseServiceHandle (0)
+  Symbol: CreateServiceW (0)
+  Symbol: StartServiceW (0)
+  Symbol: ConvertStringSecurityDescriptorToSecurityDescriptorW (0)
+  Symbol: GetSecurityInfo (0)
+  Symbol: ConvertSidToStringSidW (0)
+  Symbol: QueryServiceConfigW (0)
+  Symbol: ChangeServiceConfig2W (0)
+  Symbol: SetServiceObjectSecurity (0)
+  Symbol: OpenSCManagerW (0)
+  Symbol: QueryServiceStatusEx (0)
+  Symbol: DeleteService (0)
+  Symbol: ControlService (0)
+}
+Import {
+  Name: combase.dll
+  ImportLookupTableRVA: 0x3370C8
+  ImportAddressTableRVA: 0x257370
+  Symbol: CoTaskMemFree (0)
+}
+Import {
+  Name: iphlpapi.dll
+  ImportLookupTableRVA: 0x337138
+  ImportAddressTableRVA: 0x2573E0
+  Symbol: GetAdaptersAddresses (0)
+  Symbol: GetIfEntry2 (0)
+  Symbol: GetIfTable2 (0)
+  Symbol: GetBestInterface (0)
+  Symbol: FreeMibTable (0)
+}
+Import {
+  Name: dbghelp.dll
+  ImportLookupTableRVA: 0x3370E8
+  ImportAddressTableRVA: 0x257390
+  Symbol: MiniDumpWriteDump (0)
+}
+Import {
+  Name: ws2_32.dll
+  ImportLookupTableRVA: 0x337528
+  ImportAddressTableRVA: 0x2577D0
+  Symbol: closesocket (0)
+}
+Import {
+  Name: oleaut32.dll
+  ImportLookupTableRVA: 0x337328
+  ImportAddressTableRVA: 0x2575D0
+  Symbol: SysFreeString (0)
+  Symbol: SysStringLen (0)
+  Symbol: GetErrorInfo (0)
+}
+Import {
+  Name: api-ms-win-core-winrt-error-l1-1-0.dll
+  ImportLookupTableRVA: 0x337098
+  ImportAddressTableRVA: 0x257340
+  Symbol: RoOriginateErrorW (0)
+}
+Import {
+  Name: bcryptprimitives.dll
+  ImportLookupTableRVA: 0x3370B8
+  ImportAddressTableRVA: 0x257360
+  Symbol: ProcessPrng (0)
+}
+Import {
+  Name: bcrypt.dll
+  ImportLookupTableRVA: 0x3370A8
+  ImportAddressTableRVA: 0x257350
+  Symbol: BCryptGenRandom (31)
+}
+Import {
+  Name: ADVAPI32.dll
+  ImportLookupTableRVA: 0x336D58
+  ImportAddressTableRVA: 0x257000
+  Symbol: SystemFunction036 (799)
+}
+Import {
+  Name: KERNEL32.dll
+  ImportLookupTableRVA: 0x336D68
+  ImportAddressTableRVA: 0x257010
+  Symbol: GetModuleHandleA (674)
+  Symbol: LCMapStringW (996)
+  Symbol: CompareStringW (179)
+  Symbol: GetStringTypeW (776)
+  Symbol: SetStdHandle (1427)
+  Symbol: GetCPInfo (490)
+  Symbol: GetOEMCP (710)
+  Symbol: GetFileType (634)
+  Symbol: IsValidCodePage (958)
+  Symbol: GetCommandLineA (511)
+  Symbol: IsThreadAFiber (954)
+  Symbol: FlsSetValue (454)
+  Symbol: GetModuleHandleExW (676)
+  Symbol: FlsAlloc (450)
+  Symbol: FlsFree (451)
+  Symbol: Sleep (1480)
+  Symbol: SetWaitableTimer (1473)
+  Symbol: CreateWaitableTimerExW (285)
+  Symbol: GetConsoleOutputCP (553)
+  Symbol: GetConsoleMode (549)
+  Symbol: WriteConsoleW (1631)
+  Symbol: MultiByteToWideChar (1059)
+  Symbol: GetACP (475)
+  Symbol: GetModuleFileNameW (673)
+  Symbol: SetEnvironmentVariableW (1370)
+  Symbol: GetEnvironmentVariableW (612)
+  Symbol: DeleteFileW (310)
+  Symbol: GetFinalPathNameByHandleW (636)
+  Symbol: ReleaseMutex (1254)
+  Symbol: CreateMutexA (243)
+  Symbol: LoadLibraryA (1012)
+  Symbol: QueryPerformanceFrequency (1154)
+  Symbol: FindNextFileW (436)
+  Symbol: FreeEnvironmentStringsW (467)
+  Symbol: GetFullPathNameW (645)
+  Symbol: MoveFileExW (1052)
+  Symbol: SetFileInformationByHandle (1382)
+  Symbol: GetStdHandle (771)
+  Symbol: WaitForSingleObjectEx (1574)
+  Symbol: WideCharToMultiByte (1612)
+  Symbol: HeapReAlloc (899)
+  Symbol: QueryPerformanceCounter (1153)
+  Symbol: CreateThread (271)
+  Symbol: SwitchToThread (1491)
+  Symbol: SetHandleInformation (1395)
+  Symbol: GetCurrentProcessId (578)
+  Symbol: ExitProcess (390)
+  Symbol: FlushFileBuffers (456)
+  Symbol: FindClose (413)
+  Symbol: FindFirstFileExW (419)
+  Symbol: RemoveDirectoryW (1267)
+  Symbol: lstrlenW (1678)
+  Symbol: GetCommandLineW (512)
+  Symbol: GetCurrentDirectoryW (570)
+  Symbol: RtlCaptureContext (1289)
+  Symbol: RtlLookupFunctionEntry (1297)
+  Symbol: GetSystemTimePreciseAsFileTime (795)
+  Symbol: GetCurrentThread (581)
+  Symbol: SetThreadStackGuarantee (1451)
+  Symbol: AddVectoredExceptionHandler (20)
+  Symbol: SetFileTime (1388)
+  Symbol: SetFilePointerEx (1385)
+  Symbol: GetFileInformationByHandle (626)
+  Symbol: GetEnvironmentStringsW (610)
+  Symbol: TerminateProcess (1496)
+  Symbol: GetFileInformationByHandleEx (627)
+}
+Import {
+  Name: ntdll.dll
+  ImportLookupTableRVA: 0x337308
+  ImportAddressTableRVA: 0x2575B0
+  Symbol: NtWriteFile (679)
+  Symbol: NtReadFile (536)
+  Symbol: RtlNtStatusToDosError (1324)
+}
+Import {
+  Name: WS2_32.dll
+  ImportLookupTableRVA: 0x336F80
+  ImportAddressTableRVA: 0x257228
+  Symbol: freeaddrinfo (165)
+  Symbol:  (115)
+  Symbol:  (116)
+  Symbol: WSASocketW (88)
+  Symbol:  (19)
+  Symbol: getaddrinfo (166)
+  Symbol:  (111)
+  Symbol:  (18)
+  Symbol:  (4)
+  Symbol:  (16)
+  Symbol:  (5)
+  Symbol:  (10)
+  Symbol:  (7)
+  Symbol:  (21)
+}

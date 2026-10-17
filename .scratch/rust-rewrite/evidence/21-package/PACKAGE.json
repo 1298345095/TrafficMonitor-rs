@@ -1,0 +1,70 @@
+{
+  "schema": 1,
+  "version": "0.1.0",
+  "build_id": "0.1.0-8eb1cd5b993b-1792232981181",
+  "source_commit": "8eb1cd5b993b69fa710e787de66852343f007608",
+  "source_tree": "5aba04efb8fa8d245a625a04780c248042cce1ae",
+  "source_clean": true,
+  "target": "x86_64-pc-windows-msvc",
+  "profile": "release",
+  "rustflags": "-C target-feature=+crt-static",
+  "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)",
+  "built_utc": "2026-10-17T10:30:44.8529311Z",
+  "files": [
+    {
+      "name": "README.md",
+      "bytes": 4051,
+      "sha256": "FA0F9A599BAE6A8BFD52DD66B259843785C5C05B866A92505FC95A7414C681D3"
+    },
+    {
+      "name": "symbols/desktop/exe-codeview.txt",
+      "bytes": 5599,
+      "sha256": "6C3929CC1A176248233048E50CD711A503AF75C825A093C905CD1E9AE46A9CF8"
+    },
+    {
+      "name": "symbols/desktop/manifest.json",
+      "bytes": 620,
+      "sha256": "2A0042CBF55F9D69E624DA6D4AD8ACAEEB5D5FE4F7AFB781F8375E3AA1326026"
+    },
+    {
+      "name": "symbols/desktop/pdb-summary.txt",
+      "bytes": 494,
+      "sha256": "634B6E5D45308350C4698C1676F6254F76986890A47A8B872D1C8D42DD3E706B"
+    },
+    {
+      "name": "symbols/service/exe-codeview.txt",
+      "bytes": 5459,
+      "sha256": "7C6FF0662EFE3E4298815E76516109E488FC5E19DB3E4216E5582E2D12A72646"
+    },
+    {
+      "name": "symbols/service/manifest.json",
+      "bytes": 632,
+      "sha256": "7CC1DA494EF08FB146FB2FFB75563AF4096051A9E59B529E65B229C54D45617D"
+    },
+    {
+      "name": "symbols/service/pdb-summary.txt",
+      "bytes": 494,
+      "sha256": "C6BD6ADBC2E43F2BE129F29EEF15C443B8A94C8011F6D44D487342C8D2B1BB88"
+    },
+    {
+      "name": "traffic_monitor_service.pdb",
+      "bytes": 22638592,
+      "sha256": "EFA5E6C687C05DB1AE718DE46F59710C404A9FC9171AA32BDF4095577A6B260A"
+    },
+    {
+      "name": "traffic-monitor-service.exe",
+      "bytes": 817152,
+      "sha256": "798EA8087A8EEF1121617A22A05948F75EBB8DDE36039DD6EC986DE1E8F3F2F1"
+    },
+    {
+      "name": "TrafficMonitor_rs.pdb",
+      "bytes": 39923712,
+      "sha256": "68DAEA8BF5456BA1A5C207F4A9F1259E6F8235610BE2280B002C34F7182487DA"
+    },
+    {
+      "name": "TrafficMonitor-rs.exe",
+      "bytes": 3490816,
+      "sha256": "970E13782E396DE48CA6FBB91261E328992C2C7419972BF1F707B1A1B30AAC4B"
+    }
+  ]
+}
