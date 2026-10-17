@@ -142,3 +142,73 @@ store, verifies the executable hash and every target HWND's process, stops if an
 input target is occluded, restores the physical pointer and thread DPI context,
 and requests normal app exit. Its planned exclusive input limit is 60 seconds;
 it must run only after the parent's explicit desktop slot release.
+
+## One authorized current-desktop attempt, preserved as failed
+
+The user approved one ≤60-second pointer step. It ran the immutable `17a2dbe`
+executable, SHA-256 `AAC2EB5D21A2B39181C46632727901684B3D8F3A327194EA9AA6C9454E9ED14A`,
+from `E:/RIIR/TrafficMonitor-rs-notes/ticket44-artifacts/17a2dbe/`.
+The executed helper SHA-256 was
+`FC61A20B918143EDBB899F27D7A437468B7FC4EDAF6553D3D798873DE8E01139`.
+Its script-only commits `9e3bf71` / `5dc904b` add a real elapsed deadline,
+bounded `SendMessageTimeout` commands and five owned interior-point hit checks
+before a screenshot. No focus or global-topmost override was used.
+
+PID **3904** ran against fresh independent
+`E:/RIIR/TrafficMonitor-rs-notes/ticket44-live-store`. At actual **144 DPI**, the
+180-physical-pixel transparent region matched its 120-logical-pixel preference
+with only CPU/memory rows selected. Before stopping, the run passed pre-400-ms
+hidden state, floating hover show, pointer traversal into the popup, 150-ms leave
+grace, subsequent hide and transparent-area hover. Owned, unobscured screenshots
+show the light disabled-service state. The taskbar's `CPU 采样中 / 内存 不可用`
+text is not evidence of successful basic metric sampling or positive Top-5 rates.
+
+The run **failed** at `Native tooltip did not coexist` and did not automatically
+retry. Pin/unpin, forced-dark actual rendering and actual context-menu interaction
+were never reached. Cleanup reports normal exit **0**, removed transparent child,
+restored pointer, and **3.6738202 seconds** elapsed. A subsequent read-only process
+check confirmed PID 3904 absent. The coordinator released the slot; no more real
+input is authorized this round. Exact report, failed log, three PNGs and their
+hashes are retained in `44-ranking/actual-17a2dbe/`; the canonical originals stay
+in the independent store. This evidence belongs to old source `17a2dbe`, not the
+later review corrections.
+
+## Review corrections and private tooltip diagnosis
+
+- Standards P3 (`3157334`): both popup and options layout now finish all fallible
+  control lookups/placements before owning and publishing a replacement font.
+  The previous owned font stays alive until every control switches. Removing a
+  late native control and sending `WM_DPICHANGED` reproduced the old failure;
+  now earlier controls retain their original, valid HFONT at both sites.
+- Spec P2 (`04116b6`): the default complete 650×620 logical layout keeps actual
+  DPI density while it fits. On a smaller work area only, one concrete density
+  calculation fits the whole layout, fonts, icons and footer uniformly. Monitor
+  awareness and 32/8-pixel tooltip margins still use actual monitor DPI. The
+  exact 1920×1040 physical work area at 192 DPI reproduced bottom=1248 before the
+  fix; now the popup and all four footer bounds fit. A native unaware-caller
+  fixture also checks physical popup/footer bounds after a synthetic oversized
+  DPI message; no system display setting changes.
+- Tooltip diagnosis is a **private public-Win32 reproduction**, not a second
+  live attempt. The production ranking window's tracking tooltip plus a real
+  `WC_LISTVIEW` sibling create two `tooltips_class32` HWNDs. Identifying the
+  ranking tool by `TTM_ENUMTOOLSW` parent/uId and explicitly activating it shows
+  it immediately. The executed helper's last-class-match lookup selects the
+  other, hidden tooltip. The retained log prints `native tracking tooltip is
+  visible immediately; last of 2 class matches is hidden`. This establishes a
+  harness ambiguity; it does not retroactively certify actual coexistence.
+  No production tooltip fix was made. The first-attempt helper is preserved
+  exactly as executed and must not be reused as a coexistence acceptance check.
+
+Microsoft's [tracking tool documentation](https://learn.microsoft.com/en-us/windows/win32/api/commctrl/ns-commctrl-tttoolinfoa)
+confirms `TTF_TRACK` requires explicit `TTM_TRACKACTIVATE`; the native fixture
+distinguishes that behavior from ordinary automatic initial-delay timing.
+Current integration `99f5b640d0deeafe607cd286ca46337d2f1aa18c` is merged at
+`aff675a`. Ticket 44 remains **in progress** because actual pin/theme/context
+and qualified tooltip-coexistence acceptance remain unexecuted.
+
+Final combined private gates after merging `99f5b640`: **207 passed, 0 failed,
+2 intentional ignored probes**. The native tooltip diagnosis was rerun after a
+Clippy-only hexadecimal literal correction; strict all-target Clippy, formatting
+and whitespace checks pass. Production source is unchanged from `aff675a`; the
+remaining tail consists of fixture diagnostics and evidence. The frozen old
+actual-run executable remains preserved and is not reused to validate the fixes.

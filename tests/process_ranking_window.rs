@@ -82,6 +82,45 @@ fn top_five_window_keeps_width_closes_and_saves_its_name_preference() {
                 root.clone(),
             )
             .unwrap();
+            // Production companion tables also create native tooltips. A class-only
+            // "last HWND" lookup can select a hidden sibling instead of this tool.
+            let list = CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                windows::Win32::UI::Controls::WC_LISTVIEWW,
+                w!(""),
+                WS_CHILD,
+                0, 0, 100, 100,
+                Some(parent), None, None, None,
+            ).unwrap();
+            let mut tips = Vec::new();
+            let mut after_tip = None;
+            while let Ok(tip) = FindWindowExW(None, after_tip, windows::Win32::UI::Controls::TOOLTIPS_CLASS, None) {
+                tips.push(tip);
+                after_tip = Some(tip);
+            }
+            assert!(tips.len() >= 2, "the real list-view class creates a sibling tooltip");
+            let tooltip_text: Vec<u16> = "tracking tool diagnostic".encode_utf16().chain(Some(0)).collect();
+            let mut tracking = None;
+            for tip in &tips {
+                let mut tool = windows::Win32::UI::Controls::TTTOOLINFOW {
+                    cbSize: u32::try_from(std::mem::offset_of!(windows::Win32::UI::Controls::TTTOOLINFOW, lpReserved)).unwrap(),
+                    ..Default::default()
+                };
+                if SendMessageW(*tip, windows::Win32::UI::Controls::TTM_ENUMTOOLSW, Some(WPARAM(0)), Some(LPARAM((&raw mut tool) as isize))).0 != 0 && tool.hwnd == parent && tool.uId == 1 {
+                    tracking = Some(*tip);
+                    tool.lpszText = windows::core::PWSTR(tooltip_text.as_ptr().cast_mut());
+                    SendMessageW(*tip, windows::Win32::UI::Controls::TTM_UPDATETIPTEXTW, None, Some(LPARAM((&raw const tool) as isize)));
+                    SendMessageW(*tip, windows::Win32::UI::Controls::TTM_TRACKPOSITION, None, Some(LPARAM((0x0064 << 16) | 0x0064)));
+                    SendMessageW(*tip, windows::Win32::UI::Controls::TTM_TRACKACTIVATE, Some(WPARAM(1)), Some(LPARAM((&raw const tool) as isize)));
+                    assert!(IsWindowVisible(*tip).as_bool(), "tracking activation is immediate without an automatic initial-delay wait");
+                    assert_ne!(tips.last(), Some(tip), "last class match is the unrelated hidden tooltip");
+                    assert!(!IsWindowVisible(*tips.last().unwrap()).as_bool());
+                    println!("native tracking tooltip is visible immediately; last of {} class matches is hidden", tips.len());
+                    SendMessageW(*tip, windows::Win32::UI::Controls::TTM_TRACKACTIVATE, Some(WPARAM(0)), Some(LPARAM((&raw const tool) as isize)));
+                }
+            }
+            assert!(tracking.is_some());
+            DestroyWindow(list).unwrap();
             window.show();
             let hwnd = FindWindowW(w!("TrafficMonitorRs.ProcessRanking.v1"), None).unwrap();
             let mut before = RECT::default();

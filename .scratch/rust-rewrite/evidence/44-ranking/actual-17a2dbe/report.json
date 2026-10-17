@@ -1,0 +1,45 @@
+{
+  "executable": "E:/RIIR/TrafficMonitor-rs-notes/ticket44-artifacts/17a2dbe/ranking_acceptance.exe",
+  "sha256": "AAC2EB5D21A2B39181C46632727901684B3D8F3A327194EA9AA6C9454E9ED14A",
+  "store": "E:/RIIR/TrafficMonitor-rs-notes/ticket44-live-store",
+  "input_limit_seconds": 60,
+  "pid": 3904,
+  "dpi": 144,
+  "taskbar_text": "CPU 采样中    内存 不可用",
+  "area": {
+    "left": 2013,
+    "top": 1540,
+    "right": 2193,
+    "bottom": 1600
+  },
+  "hover_before_400ms_hidden": true,
+  "floating_hover_open": true,
+  "light_popup": {
+    "left": 692,
+    "top": 604,
+    "right": 1667,
+    "bottom": 1534
+  },
+  "pointer_in_popup_keeps_open": true,
+  "leave_grace_keeps_open": true,
+  "leave_grace_expires": true,
+  "transparent_area_hover_open": true,
+  "taskbar": {
+    "left": 1892,
+    "top": 1540,
+    "right": 2013,
+    "bottom": 1600
+  },
+  "area_popup": {
+    "left": 1579,
+    "top": 604,
+    "right": 2554,
+    "bottom": 1534
+  },
+  "failure": "Native tooltip did not coexist",
+  "normal_exit": true,
+  "exit_code": 0,
+  "area_removed": true,
+  "pointer_restore": true,
+  "elapsed_seconds": 3.6738202
+}
