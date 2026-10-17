@@ -197,8 +197,9 @@ impl OptionsState {
     fn layout(&self, hwnd: HWND, dpi: u32) -> windows::core::Result<()> {
         let _dpi_context = DpiContext::enter()?;
         let font = make_font(dpi)?;
+        let mut controls = Vec::new();
         for (id, _, _, [x, y, width, height], _) in CONTROLS {
-            // SAFETY: each control is owned by this window; old font remains alive until all switch.
+            // SAFETY: each control is owned; no replacement font is published yet.
             let control = unsafe { GetDlgItem(Some(hwnd), i32::from(id))? };
             unsafe {
                 SetWindowPos(
@@ -210,15 +211,9 @@ impl OptionsState {
                     scale(height, dpi),
                     SWP_NOACTIVATE | SWP_NOZORDER,
                 )?;
-                SendMessageW(
-                    control,
-                    WM_SETFONT,
-                    Some(WPARAM(font.0.0 as usize)),
-                    Some(LPARAM(1)),
-                );
             }
+            controls.push(control);
         }
-        self.font.replace(font);
         unsafe {
             SetWindowPos(
                 hwnd,
@@ -230,6 +225,21 @@ impl OptionsState {
                 SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOMOVE,
             )?;
         }
+        let handle = font.0;
+        let previous = self.font.replace(font);
+        // SAFETY: both fonts remain owned during every synchronous control update.
+        // No fallible operation remains after publishing the replacement.
+        for control in controls {
+            unsafe {
+                SendMessageW(
+                    control,
+                    WM_SETFONT,
+                    Some(WPARAM(handle.0 as usize)),
+                    Some(LPARAM(1)),
+                );
+            }
+        }
+        drop(previous);
         Ok(())
     }
     fn load_controls(&self, hwnd: HWND) {

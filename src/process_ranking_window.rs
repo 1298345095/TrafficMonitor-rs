@@ -409,8 +409,7 @@ impl State {
     }
     fn layout(&self, hwnd: HWND, dpi: u32) -> windows::core::Result<()> {
         let _dpi_context = DpiContext::enter()?;
-        // SAFETY: allocate the replacement first and keep the old font alive until every
-        // owned control has switched; all sizing uses physical coordinates in this scope.
+        // Complete fallible layout before publishing a font to any live control.
         let font = Font(unsafe {
             CreateFontW(
                 -scale(13, dpi),
@@ -432,6 +431,7 @@ impl State {
         if font.0.is_invalid() {
             return Err(windows::core::Error::from_thread());
         }
+        let mut controls = Vec::new();
         for (id, rect) in [
             (SHOW_NAMES, [18, 510, 260, 30]),
             (OPEN_RANKING_OPTIONS, [280, 510, 75, 30]),
@@ -450,16 +450,9 @@ impl State {
                     scale(height, dpi),
                     SWP_NOZORDER | SWP_NOACTIVATE,
                 )?;
-                SendMessageW(
-                    control,
-                    WM_SETFONT,
-                    Some(WPARAM(font.0.0 as usize)),
-                    Some(LPARAM(1)),
-                );
             }
+            controls.push(control);
         }
-        self.font.replace(font);
-        self.dpi.set(dpi);
         unsafe {
             SetWindowPos(
                 hwnd,
@@ -471,6 +464,22 @@ impl State {
                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
             )?;
         }
+        let handle = font.0;
+        let previous = self.font.replace(font);
+        // SAFETY: the replacement is owned before publication; no fallible operation
+        // can drop it while controls use it. The prior font lives until all switch.
+        for control in controls {
+            unsafe {
+                SendMessageW(
+                    control,
+                    WM_SETFONT,
+                    Some(WPARAM(handle.0 as usize)),
+                    Some(LPARAM(1)),
+                );
+            }
+        }
+        drop(previous);
+        self.dpi.set(dpi);
         self.update_theme();
         Ok(())
     }

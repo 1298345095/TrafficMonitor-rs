@@ -229,6 +229,30 @@ fn top_five_window_keeps_width_closes_and_saves_its_name_preference() {
             SetWindowTextW(GetDlgItem(Some(options), 3502).unwrap(), w!("501")).unwrap();
             SendMessageW(options, WM_COMMAND, Some(WPARAM(42401)), None);
             assert_eq!(ProcessRankingSettings::load(&root).unwrap(), saved);
+            // A missing late control must not leave earlier controls using a deleted font.
+            for (owner, first_id, late_id) in [(hwnd, 41801, 41802), (options, 3500, 42402)] {
+                let first = GetDlgItem(Some(owner), first_id).unwrap();
+                let before = SendMessageW(first, WM_GETFONT, None, None);
+                DestroyWindow(GetDlgItem(Some(owner), late_id).unwrap()).unwrap();
+                SendMessageW(
+                    owner,
+                    WM_DPICHANGED,
+                    Some(WPARAM((0x00c0 << 16) | 0x00c0)),
+                    Some(LPARAM((&raw const suggested) as isize)),
+                );
+                let after = SendMessageW(first, WM_GETFONT, None, None);
+                assert_eq!(before, after, "fallible layout must not publish a new font");
+                let mut font = windows::Win32::Graphics::Gdi::LOGFONTW::default();
+                assert_ne!(
+                    windows::Win32::Graphics::Gdi::GetObjectW(
+                        windows::Win32::Graphics::Gdi::HGDIOBJ(after.0 as *mut _),
+                        i32::try_from(std::mem::size_of_val(&font)).unwrap(),
+                        Some((&raw mut font).cast()),
+                    ),
+                    0,
+                    "live control's retained font must remain valid"
+                );
+            }
             drop(window);
             assert!(!IsWindow(Some(hwnd)).as_bool());
             DestroyWindow(parent).unwrap();
