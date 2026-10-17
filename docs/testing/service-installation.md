@@ -26,7 +26,7 @@ Run the desktop normally from the prepared package. Record its token as not elev
 5. Click **停止服务**, then **启动服务**. Basic monitoring must continue throughout. No UAC is expected for these installed-service operations. Unavailable or timeout states must never be presented as zero traffic.
 6. Click **卸载（管理员）** and approve. Expect SCM service missing and the fixed executable removed; machine logs remain for diagnosis. The desktop and basic metrics continue. Ordinary startup after uninstall must still avoid UAC.
 
-Stop at a failed step and retain its exact Windows error, native UI text, relevant service/desktop logs and SCM state. Do not mark installation, cancellation, LocalSystem execution or uninstall passed without those real results. A stopped-service replacement is currently explicit uninstall followed by install from the new ZIP; there is no in-place update operation.
+Stop at a failed step and retain its exact Windows error, native UI text, relevant service/desktop logs and SCM state. Do not mark installation, cancellation, LocalSystem execution or uninstall passed without those real results. Ticket 21 adds **更新（管理员）** and the helper's `--update` command. It stages the new binary before stopping, preserves Running/Stopped state, retains the previous binary until startup succeeds, and attempts to restore/restart the previous build after failure. The panel reports failure plus the actual queried SCM state; machine logs retain the maintenance/rollback result. The coordinated update and ZIP validation sequence is in [ZIP maintenance](zip-maintenance.md).
 
 ## Non-administrator checks
 

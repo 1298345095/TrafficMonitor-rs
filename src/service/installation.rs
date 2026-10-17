@@ -97,6 +97,7 @@ pub enum ServiceState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ServiceAction {
     Install,
+    Update,
     Start,
     Stop,
     Uninstall,
@@ -153,12 +154,13 @@ pub fn query() -> io::Result<ServiceState> {
     }
 }
 
-/// Performs an explicit local service management operation. Install/uninstall need elevation.
+/// Performs an explicit local service management operation. Install/update/uninstall need elevation.
 /// # Errors
 /// Returns native permission, filesystem, configuration, or bounded stop timeout errors.
 pub fn manage(action: ServiceAction) -> io::Result<()> {
-    match action {
+    let result = (|| match action {
         ServiceAction::Install => install(),
+        ServiceAction::Update => update(),
         ServiceAction::Start => {
             let service = open(SERVICE_START | SERVICE_QUERY_CONFIG)?;
             verify_registration(&service)?;
@@ -179,21 +181,75 @@ pub fn manage(action: ServiceAction) -> io::Result<()> {
             unsafe { DeleteService(service.0) }.map_err(win)?;
             let location = ServiceLocation::resolve()?;
             // Keep machine diagnostic evidence; remove only our fixed executable.
-            match std::fs::remove_file(location.executable) {
+            match std::fs::remove_file(&location.executable) {
                 Ok(()) => Ok(()),
                 Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
                 Err(error) => Err(error),
+            }?;
+            // Only remove the empty application installation directory, never user data or diagnostics.
+            match std::fs::remove_dir(
+                location
+                    .executable
+                    .parent()
+                    .ok_or_else(|| io::Error::other("fixed service path has no parent"))?,
+            ) {
+                Ok(()) => Ok(()),
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::NotFound | io::ErrorKind::DirectoryNotEmpty
+                    ) =>
+                {
+                    Ok(())
+                }
+                Err(error) => Err(error),
+            }
+        }
+    })();
+    if matches!(
+        action,
+        ServiceAction::Install | ServiceAction::Update | ServiceAction::Uninstall
+    ) {
+        // Elevated helper errors otherwise disappear with its hidden console. Retain the exact stage
+        // and rollback result beside service diagnostics; desktop users do not need write access here.
+        if let Ok(location) = ServiceLocation::resolve() {
+            if let Ok(mut log) = crate::diagnostics::RunLog::start_service(&location.diagnostics) {
+                let details = format!(
+                    "action={action:?} result={result:?} actual_state={:?}",
+                    query()
+                );
+                let _ = log.record(crate::diagnostics::Event {
+                    level: if result.is_ok() {
+                        crate::diagnostics::Level::Info
+                    } else {
+                        crate::diagnostics::Level::Error
+                    },
+                    module: "service",
+                    operation: "maintenance",
+                    result: if result.is_ok() {
+                        "completed"
+                    } else {
+                        "failed"
+                    },
+                    windows_error: result.as_ref().err().and_then(io::Error::raw_os_error),
+                    details: &details,
+                });
+                let _ = log.normal_exit();
             }
         }
     }
+    result
 }
 fn stop(service: &ServiceHandle) -> io::Result<()> {
-    if status(service)? == ServiceState::Stopped {
+    let state = status(service)?;
+    if state == ServiceState::Stopped {
         return Ok(());
     }
     let mut value = SERVICE_STATUS::default();
     // SAFETY: application service handle and writable output; no other service can be selected.
-    unsafe { ControlService(service.0, SERVICE_CONTROL_STOP, &raw mut value) }.map_err(win)?;
+    if state != ServiceState::Stopping {
+        unsafe { ControlService(service.0, SERVICE_CONTROL_STOP, &raw mut value) }.map_err(win)?;
+    }
     let deadline = Instant::now() + Duration::from_secs(15);
     while Instant::now() < deadline {
         if status(service)? == ServiceState::Stopped {
@@ -350,7 +406,7 @@ fn install() -> io::Result<()> {
     if query()? != ServiceState::Missing {
         return Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
-            "collector is installed; stop and uninstall it before replacing the ZIP build",
+            "collector is installed; use the explicit update operation",
         ));
     }
     let directory = location
@@ -407,6 +463,121 @@ fn install() -> io::Result<()> {
     }
     configured
 }
+
+fn update() -> io::Result<()> {
+    // The permission check precedes staging, so ordinary direct invocation cannot modify machine files.
+    let service = open(SERVICE_ALL_ACCESS)?;
+    verify_registration(&service)?;
+    let running = match status(&service)? {
+        ServiceState::Running { .. } => true,
+        ServiceState::Stopped => false,
+        state => {
+            return Err(io::Error::other(format!(
+                "cannot update a service in transitional state {state:?}; refresh and retry"
+            )));
+        }
+    };
+    let location = ServiceLocation::resolve()?;
+    let _directory = secured_directory(
+        location
+            .executable
+            .parent()
+            .expect("fixed executable parent"),
+    )?;
+    reject_reparse_ancestors(&location.executable)?;
+    update_binary(
+        &std::env::current_exe()?,
+        &location.executable,
+        running,
+        || stop(&service),
+        || start_and_wait(&service),
+    )
+}
+
+fn start_and_wait(service: &ServiceHandle) -> io::Result<()> {
+    // SAFETY: verified application service; no external service arguments are accepted.
+    unsafe { StartServiceW(service.0, None) }.map_err(win)?;
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while Instant::now() < deadline {
+        match status(service)? {
+            ServiceState::Running { .. } => return Ok(()),
+            ServiceState::Starting => std::thread::sleep(Duration::from_millis(100)),
+            state => {
+                return Err(io::Error::other(format!(
+                    "collector failed to start; actual state {state:?}"
+                )));
+            }
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::TimedOut,
+        "collector did not reach Running within 15 seconds",
+    ))
+}
+
+// The transaction owns only its two unique sibling files. The previous EXE is kept if recovery fails.
+fn update_binary(
+    source: &Path,
+    installed: &Path,
+    running: bool,
+    stop_service: impl Fn() -> io::Result<()>,
+    start_service: impl Fn() -> io::Result<()>,
+) -> io::Result<()> {
+    let suffix = format!(
+        "{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(io::Error::other)?
+            .as_nanos()
+    );
+    let staged = installed.with_file_name(format!("service-new-{suffix}.exe"));
+    let backup = installed.with_file_name(format!("service-previous-{suffix}.exe"));
+    let mut destination = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&staged)?;
+    let result = (|| {
+        let mut input = std::fs::File::open(source)?;
+        std::io::copy(&mut input, &mut destination)?;
+        destination.sync_all()
+    })();
+    drop(destination);
+    let result = result.and_then(|()| stop_service());
+    if let Err(error) = result {
+        let _ = std::fs::remove_file(&staged);
+        return Err(error);
+    }
+    if let Err(error) = std::fs::rename(installed, &backup) {
+        let _ = std::fs::remove_file(&staged);
+        let recovery = if running { start_service() } else { Ok(()) };
+        return Err(io::Error::other(format!(
+            "update could not preserve previous binary: {error}; restart previous build: {recovery:?}"
+        )));
+    }
+    let replace = std::fs::rename(&staged, installed);
+    let candidate_installed = replace.is_ok();
+    let result = replace.and_then(|()| if running { start_service() } else { Ok(()) });
+    if let Err(error) = result {
+        let recovery = (|| {
+            if candidate_installed {
+                stop_service()?;
+                std::fs::rename(installed, &staged)?;
+            }
+            std::fs::rename(&backup, installed)?;
+            if running {
+                start_service()?;
+            }
+            Ok::<(), io::Error>(())
+        })();
+        let _ = std::fs::remove_file(&staged);
+        return Err(io::Error::other(format!(
+            "update failed: {error}; restore previous build: {recovery:?}; retained backup if recovery failed: {}",
+            backup.display()
+        )));
+    }
+    std::fs::remove_file(backup)
+}
 fn configure(service: &ServiceHandle) -> io::Result<()> {
     let descriptor = Descriptor::new("D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;CCLCSWRPWPLOCRRC;;;IU)")?;
     // SAFETY: live owned service and valid descriptor; IU gets query/start/stop, never reconfiguration.
@@ -433,13 +604,14 @@ fn configure(service: &ServiceHandle) -> io::Result<()> {
     .map_err(win)
 }
 
-/// Launches this distribution's service executable for explicit install/uninstall consent.
+/// Launches this distribution's service executable for explicit install/update/uninstall consent.
 /// Call off the UI thread; cancellation returns Win32 1223 without affecting Lite monitoring.
 /// # Errors
 /// Returns cancellation, launch failure, or the elevated operation's nonzero exit code.
 pub fn request_elevation(action: ServiceAction) -> io::Result<()> {
     let argument = match action {
         ServiceAction::Install => w!("--install"),
+        ServiceAction::Update => w!("--update"),
         ServiceAction::Uninstall => w!("--uninstall"),
         _ => return manage(action),
     };
@@ -470,4 +642,105 @@ pub fn request_elevation(action: ServiceAction) -> io::Result<()> {
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_new_service_start_restores_the_previous_binary_and_restarts_it() {
+        let directory =
+            std::env::temp_dir().join(format!("traffic-monitor-update-{}", std::process::id()));
+        std::fs::create_dir(&directory).unwrap();
+        let installed = directory.join("service.exe");
+        let source = directory.join("package.exe");
+        std::fs::write(&installed, b"previous build").unwrap();
+        std::fs::write(&source, b"new build").unwrap();
+        let starts = std::cell::Cell::new(0);
+        let result = update_binary(
+            &source,
+            &installed,
+            true,
+            || Ok(()),
+            || {
+                starts.set(starts.get() + 1);
+                if starts.get() == 1 {
+                    assert_eq!(std::fs::read(&installed).unwrap(), b"new build");
+                    Err(io::Error::from_raw_os_error(1053))
+                } else {
+                    assert_eq!(std::fs::read(&installed).unwrap(), b"previous build");
+                    Ok(())
+                }
+            },
+        );
+        assert!(result.is_err());
+        assert_eq!(starts.get(), 2);
+        assert_eq!(std::fs::read(&installed).unwrap(), b"previous build");
+        assert_eq!(std::fs::read(&source).unwrap(), b"new build");
+        assert_eq!(std::fs::read_dir(&directory).unwrap().count(), 2);
+        std::fs::remove_file(installed).unwrap();
+        std::fs::remove_file(source).unwrap();
+        std::fs::remove_dir(directory).unwrap();
+    }
+
+    #[test]
+    fn stopped_service_update_replaces_only_its_executable_without_starting_it() {
+        let directory = std::env::temp_dir().join(format!(
+            "traffic-monitor-update-stopped-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir(&directory).unwrap();
+        let installed = directory.join("service.exe");
+        let source = directory.join("package.exe");
+        let history = directory.join("history.dat");
+        std::fs::write(&installed, b"previous build").unwrap();
+        std::fs::write(&source, b"new build").unwrap();
+        std::fs::write(&history, b"user history must survive").unwrap();
+        update_binary(
+            &source,
+            &installed,
+            false,
+            || Ok(()),
+            || panic!("stopped service must stay stopped"),
+        )
+        .unwrap();
+        assert_eq!(std::fs::read(&installed).unwrap(), b"new build");
+        assert_eq!(
+            std::fs::read(&history).unwrap(),
+            b"user history must survive"
+        );
+        assert_eq!(std::fs::read_dir(&directory).unwrap().count(), 3);
+        for path in [installed, source, history] {
+            std::fs::remove_file(path).unwrap();
+        }
+        std::fs::remove_dir(directory).unwrap();
+    }
+
+    #[test]
+    fn stop_failure_keeps_installed_binary_and_does_not_start_or_leave_staged_files() {
+        let directory = std::env::temp_dir().join(format!(
+            "traffic-monitor-update-stop-failed-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir(&directory).unwrap();
+        let installed = directory.join("service.exe");
+        let source = directory.join("package.exe");
+        std::fs::write(&installed, b"previous build").unwrap();
+        std::fs::write(&source, b"new build").unwrap();
+        let error = update_binary(
+            &source,
+            &installed,
+            true,
+            || Err(io::Error::from_raw_os_error(5)),
+            || panic!("must not restart after failing to stop"),
+        )
+        .unwrap_err();
+        assert_eq!(error.raw_os_error(), Some(5));
+        assert_eq!(std::fs::read(&installed).unwrap(), b"previous build");
+        assert_eq!(std::fs::read_dir(&directory).unwrap().count(), 2);
+        std::fs::remove_file(installed).unwrap();
+        std::fs::remove_file(source).unwrap();
+        std::fs::remove_dir(directory).unwrap();
+    }
 }

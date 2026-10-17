@@ -55,6 +55,7 @@ fn control_command(id: usize) -> Option<Command> {
         1406 => Some(Command::Request(true)),
         1407 => Some(Command::Request(false)),
         1409 => Some(Command::Refresh),
+        2300 => Some(Command::Manage(ServiceAction::Update)),
         _ => None,
     }
 }
@@ -190,7 +191,10 @@ fn worker_with_service(
                         let text = if error.raw_os_error() == Some(1223) {
                             "已取消管理员授权；基础监控继续运行。".to_owned()
                         } else {
-                            format!("服务操作失败：{error}；基础监控继续运行。")
+                            format!(
+                                "服务操作失败：{error}；实际服务状态：{:?}；基础监控继续运行。",
+                                query()
+                            )
                         };
                         let _ = updates.send(Update {
                             text,
@@ -328,7 +332,8 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                     ("BUTTON", "安装（管理员）", 1402, 20, 200, 150, 32),
                     ("BUTTON", "启动服务", 1403, 180, 200, 120, 32),
                     ("BUTTON", "停止服务", 1404, 310, 200, 120, 32),
-                    ("BUTTON", "卸载（管理员）", 1405, 440, 200, 150, 32),
+                    ("BUTTON", "卸载（管理员）", 1405, 440, 200, 130, 32),
+                    ("BUTTON", "更新（管理员）", 2300, 580, 200, 140, 32),
                     ("BUTTON", "请求采集", 1406, 20, 250, 150, 32),
                     ("BUTTON", "释放采集请求", 1407, 180, 250, 150, 32),
                     ("BUTTON", "打开服务日志", 1408, 340, 250, 150, 32),
