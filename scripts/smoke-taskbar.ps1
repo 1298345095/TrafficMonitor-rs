@@ -133,7 +133,6 @@ public static class TaskbarSmokeNative {
     [DllImport("user32.dll")] public static extern IntPtr GetWindowDpiAwarenessContext(IntPtr window);
     [DllImport("user32.dll")] public static extern int GetAwarenessFromDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] public static extern bool AreDpiAwarenessContextsEqual(IntPtr first, IntPtr second);
-    [DllImport("user32.dll")] private static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
     [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr parent, int id);
     [DllImport("user32.dll", EntryPoint="GetWindowLongPtrW")] public static extern IntPtr GetStyle(IntPtr window, int index);
     [DllImport("user32.dll", EntryPoint="SendMessageTimeoutW")] private static extern IntPtr Send(IntPtr window, uint message, UIntPtr wp, IntPtr lp, uint flags, uint timeout, out UIntPtr result);
@@ -184,10 +183,6 @@ public static class TaskbarSmokeNative {
         try { int value, size; if (!GetTokenInformation(token, 20, out value, 4, out size)) throw new Exception("Token elevation failed"); return value != 0; }
         finally { CloseHandle(token); }
     }
-    public static void PrintOwn(IntPtr window, int expectedPid, IntPtr dc) {
-        if (Pid(window) != expectedPid) throw new Exception("Refusing capture of a different process");
-        if (!PrintWindow(window, dc, 2)) throw new Exception("Owned details PrintWindow failed");
-    }
 }
 '@
 
@@ -237,16 +232,6 @@ function Get-DetailsObservation($Process, [IntPtr]$ExpectedWindow) {
     $aware = [TaskbarSmokeNative]::AreDpiAwarenessContextsEqual($context, [IntPtr](-4))
     if (-not $visible -or -not $aware) { throw 'Production details HWND must be visible and per-monitor-v2 aware before manual scaling' }
     [ordered]@{ window = Get-Geometry $window; visible = $visible; awareness = [TaskbarSmokeNative]::GetAwarenessFromDpiAwarenessContext($context); per_monitor_v2 = $aware }
-}
-function Save-DetailsScreenshot([IntPtr]$Window, [int]$ExpectedPid, [string]$Path) {
-    $bounds = [TaskbarSmokeNative]::Bounds($Window)
-    $bitmap = [Drawing.Bitmap]::new($bounds.Right - $bounds.Left, $bounds.Bottom - $bounds.Top)
-    $graphics = [Drawing.Graphics]::FromImage($bitmap)
-    try {
-        $dc = $graphics.GetHdc()
-        try { [TaskbarSmokeNative]::PrintOwn($Window, $ExpectedPid, $dc) } finally { $graphics.ReleaseHdc($dc) }
-        $bitmap.Save($Path, [Drawing.Imaging.ImageFormat]::Png)
-    } finally { $graphics.Dispose(); $bitmap.Dispose() }
 }
 function Measure-TextContrast([string]$Path, $View, $Taskbar) {
     $bitmap = [Drawing.Bitmap]::new($Path)
@@ -373,18 +358,11 @@ try {
             $invalidSince = $null
             $occupancySteadyAt = $null
             $nextDetailsObservation = 0
-            $lastDetailsDpi = $null
             Write-Output "RECOVERY_WATCH_READY pid=$($appProcess.Id) seconds=$RecoveryWatchSeconds"
             while ($watch.Elapsed.TotalSeconds -lt $RecoveryWatchSeconds) {
                 if ($detailsProcess -and $watch.ElapsedMilliseconds -ge $nextDetailsObservation) {
                     $detailSample = Get-DetailsObservation $detailsProcess $detailsWindow
                     $events.Add([ordered]@{ event = 'details_observation'; utc = [DateTime]::UtcNow.ToString('o'); elapsed_ms = $watch.ElapsedMilliseconds; details = $detailSample })
-                    if ($lastDetailsDpi -ne $detailSample.window.dpi) {
-                        $capturePath = [IO.Path]::ChangeExtension([IO.Path]::GetFullPath($Report), ".details-$($detailSample.window.dpi)-$($watch.ElapsedMilliseconds).png")
-                        Save-DetailsScreenshot $detailsWindow $detailsProcess.Id $capturePath
-                        $events.Add([ordered]@{ event = 'details_owned_capture'; utc = [DateTime]::UtcNow.ToString('o'); elapsed_ms = $watch.ElapsedMilliseconds; dpi = $detailSample.window.dpi; screenshot = $capturePath; render_method = 'PrintWindow'; physical_mouse_input_tested = $false })
-                        $lastDetailsDpi = $detailSample.window.dpi
-                    }
                     $nextDetailsObservation = $watch.ElapsedMilliseconds + 250
                 }
                 if ($ExerciseOccupancy -and $occupancyPhase -eq 0 -and $watch.Elapsed.TotalSeconds -ge 1) {
