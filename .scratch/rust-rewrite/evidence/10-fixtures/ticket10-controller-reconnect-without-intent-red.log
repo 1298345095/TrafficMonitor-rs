@@ -1,0 +1,41 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket10-network-protocols\TrafficMonitor-rs)
+warning: variable `completed_selection_epoch` is assigned to, but never used
+   --> src\process_monitor\controller.rs:217:9
+    |
+217 |     let mut completed_selection_epoch = 0_u64;
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: consider using `_completed_selection_epoch` instead
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `completed_selection_epoch` is never read
+   --> src\process_monitor\controller.rs:454:41
+    |
+454 | ...                   completed_selection_epoch = selection_epoch;
+    |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: maybe it is overwritten before being read?
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: `TrafficMonitor-rs` (lib test) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.52s
+     Running unittests src\lib.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket10\debug\deps\traffic_monitor_rs-c78a316fd0e66bb1.exe)
+
+running 1 test
+test process_monitor::controller::tests::changed_automatic_choice_survives_pipe_failure_before_its_first_fresh_interval ... FAILED
+
+failures:
+
+---- process_monitor::controller::tests::changed_automatic_choice_survives_pipe_failure_before_its_first_fresh_interval stdout ----
+
+thread 'process_monitor::controller::tests::changed_automatic_choice_survives_pipe_failure_before_its_first_fresh_interval' (21800) panicked at src\process_monitor\controller.rs:1101:9:
+a fresh connection must retain the pending Automatic boundary
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    process_monitor::controller::tests::changed_automatic_choice_survives_pipe_failure_before_its_first_fresh_interval
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 16 filtered out; finished in 4.74s
+
+error: test failed, to rerun pass `--lib`
