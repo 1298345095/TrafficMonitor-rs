@@ -224,6 +224,45 @@ impl NotificationWindow {
         self.state.controls.set(controls);
         Ok(())
     }
+    pub fn reload(&self) -> std::io::Result<()> {
+        let settings = NotificationSettings::load(&self.state.root)?;
+        self.state
+            .engine
+            .borrow_mut()
+            .apply_settings(settings.clone())?;
+        let controls = self.state.controls.get();
+        // SAFETY: the UI thread owns every live control; text and messages are copied synchronously.
+        unsafe {
+            for (control, enabled) in [
+                (controls[0], settings.traffic_tip_enable),
+                (controls[3], settings.memory_usage_tip_enable),
+            ] {
+                SendMessageW(
+                    control,
+                    BM_SETCHECK,
+                    Some(WPARAM(usize::from(enabled))),
+                    None,
+                );
+            }
+            for (control, text) in [
+                (controls[1], settings.traffic_tip_value.to_string()),
+                (controls[4], settings.memory_tip_value.to_string()),
+                (controls[5], "已读取并应用导入设置。".into()),
+            ] {
+                let text = wide(&text);
+                SetWindowTextW(control, PCWSTR(text.as_ptr())).map_err(std::io::Error::other)?;
+            }
+            SendMessageW(
+                controls[2],
+                CB_SETCURSEL,
+                Some(WPARAM(usize::from(
+                    settings.traffic_tip_unit == TrafficUnit::Gb,
+                ))),
+                None,
+            );
+        }
+        Ok(())
+    }
     pub fn show(&self) {
         // SAFETY: this wrapper owns the live UI-thread window.
         unsafe {
