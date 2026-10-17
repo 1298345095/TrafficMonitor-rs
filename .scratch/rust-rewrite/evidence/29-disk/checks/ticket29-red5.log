@@ -1,0 +1,24 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket29-disk\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.78s
+     Running tests\disk_monitor.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket29\debug\deps\disk_monitor-a54fe4c913faf80b.exe)
+
+running 1 test
+test legacy_disk_mask_order_and_total_choice_apply_without_guessing_named_identity ... FAILED
+
+failures:
+
+---- legacy_disk_mask_order_and_total_choice_apply_without_guessing_named_identity stdout ----
+
+thread 'legacy_disk_mask_order_and_total_choice_apply_without_guessing_named_identity' (9120) panicked at tests\disk_monitor.rs:88:5:
+assertion `left == right` failed
+  left: [Download]
+ right: [Disk, Download]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    legacy_disk_mask_order_and_total_choice_apply_without_guessing_named_identity
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `--test disk_monitor`

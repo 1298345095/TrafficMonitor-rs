@@ -1,0 +1,67 @@
+{
+  "binary_sha256": "37154DAB6AF0B562FA41183CB3FE602A6A820765AB2D9CCBE1A770609882DB43",
+  "data_root": "E:/RIIR/TrafficMonitor-rs-notes/ticket29-ui-data-03",
+  "process_ids": [
+    27416,
+    19660
+  ],
+  "observations": [
+    {
+      "phase": "total-seven-items",
+      "pid": 27416,
+      "taskbar": "上传 12.1 KiB/s    下载 66.0 KiB/s    CPU 23.7%    内存 40%    CPU频率 3.32 GHz    GPU 11.7%    磁盘 2%",
+      "floating": "上传 12.1 KiB/s    下载 66.0 KiB/s    CPU 23.7%    内存 40%    CPU频率 3.32 GHz    GPU 11.7%    磁盘 2%",
+      "disk": "_Total：2%。统计：PhysicalDisk 空闲比例限制到 0–100 后，四舍五入 100−空闲；_Total 采用 Windows 总计数器。",
+      "choice": "_Total：全部物理磁盘",
+      "settings": "已应用并保存。\r\nE:/RIIR/TrafficMonitor-rs-notes/ticket29-ui-data-03\\display-settings.json"
+    },
+    {
+      "phase": "named-solidigm",
+      "pid": 27416,
+      "taskbar": "上传 24.1 KiB/s    下载 290.5 KiB/s    CPU 36.4%    内存 40%    CPU频率 3.61 GHz    GPU 11.9%    磁盘 1%",
+      "floating": "上传 24.1 KiB/s    下载 290.5 KiB/s    CPU 36.4%    内存 40%    CPU频率 3.61 GHz    GPU 11.9%    磁盘 1%",
+      "disk": "1 C: D: E:：1%。统计：PhysicalDisk 空闲比例限制到 0–100 后，四舍五入 100−空闲；_Total 采用 Windows 总计数器。",
+      "choice": "1 C: D: E:",
+      "settings": "已应用并保存。\r\nE:/RIIR/TrafficMonitor-rs-notes/ticket29-ui-data-03\\display-settings.json"
+    },
+    {
+      "phase": "actual-device-missing-stable-identity",
+      "pid": 27416,
+      "taskbar": "上传 16.9 KiB/s    下载 66.0 KiB/s    CPU 37.3%    内存 40%    CPU频率 2.97 GHz    GPU 12.4%    磁盘 不可用",
+      "floating": "上传 16.9 KiB/s    下载 66.0 KiB/s    CPU 37.3%    内存 40%    CPU频率 2.97 GHz    GPU 12.4%    磁盘 不可用",
+      "disk": "所选磁盘不可用：不可用：所选磁盘已移除或硬件标识不可用；保留选择并等待恢复。统计：PhysicalDisk 空闲比例限制到 0–100 后，四舍五入 100−空闲；_Total 采用 Windows 总计数器。",
+      "choice": "2 G:（无法恢复硬件标识：磁盘未提供稳定序列号；不能安全恢复命名设备，请使用 _Total）",
+      "settings": "已应用并保存。\r\nE:/RIIR/TrafficMonitor-rs-notes/ticket29-ui-data-03\\display-settings.json"
+    },
+    {
+      "phase": "named-reselected",
+      "pid": 27416,
+      "taskbar": "上传 24.4 KiB/s    下载 109.7 KiB/s    CPU 45.5%    内存 40%    CPU频率 3.09 GHz    GPU 12.4%    磁盘 1%",
+      "floating": "上传 24.4 KiB/s    下载 109.7 KiB/s    CPU 45.5%    内存 40%    CPU频率 3.09 GHz    GPU 12.4%    磁盘 1%",
+      "disk": "1 C: D: E:：1%。统计：PhysicalDisk 空闲比例限制到 0–100 后，四舍五入 100−空闲；_Total 采用 Windows 总计数器。",
+      "choice": "1 C: D: E:",
+      "settings": "已应用并保存。\r\nE:/RIIR/TrafficMonitor-rs-notes/ticket29-ui-data-03\\display-settings.json"
+    },
+    {
+      "phase": "restart-restores-hardware-identity",
+      "pid": 19660,
+      "taskbar": "上传 10.9 KiB/s    下载 201.0 KiB/s    CPU 49.8%    内存 41%    CPU频率 3.24 GHz    GPU 12.9%    磁盘 1%",
+      "floating": "上传 10.9 KiB/s    下载 201.0 KiB/s    CPU 49.8%    内存 41%    CPU频率 3.24 GHz    GPU 12.9%    磁盘 1%",
+      "disk": "1 C: D: E:：1%。统计：PhysicalDisk 空闲比例限制到 0–100 后，四舍五入 100−空闲；_Total 采用 Windows 总计数器。",
+      "choice": "1 C: D: E:",
+      "settings": "已恢复保存的显示设置。"
+    }
+  ],
+  "saved_settings": "{\n  \"disk_device\": \"[17,\\\"\\\",\\\"SOLIDIGM SSDPFKKW020X7\\\",\\\"ACA3_2F03_1500_88B8_2EE4_AC00_0000_0001.\\\"]\",\n  \"gpu_device\": null,\n  \"items\": [\n    \"upload\",\n    \"download\",\n    \"cpu\",\n    \"memory\",\n    \"cpu-frequency\",\n    \"gpu\",\n    \"disk\"\n  ],\n  \"memory_unit\": \"percent\",\n  \"network_unit\": \"kibibytes\",\n  \"refresh_ms\": 1000,\n  \"version\": 1\n}",
+  "events": [
+    "timestamp_unix_ms=1792238167188 level=INFO version=0.1.0 build=0.1.0-7ff13faf9ca2-1792237989751 run_id=1792238166713-27416-0 pid=27416 tid=28396 module=base_monitor operation=disk_devices event=disk_devices result=updated windows_error=none details=\"0 F:; 1 C: D: E:; 2 G:: 磁盘未提供稳定序列号；不能安全恢复命名设备，请使用 _Total\" truncated=false",
+    "timestamp_unix_ms=1792238167188 level=INFO version=0.1.0 build=0.1.0-7ff13faf9ca2-1792237989751 run_id=1792238166713-27416-0 pid=27416 tid=28396 module=base_monitor operation=disk_sample event=disk_sample result=sampling windows_error=none details=\"建立新的计数器基线\" truncated=false",
+    "timestamp_unix_ms=1792238167211 level=INFO version=0.1.0 build=0.1.0-7ff13faf9ca2-1792237989751 run_id=1792238166713-27416-0 pid=27416 tid=28396 module=base_monitor operation=disk_sample event=disk_sample result=available windows_error=none details=\"有效区间采样已建立\" truncated=false",
+    "timestamp_unix_ms=1792238170065 level=WARN version=0.1.0 build=0.1.0-7ff13faf9ca2-1792237989751 run_id=1792238166713-27416-0 pid=27416 tid=28396 module=base_monitor operation=disk_sample event=disk_sample result=unavailable windows_error=none details=\"所选磁盘已移除或硬件标识不可用；保留选择并等待恢复\" truncated=false",
+    "timestamp_unix_ms=1792238171283 level=INFO version=0.1.0 build=0.1.0-7ff13faf9ca2-1792237989751 run_id=1792238166713-27416-0 pid=27416 tid=28396 module=base_monitor operation=disk_sample event=disk_sample result=available windows_error=none details=\"有效区间采样已建立\" truncated=false",
+    "timestamp_unix_ms=1792238173608 level=INFO version=0.1.0 build=0.1.0-7ff13faf9ca2-1792237989751 run_id=1792238172734-19660-0 pid=19660 tid=38216 module=base_monitor operation=disk_devices event=disk_devices result=updated windows_error=none details=\"0 F:; 1 C: D: E:; 2 G:: 磁盘未提供稳定序列号；不能安全恢复命名设备，请使用 _Total\" truncated=false",
+    "timestamp_unix_ms=1792238173608 level=INFO version=0.1.0 build=0.1.0-7ff13faf9ca2-1792237989751 run_id=1792238172734-19660-0 pid=19660 tid=38216 module=base_monitor operation=disk_sample event=disk_sample result=sampling windows_error=none details=\"建立新的计数器基线\" truncated=false",
+    "timestamp_unix_ms=1792238174615 level=INFO version=0.1.0 build=0.1.0-7ff13faf9ca2-1792237989751 run_id=1792238172734-19660-0 pid=19660 tid=38216 module=base_monitor operation=disk_sample event=disk_sample result=available windows_error=none details=\"有效区间采样已建立\" truncated=false"
+  ],
+  "completed_utc": "2026-10-17T11:56:15.6288385Z"
+}

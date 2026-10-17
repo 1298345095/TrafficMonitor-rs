@@ -241,10 +241,17 @@ impl HostSettingsImport {
             refresh = ms;
             mapped.push(("general", "monitor_time_span"));
         }
+        let disk = if self.get("general", "hard_disk_name") == Some("_Total") {
+            mapped.push(("general", "hard_disk_name"));
+            None
+        } else {
+            current.disk_device().map(str::to_owned)
+        };
         (
             DisplaySettings::new(items, network, memory, refresh)
                 .expect("validated candidate")
-                .with_gpu_device(current.gpu_device().map(str::to_owned)),
+                .with_gpu_device(current.gpu_device().map(str::to_owned))
+                .with_disk_device(disk),
             mapped,
         )
     }
@@ -422,6 +429,90 @@ impl HostSettingsStore {
     }
     fn path(&self) -> PathBuf {
         self.root.join("host-settings-import.json")
+    }
+
+    /// Applies newly supported disk preferences from the retained import, only when
+    /// the display group still equals its last import receipt. Never reopens the source.
+    /// # Errors
+    /// Reports native or receipt persistence errors; a receipt failure restores the native settings.
+    pub fn promote_retained_disk_display(&self) -> io::Result<bool> {
+        let Some(mut receipt) = self.document()? else {
+            return Ok(false);
+        };
+        let Some(mut import) = self.retained()? else {
+            return Ok(false);
+        };
+        let data = UserData::open_at(&self.root)?;
+        let store = SettingsStore::new(&data);
+        let current = store.load().map_err(io::Error::other)?.settings;
+        if receipt.get("display_baseline") != Some(&display_value(&current)) {
+            return Ok(false);
+        }
+        let has_pending_disk = import
+            .get("task_bar", "tbar_display_item")
+            .and_then(|value| value.parse::<u32>().ok())
+            .is_some_and(|mask| mask & (1 << 9) != 0)
+            && !current.items().contains(&MonitorItem::Disk);
+        let has_pending_total = import.entries.iter().any(|entry| {
+            entry.effective()
+                && entry.section == "general"
+                && entry.key == "hard_disk_name"
+                && entry.value == "_Total"
+                && entry.status.starts_with("未生效")
+        });
+        if !has_pending_disk && !has_pending_total {
+            return Ok(false);
+        }
+        let mut entries = import.entries.clone();
+        import.entries.retain(|entry| {
+            matches!(
+                (entry.section.as_str(), entry.key.as_str()),
+                ("task_bar", "tbar_display_item" | "item_order") | ("general", "hard_disk_name")
+            )
+        });
+        let (candidate, mapped) = import.display_candidate(&current);
+        store.save(&candidate).map_err(io::Error::other)?;
+        for entry in &mut entries {
+            if entry.effective() && mapped.contains(&(entry.section.as_str(), entry.key.as_str())) {
+                let partial = entry.section == "task_bar"
+                    && match entry.key.as_str() {
+                        "tbar_display_item" => entry
+                            .value
+                            .parse::<u32>()
+                            .is_ok_and(|mask| mask & !supported_mask() != 0),
+                        "item_order" => entry
+                            .value
+                            .split(',')
+                            .filter_map(|value| value.trim().parse::<usize>().ok())
+                            .any(|ordinal| {
+                                !MonitorItem::ALL.into_iter().any(|item| {
+                                    legacy_item(item).is_some_and(|(_, known)| known == ordinal)
+                                })
+                            }),
+                        _ => false,
+                    };
+                entry.status = if partial {
+                    "部分应用：磁盘等可用监控项已应用；其余项目或序号未生效，原值保留"
+                } else {
+                    "已应用并保存：磁盘监控已实现后应用保留值"
+                }
+                .into();
+            }
+        }
+        receipt["entries"] = entries_value(&entries);
+        receipt["display_baseline"] = display_value(&candidate);
+        if let Err(error) = self.write(&receipt) {
+            return match store.save(&current) {
+                Ok(()) => Err(at_context(
+                    "保留磁盘设置的导入状态未保存；已恢复新版原值".into(),
+                    error,
+                )),
+                Err(rollback) => Err(io::Error::other(format!(
+                    "导入状态保存失败：{error}；恢复显示设置失败：{rollback}"
+                ))),
+            };
+        }
+        Ok(true)
     }
 
     /// Describes actual source values and affected settings without modifying either store.
@@ -955,7 +1046,7 @@ fn floating_description(value: &FloatingSettings) -> String {
 
 fn display_description(value: &DisplaySettings) -> String {
     format!(
-        "{}；{}；{}；{} 毫秒；GPU：{}",
+        "{}；{}；{}；{} 毫秒；GPU：{}；磁盘：{}",
         value
             .items()
             .iter()
@@ -965,7 +1056,8 @@ fn display_description(value: &DisplaySettings) -> String {
         value.network_unit().label(),
         value.memory_unit().label(),
         value.refresh_ms(),
-        value.gpu_device().unwrap_or("自动：全部硬件 GPU")
+        value.gpu_device().unwrap_or("自动：全部硬件 GPU"),
+        value.disk_device().unwrap_or("_Total")
     )
 }
 fn notification_description(value: &NotificationSettings) -> String {
@@ -995,6 +1087,10 @@ fn display_value(settings: &DisplaySettings) -> Value {
     if let Some(device) = settings.gpu_device() {
         value["gpu_device"] = json!(device);
     }
+    // Default Total is omitted for receipts written before disk selection existed.
+    if let Some(device) = settings.disk_device() {
+        value["disk_device"] = json!(device);
+    }
     value
 }
 
@@ -1005,6 +1101,7 @@ fn legacy_item(item: MonitorItem) -> Option<(u32, usize)> {
         "cpu" => Some((2, 2)),
         "memory" => Some((3, 3)),
         "gpu" => Some((4, 4)),
+        "disk" => Some((9, 5)),
         "cpu-frequency" => Some((11, 7)),
         _ => None,
     }
@@ -1018,6 +1115,9 @@ fn supported_mask() -> u32 {
 
 fn pending_status(section: &str, key: &str, value: &str) -> &'static str {
     let reason = match (section, key) {
+        ("general", "hard_disk_name") if value != "_Total" => Some(
+            "未生效：原版磁盘名称只含可复用的设备序号，不能证明硬件身份；请在磁盘设置重新选择，原值保留",
+        ),
         ("general", "monitor_time_span")
             if !value
                 .parse::<u32>()

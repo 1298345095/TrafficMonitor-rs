@@ -1,0 +1,49 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket29-disk\TrafficMonitor-rs)
+warning: fields `status` and `gpu_status` are never read
+  --> tests\..\src\settings_controls.rs:34:5
+   |
+29 | pub struct SettingsControls {
+   |            ---------------- fields in this struct
+...
+34 |     status: HWND,
+   |     ^^^^^^
+35 |     gpu: HWND,
+36 |     gpu_status: HWND,
+   |     ^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: methods `gpu_current_luid`, `update_gpu`, and `status` are never used
+   --> tests\..\src\settings_controls.rs:272:12
+    |
+ 42 | impl SettingsControls {
+    | --------------------- methods in this implementation
+...
+272 |     pub fn gpu_current_luid(&self) -> Option<String> {
+    |            ^^^^^^^^^^^^^^^^
+...
+279 |     pub fn update_gpu(&self, snapshot: &GpuSnapshot) {
+    |            ^^^^^^^^^^
+...
+345 |     pub fn status(&self, message: &str) {
+    |            ^^^^^^
+
+warning: `TrafficMonitor-rs` (test "disk_settings_controls") generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.75s
+     Running tests\disk_monitor.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket29\debug\deps\disk_monitor-a54fe4c913faf80b.exe)
+
+running 4 tests
+test disk_display_matches_lite_idle_complement_rounding_and_total_counter ... ok
+test disk_failure_missing_ambiguous_and_real_zero_are_distinct ... ok
+test named_disk_choice_survives_restart_and_never_follows_reused_disk_number ... ok
+test system_disk_reset_requires_new_rate_baseline_without_inventing_zero ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.64s
+
+     Running tests\disk_settings_controls.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket29\debug\deps\disk_settings_controls-a26e560d654e6826.exe)
+
+running 1 test
+test native_disk_choice_keeps_missing_hardware_until_explicit_reselection ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+

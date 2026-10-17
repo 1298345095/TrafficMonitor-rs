@@ -23,6 +23,7 @@ fn memory_content(memory: MemoryReading) -> traffic_monitor_rs::display_settings
         network: Reading::Sampling,
         cpu_percent: Reading::Sampling,
         gpu: traffic_monitor_rs::monitor::GpuSnapshot::default(),
+        disk: traffic_monitor_rs::monitor::DiskSnapshot::default(),
         cpu_frequency_ghz: Reading::Sampling,
         memory,
         interfaces: vec![],

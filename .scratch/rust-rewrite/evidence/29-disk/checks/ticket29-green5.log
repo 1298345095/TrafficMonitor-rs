@@ -1,0 +1,99 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket29-disk\TrafficMonitor-rs)
+warning: fields `status` and `gpu_status` are never read
+  --> tests\..\src\settings_controls.rs:34:5
+   |
+29 | pub struct SettingsControls {
+   |            ---------------- fields in this struct
+...
+34 |     status: HWND,
+   |     ^^^^^^
+35 |     gpu: HWND,
+36 |     gpu_status: HWND,
+   |     ^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: methods `gpu_current_luid`, `update_gpu`, and `status` are never used
+   --> tests\..\src\settings_controls.rs:272:12
+    |
+ 42 | impl SettingsControls {
+    | --------------------- methods in this implementation
+...
+272 |     pub fn gpu_current_luid(&self) -> Option<String> {
+    |            ^^^^^^^^^^^^^^^^
+...
+279 |     pub fn update_gpu(&self, snapshot: &GpuSnapshot) {
+    |            ^^^^^^^^^^
+...
+345 |     pub fn status(&self, message: &str) {
+    |            ^^^^^^
+
+warning: `TrafficMonitor-rs` (test "disk_settings_controls") generated 2 warnings
+warning: field `disk_status` is never read
+  --> tests\..\src\settings_controls.rs:39:5
+   |
+29 | pub struct SettingsControls {
+   |            ---------------- field in this struct
+...
+39 |     disk_status: HWND,
+   |     ^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: method `update_disk` is never used
+   --> tests\..\src\settings_controls.rs:350:12
+    |
+ 42 | impl SettingsControls {
+    | --------------------- method in this implementation
+...
+350 |     pub fn update_disk(&self, snapshot: &DiskSnapshot) {
+    |            ^^^^^^^^^^^
+
+warning: `TrafficMonitor-rs` (test "gpu_settings_controls") generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 11.55s
+     Running tests\disk_monitor.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket29\debug\deps\disk_monitor-a54fe4c913faf80b.exe)
+
+running 5 tests
+test disk_display_matches_lite_idle_complement_rounding_and_total_counter ... ok
+test disk_failure_missing_ambiguous_and_real_zero_are_distinct ... ok
+test named_disk_choice_survives_restart_and_never_follows_reused_disk_number ... ok
+test legacy_disk_mask_order_and_total_choice_apply_without_guessing_named_identity ... ok
+test system_disk_reset_requires_new_rate_baseline_without_inventing_zero ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.83s
+
+     Running tests\disk_settings_controls.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket29\debug\deps\disk_settings_controls-a26e560d654e6826.exe)
+
+running 1 test
+test native_disk_choice_keeps_missing_hardware_until_explicit_reselection ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests\gpu_settings_controls.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket29\debug\deps\gpu_settings_controls-f391424aa180c443.exe)
+
+running 2 tests
+test native_gpu_choice_survives_empty_inventory_until_explicit_reselection ... ok
+test importing_other_preferences_preserves_saved_and_current_native_gpu_selection ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+     Running tests\host_settings_import.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket29\debug\deps\host_settings_import-14bf0b9075dbb595.exe)
+
+running 14 tests
+test bomless_config_uses_windows_ansi_codepage_and_preserves_original_bytes ... ok
+test preview_names_the_actual_source_changes_and_repeat_policy_without_writing ... ok
+test unreadable_sources_and_unwritable_destination_report_paths_without_applying_settings ... ok
+test invalid_supported_values_report_failure_and_keep_current_values ... ok
+test unsupported_monitor_items_are_pending_while_available_items_apply ... ok
+test duplicate_sections_and_keys_keep_the_original_readers_first_occurrence_rule ... ok
+test explicit_import_applies_display_and_preserves_future_preferences_after_restart ... ok
+test notifications_and_startup_update_choice_apply_without_using_old_project_release_source ... ok
+test partial_save_failure_keeps_its_os_reason_and_can_be_retried_without_losing_native_settings ... ok
+test cpu_frequency_uses_legacy_bit_eleven_and_lite_ordinal_seven_after_restart ... ok
+test repeated_import_keeps_later_rust_changes_unless_replacement_is_explicit ... ok
+test newer_gpu_choice_preserves_the_display_group_until_explicit_reimport_override ... ok
+test gpu_import_uses_legacy_bit_four_and_ordinal_four_without_guessing_adapter_names ... ok
+test duplicate_key_spacing_uses_lites_space_before_equals_search_precedence ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
