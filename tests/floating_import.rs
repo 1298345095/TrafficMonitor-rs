@@ -157,7 +157,7 @@ fn fresh_import_applies_only_mapped_preferences_and_reimport_preserves_newer_nat
             .find(|e| e.key == "skin_selected")
             .unwrap()
             .status
-            .starts_with("未生效")
+            .starts_with("已保存")
     );
     // An old receipt has no knowledge of already-existing native floating edits.
     let receipt_path = root.join("host-settings-import.json");

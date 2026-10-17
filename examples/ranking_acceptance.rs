@@ -27,6 +27,8 @@ mod process_ranking_window;
 mod service_panel;
 #[path = "../src/settings_controls.rs"]
 mod settings_controls;
+#[path = "../src/skin_window.rs"]
+mod skin_window;
 use traffic_monitor_rs::{
     display_settings::{DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit, SettingsStore},
     user_data::UserData,

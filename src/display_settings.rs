@@ -138,13 +138,24 @@ pub struct DisplaySettings {
 pub struct DisplayContent {
     lines: Vec<String>,
     width_hints: Vec<String>,
-    items: Vec<MonitorItem>,
+    items: Vec<DisplayValue>,
     process_parts: Vec<Option<(String, String)>>,
+}
+/// A formatted metric with an explicit identity; views never split combined taskbar text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DisplayValue {
+    pub item: MonitorItem,
+    pub label: String,
+    pub value: String,
 }
 impl DisplayContent {
     #[must_use]
+    pub fn items(&self) -> &[DisplayValue] {
+        &self.items
+    }
+    #[must_use]
     pub fn item(&self, index: usize) -> Option<MonitorItem> {
-        self.items.get(index).copied()
+        self.items.get(index).map(|value| value.item)
     }
     /// Separate name/label and rate let native drawing reserve the complete numeric column.
     #[must_use]
@@ -263,11 +274,26 @@ impl DisplaySettings {
     }
     #[must_use]
     pub fn content(&self, snapshot: Option<&BaseSnapshot>) -> DisplayContent {
+        self.content_for_items(snapshot, &self.items)
+    }
+    /// Formats a view's concrete metrics from the same shared snapshot and unit preferences.
+    #[must_use]
+    pub fn content_for_items(
+        &self,
+        snapshot: Option<&BaseSnapshot>,
+        items: &[MonitorItem],
+    ) -> DisplayContent {
+        let values: Vec<DisplayValue> = items
+            .iter()
+            .map(|item| DisplayValue {
+                item: *item,
+                label: format!("{} ", item.label()),
+                value: self.item_value(*item, snapshot),
+            })
+            .collect();
         DisplayContent {
-            items: self.items.clone(),
-            process_parts: vec![None; self.items.len()],
-            width_hints: self
-                .items
+            process_parts: vec![None; items.len()],
+            width_hints: items
                 .iter()
                 .map(|item| {
                     let value = match item {
@@ -291,60 +317,55 @@ impl DisplaySettings {
                     format!("{} {value}", item.label())
                 })
                 .collect(),
-            lines: self
-                .items
+            lines: values
                 .iter()
-                .map(|item| {
-                    let value = match item {
-                        MonitorItem::Upload | MonitorItem::Download => {
-                            match snapshot.map(|s| &s.network) {
-                                Some(Reading::Available(rate)) => {
-                                    self.network_unit.format(if *item == MonitorItem::Upload {
-                                        rate.upload_bytes_per_second
-                                    } else {
-                                        rate.download_bytes_per_second
-                                    })
-                                }
-                                Some(Reading::Unavailable(_)) => "不可用".into(),
-                                _ => "采样中".into(),
-                            }
-                        }
-                        MonitorItem::Cpu => match snapshot.map(|s| &s.cpu_percent) {
-                            Some(Reading::Available(value)) => format!("{value:.1}%"),
-                            Some(Reading::Unavailable(_)) => "不可用".into(),
-                            _ => "采样中".into(),
-                        },
-                        MonitorItem::ProcessUpload | MonitorItem::ProcessDownload => {
-                            "不可用".into()
-                        }
-                        MonitorItem::Gpu => match snapshot.map(|s| &s.gpu.percent) {
-                            Some(Reading::Available(value)) => format!("{value:.1}%"),
-                            Some(Reading::Unavailable(_)) => "不可用".into(),
-                            _ => "采样中".into(),
-                        },
-                        MonitorItem::Disk => match snapshot.map(|s| &s.disk.percent) {
-                            Some(Reading::Available(value)) => format!("{value:.0}%"),
-                            Some(Reading::Unavailable(_)) => "不可用".into(),
-                            _ => "采样中".into(),
-                        },
-                        MonitorItem::CpuFrequency => match snapshot.map(|s| &s.cpu_frequency_ghz) {
-                            Some(Reading::Available(value)) => format!("{value:.2} GHz"),
-                            Some(Reading::Unavailable(_)) => "不可用".into(),
-                            _ => "采样中".into(),
-                        },
-                        MonitorItem::Memory => match snapshot.map(|s| s.memory) {
-                            Some(MemoryReading::Available {
-                                used_bytes,
-                                total_bytes,
-                            }) if total_bytes > 0 => {
-                                self.memory_unit.format(used_bytes, total_bytes)
-                            }
-                            _ => "不可用".into(),
-                        },
-                    };
-                    format!("{} {value}", item.label())
-                })
+                .map(|item| format!("{}{}", item.label, item.value))
                 .collect(),
+            items: values,
+        }
+    }
+    #[must_use]
+    pub fn item_value(&self, item: MonitorItem, snapshot: Option<&BaseSnapshot>) -> String {
+        match item {
+            MonitorItem::ProcessUpload | MonitorItem::ProcessDownload => "不可用".into(),
+            MonitorItem::Upload | MonitorItem::Download => match snapshot.map(|s| &s.network) {
+                Some(Reading::Available(rate)) => {
+                    self.network_unit.format(if item == MonitorItem::Upload {
+                        rate.upload_bytes_per_second
+                    } else {
+                        rate.download_bytes_per_second
+                    })
+                }
+                Some(Reading::Unavailable(_)) => "不可用".into(),
+                _ => "采样中".into(),
+            },
+            MonitorItem::Cpu => match snapshot.map(|s| &s.cpu_percent) {
+                Some(Reading::Available(value)) => format!("{value:.1}%"),
+                Some(Reading::Unavailable(_)) => "不可用".into(),
+                _ => "采样中".into(),
+            },
+            MonitorItem::Gpu => match snapshot.map(|s| &s.gpu.percent) {
+                Some(Reading::Available(value)) => format!("{value:.1}%"),
+                Some(Reading::Unavailable(_)) => "不可用".into(),
+                _ => "采样中".into(),
+            },
+            MonitorItem::Disk => match snapshot.map(|s| &s.disk.percent) {
+                Some(Reading::Available(value)) => format!("{value:.0}%"),
+                Some(Reading::Unavailable(_)) => "不可用".into(),
+                _ => "采样中".into(),
+            },
+            MonitorItem::CpuFrequency => match snapshot.map(|s| &s.cpu_frequency_ghz) {
+                Some(Reading::Available(value)) => format!("{value:.2} GHz"),
+                Some(Reading::Unavailable(_)) => "不可用".into(),
+                _ => "采样中".into(),
+            },
+            MonitorItem::Memory => match snapshot.map(|s| s.memory) {
+                Some(MemoryReading::Available {
+                    used_bytes,
+                    total_bytes,
+                }) if total_bytes > 0 => self.memory_unit.format(used_bytes, total_bytes),
+                _ => "不可用".into(),
+            },
         }
     }
 
@@ -379,6 +400,8 @@ impl DisplaySettings {
                 CaptureState::Failed => "不可用".into(),
             };
             content.lines[index] = format!("{label} {rate}");
+            content.items[index].label = format!("{label} ");
+            content.items[index].value.clone_from(&rate);
             content.width_hints[index] = format!("{} 进程名称进程名 9999.9 Gbit/s", item.label());
             content.process_parts[index] = Some((label, rate));
         }

@@ -14,6 +14,7 @@ pub mod process_icons;
 pub mod process_monitor;
 pub mod process_ranking;
 pub mod service;
+pub mod skins;
 pub mod taskbar;
 pub mod updates;
 pub mod user_data;

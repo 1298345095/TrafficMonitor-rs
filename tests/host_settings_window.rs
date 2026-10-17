@@ -182,7 +182,7 @@ fn native_source_confirmation_cancel_commit_and_result_preserve_original_file() 
         assert!(
             result.contains("导入完成")
                 && result.contains("skin_selected")
-                && result.contains("未生效"),
+                && result.contains("已保存"),
             "{result}"
         );
         assert_eq!(

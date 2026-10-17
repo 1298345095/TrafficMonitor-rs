@@ -18,6 +18,7 @@ use crate::notification_window::{NotificationWindow, OPEN_NOTIFICATIONS};
 use crate::process_details_window::{OPEN_PROCESS_DETAILS, ProcessDetailsWindow};
 use crate::process_ranking_window::{OPEN_PROCESS_RANKING, ProcessRankingWindow};
 use crate::settings_controls::{APPLY_DISPLAY_SETTINGS, SettingsControls};
+use crate::skin_window::{APPLY_SKIN, SkinWindow};
 use std::{
     cell::{Cell, RefCell},
     error::Error,
@@ -41,6 +42,10 @@ use traffic_monitor_rs::{
     notifications::Notification,
     process_monitor::{CollectionStopReason, Direction},
     process_ranking::{ProcessRanking, ProcessRankingSettings},
+    skins::{
+        CHOOSE_SKIN, LARGE_SKIN, LegacySkin, RESET_SKIN, SKIN_ITEMS, SkinSettings,
+        SkinSettingsStore,
+    },
     taskbar::{
         ReconcileOutcome, TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TASKBAR_PROCESS_MESSAGE,
         TaskbarDisplay,
@@ -120,6 +125,9 @@ impl Drop for DesktopWindow {
 }
 
 struct WindowState {
+    skin_window: RefCell<Option<SkinWindow>>,
+    skin_store: SkinSettingsStore,
+    skin_settings: RefCell<SkinSettings>,
     process_ranking: RefCell<Option<ProcessRankingWindow>>,
     process_ranking_model: Rc<RefCell<ProcessRanking>>,
     process_ranking_preferences: Rc<RefCell<ProcessRankingSettings>>,
@@ -169,6 +177,96 @@ struct WindowState {
 }
 
 impl WindowState {
+    fn floating_content(&self) -> DisplayContent {
+        if self
+            .floating
+            .borrow()
+            .as_ref()
+            .is_some_and(FloatingWindow::has_skin)
+        {
+            self.display_settings
+                .borrow()
+                .content_for_items(self.snapshot.borrow().as_ref(), &SKIN_ITEMS)
+        } else {
+            self.display_content()
+        }
+    }
+    fn apply_skin(&self, mut settings: SkinSettings, save: bool) -> Result<(), String> {
+        let model = settings
+            .directory
+            .as_ref()
+            .map(|path| LegacySkin::read(path))
+            .transpose()
+            .map_err(|e| e.to_string())?;
+        let relative_choice = settings
+            .directory
+            .as_ref()
+            .is_some_and(|path| path.is_relative());
+        if let Some(model) = model.as_ref().filter(|_| relative_choice) {
+            settings.directory = Some(model.directory.clone());
+        }
+        let warnings = model
+            .as_ref()
+            .map_or_else(String::new, |skin| skin.warnings.join("\r\n"));
+        // Validate preferences before replacing live native resources.
+        if let Some(font) = &settings.font {
+            if !(1..=200).contains(&font.points) || font.style > 15 || font.name.is_empty() {
+                return Err("字体大小须为 1–200，样式为 0–15，名称不能为空".into());
+            }
+        }
+        if let Some(view) = self.floating.borrow().as_ref() {
+            view.set_skin(model, settings.clone())
+                .map_err(|e| format!("无法载入 BMP 或应用皮肤：{e}"))?;
+        }
+        if save {
+            self.skin_store
+                .save(&settings)
+                .map_err(|e| format!("外观已应用，但未能保存：{e}"))?;
+        }
+        self.skin_settings.replace(settings);
+        if let Some(view) = self.floating.borrow().as_ref() {
+            view.update(self.floating_content())
+                .map_err(|e| e.to_string())?;
+        }
+        if let Some(window) = self.skin_window.borrow().as_ref() {
+            window.result(&format!(
+                "已应用{}。{warnings}",
+                if save { "并保存" } else { "" }
+            ));
+        }
+        Ok(())
+    }
+    fn skin_command(&self, command: u16) {
+        if command == CHOOSE_SKIN {
+            if let Some(window) = self.skin_window.borrow().as_ref() {
+                window.show(&self.skin_settings.borrow());
+            }
+            return;
+        }
+        let candidate = match command {
+            APPLY_SKIN => self
+                .skin_window
+                .borrow()
+                .as_ref()
+                .map_or_else(|| Err("皮肤设置窗口不可用".into()), SkinWindow::candidate),
+            LARGE_SKIN => {
+                let mut settings = self.skin_settings.borrow().clone();
+                settings.large = !settings.large;
+                Ok(settings)
+            }
+            RESET_SKIN => Ok(SkinSettings::default()),
+            _ => return,
+        };
+        if let Err(error) = candidate.and_then(|settings| self.apply_skin(settings, true)) {
+            self.failure("skin_apply", &error);
+            if let Some(window) = self.skin_window.borrow().as_ref() {
+                window.result(&format!(
+                    "皮肤未能应用：{error}\r\n仍可修改路径或恢复默认外观。"
+                ));
+                window.show(&self.skin_settings.borrow());
+            }
+        }
+    }
     fn refresh_process_ranking(&self) {
         let view = self.process_monitor.handle().snapshot();
         if self.process_ranking_revision.replace(view.revision) != view.revision {
@@ -609,6 +707,11 @@ impl WindowState {
                     window.set_settings(settings);
                     let actual=LoginStartup::default().status(settings,&executable).map_or_else(|error|format!("实际注册状态读取失败：{error}"),|status|status.description().to_owned());
                     window.status(&format!("已应用导入的登录选择。{actual}"));
+                }
+            }
+            if imported.skins_applied {
+                match self.skin_store.load().map_err(|e|e.to_string()).and_then(|settings|self.apply_skin(settings,false)) {
+                    Ok(())=>{},Err(error)=>{imported.has_failures=true;let _=write!(imported.summary,"\r\n皮肤设置已保存，资源尚未应用：{error}。可从 INI 皮肤设置选择现有资源目录。");}
                 }
             }
             if imported.floating_applied {
@@ -1201,7 +1304,7 @@ impl WindowState {
         }
         self.snapshot.replace(Some(snapshot));
         if let Some(view) = self.floating.borrow().as_ref() {
-            if let Err(error) = view.update(self.display_content()) {
+            if let Err(error) = view.update(self.floating_content()) {
                 self.windows_failure("floating_update", &error);
             }
         }
@@ -1453,6 +1556,18 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         ),
     })?;
     let host_settings_store = HostSettingsStore::new(data);
+    let skin_store = SkinSettingsStore::new(data.root());
+    let skin_initial_error = host_settings_store
+        .promote_retained_skins()
+        .err()
+        .map(|e| format!("保留的皮肤配置未能激活：{e}"));
+    let (skin_settings, skin_initial_error) = match skin_store.load() {
+        Ok(settings) => (settings, skin_initial_error),
+        Err(e) => (
+            SkinSettings::default(),
+            Some(format!("皮肤设置无法读取：{e}")),
+        ),
+    };
     let floating_activation_pending = match host_settings_store.promote_retained_floating() {
         Ok(true) => {
             run_log.borrow_mut().record(Event {
@@ -1594,6 +1709,8 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             (MOUSE_THROUGH_FLOATING, w!("悬浮窗鼠标穿透")),
             (FULLSCREEN_FLOATING, w!("全屏时隐藏悬浮窗")),
             (SHOW_TASKBAR, w!("显示任务栏监控")),
+            (CHOOSE_SKIN, w!("INI 皮肤设置…")),
+            (LARGE_SKIN, w!("切换皮肤大小布局")),
         ] {
             AppendMenuW(popup.0, MF_STRING, usize::from(command), label)?;
         }
@@ -1664,6 +1781,9 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             Err(error) => (ProcessRankingSettings::default(), Some(error)),
         };
     let state = Box::new(WindowState {
+        skin_window: RefCell::new(None),
+        skin_store,
+        skin_settings: RefCell::new(skin_settings),
         process_ranking: RefCell::new(None),
         process_ranking_model: Rc::new(RefCell::new(ProcessRanking::default())),
         process_ranking_preferences: Rc::new(RefCell::new(ranking_preferences)),
@@ -1763,6 +1883,20 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         floating_settings,
         state.display_content(),
     )?));
+    state
+        .skin_window
+        .replace(Some(SkinWindow::create(window.0)?));
+    let initial_skin = state.skin_settings.borrow().clone();
+    let initial_error = skin_initial_error.or_else(|| state.apply_skin(initial_skin, false).err());
+    if let Some(error) = initial_error {
+        state.failure("skin_restore", &error);
+        if let Some(view) = state.skin_window.borrow().as_ref() {
+            view.show(&state.skin_settings.borrow());
+            view.result(&format!(
+                "{error}\r\n使用默认外观继续运行；可重新选择皮肤目录。"
+            ));
+        }
+    }
     match if state
         .floating
         .borrow()
@@ -1994,6 +2128,11 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             .as_ref()
             .is_some_and(|details| details.navigate(&message));
         if !details_navigation
+            && !state
+                .skin_window
+                .borrow()
+                .as_ref()
+                .is_some_and(|window| window.navigate(&message))
             && !state
                 .process_ranking
                 .borrow()
@@ -2352,6 +2491,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     return LRESULT(0);
                 }
                 match u16::try_from(wp.0 & 0xffff).expect("command ID is masked to 16 bits") {
+                    CHOOSE_SKIN | APPLY_SKIN | LARGE_SKIN | RESET_SKIN => {
+                        state.skin_command(u16::try_from(wp.0 & 0xffff).expect("masked command"));
+                    }
                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
                     OPEN_LOGIN_SETTINGS => {
                         if let Some(window) = state.login_window.borrow().as_ref() {

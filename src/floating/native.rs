@@ -3,7 +3,9 @@
     reason = "UI-thread Win32 floating view owns its HWND and GDI resources"
 )]
 #![deny(unsafe_op_in_unsafe_fn)]
+use super::skin::NativeSkin;
 use super::{FLOATING_CHANGED, FloatingSettings, SHOW_FLOATING, fit_position};
+use crate::skins::{LegacySkin, SkinSettings};
 use crate::{
     display_settings::DisplayContent,
     taskbar::{TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE},
@@ -14,15 +16,18 @@ use windows::{
         Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, SIZE, WPARAM},
         Graphics::Gdi::{
             BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET,
-            DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW, EndPaint, FillRect, GetDC,
-            GetMonitorInfoW, GetStockObject, GetTextExtentPoint32W, HBRUSH, HFONT, InvalidateRect,
-            MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect, MonitorFromWindow,
-            OUT_DEFAULT_PRECIS, ReleaseDC, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
-            WHITE_BRUSH,
+            DEFAULT_QUALITY, DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW, EndPaint,
+            FF_SWISS, FillRect, GetDC, GetMonitorInfoW, GetStockObject, GetTextExtentPoint32W,
+            HBRUSH, HFONT, InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect,
+            MonitorFromWindow, OUT_DEFAULT_PRECIS, ReleaseDC, SelectObject, SetBkMode,
+            SetTextColor, TRANSPARENT, WHITE_BRUSH,
         },
         System::LibraryLoader::GetModuleHandleW,
         UI::{
-            HiDpi::GetDpiForWindow,
+            HiDpi::{
+                DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
+                SetThreadDpiAwarenessContext,
+            },
             WindowsAndMessaging::{
                 CREATESTRUCTW, CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DestroyWindow,
                 GWL_EXSTYLE, GWLP_USERDATA, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW,
@@ -41,6 +46,28 @@ use windows::{
 };
 
 const CLASS: PCWSTR = w!("TrafficMonitorRs.Floating.v1");
+/// A floating view keeps physical geometry even when its settings controller is DPI-unaware.
+struct DpiContext(DPI_AWARENESS_CONTEXT);
+impl DpiContext {
+    fn enter() -> windows::core::Result<Self> {
+        // SAFETY: changes only the current UI thread and saves its previous context for Drop.
+        let previous =
+            unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+        if previous.0.is_null() {
+            Err(windows::core::Error::from_thread())
+        } else {
+            Ok(Self(previous))
+        }
+    }
+}
+impl Drop for DpiContext {
+    fn drop(&mut self) {
+        // SAFETY: restores the same UI thread's saved context.
+        unsafe {
+            SetThreadDpiAwarenessContext(self.0);
+        }
+    }
+}
 struct State {
     controller: HWND,
     settings: RefCell<FloatingSettings>,
@@ -48,6 +75,7 @@ struct State {
     font: Cell<HFONT>,
     columns: RefCell<Vec<i32>>,
     fullscreen: Cell<bool>,
+    skin: RefCell<Option<NativeSkin>>,
 }
 /// A native floating view, exclusively used and destroyed on its creating UI thread.
 pub struct FloatingWindow {
@@ -63,6 +91,7 @@ impl FloatingWindow {
         settings: FloatingSettings,
         content: DisplayContent,
     ) -> windows::core::Result<Self> {
+        let _dpi = DpiContext::enter()?;
         // SAFETY: shared system resources and class identifiers live for the process lifetime.
         let instance = unsafe { HINSTANCE(GetModuleHandleW(None)?.0) };
         let class = WNDCLASSW {
@@ -84,6 +113,7 @@ impl FloatingWindow {
             font: Cell::new(HFONT::default()),
             columns: RefCell::new(vec![180, 180]),
             fullscreen: Cell::new(false),
+            skin: RefCell::new(None),
         });
         // SAFETY: Box supplies a stable pointer until the window is destroyed before State is dropped.
         let hwnd = unsafe {
@@ -113,13 +143,47 @@ impl FloatingWindow {
     pub const fn hwnd(&self) -> HWND {
         self.hwnd
     }
+    /// Returns this owned view's physical screen bounds, independent of caller DPI awareness.
+    /// # Errors
+    /// Reports an invalid native HWND or failed thread DPI context change.
+    pub fn bounds(&self) -> windows::core::Result<RECT> {
+        let _dpi = DpiContext::enter()?;
+        let mut bounds = RECT::default();
+        // SAFETY: the owned live HWND is queried synchronously into a writable RECT.
+        unsafe {
+            GetWindowRect(self.hwnd, &raw mut bounds)?;
+        }
+        Ok(bounds)
+    }
+    #[must_use]
+    pub fn has_skin(&self) -> bool {
+        self.state.skin.borrow().is_some()
+    }
+    /// Replaces only view resources. Collection and history remain owned by the controller.
+    /// # Errors
+    /// Returns unreadable bitmap/native layout failures; load failure keeps the previous skin.
+    pub fn set_skin(
+        &self,
+        model: Option<LegacySkin>,
+        settings: SkinSettings,
+    ) -> windows::core::Result<()> {
+        let _dpi = DpiContext::enter()?;
+        let skin = model
+            .map(|model| NativeSkin::load(model, settings))
+            .transpose()?;
+        self.state.skin.replace(skin);
+        self.state.layout(self.hwnd)
+    }
     #[must_use]
     pub fn settings(&self) -> FloatingSettings {
         self.state.settings.borrow().clone()
     }
     /// # Errors
     /// Returns native style or layout failures.
-    pub fn apply(&self, settings: FloatingSettings) -> windows::core::Result<()> {
+    pub fn apply(&self, mut settings: FloatingSettings) -> windows::core::Result<()> {
+        let _dpi = DpiContext::enter()?;
+        // SAFETY: the live floating HWND captures its own PMv2 context; persisted DPI is metadata.
+        settings.dpi = unsafe { GetDpiForWindow(self.hwnd) }.max(96);
         self.state.settings.replace(settings);
         self.state.layout(self.hwnd)?;
         self.state.styles(self.hwnd)?;
@@ -141,6 +205,7 @@ impl FloatingWindow {
     /// # Errors
     /// Returns native text/layout failures.
     pub fn update(&self, content: DisplayContent) -> windows::core::Result<()> {
+        let _dpi = DpiContext::enter()?;
         if *self.state.content.borrow() == content {
             return Ok(());
         }
@@ -161,6 +226,7 @@ impl FloatingWindow {
     /// # Errors
     /// Returns native geometry failures.
     pub fn reconcile(&self) -> windows::core::Result<()> {
+        let _dpi = DpiContext::enter()?;
         // SAFETY: only window metadata from the current desktop is read.
         let full = unsafe {
             let foreground = GetForegroundWindow();
@@ -192,6 +258,7 @@ impl FloatingWindow {
     /// # Errors
     /// Returns a native geometry failure.
     pub fn environment_changed(&self) -> windows::core::Result<()> {
+        let _dpi = DpiContext::enter()?;
         self.state.layout(self.hwnd)
     }
 }
@@ -258,27 +325,52 @@ impl State {
         }
         Ok(())
     }
+    #[allow(
+        clippy::too_many_lines,
+        reason = "GDI font selection, measurement and native placement share one synchronous lifetime"
+    )]
     fn layout(&self, hwnd: HWND) -> windows::core::Result<()> {
         let settings = self.settings.borrow().clone();
         let dpi = settings.dpi;
         let scaled = |n: i32| n * i32::try_from(dpi).unwrap_or(96) / 96;
         // SAFETY: all GDI objects/DCs are owned or borrowed synchronously on this thread.
         unsafe {
+            let skin = self.skin.borrow();
+            let skin_font = skin
+                .as_ref()
+                .map(|s| s.settings.font.as_ref().unwrap_or(&s.model.font));
+            let face: Vec<u16> = skin_font
+                .map_or("Segoe UI", |f| f.name.as_str())
+                .encode_utf16()
+                .chain(Some(0))
+                .collect();
+            let style = skin_font.map_or(0, |f| f.style);
             let font = CreateFontW(
-                -scaled(16),
+                -skin_font.map_or_else(
+                    || scaled(16),
+                    |f| (f.points * i32::try_from(dpi).unwrap_or(96) + 36) / 72,
+                ),
                 0,
                 0,
                 0,
-                400,
-                0,
-                0,
-                0,
+                if style & 1 != 0 { 700 } else { 400 },
+                u32::from(style & 2 != 0),
+                u32::from(style & 4 != 0),
+                u32::from(style & 8 != 0),
                 DEFAULT_CHARSET,
                 OUT_DEFAULT_PRECIS,
                 CLIP_DEFAULT_PRECIS,
-                CLEARTYPE_QUALITY,
-                0,
-                w!("Segoe UI"),
+                if skin_font.is_some() {
+                    DEFAULT_QUALITY
+                } else {
+                    CLEARTYPE_QUALITY
+                },
+                if skin_font.is_some() {
+                    u32::from(FF_SWISS.0)
+                } else {
+                    0
+                },
+                PCWSTR(face.as_ptr()),
             );
             if font.is_invalid() {
                 return Err(windows::core::Error::from_thread());
@@ -305,7 +397,13 @@ impl State {
             }
             let count = self.content.borrow().lines().len();
             let rows = i32::try_from(count.clamp(1, 2)).expect("one or two rows");
-            let size = (columns.iter().sum(), scaled(24) * rows + scaled(12));
+            let size = skin.as_ref().map_or_else(
+                || (columns.iter().sum(), scaled(24) * rows + scaled(12)),
+                |s| {
+                    let l = s.model.layout(s.settings.large);
+                    (scaled(l.width), scaled(l.height))
+                },
+            );
             self.columns.replace(columns);
             let p = settings.position.unwrap_or((20, 20));
             let candidate = RECT {
@@ -339,6 +437,11 @@ impl State {
                 size.1,
                 SWP_NOACTIVATE | SWP_NOZORDER,
             )?;
+            if let Some(skin) = skin.as_ref() {
+                skin.region(hwnd, dpi)?;
+            } else {
+                let _ = windows::Win32::Graphics::Gdi::SetWindowRgn(hwnd, None, true);
+            }
         }
         self.text(hwnd)
     }
@@ -476,23 +579,27 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     SetTextColor(dc, COLORREF(0x0020_2020));
                     SetBkMode(dc, TRANSPARENT);
                     let dpi = i32::try_from(s.settings.borrow().dpi).unwrap_or(96);
-                    for (i, text) in s.content.borrow().lines().iter().enumerate() {
-                        let col = i / 2;
-                        let row = i32::try_from(i % 2).expect("one or two rows");
-                        let columns = s.columns.borrow();
-                        let x: i32 = columns[..col].iter().sum();
-                        let mut bounds = RECT {
-                            left: x + 10 * dpi / 96,
-                            top: (6 + 24 * row) * dpi / 96,
-                            right: x + columns[col],
-                            bottom: (30 + 24 * row) * dpi / 96,
-                        };
-                        DrawTextW(
-                            dc,
-                            &mut text.encode_utf16().collect::<Vec<_>>(),
-                            &raw mut bounds,
-                            DT_SINGLELINE | DT_VCENTER,
-                        );
+                    if let Some(skin) = s.skin.borrow().as_ref() {
+                        skin.paint(dc, &s.content.borrow(), s.settings.borrow().dpi);
+                    } else {
+                        for (i, text) in s.content.borrow().lines().iter().enumerate() {
+                            let col = i / 2;
+                            let row = i32::try_from(i % 2).expect("one or two rows");
+                            let columns = s.columns.borrow();
+                            let x: i32 = columns[..col].iter().sum();
+                            let mut bounds = RECT {
+                                left: x + 10 * dpi / 96,
+                                top: (6 + 24 * row) * dpi / 96,
+                                right: x + columns[col],
+                                bottom: (30 + 24 * row) * dpi / 96,
+                            };
+                            DrawTextW(
+                                dc,
+                                &mut text.encode_utf16().collect::<Vec<_>>(),
+                                &raw mut bounds,
+                                DT_SINGLELINE | DT_VCENTER,
+                            );
+                        }
                     }
                     SelectObject(dc, previous);
                     let _ = EndPaint(hwnd, &raw const paint);

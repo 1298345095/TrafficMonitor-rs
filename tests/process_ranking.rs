@@ -174,6 +174,13 @@ fn process_items_save_in_order_and_taskbar_formats_same_valid_ranking() {
     assert_eq!(content.process_parts(0).unwrap().1, "8.0 KiB/s");
     assert_eq!(content.process_parts(1).unwrap().1, "4.0 KiB/s");
     assert_eq!(content.item(0), Some(MonitorItem::ProcessDownload));
+    assert_eq!(content.items()[0].item, MonitorItem::ProcessDownload);
+    assert_eq!(
+        content.items()[0].label,
+        "进程下载 a-very-long-process-name.exe "
+    );
+    assert_eq!(content.items()[0].value, "8.0 KiB/s");
+    assert_eq!(content.items()[1].value, "4.0 KiB/s");
     ranking.observe(Some(&sample(2, &[])));
     assert!(
         settings

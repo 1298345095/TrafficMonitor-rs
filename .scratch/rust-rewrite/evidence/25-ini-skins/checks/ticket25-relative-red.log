@@ -1,0 +1,40 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket25-ini-skins\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.58s
+     Running tests\legacy_skins.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket25\debug\deps\legacy_skins-67dbece54d7481f0.exe)
+
+running 1 test
+test relative_skin_choice_loads_after_restart_from_a_different_working_directory ... FAILED
+
+failures:
+
+---- relative_skin_choice_loads_after_restart_from_a_different_working_directory stdout ----
+
+thread 'relative_skin_choice_loads_after_restart_from_a_different_working_directory' (48964) panicked at tests\legacy_skins.rs:193:5:
+
+running 1 test
+test relative_skin_choice_loads_after_restart_from_a_different_working_directory ... FAILED
+
+failures:
+
+---- relative_skin_choice_loads_after_restart_from_a_different_working_directory stdout ----
+
+thread 'relative_skin_choice_loads_after_restart_from_a_different_working_directory' (44392) panicked at tests\legacy_skins.rs:171:79:
+called `Result::unwrap()` on an `Err` value: Custom { kind: NotFound, error: "无法打开皮肤目录 tests/fixtures/skins/legacy11：系统找不到指定的路径。 (os error 3)" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    relative_skin_choice_loads_after_restart_from_a_different_working_directory
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    relative_skin_choice_loads_after_restart_from_a_different_working_directory
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.07s
+
+error: test failed, to rerun pass `--test legacy_skins`
