@@ -1,0 +1,23 @@
+    Blocking waiting for file lock on build directory
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket12-ranking\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 13.46s
+     Running tests\process_ranking.rs (E:/notes/build-ticket12\debug\deps\process_ranking-1fc05cddaca7999f.exe)
+
+running 1 test
+test interruptions_never_replay_rates_and_valid_intervals_expire_after_thirty_idle_rounds ... FAILED
+
+failures:
+
+---- interruptions_never_replay_rates_and_valid_intervals_expire_after_thirty_idle_rounds stdout ----
+
+thread 'interruptions_never_replay_rates_and_valid_intervals_expire_after_thirty_idle_rounds' (51020) panicked at tests\process_ranking.rs:45:5:
+replaying an old snapshot after a gap cannot restore its rate
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    interruptions_never_replay_rates_and_valid_intervals_expire_after_thirty_idle_rounds
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `--test process_ranking`

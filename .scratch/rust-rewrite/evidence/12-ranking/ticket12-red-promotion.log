@@ -1,0 +1,57 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket12-ranking\TrafficMonitor-rs)
+error[E0277]: the trait bound `[u8; 80]: serde::Serialize` is not satisfied
+   --> tests\host_settings_import.rs:16:19
+    |
+ 16 |       let receipt = serde_json::json!({
+    |  ___________________^
+ 17 | |         "version":1, "source":"removed-original/config.ini", "encoding":"ASCII (ACP compatible)", "source_bytes":source,
+ 18 | |         "display_baseline":{"items":["upload","download","cpu","memory"],"network":"kibibytes","memory":"percent","refresh_ms":10...
+ 19 | |         "entries":[
+...   |
+ 23 | |     });
+    | |      ^
+    | |      |
+    | |______the trait `serde_core::ser::Serialize` is not implemented for `[u8; 80]`
+    |        required by a bound introduced by this call
+    |
+    = note: for local types consider adding `#[derive(serde::Serialize)]` to your `[u8; 80]` type
+    = note: for types from other crates check whether the crate offers a `serde` feature flag
+    = help: the following other types implement trait `serde_core::ser::Serialize`:
+              [T; 0]
+              [T]
+              [T; 1]
+              [T; 2]
+              [T; 3]
+              [T; 4]
+              [T; 5]
+              [T; 6]
+            and 26 others
+    = note: required for `&[u8; 80]` to implement `serde_core::ser::Serialize`
+    = note: 1 redundant requirement hidden
+    = note: required for `&&[u8; 80]` to implement `serde_core::ser::Serialize`
+note: required by a bound in `to_value`
+   --> G:\cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde_json-1.0.145\src\value\mod.rs:997:8
+    |
+995 | pub fn to_value<T>(value: T) -> Result<Value, Error>
+    |        -------- required by a bound in this function
+996 | where
+997 |     T: Serialize,
+    |        ^^^^^^^^^ required by this bound in `to_value`
+    = note: this error originates in the macro `$crate::json_internal` which comes from the expansion of the macro `serde_json::json` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0599]: no method named `promote_retained_process_display` found for struct `HostSettingsStore` in the current scope
+  --> tests\host_settings_import.rs:36:26
+   |
+36 |         assert_eq!(store.promote_retained_process_display().unwrap(), !newer);
+   |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ method not found in `HostSettingsStore`
+
+error[E0599]: no method named `promote_retained_process_display` found for struct `HostSettingsStore` in the current scope
+  --> tests\host_settings_import.rs:42:24
+   |
+42 |         assert!(!store.promote_retained_process_display().unwrap());
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ method not found in `HostSettingsStore`
+
+Some errors have detailed explanations: E0277, E0599.
+For more information about an error, try `rustc --explain E0277`.
+error: could not compile `TrafficMonitor-rs` (test "host_settings_import") due to 3 previous errors
+warning: build failed, waiting for other jobs to finish...

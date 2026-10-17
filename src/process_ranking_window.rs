@@ -319,17 +319,12 @@ impl State {
                 );
                 let rows = model.top(direction);
                 if rows.is_empty() {
-                    text(
-                        dc,
-                        if model.state() == CaptureState::Available {
-                            "暂无近期活跃进程 · 0.0 B/s"
-                        } else {
-                            "— 当前无有效速率 —"
-                        },
-                        [45, y + 34, 565, 28],
-                        self.dpi,
-                        DT_LEFT,
-                    );
+                    let empty = if model.state() == CaptureState::Available {
+                        format!("暂无近期活跃进程 · {}", self.unit.get().format(0.0))
+                    } else {
+                        "— 当前无有效速率 —".to_owned()
+                    };
+                    text(dc, &empty, [45, y + 34, 565, 28], self.dpi, DT_LEFT);
                 }
                 for (index, row) in rows.iter().enumerate() {
                     let row_y = y + 32 + i32::try_from(index).expect("Top 5 row") * 32;

@@ -1,0 +1,24 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket12-ranking\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.64s
+     Running tests\process_ranking.rs (E:/notes/build-ticket12\debug\deps\process_ranking-e75d3688108339a0.exe)
+
+running 1 test
+test unverified_pid_observations_do_not_carry_recent_names_or_scores_into_another_interval ... FAILED
+
+failures:
+
+---- unverified_pid_observations_do_not_carry_recent_names_or_scores_into_another_interval stdout ----
+
+thread 'unverified_pid_observations_do_not_carry_recent_names_or_scores_into_another_interval' (20292) panicked at tests\process_ranking.rs:88:5:
+assertion `left == right` failed
+  left: 2
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    unverified_pid_observations_do_not_carry_recent_names_or_scores_into_another_interval
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--test process_ranking`
