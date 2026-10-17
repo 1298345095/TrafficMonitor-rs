@@ -4,9 +4,15 @@ param(
     [switch]$ExpectOccupied,
     [ValidateRange(0, 600)][int]$RecoveryWatchSeconds = 0,
     [switch]$ExerciseOccupancy,
-    [switch]$SkipOccupiedProbe
+    [switch]$SkipOccupiedProbe,
+    [string]$DataRoot = '',
+    [ValidateRange(0, 2147483647)][int]$DetailsProcessId = 0,
+    [string]$DetailsExecutable = ''
 )
 $ErrorActionPreference = 'Stop'
+if (($DetailsProcessId -gt 0) -ne (-not [string]::IsNullOrWhiteSpace($DetailsExecutable))) { throw 'DetailsProcessId and DetailsExecutable must be supplied together' }
+if ($DetailsProcessId -gt 0 -and [string]::IsNullOrWhiteSpace($DataRoot)) { throw 'Combined manual DPI observation requires an explicit independent DataRoot' }
+if ($DataRoot -and (-not [IO.Path]::IsPathRooted($DataRoot) -or $DataRoot.Contains('"') -or $DataRoot.Contains("`n") -or $DataRoot.Contains("`r"))) { throw 'DataRoot must be one absolute independent directory path' }
 
 Add-Type -AssemblyName System.Drawing
 if ($ExerciseOccupancy) {
@@ -124,6 +130,9 @@ public static class TaskbarSmokeNative {
     [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
+    [DllImport("user32.dll")] public static extern IntPtr GetWindowDpiAwarenessContext(IntPtr window);
+    [DllImport("user32.dll")] public static extern int GetAwarenessFromDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll")] public static extern bool AreDpiAwarenessContextsEqual(IntPtr first, IntPtr second);
     [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr parent, int id);
     [DllImport("user32.dll", EntryPoint="GetWindowLongPtrW")] public static extern IntPtr GetStyle(IntPtr window, int index);
     [DllImport("user32.dll", EntryPoint="SendMessageTimeoutW")] private static extern IntPtr Send(IntPtr window, uint message, UIntPtr wp, IntPtr lp, uint flags, uint timeout, out UIntPtr result);
@@ -214,6 +223,16 @@ function Save-TaskbarScreenshot([IntPtr]$Taskbar, [string]$Path) {
         $bitmap.Save($Path, [Drawing.Imaging.ImageFormat]::Png)
     } finally { $graphics.Dispose(); $bitmap.Dispose() }
 }
+function Get-DetailsObservation($Process, [IntPtr]$ExpectedWindow) {
+    if ($Process.HasExited) { throw 'Pinned details fixture exited during the taskbar watch' }
+    $window = [TaskbarSmokeNative]::FindOwned($Process.Id, 'TrafficMonitorRs.ProcessDetails.v1', [IntPtr]::Zero)
+    if ($window -eq [IntPtr]::Zero -or ($ExpectedWindow -ne [IntPtr]::Zero -and $window -ne $ExpectedWindow)) { throw 'Pinned details HWND disappeared or was replaced during the transition' }
+    $context = [TaskbarSmokeNative]::GetWindowDpiAwarenessContext($window)
+    $visible = [TaskbarSmokeNative]::IsWindowVisible($window)
+    $aware = [TaskbarSmokeNative]::AreDpiAwarenessContextsEqual($context, [IntPtr](-4))
+    if (-not $visible -or -not $aware) { throw 'Production details HWND must be visible and per-monitor-v2 aware before manual scaling' }
+    [ordered]@{ window = Get-Geometry $window; visible = $visible; awareness = [TaskbarSmokeNative]::GetAwarenessFromDpiAwarenessContext($context); per_monitor_v2 = $aware }
+}
 function Measure-TextContrast([string]$Path, $View, $Taskbar) {
     $bitmap = [Drawing.Bitmap]::new($Path)
     $darkPixels = 0
@@ -234,6 +253,8 @@ $appProcess = $null
 $record = $null
 $events = $null
 $occupancy = $null
+$detailsProcess = $null
+$detailsWindow = [IntPtr]::Zero
 try {
     $root = [TaskbarSmokeNative]::FindWindow('Shell_TrayWnd', [NullString]::Value)
     $parent = [TaskbarSmokeNative]::FindWindowEx($root, [IntPtr]::Zero, 'ReBarWindow32', [NullString]::Value)
@@ -241,7 +262,22 @@ try {
     if ($root -eq [IntPtr]::Zero -or $parent -eq [IntPtr]::Zero -or $buttons -eq [IntPtr]::Zero) { throw 'Current classic taskbar hierarchy not found' }
     $before = Get-Geometry $buttons
     $hostGeometry = Get-Geometry $parent
-    $appProcess = Start-Process -FilePath (Resolve-Path -LiteralPath $Executable).Path -PassThru -WindowStyle Hidden
+    if ($DetailsProcessId -gt 0) {
+        $detailsProcess = Get-Process -Id $DetailsProcessId
+        $null = $detailsProcess.Handle # Pin the original lifetime, not a future reuse of its PID.
+        $expectedDetails = (Resolve-Path -LiteralPath $DetailsExecutable).Path
+        if (-not [string]::Equals($detailsProcess.MainModule.FileName, $expectedDetails, [StringComparison]::OrdinalIgnoreCase)) { throw 'Details PID image path differs from the reviewed fixture' }
+        $initialDetails = Get-DetailsObservation $detailsProcess ([IntPtr]::Zero)
+        $detailsWindow = [IntPtr]$initialDetails.window.hwnd
+        $detailsIdentity = [ordered]@{ pid = $detailsProcess.Id; creation_utc = $detailsProcess.StartTime.ToUniversalTime().ToString('o'); executable = $expectedDetails; sha256 = (Get-FileHash -LiteralPath $expectedDetails -Algorithm SHA256).Hash; initial = $initialDetails }
+    }
+    $launch = @{ FilePath = (Resolve-Path -LiteralPath $Executable).Path; PassThru = $true; WindowStyle = 'Hidden' }
+    if ($DataRoot) {
+        $independentRoot = [IO.Path]::GetFullPath($DataRoot).TrimEnd('\')
+        if ($independentRoot.EndsWith(':')) { throw 'Use a dedicated independent DataRoot, not a drive root' }
+        $launch.ArgumentList = '"' + $independentRoot + '"'
+    }
+    $appProcess = Start-Process @launch
     $deadline = [DateTime]::UtcNow.AddSeconds(10)
     $controller = [IntPtr]::Zero
     while ([DateTime]::UtcNow -lt $deadline -and -not $appProcess.HasExited) {
@@ -267,6 +303,12 @@ try {
         scale_percent = [TaskbarSmokeNative]::GetDpiForWindow($parent) * 100 / 96
         taskbar = Get-Geometry $root; parent = $hostGeometry; task_buttons_before = $before; desktop_details = $details
     }
+    if ($DataRoot) {
+        $dataLog = @($details -split "`r?`n" | Where-Object { $_ -like '本次日志：*' })
+        if ($dataLog.Count -ne 1 -or -not [IO.Path]::GetFullPath($dataLog[0].Substring('本次日志：'.Length)).StartsWith($independentRoot + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Desktop did not confirm its log beneath the explicit independent DataRoot' }
+        $record.independent_data_root = $independentRoot
+    }
+    if ($detailsProcess) { $record.details_fixture = $detailsIdentity }
     if ($ExpectOccupied) {
         if ($view -ne [IntPtr]::Zero -or $details -notmatch 'occupied') { throw 'Expected explicit occupied-host refusal with no child view' }
         Assert-SameRect $before (Get-Geometry $buttons)
@@ -289,7 +331,9 @@ try {
         # A second instance exercises real occupied-host failure without changing the original program.
         if (-not $SkipOccupiedProbe) {
             $occupiedReport = [IO.Path]::ChangeExtension([IO.Path]::GetFullPath($Report), '.occupied.json')
-            & $PSCommandPath -Executable $Executable -Report $occupiedReport -ExpectOccupied
+            $occupiedArguments = @{ Executable = $Executable; Report = $occupiedReport; ExpectOccupied = $true }
+            if ($DataRoot) { $occupiedArguments.DataRoot = Join-Path $independentRoot 'occupied-probe' }
+            & $PSCommandPath @occupiedArguments
             $record.occupied_instance_evidence = $occupiedReport
         }
         $record.occupied_probe_skipped = [bool]$SkipOccupiedProbe
@@ -313,8 +357,14 @@ try {
             $occupancyPhase = 0
             $invalidSince = $null
             $occupancySteadyAt = $null
+            $nextDetailsObservation = 0
             Write-Output "RECOVERY_WATCH_READY pid=$($appProcess.Id) seconds=$RecoveryWatchSeconds"
             while ($watch.Elapsed.TotalSeconds -lt $RecoveryWatchSeconds) {
+                if ($detailsProcess -and $watch.ElapsedMilliseconds -ge $nextDetailsObservation) {
+                    $detailSample = Get-DetailsObservation $detailsProcess $detailsWindow
+                    $events.Add([ordered]@{ event = 'details_observation'; utc = [DateTime]::UtcNow.ToString('o'); elapsed_ms = $watch.ElapsedMilliseconds; details = $detailSample })
+                    $nextDetailsObservation = $watch.ElapsedMilliseconds + 250
+                }
                 if ($ExerciseOccupancy -and $occupancyPhase -eq 0 -and $watch.Elapsed.TotalSeconds -ge 1) {
                     $occupancy = [TaskbarOccupancyFixture]::new()
                     $events.Add([ordered]@{ event = 'test_occupants_created'; utc = [DateTime]::UtcNow.ToString('o'); elapsed_ms = $watch.ElapsedMilliseconds; windows = $occupancy.Windows; minimized_taskbar_windows = 12; notification_icons = 3; notification_visibility_policy_changed = $false })
@@ -421,6 +471,7 @@ try {
                 Start-Sleep -Milliseconds 25
             }
             $record.recovery_observations = $events.ToArray()
+            if ($detailsProcess) { $record.details_at_watch_end = Get-DetailsObservation $detailsProcess $detailsWindow }
             $record.root_observation_poll_ms = 25
             $record.explorer_restart_performed_by_script = $false
             $record.display_settings_changed_by_script = $false
@@ -488,5 +539,6 @@ try {
         }
         $appProcess.Dispose()
     }
+    if ($null -ne $detailsProcess) { $detailsProcess.Dispose() }
     $null = [TaskbarSmokeNative]::SetThreadDpiAwarenessContext($oldDpi)
 }
