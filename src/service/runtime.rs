@@ -2,7 +2,7 @@ use super::{PIPE_NAME, PipeServer, ServiceLocation, installation::NAME, win};
 use crate::{
     crashes::{self, CrashConfig},
     diagnostics::{Event, Level, RunLog},
-    process_monitor::{CaptureError, CaptureState, ProcessSnapshot, TcpCollector},
+    process_monitor::{CaptureError, CaptureState, NetworkTopology, ProcessSnapshot, TcpCollector},
 };
 use std::{
     io,
@@ -198,7 +198,12 @@ fn run() {
                         log.record(Event { level: if snapshot.error.is_some() { Level::Error } else { Level::Info }, module: "process_monitor", operation: "capture_state", result: match snapshot.state { CaptureState::Available => "available", CaptureState::Starting => "starting", CaptureState::Interrupted => "interrupted", CaptureState::Failed => "failed", CaptureState::Idle => "idle" }, windows_error: snapshot.error.as_ref().and_then(|error| error.windows_error), details: &format!("session_id={session_id}; state={:?}; events_lost={}; error={:?}; TCP IPv4/IPv6 only; UDP not supported", snapshot.state, snapshot.events_lost, snapshot.error) })?;
                         capture_status = Some(status);
                     }
-                    pipe.publish_snapshot(snapshot);
+                    let topology = NetworkTopology::query().map_err(|error| CaptureError {
+                        operation: "network topology".into(),
+                        windows_error: error.raw_os_error(),
+                        message: error.to_string(),
+                    });
+                    pipe.publish_network_snapshot(snapshot, topology);
                 }
                 sampled = Instant::now();
             }

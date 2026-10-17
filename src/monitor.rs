@@ -7,7 +7,7 @@ use std::time::Duration;
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 
 mod frequency;
-mod system;
+pub(crate) mod system;
 pub use system::SystemCounters;
 mod worker;
 pub use worker::{HistoryEvent, HistorySnapshot, MonitorWorker};
@@ -19,7 +19,7 @@ pub enum MemoryReading {
 }
 
 /// Shared connection choice for base monitoring and future history/ process consumers.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum NetworkSelection {
     #[default]
     Automatic,

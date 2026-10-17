@@ -1,11 +1,35 @@
-//! Session-scoped TCP measurements. Rates always use measured monotonic intervals.
+//! Session-scoped network measurements. Rates always use measured monotonic intervals.
+mod attribution;
 mod etw;
-pub use etw::{TcpCollector, TcpEventBytes, decode_tcp_event};
+pub use attribution::{NetworkInterface, NetworkTopology, select_snapshot};
+pub use etw::{
+    NetworkEventBytes, TcpCollector, TcpEventBytes, decode_network_event, decode_tcp_event,
+};
 
+use crate::monitor::NetworkSelection;
 use serde::{Deserialize, Serialize};
+use std::net::SocketAddr;
 use std::{collections::BTreeMap, time::Duration};
 
 pub const MAX_PROCESSES: usize = 512;
+pub const MAX_FLOWS: usize = 512;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Protocol {
+    Tcp,
+    Udp,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FlowTraffic {
+    pub identity: ProcessIdentity,
+    pub protocol: Protocol,
+    pub source: SocketAddr,
+    pub destination: SocketAddr,
+    pub interface_id: Option<u64>,
+    pub upload_bytes: u64,
+    pub download_bytes: u64,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct ProcessIdentity {
@@ -80,6 +104,10 @@ pub struct ProcessSnapshot {
     pub events_lost: u64,
     pub buffers_lost: u64,
     pub processes: Vec<ProcessTraffic>,
+    pub flows: Vec<FlowTraffic>,
+    pub selection: NetworkSelection,
+    pub effective_interfaces: Vec<u64>,
+    pub unattributed_events: u64,
 }
 impl ProcessSnapshot {
     #[must_use]
@@ -94,6 +122,10 @@ impl ProcessSnapshot {
             events_lost: 0,
             buffers_lost: 0,
             processes: Vec::new(),
+            flows: Vec::new(),
+            selection: NetworkSelection::Automatic,
+            effective_interfaces: Vec::new(),
+            unattributed_events: 0,
         }
     }
 }
@@ -105,6 +137,7 @@ pub struct TcpSampler {
     previous: Duration,
     rows: BTreeMap<ProcessIdentity, (u64, u64)>,
     overflowed: bool,
+    flows: BTreeMap<(ProcessIdentity, Protocol, SocketAddr, SocketAddr), (u64, u64)>,
 }
 impl TcpSampler {
     #[must_use]
@@ -115,6 +148,7 @@ impl TcpSampler {
             previous: Duration::ZERO,
             rows: BTreeMap::new(),
             overflowed: false,
+            flows: BTreeMap::new(),
         }
     }
     pub fn record(&mut self, traffic: TcpTraffic) {
@@ -127,6 +161,28 @@ impl TcpSampler {
             Direction::Upload => row.0 = row.0.saturating_add(u64::from(traffic.bytes)),
             Direction::Download => row.1 = row.1.saturating_add(u64::from(traffic.bytes)),
         }
+    }
+    pub fn record_network(&mut self, identity: ProcessIdentity, event: NetworkEventBytes) {
+        let key = (
+            identity.clone(),
+            event.protocol,
+            event.source,
+            event.destination,
+        );
+        if self.flows.len() >= MAX_FLOWS && !self.flows.contains_key(&key) {
+            self.overflowed = true;
+            return;
+        }
+        let flow = self.flows.entry(key).or_default();
+        match event.direction {
+            Direction::Upload => flow.0 = flow.0.saturating_add(u64::from(event.bytes)),
+            Direction::Download => flow.1 = flow.1.saturating_add(u64::from(event.bytes)),
+        }
+        self.record(TcpTraffic {
+            identity,
+            direction: event.direction,
+            bytes: event.bytes,
+        });
     }
     #[must_use]
     pub fn sample(&mut self, elapsed: Duration, unix_ms: u64) -> ProcessSnapshot {
@@ -152,6 +208,26 @@ impl TcpSampler {
             }),
             events_lost: 0,
             buffers_lost: 0,
+            flows: std::mem::take(&mut self.flows)
+                .into_iter()
+                .map(
+                    |(
+                        (identity, protocol, source, destination),
+                        (upload_bytes, download_bytes),
+                    )| FlowTraffic {
+                        identity,
+                        protocol,
+                        source,
+                        destination,
+                        interface_id: None,
+                        upload_bytes,
+                        download_bytes,
+                    },
+                )
+                .collect(),
+            selection: NetworkSelection::All,
+            effective_interfaces: Vec::new(),
+            unattributed_events: 0,
             processes: std::mem::take(&mut self.rows)
                 .into_iter()
                 .map(
