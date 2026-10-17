@@ -172,9 +172,41 @@ private temporary fixture directory. Earlier screenshots remain preserved as
 their original synthetic-window evidence; they are not retroactively relabeled
 as PMv2/real-transition proof. Actual user-coordinated monitor/system DPI
 transition and final acceptance remain pending under ticket 11. Independent
-review/convergence will be recorded before handoff; Progress stays in-progress.
+review/convergence is recorded below; Progress stays in-progress.
 
 Exact private test EXE/PDB and source archive for da489c8 are retained outside the
 managed worktree at `E:/RIIR/TrafficMonitor-rs-notes/ticket11-dpi/`;
 [`dpi-artifacts.json`](11-process-details/dpi-artifacts.json) records their hashes.
 This is the private test artifact, not a launched ordinary desktop application.
+
+### Independent review and latest integration
+
+Both [Spec](11-process-details/details11-dpi-spec-review.md) and
+[Standards](11-process-details/details11-dpi-standards-review.md) independently
+passed exact da489c8 with zero actionable findings. Their original reports are
+preserved, including their explicit limitation that private PMv2 checks do not
+constitute a real user DPI-transition acceptance.
+
+Current integration `222f13d725c2a7daf6f4b98f7a280732962620c9` was merged into
+the active ticket 11 branch without conflicts in
+**`d0792640ae36e4fce4ac1f46e7858541238aaac9`**. The reviewed production details
+file and its new native regression remain byte-identical to da489c8; a scoped
+`git diff --quiet` equality check passed. The incoming changes add opt-in network
+attribution provenance to shared process snapshots/service serialization. The
+details correction introduced no additional integration changes.
+
+On exact d079264, formatter, strict all-target Clippy, **37 focused/shared tests**
+(details model, both native window tests, desktop lifecycle, process monitoring,
+network protocol and service-pipe contracts) and **11 controller tests** passed.
+The unchanged production DPI regression still reports private HWND/children PMv2
+at144, an unaware owner at96, restored caller and the physical geometry above.
+Convergence logs are named `ticket11-dpi-converged-*` in this directory. No
+ordinary GUI/scaling acceptance was run or requested for this convergence.
+
+Exact converged source ZIP/private native test EXE/PDB are retained at
+`E:/RIIR/TrafficMonitor-rs-notes/ticket11-dpi/converged-d079264/`, with hashes in
+[`dpi-converged-artifacts.json`](11-process-details/dpi-converged-artifacts.json).
+The subsequent handoff commit changes evidence/issue commentary only. Acceptance
+example/tooling edits remain on the package agent's isolated branch; this branch
+does not edit them. Actual user-coordinated OS/monitor scaling remains pending,
+and no ticket acceptance checkbox or resolved status was added.
