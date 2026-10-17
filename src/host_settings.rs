@@ -236,7 +236,9 @@ impl HostSettingsImport {
             mapped.push(("general", "monitor_time_span"));
         }
         (
-            DisplaySettings::new(items, network, memory, refresh).expect("validated candidate"),
+            DisplaySettings::new(items, network, memory, refresh)
+                .expect("validated candidate")
+                .with_gpu_device(current.gpu_device().map(str::to_owned)),
             mapped,
         )
     }
@@ -789,7 +791,7 @@ fn notification_value(value: &NotificationSettings) -> Value {
 
 fn display_description(value: &DisplaySettings) -> String {
     format!(
-        "{}；{}；{}；{} 毫秒",
+        "{}；{}；{}；{} 毫秒；GPU：{}",
         value
             .items()
             .iter()
@@ -798,7 +800,8 @@ fn display_description(value: &DisplaySettings) -> String {
             .join("、"),
         value.network_unit().label(),
         value.memory_unit().label(),
-        value.refresh_ms()
+        value.refresh_ms(),
+        value.gpu_device().unwrap_or("自动：全部硬件 GPU")
     )
 }
 fn notification_description(value: &NotificationSettings) -> String {
@@ -822,7 +825,13 @@ fn entries_value(entries: &[ImportedPreference]) -> Value {
 }
 
 fn display_value(settings: &DisplaySettings) -> Value {
-    json!({"items":settings.items().iter().map(|item| item.key()).collect::<Vec<_>>(), "network":match settings.network_unit() { NetworkUnit::AutomaticBytes => "auto_bytes", NetworkUnit::AutomaticBits => "auto_bits", NetworkUnit::Kibibytes => "kibibytes", NetworkUnit::Mibibytes => "mibibytes" }, "memory":match settings.memory_unit() { MemoryUnit::Percent => "percent",MemoryUnit::Mebibytes => "mebibytes",MemoryUnit::Gibibytes => "gibibytes" }, "refresh_ms":settings.refresh_ms()})
+    let mut value = json!({"items":settings.items().iter().map(|item| item.key()).collect::<Vec<_>>(), "network":match settings.network_unit() { NetworkUnit::AutomaticBytes => "auto_bytes", NetworkUnit::AutomaticBits => "auto_bits", NetworkUnit::Kibibytes => "kibibytes", NetworkUnit::Mibibytes => "mibibytes" }, "memory":match settings.memory_unit() { MemoryUnit::Percent => "percent",MemoryUnit::Mebibytes => "mebibytes",MemoryUnit::Gibibytes => "gibibytes" }, "refresh_ms":settings.refresh_ms()});
+    // Omit the default automatic choice so receipts from before GPU selection
+    // remain comparable; an explicit later choice still protects the whole group.
+    if let Some(device) = settings.gpu_device() {
+        value["gpu_device"] = json!(device);
+    }
+    value
 }
 
 fn legacy_item(item: MonitorItem) -> Option<(u32, usize)> {
