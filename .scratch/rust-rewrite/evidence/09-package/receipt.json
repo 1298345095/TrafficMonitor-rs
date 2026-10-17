@@ -1,0 +1,68 @@
+{
+  "source_commit": "8ce25a1087a12ad327d33955c1d6d075da342791",
+  "build_id": "0.1.0-8ce25a1087a1-1792234269946",
+  "zip": "E:\\RIIR\\TrafficMonitor-rs-notes\\package09-candidate1\\TrafficMonitor-rs-0.1.0-8ce25a1087a1-1792234269946-windows-x64.zip",
+  "zip_sha256": "7FA4EB86B403A67A3A8BAD0F683E259B25B5A334289D4F7507F8CA1F529F6B84",
+  "files": [
+    {
+      "name": "README.md",
+      "bytes": 4986,
+      "sha256": "F51F76064B0981EAC1C3E1CE234E2B8741350B1E6F26A695E4BECAD885D73CEF"
+    },
+    {
+      "name": "symbols/desktop/exe-codeview.txt",
+      "bytes": 5599,
+      "sha256": "9A6A5AE5650BBE233832BA73FA2A46CABFFD332B415C1B02C70A1AB0AB11B7A8"
+    },
+    {
+      "name": "symbols/desktop/manifest.json",
+      "bytes": 620,
+      "sha256": "C1162C696A054369AB8BB366706801FADA20AB9B1A17FCCF0DD73A3EC8AB43C1"
+    },
+    {
+      "name": "symbols/desktop/pdb-summary.txt",
+      "bytes": 495,
+      "sha256": "627567DC0398A6A138FFCDE2E04C0E06EACE7832545F89F2E279533BCD009AF5"
+    },
+    {
+      "name": "symbols/service/exe-codeview.txt",
+      "bytes": 5459,
+      "sha256": "F299CA9E85A248FCA7AD5545DDBB4C91309DF26F7E0E425F2502B33175A4B782"
+    },
+    {
+      "name": "symbols/service/manifest.json",
+      "bytes": 632,
+      "sha256": "AB9A6FDDB8C4292B2283A28095AA150523E4BED8E8AA06A03531505B55601D94"
+    },
+    {
+      "name": "symbols/service/pdb-summary.txt",
+      "bytes": 494,
+      "sha256": "942129DE2EAA0551B766C259F1DD6D1A6B5962A7219AA05CD99DCD3CD96AACB3"
+    },
+    {
+      "name": "traffic_monitor_service.pdb",
+      "bytes": 24170496,
+      "sha256": "1D2BF5BFDD0DE8C78A833E32EC2CDBDF4F03F29468DD0865EA4F5FD1B0138487"
+    },
+    {
+      "name": "traffic-monitor-service.exe",
+      "bytes": 889344,
+      "sha256": "A336C0247916152AE258CC4A8F8CCFEC6DEB3304AAA555F8EE5CF087D306027E"
+    },
+    {
+      "name": "TrafficMonitor_rs.pdb",
+      "bytes": 41299968,
+      "sha256": "2591238CD83262056300B4C606B46B0C51751DB139F1B4564FBE70B7A0303807"
+    },
+    {
+      "name": "TrafficMonitor-rs.exe",
+      "bytes": 3545600,
+      "sha256": "F1E318435604E5A187D1F252A41B146F157704BB30DF62AE0D704BE1C7639D3B"
+    },
+    {
+      "name": "PACKAGE.json",
+      "bytes": 2315,
+      "sha256": "DD00D2B615C15830193B2D87F78CA65A76170124918545C04813004CB640DE38"
+    }
+  ]
+}

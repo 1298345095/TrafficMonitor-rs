@@ -1,0 +1,9 @@
+{
+  "pid": 51716,
+  "start_ticks": 639278317461697550,
+  "executable": "E:\\RIIR\\TrafficMonitor-rs-notes\\package09-candidate1\\clean-extraction\\TrafficMonitor-rs.exe",
+  "package_root": "E:\\RIIR\\TrafficMonitor-rs-notes\\package09-candidate1\\clean-extraction",
+  "build_id": "0.1.0-8ce25a1087a1-1792234269946",
+  "desktop_sha256": "F1E318435604E5A187D1F252A41B146F157704BB30DF62AE0D704BE1C7639D3B",
+  "service_sha256": "A336C0247916152AE258CC4A8F8CCFEC6DEB3304AAA555F8EE5CF087D306027E"
+}

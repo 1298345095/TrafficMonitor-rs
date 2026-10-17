@@ -12,6 +12,8 @@ mod help_window;
 mod history_import_window;
 #[path = "../src/history_window.rs"]
 mod history_window;
+#[path = "../src/host_settings_window.rs"]
+mod host_settings_window;
 #[path = "../src/network_details_window.rs"]
 mod network_details_window;
 #[path = "../src/notification_window.rs"]
@@ -95,17 +97,17 @@ fn log_text(directory: &std::path::Path) -> String {
 
 #[test]
 fn menu_exit_succeeds_after_notification_icon_recovers() {
-    run_exit_scenario(false, false);
+    run_exit_scenario(false, false, false);
 }
 
 #[test]
 fn menu_exit_reports_failure_when_the_normal_exit_marker_cannot_be_written() {
-    run_exit_scenario(true, false);
+    run_exit_scenario(true, false, false);
 }
 
 #[test]
 fn floating_and_taskbar_commands_preserve_collection_and_tray_recovery() {
-    run_exit_scenario(false, true);
+    run_exit_scenario(false, true, false);
 }
 
 fn run_hidden_fixture(name: &str) {
@@ -177,11 +179,16 @@ fn run_hidden_fixture(name: &str) {
     }
 }
 
+#[test]
+fn successful_import_logs_completed_when_source_and_value_contain_failure_word() {
+    run_exit_scenario(false, false, true);
+}
+
 #[allow(
     clippy::too_many_lines,
     reason = "keep native desktop, shell and UI lifetimes together"
 )]
-fn run_exit_scenario(fail_exit_marker: bool, exercise_floating: bool) {
+fn run_exit_scenario(fail_exit_marker: bool, exercise_floating: bool, exercise_import: bool) {
     if std::env::var_os("TM_EXIT_CHILD").is_none() {
         let current = thread::current();
         if exercise_floating {
@@ -215,6 +222,13 @@ fn run_exit_scenario(fail_exit_marker: bool, exercise_floating: bool) {
             .as_nanos()
     ));
     let data = UserData::open_at(&root).unwrap();
+    let source = root.join("失败来源.ini");
+    let source_bytes =
+        "\u{feff}[general]\nmonitor_time_span=500\n[config]\nskin_selected=失败皮肤\n".as_bytes();
+    if exercise_import {
+        fs::write(&source, source_bytes).unwrap();
+    }
+    let driver_source = source.clone();
     let (ready_tx, ready_rx) = mpsc::channel();
     let shell = thread::spawn(move || {
         // SAFETY: fresh fixture thread has no windows; the input desktop is never switched.
@@ -401,6 +415,51 @@ fn run_exit_scenario(fail_exit_marker: bool, exercise_floating: bool) {
                 assert!(stored.visible && stored.taskbar_visible && !stored.click_through);
             }
         }
+        if exercise_import {
+            // SAFETY: all controls and the modal confirmation are on this private desktop.
+            unsafe {
+                SendMessageW(
+                    hwnd,
+                    WM_COMMAND,
+                    Some(WPARAM(usize::from(
+                        host_settings_window::OPEN_HOST_SETTINGS_IMPORT,
+                    ))),
+                    None,
+                );
+                let import =
+                    FindWindowW(w!("TrafficMonitorRs.HostSettingsImport.v1"), None).unwrap();
+                let text: Vec<_> = driver_source
+                    .to_string_lossy()
+                    .encode_utf16()
+                    .chain(Some(0))
+                    .collect();
+                SetWindowTextW(
+                    GetDlgItem(Some(import), 2200).unwrap(),
+                    PCWSTR(text.as_ptr()),
+                )
+                .unwrap();
+                PostMessageW(
+                    Some(import),
+                    WM_COMMAND,
+                    WPARAM(usize::from(
+                        host_settings_window::PREVIEW_HOST_SETTINGS_IMPORT,
+                    )),
+                    LPARAM(0),
+                )
+                .unwrap();
+                wait_until(|| FindWindowW(w!("#32770"), w!("确认原版配置来源与覆盖规则")).is_ok());
+                let confirmation =
+                    FindWindowW(w!("#32770"), w!("确认原版配置来源与覆盖规则")).unwrap();
+                PostMessageW(
+                    Some(confirmation),
+                    WM_COMMAND,
+                    WPARAM(usize::try_from(IDYES.0).unwrap()),
+                    LPARAM(0),
+                )
+                .unwrap();
+            }
+            wait_until(|| log_text(&log_root).contains("module=host_settings operation=import "));
+        }
         REJECT_NOTIFICATION.store(true, Ordering::SeqCst);
         wait_until(|| log_text(&log_root).contains("Shell_NotifyIconW(NIM_MODIFY) returned false"));
         REJECT_NOTIFICATION.store(false, Ordering::SeqCst);
@@ -424,6 +483,25 @@ fn run_exit_scenario(fail_exit_marker: bool, exercise_floating: bool) {
     unsafe { PostThreadMessageW(shell_thread, WM_QUIT, WPARAM(0), LPARAM(0)).unwrap() };
     shell.join().unwrap();
     let log = log_text(&root.join("logs"));
+    if exercise_import {
+        let imported = log
+            .lines()
+            .find(|line| line.contains("module=host_settings operation=import "))
+            .unwrap();
+        assert!(
+            imported.contains("level=INFO") && imported.contains("result=completed "),
+            "{imported}"
+        );
+        assert_eq!(
+            traffic_monitor_rs::display_settings::SettingsStore::new(&data)
+                .load()
+                .unwrap()
+                .settings
+                .refresh_ms(),
+            500
+        );
+        assert_eq!(fs::read(source).unwrap(), source_bytes);
+    }
     if fail_exit_marker {
         assert!(
             result

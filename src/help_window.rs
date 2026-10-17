@@ -219,6 +219,26 @@ impl HelpWindow {
         Ok(())
     }
 
+    pub fn reload(&self) -> std::io::Result<()> {
+        let settings = UpdateSettings::load(&self.state.root)?;
+        self.state.check.borrow_mut().take();
+        set_text(self.state.source.get(), &settings.source);
+        // SAFETY: the owned checkbox is live on this UI thread; the message has no borrowed data.
+        unsafe {
+            SendMessageW(
+                self.state.automatic.get(),
+                BM_SETCHECK,
+                Some(WPARAM(usize::from(settings.check_at_startup))),
+                None,
+            );
+        }
+        self.state.settings.replace(settings);
+        set_text(
+            self.state.status.get(),
+            "导入设置已保存；启动检查开关下次启动生效。",
+        );
+        Ok(())
+    }
     pub fn show(&self) {
         // SAFETY: this UI thread owns the live help HWND.
         unsafe {

@@ -22,6 +22,45 @@ fn application_request_is_released_when_its_pipe_disconnects() {
 }
 
 #[test]
+fn requested_desktop_receives_session_tcp_snapshot_over_real_pipe() {
+    use std::time::Duration;
+    use traffic_monitor_rs::process_monitor::{Direction, ProcessIdentity, TcpSampler, TcpTraffic};
+    let name = format!(
+        r"\\.\pipe\TrafficMonitor-rs-tcp-snapshot-{}",
+        std::process::id()
+    );
+    let mut server = PipeServer::bind(&name).unwrap();
+    let mut client = PipeClient::connect(&name, std::process::id()).unwrap();
+    client.request_collection(true).unwrap();
+    server.poll().unwrap();
+    assert_eq!(client.receive().unwrap().unwrap().requests, 1);
+    let mut sampler = TcpSampler::new(765);
+    sampler.record(TcpTraffic {
+        identity: ProcessIdentity {
+            pid: 42,
+            started_at_100ns: Some(19),
+            name: "进程.exe".into(),
+        },
+        direction: Direction::Upload,
+        bytes: 8_192,
+    });
+    let expected = sampler.sample(Duration::from_secs(2), 1234);
+    server.publish_snapshot(expected.clone());
+    client.request_snapshot().unwrap();
+    server.poll().unwrap();
+    assert_eq!(client.receive_snapshot().unwrap(), Some(expected));
+    client.request_collection(false).unwrap();
+    server.poll().unwrap();
+    client.receive().unwrap().unwrap();
+    client.request_snapshot().unwrap();
+    server.poll().unwrap();
+    assert_eq!(
+        client.receive_snapshot().unwrap().unwrap().state,
+        traffic_monitor_rs::process_monitor::CaptureState::Idle
+    );
+}
+
+#[test]
 fn service_location_is_machine_owned_and_registration_is_quoted() {
     let location = traffic_monitor_rs::service::ServiceLocation::resolve().unwrap();
     assert!(location.executable.is_absolute());

@@ -1,0 +1,9 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\resume-27-frequency\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.86s
+     Running tests\cpu_frequency.rs (E:/RIIR/TrafficMonitor-rs-notes/build-resume27\debug\deps\cpu_frequency-412d6ac8eddbe348.exe)
+
+running 1 test
+test cpu_frequency_selection_survives_restart_and_displays_fresh_failure_and_recovery ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

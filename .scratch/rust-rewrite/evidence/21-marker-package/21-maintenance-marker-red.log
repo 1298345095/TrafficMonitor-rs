@@ -1,0 +1,24 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\resume-21-package\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.43s
+     Running unittests src\lib.rs (E:/RIIR/TrafficMonitor-rs-notes/build-resume21\debug\deps\traffic_monitor_rs-52ead67e59cda467.exe)
+
+running 1 test
+test service::installation::tests::successful_and_failed_maintenance_preserve_the_live_collector_marker ... FAILED
+
+failures:
+
+---- service::installation::tests::successful_and_failed_maintenance_preserve_the_live_collector_marker stdout ----
+
+thread 'service::installation::tests::successful_and_failed_maintenance_preserve_the_live_collector_marker' (3420) panicked at src\service\installation.rs:661:13:
+assertion `left == right` failed
+  left: [110, 111, 114, 109, 97, 108, 32, 49, 55, 57, 50, 50, 51, 51, 53, 49, 53, 57, 48, 49, 45, 51, 55, 53, 49, 50, 45, 49, 10]
+ right: [114, 117, 110, 110, 105, 110, 103, 32, 49, 55, 57, 50, 50, 51, 51, 53, 49, 53, 57, 48, 48, 45, 51, 55, 53, 49, 50, 45, 48, 10]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    service::installation::tests::successful_and_failed_maintenance_preserve_the_live_collector_marker
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

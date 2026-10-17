@@ -7,12 +7,14 @@
 
 use std::{
     cell::{Cell, RefCell},
+    fmt::Write as _,
     rc::Rc,
     sync::mpsc::{self, Receiver, Sender},
     time::{Duration, Instant},
 };
 use traffic_monitor_rs::{
     diagnostics::{Event, Level, RunLog},
+    process_monitor::{CaptureState, ProcessSnapshot},
     service::{
         self, CollectionState, PIPE_NAME, PipeClient, ServiceAction, ServiceLocation, ServiceState,
     },
@@ -25,11 +27,12 @@ use windows::{
             Shell::ShellExecuteW,
             WindowsAndMessaging::{
                 CREATESTRUCTW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow,
-                FindWindowW, GWLP_USERDATA, GetDlgItem, GetWindowLongPtrW, HMENU, IDC_ARROW,
-                KillTimer, LoadCursorW, RegisterClassW, SW_RESTORE, SW_SHOWNORMAL,
-                SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowTextW, ShowWindow,
-                WINDOW_EX_STYLE, WM_CLOSE, WM_COMMAND, WM_CREATE, WM_NCCREATE, WM_NCDESTROY,
-                WM_TIMER, WNDCLASSW, WS_CHILD, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+                ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, FindWindowW, GWLP_USERDATA, GetDlgItem,
+                GetWindowLongPtrW, HMENU, IDC_ARROW, KillTimer, LoadCursorW, RegisterClassW,
+                SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
+                SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WM_CLOSE, WM_COMMAND, WM_CREATE,
+                WM_NCCREATE, WM_NCDESTROY, WM_TIMER, WNDCLASSW, WS_CHILD, WS_OVERLAPPEDWINDOW,
+                WS_VISIBLE, WS_VSCROLL,
             },
         },
     },
@@ -55,6 +58,7 @@ fn control_command(id: usize) -> Option<Command> {
         1406 => Some(Command::Request(true)),
         1407 => Some(Command::Request(false)),
         1409 => Some(Command::Refresh),
+        2300 => Some(Command::Manage(ServiceAction::Update)),
         _ => None,
     }
 }
@@ -62,6 +66,7 @@ struct Update {
     text: String,
     operation: &'static str,
     error: Option<i32>,
+    tcp: Option<ProcessSnapshot>,
 }
 struct Panel {
     owned_by_window: Cell<bool>,
@@ -110,7 +115,7 @@ pub fn show(owner: HWND, log: Rc<RefCell<RunLog>>) -> windows::core::Result<()> 
             CW_USEDEFAULT,
             CW_USEDEFAULT,
             760,
-            420,
+            650,
             Some(owner),
             None,
             Some(instance),
@@ -153,6 +158,10 @@ fn worker_with_service(
     let mut waiting = None;
     let mut previous = String::new();
     let mut failed_operation = false;
+    let mut awaiting_snapshot = false;
+    let mut latest_sequence = None;
+    let mut latest_capture_state = None;
+    let mut active_requests = 0;
     loop {
         match requests.recv_timeout(Duration::from_millis(200)) {
             Ok(Command::Quit) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -162,20 +171,28 @@ fn worker_with_service(
                 requested = value;
                 waiting = None;
                 client = None;
+                awaiting_snapshot = false;
+                latest_sequence = None;
+                latest_capture_state = None;
             }
             Ok(Command::Refresh) => {
                 failed_operation = false;
                 previous.clear();
+                latest_sequence = None;
+                latest_capture_state = None;
             }
             Ok(Command::Manage(action)) => {
                 failed_operation = false;
                 previous.clear();
                 client = None;
                 waiting = None;
+                latest_sequence = None;
+                latest_capture_state = None;
                 let _ = updates.send(Update {
                     text: "正在处理服务操作…基础监控继续运行。".into(),
                     operation: "manage",
                     error: None,
+                    tcp: None,
                 });
                 let result = manage(action);
                 match result {
@@ -184,18 +201,23 @@ fn worker_with_service(
                             text: "操作完成，正在读取实际服务状态…".into(),
                             operation: "manage_ok",
                             error: None,
+                            tcp: None,
                         });
                     }
                     Err(error) => {
                         let text = if error.raw_os_error() == Some(1223) {
                             "已取消管理员授权；基础监控继续运行。".to_owned()
                         } else {
-                            format!("服务操作失败：{error}；基础监控继续运行。")
+                            format!(
+                                "服务操作失败：{error}；实际服务状态：{:?}；基础监控继续运行。",
+                                query()
+                            )
                         };
                         let _ = updates.send(Update {
                             text,
                             operation: "manage_failed",
                             error: error.raw_os_error(),
+                            tcp: None,
                         });
                         failed_operation = true;
                     }
@@ -225,6 +247,7 @@ fn worker_with_service(
                         Ok(mut value) => {
                             if value.request_collection(requested).is_ok() {
                                 client = Some(value);
+                                awaiting_snapshot = false;
                                 waiting = Some(Instant::now());
                             }
                         }
@@ -235,6 +258,7 @@ fn worker_with_service(
                                     text: text.clone(),
                                     operation: "connect_failed",
                                     error: error.raw_os_error(),
+                                    tcp: None,
                                 });
                                 previous = text;
                             }
@@ -243,18 +267,85 @@ fn worker_with_service(
                     }
                 }
                 if let Some(value) = client.as_mut() {
+                    if awaiting_snapshot {
+                        match value.receive_snapshot() {
+                            Ok(Some(snapshot)) => {
+                                awaiting_snapshot = false;
+                                waiting = None;
+                                let sequence =
+                                    (snapshot.session_id, snapshot.sequence, snapshot.state);
+                                let state =
+                                    (snapshot.session_id, snapshot.state, snapshot.error.clone());
+                                if latest_sequence.as_ref() != Some(&sequence) {
+                                    previous = format!(
+                                        "服务可用（应用请求数 {active_requests}）。{}",
+                                        capture_text(&snapshot)
+                                    );
+                                    let _ = updates.send(Update {
+                                        text: previous.clone(),
+                                        operation: if latest_capture_state.as_ref() == Some(&state)
+                                        {
+                                            "tcp_sample"
+                                        } else {
+                                            "capture_state"
+                                        },
+                                        error: snapshot
+                                            .error
+                                            .as_ref()
+                                            .and_then(|error| error.windows_error),
+                                        tcp: Some(snapshot),
+                                    });
+                                    latest_sequence = Some(sequence);
+                                    latest_capture_state = Some(state);
+                                }
+                                continue;
+                            }
+                            Ok(None)
+                                if waiting.is_some_and(|start: Instant| {
+                                    start.elapsed() < Duration::from_secs(2)
+                                }) =>
+                            {
+                                continue;
+                            }
+                            result => {
+                                let text = match result {
+                                    Err(error) => format!("TCP 快照连接失败：{error}"),
+                                    _ => "TCP 快照响应超时".into(),
+                                };
+                                let _ = updates.send(Update {
+                                    text,
+                                    operation: "snapshot_failed",
+                                    error: Some(1460),
+                                    tcp: None,
+                                });
+                                client = None;
+                                previous.clear();
+                                latest_capture_state = None;
+                                continue;
+                            }
+                        }
+                    }
                     match value.receive() {
                         Ok(Some(status)) => {
+                            active_requests = status.requests;
                             waiting = None;
-                            format!(
-                                "服务可用：{}（应用请求数 {}）。TCP 采集尚未接入。",
-                                if status.state == CollectionState::Idle {
-                                    "空闲"
-                                } else {
-                                    "已收到采集请求"
-                                },
-                                status.requests
-                            )
+                            if requested && value.request_snapshot().is_ok() {
+                                awaiting_snapshot = true;
+                                waiting = Some(Instant::now());
+                            }
+                            if requested && latest_capture_state.is_some() {
+                                previous.clone()
+                            } else {
+                                format!(
+                                    "服务可用：{}（应用请求数 {}）。TCP IPv4；IPv6 尚未验收；UDP 尚不支持。",
+                                    if status.state == CollectionState::Idle {
+                                        "空闲"
+                                    } else {
+                                        "已收到采集请求"
+                                    },
+                                    status.requests
+                                )
+                            }
                         }
                         Ok(None) => {
                             if waiting.is_some_and(|start: Instant| {
@@ -295,12 +386,64 @@ fn worker_with_service(
                 text: text.clone(),
                 operation: "state",
                 error: None,
+                tcp: None,
             });
             previous = text;
         }
     }
     // Dropping the real pipe releases this application's request, including normal window closure.
     drop(client);
+}
+
+fn capture_text(snapshot: &ProcessSnapshot) -> String {
+    let state = match snapshot.state {
+        CaptureState::Idle => "空闲",
+        CaptureState::Starting => "采样准备中（尚无有效区间）",
+        CaptureState::Available => "可用",
+        CaptureState::Interrupted => "采样中断（速率不可用）",
+        CaptureState::Failed => "采集失败（速率不可用）",
+    };
+    format!(
+        "TCP {state}；会话 {}，快照 {}。UDP 尚不支持。{}",
+        snapshot.session_id,
+        snapshot.sequence,
+        snapshot
+            .error
+            .as_ref()
+            .map_or_else(String::new, |error| format!(
+                " {}: {} (Windows {:?})",
+                error.operation, error.message, error.windows_error
+            ))
+    )
+}
+
+fn traffic_text(snapshot: &ProcessSnapshot) -> String {
+    if snapshot.state != CaptureState::Available {
+        return capture_text(snapshot);
+    }
+    let mut text = format!(
+        "采样时间（Unix ms）：{}；实际区间：{:.3} 秒\r\n进程 / PID / 创建时间       上传 B/s       下载 B/s\r\n",
+        snapshot.sampled_at_unix_ms,
+        std::time::Duration::from_nanos(snapshot.interval_ns).as_secs_f64()
+    );
+    for row in &snapshot.processes {
+        let _ = write!(
+            text,
+            "{} / {} / {:?}     {:.0}     {:.0}\r\n",
+            row.identity.name,
+            row.identity.pid,
+            row.identity.started_at_100ns,
+            row.upload_bytes_per_second(snapshot.interval_ns)
+                .unwrap_or_default(),
+            row.download_bytes_per_second(snapshot.interval_ns)
+                .unwrap_or_default()
+        );
+    }
+    if snapshot.processes.is_empty() {
+        text.push_str("本区间未观察到 TCP 数据。\r\n");
+    }
+    text.push_str("统计 ETW TCP Send/Recv 的 size；不叠加重传/Copy 事件；不含 UDP。服务只保留当前区间。具体字节口径以受控实测为准。");
+    text
 }
 
 #[allow(
@@ -328,7 +471,8 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                     ("BUTTON", "安装（管理员）", 1402, 20, 200, 150, 32),
                     ("BUTTON", "启动服务", 1403, 180, 200, 120, 32),
                     ("BUTTON", "停止服务", 1404, 310, 200, 120, 32),
-                    ("BUTTON", "卸载（管理员）", 1405, 440, 200, 150, 32),
+                    ("BUTTON", "卸载（管理员）", 1405, 440, 200, 130, 32),
+                    ("BUTTON", "更新（管理员）", 2300, 580, 200, 140, 32),
                     ("BUTTON", "请求采集", 1406, 20, 250, 150, 32),
                     ("BUTTON", "释放采集请求", 1407, 180, 250, 150, 32),
                     ("BUTTON", "打开服务日志", 1408, 340, 250, 150, 32),
@@ -356,6 +500,29 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                         return LRESULT(-1);
                     }
                 }
+                if CreateWindowExW(
+                    WINDOW_EX_STYLE::default(),
+                    w!("EDIT"),
+                    w!("TCP 采集未启用。"),
+                    WS_CHILD
+                        | WS_VISIBLE
+                        | WS_VSCROLL
+                        | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(
+                            ES_MULTILINE as u32 | ES_READONLY as u32 | ES_AUTOVSCROLL as u32,
+                        ),
+                    20,
+                    300,
+                    700,
+                    260,
+                    Some(hwnd),
+                    Some(HMENU(2100_usize as *mut _)),
+                    None,
+                    None,
+                )
+                .is_err()
+                {
+                    return LRESULT(-1);
+                }
                 SetTimer(Some(hwnd), TIMER, 200, None);
                 return LRESULT(0);
             }
@@ -364,6 +531,16 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                     let text = wide(&update.text);
                     if let Ok(label) = GetDlgItem(Some(hwnd), 1400) {
                         let _ = SetWindowTextW(label, PCWSTR(text.as_ptr()));
+                    }
+                    let traffic = wide(&update.tcp.as_ref().map_or_else(
+                        || "TCP 数据不可用；等待启用和有效采样。".into(),
+                        traffic_text,
+                    ));
+                    if let Ok(label) = GetDlgItem(Some(hwnd), 2100) {
+                        let _ = SetWindowTextW(label, PCWSTR(traffic.as_ptr()));
+                    }
+                    if update.operation == "tcp_sample" {
+                        continue;
                     }
                     let _ = panel.log.borrow_mut().record(Event {
                         level: if update.error.is_some() {
@@ -499,5 +676,53 @@ mod tests {
         assert_eq!(server.status().requests, 0);
         commands.send(Command::Quit).unwrap();
         worker.join().unwrap();
+    }
+
+    #[test]
+    fn tcp_snapshot_arrives_over_real_pipe_and_pending_ipc_does_not_delay_close() {
+        use traffic_monitor_rs::process_monitor::{
+            Direction, ProcessIdentity, TcpSampler, TcpTraffic,
+        };
+        let name = format!(r"\\.\pipe\TrafficMonitor-panel-tcp-{}", std::process::id());
+        let mut server = PipeServer::bind(&name).unwrap();
+        let mut sampler = TcpSampler::new(678);
+        sampler.record(TcpTraffic {
+            identity: ProcessIdentity {
+                pid: 42,
+                started_at_100ns: Some(12),
+                name: "controlled.exe".into(),
+            },
+            direction: Direction::Upload,
+            bytes: 8192,
+        });
+        let expected = sampler.sample(Duration::from_secs(2), 5678);
+        server.publish_snapshot(expected.clone());
+        let (commands, requests) = mpsc::channel();
+        let (updates, responses) = mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            worker_with_service(
+                &requests,
+                &updates,
+                &name,
+                || {
+                    Ok(ServiceState::Running {
+                        pid: std::process::id(),
+                    })
+                },
+                |_| Ok(()),
+            );
+        });
+        commands.send(Command::Request(true)).unwrap();
+        wait_for(&mut server, &responses, None, |update| {
+            update.tcp.as_ref() == Some(&expected) && update.text.contains("会话 678")
+        });
+        // The server now deliberately stops polling: input must not wait for a pipe response.
+        std::thread::sleep(Duration::from_millis(500));
+        let started = Instant::now();
+        commands.send(Command::Quit).unwrap();
+        worker.join().unwrap();
+        assert!(started.elapsed() < Duration::from_secs(1));
+        server.poll().unwrap();
+        assert_eq!(server.status().requests, 0);
     }
 }

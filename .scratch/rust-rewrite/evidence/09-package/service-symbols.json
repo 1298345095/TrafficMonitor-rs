@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "build_id": "0.1.0-8ce25a1087a1-1792234269946",
+  "role": "service",
+  "target": "x86_64-pc-windows-msvc",
+  "version": "0.1.0",
+  "declared_profile": "release",
+  "archive_rustc": "rustc 1.98.1 (48a229cea 2026-09-01)",
+  "pdb_guid": "{986858F9-7C15-4632-A87E-1A9ED634B004}",
+  "pdb_age": 1,
+  "files": [
+    {
+      "name": "traffic-monitor-service.exe",
+      "sha256": "A336C0247916152AE258CC4A8F8CCFEC6DEB3304AAA555F8EE5CF087D306027E"
+    },
+    {
+      "name": "traffic_monitor_service.pdb",
+      "sha256": "1D2BF5BFDD0DE8C78A833E32EC2CDBDF4F03F29468DD0865EA4F5FD1B0138487"
+    }
+  ]
+}
