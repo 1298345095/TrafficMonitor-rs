@@ -33,8 +33,6 @@ After merging integration `9c6e5c8` (including ticket 27's dynamic taskbar colum
 - An initial harness attempt selected before enumeration populated the native combo and consequently left automatic mode active. It restored the original settings on failure; the final harness waits for inventory before selecting. This was a test synchronization correction, not hardware failure evidence.
 - No system DPI, Explorer, service, UAC or original application data changes were made. The harness's thread-local DPI awareness is only for accurate screenshot coordinates.
 
-## API evidence
-
 ## Independent review correction: empty inventory
 
 The review found that explicit duplicate GPU B lost its session identity after an empty inventory. When only identical A returned, Apply could silently rebind the descriptor to A. The native-control regression now drives B → empty inventory → A → Apply arguments, requires B to remain selected/unavailable, and verifies only an explicit user selection adopts A. A session-only marker stays with the selection and its placeholder instead of being reconstructed from current inventory counts. `28-gap-red.log` records the failure and `28-gap-green.log` records the passing GPU/native-control tests. This is an invisible deterministic fixture; no GPU device was disabled or removed.

@@ -30,10 +30,9 @@ impl Drop for HiddenWindow {
     }
 }
 
-#[test]
-fn native_gpu_choice_survives_empty_inventory_until_explicit_reselection() {
+fn hidden_window() -> HiddenWindow {
     // SAFETY: built-in class, no user pointers, no visible style; all controls remain invisible.
-    let parent = HiddenWindow(
+    HiddenWindow(
         unsafe {
             CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
@@ -51,11 +50,11 @@ fn native_gpu_choice_survives_empty_inventory_until_explicit_reselection() {
             )
         }
         .unwrap(),
-    );
-    let settings = DisplaySettings::default().with_gpu_device(Some("same-descriptor".into()));
-    let controls = SettingsControls::create(parent.0, &settings, "private test").unwrap();
-    controls.status("验证 GPU 选择");
-    let mut counters = GpuCounters {
+    )
+}
+
+fn counters() -> GpuCounters {
+    GpuCounters {
         devices: vec![
             GpuDevice {
                 id: "A".into(),
@@ -80,7 +79,16 @@ fn native_gpu_choice_survives_empty_inventory_until_explicit_reselection() {
                 percent: Reading::Available(50.0),
             },
         ]),
-    };
+    }
+}
+
+#[test]
+fn native_gpu_choice_survives_empty_inventory_until_explicit_reselection() {
+    let parent = hidden_window();
+    let settings = DisplaySettings::default().with_gpu_device(Some("same-descriptor".into()));
+    let controls = SettingsControls::create(parent.0, &settings, "private test").unwrap();
+    controls.status("验证 GPU 选择");
+    let mut counters = counters();
     controls.update_gpu(&counters.snapshot(None));
     assert_eq!(
         controls.read().unwrap().gpu_device(),
@@ -119,6 +127,13 @@ fn native_gpu_choice_survives_empty_inventory_until_explicit_reselection() {
         Reading::Available(50.0)
     );
     let remaining = counters.devices[0].clone();
+    counters.devices.retain(|device| device.id == "B");
+    controls.update_gpu(&counters.snapshot(None));
+    assert_eq!(
+        controls.gpu_current_luid().as_deref(),
+        Some("B"),
+        "a surviving explicit adapter must retain its session identity after its identical peer disappears"
+    );
     counters.devices.clear();
     controls.update_gpu(&counters.snapshot(None));
     assert_eq!(
