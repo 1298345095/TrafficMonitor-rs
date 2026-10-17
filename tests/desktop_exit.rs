@@ -342,6 +342,10 @@ fn run_exit_scenario(fail_exit_marker: bool, exercise_floating: bool) {
                 // Production's 250-ms reconcile tick restores visibility even if STARTUPINFO
                 // overrides its first ShowWindow call with SW_HIDE.
                 wait_until(|| IsWindowVisible(floating).as_bool());
+                assert!(
+                    !IsWindowVisible(hwnd).as_bool(),
+                    "hidden startup keeps the settings controller hidden"
+                );
                 assert!(taskbar_present());
                 SendMessageW(
                     hwnd,
