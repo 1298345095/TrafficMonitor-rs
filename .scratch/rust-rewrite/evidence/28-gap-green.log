@@ -1,0 +1,24 @@
+   Compiling serde_core v1.0.229
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\resume28-gpu\TrafficMonitor-rs)
+   Compiling windows v0.62.2
+   Compiling serde_json v1.0.145
+   Compiling serde v1.0.229
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 30.01s
+     Running tests\gpu_monitor.rs (E:/RIIR/TrafficMonitor-rs-notes/build-resume28\debug\deps\gpu_monitor-4db8300b29492b7d.exe)
+
+running 5 tests
+test gpu_display_uses_lite_engine_type_totals_and_selected_adapter ... ok
+test saved_gpu_descriptor_rebinds_changed_luid_but_never_guesses_ambiguous_hardware ... ok
+test gpu_failure_missing_counters_and_real_zero_remain_distinct ... ok
+test gpu_choice_and_display_survive_restart_and_missing_device_recovers ... ok
+test gpu_display_formats_percentage_and_never_formats_failed_read_as_zero ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.49s
+
+     Running tests\gpu_settings_controls.rs (E:/RIIR/TrafficMonitor-rs-notes/build-resume28\debug\deps\gpu_settings_controls-f4ede7def4b512f2.exe)
+
+running 1 test
+test native_gpu_choice_survives_empty_inventory_until_explicit_reselection ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+

@@ -1,0 +1,24 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\resume28-gpu\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.39s
+     Running tests\gpu_settings_controls.rs (E:/RIIR/TrafficMonitor-rs-notes/build-resume28\debug\deps\gpu_settings_controls-90f9ba6fd5d0f759.exe)
+
+running 1 test
+test native_gpu_choice_disambiguates_this_session_and_preserves_missing_selection ... FAILED
+
+failures:
+
+---- native_gpu_choice_disambiguates_this_session_and_preserves_missing_selection stdout ----
+
+thread 'native_gpu_choice_disambiguates_this_session_and_preserves_missing_selection' (31964) panicked at tests\gpu_settings_controls.rs:124:5:
+assertion `left == right` failed: empty inventory must preserve the explicit session selection
+  left: None
+ right: Some("B")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    native_gpu_choice_disambiguates_this_session_and_preserves_missing_selection
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `--test gpu_settings_controls`
