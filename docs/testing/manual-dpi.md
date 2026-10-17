@@ -50,3 +50,17 @@ Record the actual original monitor/scale, Windows/StartAllBack version and initi
 On cancellation or failure, preserve raw records and close only these owned windows normally; do not retry scaling until green. Verify the taskbar process's exit code/child removal/current-generation reservation restore and the details process's exit code, then retain independent preferences/logs and read-only Run/legacy comparisons. Actual scaling, notification-width change and ticket closure require later independent evidence review.
 
 The separate notification-width gap can reuse the existing clearly labeled own NotifyIcons only in a separately coordinated stage at constant DPI. User promotion of those own icons from overflow, actual stable `TrayNotifyWnd` width change, during-change monitor usability, visibility restoration and own-icon removal are the needed observations. Creating three hidden icons, opening overflow, or comparing widths across different DPI does not satisfy that gate. No new notification knob or automated cursor/settings action is added here.
+
+## Observer startup boundary
+
+The first coordinated attempt with source `4421e6d4` stopped before `RECOVERY_WATCH_READY`: the observer's `WM_GETTEXT` query for diagnostic child 1002 failed. No scale change or pixel capture occurred. The desktop logged ordinary exit and `detach Ok(Restored)`; the separate details fixture was then closed normally and recorded the interrupted/manual-unverified result. The live failure did not retain the queried child HWND, so its cause cannot be claimed as a proven missing child or attributed to foreground occlusion.
+
+A private-desktop native reproduction establishes the readiness gap: the real controller can exist while its real `STATIC` child 1002 is still absent. The frozen discovery/300-ms/text boundary fails with `WM_GETTEXT failed`; the same binding reads the text after child creation, including with an overlapping private control. This supports replacing parent-only readiness, without proving the unrecorded live target was zero.
+
+The observer now waits for the original process's actual direct child 1002 and validates its PID, parent and `STATIC` class before reading it. The original ten-second startup deadline covers discovery and readiness; a native read uses at most two seconds and never exceeds the remaining budget. Only an absent child is polled. Wrong identity, process exit, a failed/timed-out read and the existing independent-DataRoot confirmation remain hard failures. Readiness phases retain actual HWNDs/PIDs, elapsed time and native read errors in the report and its `.startup.json` sidecar, including when startup fails before the main report exists. This does not change any product code or establish actual DPI acceptance.
+
+The narrow regression executes the **actual** observer native binding/readiness function against real window/control lifetimes on invisible private desktops. Delayed child creation must become ready; a controller from the wrong process and a valid but stalled target must fail. It starts no visible fixture and never calls `SwitchDesktop`:
+
+```powershell
+pwsh -NoProfile -File tests/taskbar-startup.ps1
+```

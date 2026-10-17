@@ -136,7 +136,7 @@ public static class TaskbarSmokeNative {
     [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr parent, int id);
     [DllImport("user32.dll", EntryPoint="GetWindowLongPtrW")] public static extern IntPtr GetStyle(IntPtr window, int index);
     [DllImport("user32.dll", EntryPoint="SendMessageTimeoutW")] private static extern IntPtr Send(IntPtr window, uint message, UIntPtr wp, IntPtr lp, uint flags, uint timeout, out UIntPtr result);
-    [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="SendMessageTimeoutW")] private static extern IntPtr ReadText(IntPtr window, uint message, UIntPtr capacity, StringBuilder text, uint flags, uint timeout, out UIntPtr result);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="SendMessageTimeoutW", SetLastError=true)] private static extern IntPtr ReadText(IntPtr window, uint message, UIntPtr capacity, StringBuilder text, uint flags, uint timeout, out UIntPtr result);
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, uint message, UIntPtr wp, IntPtr lp);
     [DllImport("advapi32.dll", SetLastError=true)] private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
     [DllImport("advapi32.dll", SetLastError=true)] private static extern bool GetTokenInformation(IntPtr token, int cls, out int value, int length, out int returned);
@@ -144,8 +144,11 @@ public static class TaskbarSmokeNative {
     public static uint Pid(IntPtr window) { uint pid; GetWindowThreadProcessId(window, out pid); return pid; }
     public static Rect Bounds(IntPtr window) { Rect rect; if (!GetWindowRect(window, out rect)) throw new Exception("Window rectangle failed"); return rect; }
     public static string Text(IntPtr window) {
+        return TextWithin(window,2000);
+    }
+    public static string TextWithin(IntPtr window,uint timeout) {
         var text = new StringBuilder(4096); UIntPtr result;
-        if (ReadText(window, 13, (UIntPtr)text.Capacity, text, 2, 2000, out result) == IntPtr.Zero) throw new Exception("WM_GETTEXT failed");
+        if (ReadText(window, 13, (UIntPtr)text.Capacity, text, 2, timeout, out result) == IntPtr.Zero) throw new Exception("WM_GETTEXT failed; hwnd="+window.ToInt64()+" timeout_ms="+timeout+" native_error="+Marshal.GetLastWin32Error());
         return text.ToString();
     }
     public static IntPtr FindOwned(int pid, string cls, IntPtr parent) {
@@ -189,6 +192,39 @@ public static class TaskbarSmokeNative {
 function Get-Geometry([IntPtr]$Window) {
     $bounds = [TaskbarSmokeNative]::Bounds($Window)
     [ordered]@{ hwnd = $Window.ToInt64(); pid = [TaskbarSmokeNative]::Pid($Window); left = $bounds.Left; top = $bounds.Top; right = $bounds.Right; bottom = $bounds.Bottom; dpi = [TaskbarSmokeNative]::GetDpiForWindow($Window) }
+}
+function Wait-OwnedDiagnosticText($Process, [IntPtr]$Controller, [DateTime]$Deadline, $Trace) {
+    $lastPhase = ''
+    $elapsed = [Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        if ($Process.HasExited) { throw 'Desktop process exited before diagnostic readiness' }
+        $controllerPid = [TaskbarSmokeNative]::Pid($Controller)
+        $child = [TaskbarSmokeNative]::GetDlgItem($Controller,1002)
+        $childPid = if ($child -eq [IntPtr]::Zero) { 0 } else { [TaskbarSmokeNative]::Pid($child) }
+        $phase = if ($child -eq [IntPtr]::Zero) { 'diagnostic_child_pending' } else { 'diagnostic_child_found' }
+        if ($phase -ne $lastPhase) {
+            $Trace.Add([ordered]@{utc=[DateTime]::UtcNow.ToString('o');readiness_elapsed_ms=$elapsed.ElapsedMilliseconds;phase=$phase;controller=$Controller.ToInt64();controller_pid=$controllerPid;expected_pid=$Process.Id;child1002=$child.ToInt64();child_pid=$childPid})
+            $lastPhase = $phase
+        }
+        if ($controllerPid -ne $Process.Id) { throw 'Desktop controller no longer belongs to the original process' }
+        $remaining = [Math]::Floor(($Deadline - [DateTime]::UtcNow).TotalMilliseconds)
+        if ($remaining -le 0) { throw 'Desktop diagnostic readiness exceeded the original startup deadline' }
+        if ($child -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds ([int][Math]::Min(50,$remaining)); continue }
+        if ($childPid -ne $Process.Id -or [TaskbarSmokeNative]::GetParent($child) -ne $Controller) { throw 'Diagnostic child identity/parent differs from the original desktop' }
+        $class = [Text.StringBuilder]::new(256)
+        [void][TaskbarSmokeNative]::GetClassName($child,$class,$class.Capacity)
+        if ($class.ToString() -ne 'Static') { throw 'Diagnostic child class differs from the production STATIC control' }
+        $timeout = [uint32][Math]::Min(2000,$remaining)
+        try { $text = [TaskbarSmokeNative]::TextWithin($child,$timeout) }
+        catch {
+            $Trace.Add([ordered]@{utc=[DateTime]::UtcNow.ToString('o');readiness_elapsed_ms=$elapsed.ElapsedMilliseconds;phase='diagnostic_read_failed';controller=$Controller.ToInt64();controller_pid=$controllerPid;child1002=$child.ToInt64();child_pid=$childPid;timeout_ms=$timeout;error=$_.Exception.Message})
+            throw
+        }
+        if ($Process.HasExited -or [DateTime]::UtcNow -ge $Deadline) { throw 'Desktop exited or exceeded startup deadline during diagnostic read' }
+        if ([TaskbarSmokeNative]::Pid($Controller) -ne $Process.Id -or [TaskbarSmokeNative]::GetDlgItem($Controller,1002) -ne $child -or [TaskbarSmokeNative]::Pid($child) -ne $Process.Id -or [TaskbarSmokeNative]::GetParent($child) -ne $Controller) { throw 'Diagnostic identity changed during readiness read' }
+        $Trace.Add([ordered]@{utc=[DateTime]::UtcNow.ToString('o');readiness_elapsed_ms=$elapsed.ElapsedMilliseconds;phase='diagnostic_read_ready';controller=$Controller.ToInt64();controller_pid=$controllerPid;child1002=$child.ToInt64();child_pid=$childPid;timeout_ms=$timeout})
+        return $text
+    }
 }
 function Assert-SameRect($First, $Second) {
     foreach ($key in @('left', 'top', 'right', 'bottom')) { if ($First[$key] -ne $Second[$key]) { throw "Geometry changed at $key" } }
@@ -255,6 +291,7 @@ $events = $null
 $occupancy = $null
 $detailsProcess = $null
 $detailsWindow = [IntPtr]::Zero
+$startupTrace = [Collections.Generic.List[object]]::new()
 try {
     $root = [TaskbarSmokeNative]::FindWindow('Shell_TrayWnd', [NullString]::Value)
     $parent = [TaskbarSmokeNative]::FindWindowEx($root, [IntPtr]::Zero, 'ReBarWindow32', [NullString]::Value)
@@ -282,20 +319,23 @@ try {
     $controller = [IntPtr]::Zero
     while ([DateTime]::UtcNow -lt $deadline -and -not $appProcess.HasExited) {
         $controller = [TaskbarSmokeNative]::FindOwned($appProcess.Id, 'TrafficMonitorRs.Desktop.v1', [IntPtr]::Zero)
-        if ($controller -ne [IntPtr]::Zero) { Start-Sleep -Milliseconds 300; break }
+        if ($controller -ne [IntPtr]::Zero) { break }
         Start-Sleep -Milliseconds 100
     }
-    if ($controller -eq [IntPtr]::Zero) { throw 'Desktop controller missing' }
+    if ($controller -eq [IntPtr]::Zero) {
+        $startupTrace.Add([ordered]@{utc=[DateTime]::UtcNow.ToString('o');phase='controller_startup_failed';controller=0;expected_pid=$appProcess.Id;process_exited=$appProcess.HasExited;deadline_utc=$deadline.ToString('o')})
+        throw 'Desktop controller missing'
+    }
     if ([TaskbarSmokeNative]::Elevated($appProcess.Handle)) { throw 'Application is elevated' }
+    $details = Wait-OwnedDiagnosticText $appProcess $controller $deadline $startupTrace
     $view = [TaskbarSmokeNative]::FindOwned($appProcess.Id, 'TrafficMonitorRs.Taskbar.v1', $root)
-    $details = [TaskbarSmokeNative]::Text([TaskbarSmokeNative]::GetDlgItem($controller, 1002))
     $windowsVersion = Get-ItemProperty 'HKLM:/SOFTWARE/Microsoft/Windows NT/CurrentVersion'
     $shellProcess = Get-Process -Id ([TaskbarSmokeNative]::Pid($root))
     $loadedStartAllBack = $shellProcess.Modules | Where-Object { $_.ModuleName -eq 'StartAllBackX64.dll' } | Select-Object -First 1
     if ($null -eq $loadedStartAllBack) { throw 'StartAllBack is not loaded in the actual taskbar process' }
     $record = [ordered]@{
         observed_utc = [DateTime]::UtcNow.ToString('o'); executable = (Resolve-Path $Executable).Path
-        binary_sha256 = (Get-FileHash $Executable -Algorithm SHA256).Hash
+        binary_sha256 = (Get-FileHash $Executable -Algorithm SHA256).Hash; startup_observations=$startupTrace.ToArray()
         process_id = $appProcess.Id; elevated = $false; platform = [Environment]::OSVersion.Version.ToString()
         windows_build = "$($windowsVersion.CurrentBuildNumber).$($windowsVersion.UBR)"; process_architecture = [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString()
         startallback = (Get-Item "$env:LOCALAPPDATA/StartAllBack/StartAllBackX64.dll").VersionInfo.FileVersion
@@ -541,4 +581,5 @@ try {
     }
     if ($null -ne $detailsProcess) { $detailsProcess.Dispose() }
     $null = [TaskbarSmokeNative]::SetThreadDpiAwarenessContext($oldDpi)
+    ConvertTo-Json -InputObject @($startupTrace.ToArray()) -Depth 5 | Set-Content -LiteralPath "$Report.startup.json" -Encoding UTF8
 }
