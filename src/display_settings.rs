@@ -44,7 +44,7 @@ impl MonitorItem {
             Self::ProcessDownload => "进程下载",
         }
     }
-    fn key(self) -> &'static str {
+    pub(crate) fn key(self) -> &'static str {
         match self {
             Self::Upload => "upload",
             Self::Download => "download",
