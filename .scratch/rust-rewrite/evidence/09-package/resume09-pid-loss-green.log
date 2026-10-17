@@ -1,0 +1,9 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\resume09-tcp\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.97s
+     Running unittests src\lib.rs (E:/RIIR/TrafficMonitor-rs-notes/build-resume09\debug\deps\traffic_monitor_rs-4639e7dae342ce7e.exe)
+
+running 1 test
+test process_monitor::etw::tests::loss_does_not_reuse_an_old_process_identity_in_later_available_snapshots ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.44s
+

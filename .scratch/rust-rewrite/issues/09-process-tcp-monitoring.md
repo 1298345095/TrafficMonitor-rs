@@ -26,5 +26,7 @@
 
 ## Comments
 
+- 2026-10-17：独立审查指出 ETW 丢失生命周期事件后可能沿用旧 PID 身份；已以原生 TDH + 模拟 Windows 身份查询重现旧身份断言失败并修复，两类丢失计数的恢复回归均通过。合入 21/27 后 100 测试、fmt、严格 Clippy 通过；清洁源码 `8ce25a1` 的静态 CRT ZIP、匹配 PDB、12 文件清单和独立复核证据见 [09 verification](../evidence/09-verification.md)。已冻结独立 TCP 验收工具；本代理仍未启动 ETW、执行 UAC 或安装服务，真实服务验收前不关闭本票。
+
 - 2026-10-17：复用 08 已验证的连接身份与 lease 路径；采用独立 ETW system logger，不接管其他程序的 kernel logger。TCP IPv4/IPv6 Send/Recv 通过 TDH 读取 payload PID/size；UDP 明确未支持，真实 IPv6 尚未验收。服务只保留当前区间，界面 worker 处理 IPC。已准备 `examples/tcp_acceptance.rs` 与[真实验收步骤](../../../docs/testing/process-tcp.md)；实现代理没有触发 UAC、安装服务或启动 ETW。快照字段与离线边界通过不等于完整真实服务验收完成。
 
