@@ -1,6 +1,6 @@
 # 16 — 原版宿主配置导入验证
 
-2026-10-17，在独立 worktree `resume16-import`、分支 `codex/resume16-import` 实施。起点为集成分支 `2c14f86`，提交前合入 `codex/rust-rewrite` 的 `01ca895`；没有修改真实原版数据或真实用户的新设置目录。
+2026-10-17，在独立 worktree `resume16-import`、分支 `codex/resume16-import` 实施。起点为集成分支 `2c14f86`，先后合入 `codex/rust-rewrite` 的 `01ca895` 和 `8788432`；没有修改真实原版数据或真实用户的新设置目录。
 
 ## 可见流程与数据契约
 
@@ -21,6 +21,13 @@
 - `tests/host_settings_import.rs`：10 个行为测试覆盖原版代表性配置、来源字节不变、显示顺序与单位、重启重读、未知设置保留、重复导入与新版修改保护/明确覆盖、提醒/更新偏好、无 BOM ACP 文本、首个重复节/键、失败值、不可解析/缺失文件、目标不能写入和部分未生效项目。
 - `tests/host_settings_window.rs`：在私有不可见 desktop 的子进程中使用真正的 Win32 控件，验证缺失来源、输入实际来源、取消确认、确认提交、结果展示、显示控件重读、提醒引擎立即生效与更新开关重读。没有切换用户输入 desktop，没有接触真实任务栏。
 - `cargo clippy --all-targets -- -D warnings` 通过。
-- `cargo test --all-targets -- --test-threads=1` 通过；最终记录为 `E:/RIIR/TrafficMonitor-rs-notes/resume16-all-tests-final.log`。构建输出位于 `E:/RIIR/TrafficMonitor-rs-notes/build-resume16`，后续命令使用 `CARGO_BUILD_JOBS=2`。
+- `cargo fmt --all --check` 及 `cargo test --all-targets -- --test-threads=1` 通过；101 个测试通过、1 个既有 crash probe 忽略。最终记录为 `E:/RIIR/TrafficMonitor-rs-notes/resume16-all-tests-final.log`。构建输出位于 `E:/RIIR/TrafficMonitor-rs-notes/build-resume16`，后续命令使用 `CARGO_BUILD_JOBS=2`。
+- 全量回归曾发现测试清理阶段将 GUI 线程切回旧 desktop 时返回 `ERROR_BUSY`；导入断言均已通过。测试修正为由独立子进程持有 private desktop 至退出，让 Windows 回收其 GUI helper 与 desktop 资源。修正后全量回归通过；没有借此改变产品行为。
 
 本票没有把原版配置导入真实用户存储，也没有修改已安装原版程序或 Roaming 数据。24 的主悬浮窗等新功能在合入时继续映射已保留的值；这些功能的运行验证由各自票据记录。
+
+## 集成接续
+
+- 本候选没有等待 24/27/28 合入；没有声称已验证这些新功能。27/28 的可用监控项出现于 `MonitorItem::ALL` 后分别按固定源码 bit/ordinal 读取，合入方应补查具体新项的导入用例。
+- 24 的实施者负责把已保留的 `[config]` 主悬浮窗偏好作为具体设置组接入预览、提交、状态及首次 pending 值生效；后续本地修改必须受同样保护。
+- 28 为显示设置增加持久化 GPU 选择后，构造导入候选时须沿用当前的 GPU 选择，不能因 `DisplaySettings::new` 而复位。原版固定 Lite 没有等价的 GPU 选择键。
