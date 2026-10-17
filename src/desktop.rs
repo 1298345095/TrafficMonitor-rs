@@ -118,6 +118,7 @@ struct WindowState {
     login_settings: Cell<LoginSettings>,
     data_root: std::path::PathBuf,
     ending: Cell<bool>,
+    process_base_selection: Cell<NetworkSelection>,
     notifications: RefCell<Option<NotificationWindow>>,
     history_import: RefCell<Option<HistoryImportWindow>>,
     host_settings_import: RefCell<Option<HostSettingsWindow>>,
@@ -187,7 +188,13 @@ impl WindowState {
                 self.process_monitor
                     .handle()
                     .request_collection(candidate.process_monitoring_enabled);
-                window.status("已保存。登录启动为当前用户注册，无需管理员。进程监控服务状态和失败原因可在服务面板查看；未安装时需显式安装。关闭详情窗口仍继续采集；从托盘退出或注销后停止。");
+                let actual = std::env::current_exe()
+                    .and_then(|executable| LoginStartup::default().status(candidate, &executable))
+                    .map_or_else(
+                        |error| format!("无法确认实际登录注册状态：{error}"),
+                        |status| status.description().to_owned(),
+                    );
+                window.status(&format!("已保存。{actual} 进程监控服务状态和失败原因可在服务面板查看；未安装时需显式安装。关闭详情窗口仍继续采集；退出或注销后停止。"));
             }
             Err(ref error) => {
                 window.status(&format!("保存失败，原文件保留，未更改采集选择：{error}"));
@@ -438,7 +445,17 @@ impl WindowState {
             else {
                 return Ok(None);
             };
-            let mut imported = self.host_settings_store.commit(&import, policy)?;
+            let executable=std::env::current_exe()?;
+            let mut imported = self.host_settings_store.commit_with_login_registration(&import, policy,&LoginStartup::default(),&executable)?;
+            if imported.login_applied {
+                let settings=LoginSettings::load(&self.data_root)?;
+                self.login_settings.set(settings);
+                if let Some(window)=self.login_window.borrow().as_ref(){
+                    window.set_settings(settings);
+                    let actual=LoginStartup::default().status(settings,&executable).map_or_else(|error|format!("实际注册状态读取失败：{error}"),|status|status.description().to_owned());
+                    window.status(&format!("已应用导入的登录选择。{actual}"));
+                }
+            }
             if let Some(settings) = imported.display.take() {
                 if let Err(error) = self
                     .monitor
@@ -856,6 +873,13 @@ impl WindowState {
         let Some(snapshot) = self.monitor.snapshot() else {
             return;
         };
+        // Observe actual base selection transitions as well as explicit combo commands.
+        // Repeated old snapshots must not revert a newly queued user selection.
+        if self.process_base_selection.replace(snapshot.selection) != snapshot.selection {
+            self.process_monitor
+                .handle()
+                .select_network(snapshot.selection);
+        }
         self.record_metric_changes(&snapshot);
         if let Some(settings) = self.settings_controls.borrow().as_ref() {
             settings.update_gpu(&snapshot.gpu);
@@ -1126,11 +1150,40 @@ pub fn run_with_data(data: &UserData) -> Result<(), Box<dyn Error>> {
     reason = "native resource setup and lifetime-ordered teardown"
 )]
 fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box<dyn Error>> {
-    let (login_settings,login_status) = match LoginSettings::load(data.root()) {
+    let promotion = HostSettingsStore::new(data).promote_retained_login();
+    if let Err(ref error) = promotion {
+        run_log.borrow_mut().record(Event {
+            level: Level::Error,
+            module: "login",
+            operation: "promote_retained",
+            result: "failed",
+            windows_error: error.raw_os_error(),
+            details: &error.to_string(),
+        })?;
+    }
+    let (login_settings,mut login_status) = match LoginSettings::load(data.root()) {
         Ok(settings)=>(settings,"设置已读取。仅按“应用并保存”更改当前用户登录启动项；移动程序后请重新保存。进程监控服务未安装时基础监控仍可使用。".to_owned()),
         Err(error)=>{run_log.borrow_mut().record(Event {level:Level::Error,module:"login",operation:"load_settings",result:"failed",windows_error:error.raw_os_error(),details:&error.to_string()})?;(LoginSettings::default(),format!("读取失败，进程监控保持关闭，原文件保留：{error}"))}
     };
-    run_log.borrow_mut().record(Event {level:Level::Info,module:"login",operation:"startup_preferences",result:"loaded",windows_error:None,details:&format!("login_launch={} enabled={} startup={}; login registration is changed only by explicit settings action",std::env::args_os().any(|arg|arg=="--login-startup"),login_settings.process_monitoring_enabled,login_settings.login_startup_enabled)})?;
+    let registration = std::env::current_exe()
+        .and_then(|executable| LoginStartup::default().status(login_settings, &executable));
+    let actual = registration.as_ref().map_or_else(
+        |error| format!("实际登录注册状态不可用：{error}"),
+        |status| status.description().to_owned(),
+    );
+    if let Err(ref error) = registration {
+        run_log.borrow_mut().record(Event {
+            level: Level::Warning,
+            module: "login",
+            operation: "query_registration",
+            result: "failed",
+            windows_error: error.raw_os_error(),
+            details: &error.to_string(),
+        })?;
+    }
+    login_status.push_str("\r\n");
+    login_status.push_str(&actual);
+    run_log.borrow_mut().record(Event {level:Level::Info,module:"login",operation:"startup_preferences",result:"loaded",windows_error:None,details:&format!("login_launch={} collection_enabled={} desired_startup={} actual_registration={actual}; login registration is changed only by explicit settings or confirmed import",std::env::args_os().any(|arg|arg=="--login-startup"),login_settings.process_monitoring_enabled,login_settings.login_startup_enabled)})?;
     let settings_store = SettingsStore::new(data);
     let (display_settings, settings_status) = match settings_store.load() {
         Ok(loaded) => {
@@ -1289,6 +1342,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         login_settings: Cell::new(login_settings),
         data_root: data.root().to_path_buf(),
         ending: Cell::new(false),
+        process_base_selection: Cell::new(NetworkSelection::Automatic),
         notifications: RefCell::new(None),
         history_import: RefCell::new(None),
         host_settings_import: RefCell::new(None),
@@ -1352,6 +1406,10 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         )?
     });
     state.add_tray(window.0)?;
+    state
+        .process_monitor
+        .handle()
+        .select_network(NetworkSelection::Automatic);
     state
         .process_monitor
         .handle()
@@ -1885,6 +1943,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     if let Ok(index) = usize::try_from(index) {
                         if let Some((selection, _)) = state.connection_items.borrow().get(index) {
                             state.monitor.select(*selection);
+                            state.process_monitor.handle().select_network(*selection);
                         }
                     }
                     return LRESULT(0);
