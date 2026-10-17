@@ -43,3 +43,5 @@ ExitProcess 的新 PID 在辅助器 elapsed 335 ms 已 Running，未满足预期
 
 2026-10-17 后续源码合流：`6c8a360` 已无冲突合入为 `6fea8748c97538d8f6d3dd9dc158b9d261e48863`，源码与独立窄复核 PASS 的 `f574f226` 完全一致。失败停止保留 SCM 原生错误并由普通客户端等待恢复策略；runtime 致命 Err 在尝试刷新诊断后 abort，不再报告会绕过当前启动周期 crash actions 的错误 STOPPED。原始规格 0 发现 / 规范 P2 与最终源码关闭依据均保留于 [runtime failure closure](../evidence/14-runtime-failure-closure.md)。已有 25 个 library 测试、3 个 finish 回归、严格全目标 Clippy / fmt 已核对；专属合并者的 source equality、diff whitespace 与 fmt 通过，未因无源码差异的尾部重复全套。本段取代先前“源码修复尚待合流”的状态，冻结 `33f7997d` 的真实延迟失败不变；新的实际 SCM 时间 / orphan 验收尚未执行，Progress 与复选框不变。
 
+2026-10-17 重验准备合流：`ad7e687` 已无冲突合入为 `f7f7f399abe3457947c73e537da8cef765bdc7af`，保留最新 `222f13d7` 归属诊断。14 的生产 / harness / 计划与两轴各 0 发现审查的 `432a4bfd` 一致；原五项 ownership、29 项 library、严格 Clippy / fmt、纯数据 PowerShell 与合流后全目标编译 / 五项 ownership / fmt 已核对。合并者 identity / whitespace / fmt 通过，无额外全套、打包或实际运行。既有 RunLog 的短暂借用仅补齐罕见 ownership proof / attempt / native result；helper 增加带身份括号的只读 QUERY 观察，不以新 PID 自动判定延迟 / orphan 通过。见 [重验准备与合流记录](../evidence/14-reacceptance-preparation.md)。它不建立新的实机验收或许可，Progress / 复选框不变，冻结 `33f7997d` 的失败与缺口保持原样。
+
