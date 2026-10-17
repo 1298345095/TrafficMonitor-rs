@@ -1,0 +1,45 @@
+{
+  "observed_utc": "2026-10-17T10:21:38.9124110Z",
+  "executable": "E:\\RIIR\\TrafficMonitor-rs-notes\\resume03-symbols\\0.1.0-2c14f862ab30-1792232438370\\desktop\\TrafficMonitor-rs.exe",
+  "binary_sha256": "AE51072D2FE9CEA4B7FC5EC7FAF2957226DB543AE0899FB83B07CCF666883FDF",
+  "process_id": 23488,
+  "elevated": false,
+  "platform": "10.0.26200.0",
+  "windows_build": "26200.9457",
+  "process_architecture": "X64",
+  "startallback": "3.9.27",
+  "loaded_startallback": "C:\\Users\\ctrls\\AppData\\Local\\StartAllBack\\StartAllBackX64.dll",
+  "loaded_startallback_version": "3.9.27",
+  "scale_percent": 150,
+  "taskbar": {
+    "hwnd": 65790,
+    "pid": 13832,
+    "left": 0,
+    "top": 1540,
+    "right": 2560,
+    "bottom": 1600,
+    "dpi": 144
+  },
+  "parent": {
+    "hwnd": 65854,
+    "pid": 13832,
+    "left": 72,
+    "top": 1540,
+    "right": 2193,
+    "bottom": 1600,
+    "dpi": 144
+  },
+  "task_buttons_before": {
+    "hwnd": 65872,
+    "pid": 13832,
+    "left": 74,
+    "top": 1540,
+    "right": 2193,
+    "bottom": 1600,
+    "dpi": 144
+  },
+  "desktop_details": "诊断设置（详细调试默认关闭）\r\n数据目录：C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\r\n本次日志：C:\\Users\\ctrls\\AppData\\Local\\TrafficMonitor-rs\\logs\\desktop-1792232498334-23488-0.log\r\n每个日志最多 1 MiB，共保留 8 个文件。\r\n关闭窗口后仍在运行；从任务栏或托盘可打开或退出。\r\n任务栏：已附着",
+  "occupied_instance_evidence": "E:\\RIIR\\TrafficMonitor-rs-notes\\resume03-explorer-02.occupied.json",
+  "result": "failed",
+  "failure": "Taskbar differs from desktop's live memory: 上传 60.8 KiB/s    下载 665.8 KiB/s    CPU 13.3%    内存 46% / 内存：30363 MiB / 65150 MiB (46%)"
+}
