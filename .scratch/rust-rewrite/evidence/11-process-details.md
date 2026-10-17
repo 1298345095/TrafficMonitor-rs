@@ -50,6 +50,15 @@ preserve GPU monitoring, the network-attribution system module, one details refr
 same shutdown flag shared by the controller owner/worker. Network selection now follows explicit combo
 changes and actual base-monitor selection transitions, including applied imports.
 
+[Final formatter check](11-process-details/freeze-fmt.log), [unrestricted strict Clippy](11-process-details/freeze-clippy.log)
+and [affected details/desktop/login tests](11-process-details/freeze-focused.log) passed on the
+`3c65e11` convergence. The subsequent latest-root merge introduced ticket 24's floating-window/import
+adjacencies. To use one shared resolution, this branch merged `17b601b3` from the login owner and took
+that exact desktop source; `git diff 17b601b3 HEAD -- src tests` was empty after merging. The login
+owner's all-target compile check passed on that resolution. This branch also contains root history
+fixture fix `e7641b5` and latest integration `593b2154`. The final combined review/gate remains with
+the root integration owner; no duplicate whole-suite retry was run solely for the fixed sleep.
+
 An unrestricted strict-Clippy run passed before the final selection/import merge; the log is
 [preserved](11-process-details/strict-clippy-before-selection-sync.log). A complete test run on that
 convergence passed the controller, desktop lifecycle and preceding suites, then encountered the known
