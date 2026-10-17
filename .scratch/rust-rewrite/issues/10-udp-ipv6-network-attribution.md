@@ -27,3 +27,7 @@
 
 2026-10-17：实现已进入独立分支 `codex/ticket10-network-protocols`，包含经典 ETW TCP/UDP × IPv4/IPv6 解码、按连接传递自动/指定/全部网络选择、有界连接快照和地址归属不明状态。TUN 不采用按名称一律屏蔽的策略；保留不同进程/协议/连接的 socket transport 计量，排除已知 Copy/Retransmit 等非计量事件。见 [实现与证据](../evidence/10-verification.md)及 [实测步骤](../../../docs/testing/process-network.md)。尚未执行本票真实 ETW 四组合及 TUN/网络切换验收，Progress 保持 in-progress。
 
+## Comments
+
+2026-10-17：服务面板三个旧的 TCP-only / 不含 UDP 文案已在 `da24054` 修正，并由专属合并者在 `7274000` 合流。逐行核对现有 `decode_network_event` 的 TCP/UDP provider、IPv4/IPv6 Send/Recv opcode 及 `size` 字段后，文案准确描述当前采集口径；没有改变采集逻辑。作者已通过 offline 全目标 check 与 fmt；合流窄检查为 `git diff --check` 和 `cargo fmt --all -- --check`，均通过。未执行运行时操作或重复全套测试。本票实机验收继续待完成、Progress 保持 in-progress。已冻结的服务验证包仍对应 `33f7997`，其旧面板文案作为已知差异保留，本次不重建验证包。
+
