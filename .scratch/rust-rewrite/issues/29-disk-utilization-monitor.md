@@ -4,7 +4,7 @@
 
 **Blocked by:** [05：基础显示设置与保存](05-basic-display-settings.md)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **阶段：** 后续功能补齐
 
@@ -13,6 +13,10 @@
 **Progress:** in-progress
 
 **执行状态：** 2026-10-15 用户已授权按 implement-spec 开始实施；本票等待其阻塞任务完成后进入执行前沿。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
+
+2026-10-17：ticket29-disk 工作树从集成分支 `4908a34` 领取；按已确认的 metrics/settings/import/native UI 公共边界执行 TDD。固定 Lite `DiskUsage.cpp` 使用 `PhysicalDisk(*)\\% Idle Time`，将空闲比例限制至 0–100，再四舍五入 `100-idle`。命名设备必须核实硬件标识，不能仅持久化可复用的磁盘序号。
+
+2026-10-17：实现、最新集成 `e4b6ac5` 合并和验证完成，等待独立审查与集成负责人关闭。普通权限硬件探针、64 MiB 文件/10 秒有界活动、实际任务栏及悬浮窗七项目、命名磁盘持久化重启、无稳定标识设备不可用及恢复均有证据。141 个测试通过、2 个既有忽略项，严格 Clippy 与格式检查通过。详见 [29-verification.md](../evidence/29-verification.md)。真实硬件热插拔、系统休眠和重启未执行；不把受控设备快照变动当作物理热插拔。
 
 ## 验收条件
 

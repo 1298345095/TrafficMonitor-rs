@@ -1,0 +1,18 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket29-disk\TrafficMonitor-rs)
+error[E0432]: unresolved import `traffic_monitor_rs::monitor::SystemDiskCounters`
+  --> tests\disk_monitor.rs:66:9
+   |
+66 |     use traffic_monitor_rs::monitor::SystemDiskCounters;
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^------------------
+   |                                      |
+   |                                      no `SystemDiskCounters` in `monitor`
+   |
+help: a similar name exists in the module
+   |
+66 -     use traffic_monitor_rs::monitor::SystemDiskCounters;
+66 +     use traffic_monitor_rs::monitor::SystemGpuCounters;
+   |
+
+For more information about this error, try `rustc --explain E0432`.
+error: could not compile `TrafficMonitor-rs` (test "disk_monitor") due to 1 previous error
+warning: build failed, waiting for other jobs to finish...

@@ -524,6 +524,8 @@ impl WindowState {
                 .as_ref()
                 .and_then(SettingsControls::gpu_current_luid),
         );
+        self.monitor
+            .select_disk(candidate.disk_device().map(str::to_owned));
         self.display_settings.replace(candidate);
         self.settings_controls
             .borrow()
@@ -601,6 +603,7 @@ impl WindowState {
                     imported.has_failures=true;
                     let _ = write!(imported.summary, "\r\n显示设置已保存，但采样间隔未生效：{error}");
                 }
+                self.monitor.select_disk(settings.disk_device().map(str::to_owned));
                 self.display_settings.replace(settings.clone());
                 if let Some(controls) = self.settings_controls.borrow().as_ref() {
                     controls.set_settings(&settings);
@@ -885,6 +888,36 @@ impl WindowState {
 
     fn record_metric_changes(&self, current: &BaseSnapshot) {
         let previous = self.snapshot.borrow();
+        if previous
+            .as_ref()
+            .is_none_or(|old| old.disk.devices != current.disk.devices)
+        {
+            let details = current
+                .disk
+                .devices
+                .iter()
+                .map(|device| {
+                    device.identity_error.as_ref().map_or_else(
+                        || device.instance.clone(),
+                        |error| format!("{}: {error}", device.instance),
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("; ");
+            self.record_event(Event {
+                level: Level::Info,
+                module: "base_monitor",
+                operation: "disk_devices",
+                result: "updated",
+                windows_error: current.disk.devices.iter().find_map(|device| {
+                    device
+                        .identity_error
+                        .as_ref()
+                        .and_then(|error| error.windows_error)
+                }),
+                details: &details,
+            });
+        }
         if previous.as_ref().is_none_or(|old| {
             old.selection != current.selection
                 || old.effective_interfaces != current.effective_interfaces
@@ -912,6 +945,11 @@ impl WindowState {
             "gpu_sample",
             previous.as_ref().map(|s| &s.gpu.percent),
             &current.gpu.percent,
+        );
+        self.record_metric_transition(
+            "disk_sample",
+            previous.as_ref().map(|s| &s.disk.percent),
+            &current.disk.percent,
         );
         self.record_metric_transition(
             "cpu_frequency_sample",
@@ -1027,6 +1065,7 @@ impl WindowState {
         self.record_metric_changes(&snapshot);
         if let Some(settings) = self.settings_controls.borrow().as_ref() {
             settings.update_gpu(&snapshot.gpu);
+            settings.update_disk(&snapshot.disk);
         }
         if let Some(details) = self.network_details.borrow().as_ref() {
             details.update(&snapshot);
@@ -1333,6 +1372,29 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     login_status.push_str("\r\n");
     login_status.push_str(&actual);
     run_log.borrow_mut().record(Event {level:Level::Info,module:"login",operation:"startup_preferences",result:"loaded",windows_error:None,details:&format!("login_launch={} collection_enabled={} desired_startup={} actual_registration={actual}; login registration is changed only by explicit settings or confirmed import",std::env::args_os().any(|arg|arg=="--login-startup"),login_settings.process_monitoring_enabled,login_settings.login_startup_enabled)})?;
+    let promotion = HostSettingsStore::new(data).promote_retained_disk_display();
+    run_log.borrow_mut().record(Event {
+        level: if promotion.is_err() {
+            Level::Error
+        } else {
+            Level::Info
+        },
+        module: "settings",
+        operation: "promote_retained_disk_display",
+        result: match &promotion {
+            Ok(true) => "applied",
+            Ok(false) => "unchanged",
+            Err(_) => "failed",
+        },
+        windows_error: promotion
+            .as_ref()
+            .err()
+            .and_then(traffic_monitor_rs::host_settings::windows_error),
+        details: &promotion.as_ref().err().map_or_else(
+            || "仅应用保留值；新版修改按导入凭据保护".into(),
+            ToString::to_string,
+        ),
+    })?;
     let host_settings_store = HostSettingsStore::new(data);
     let floating_activation_pending = match host_settings_store.promote_retained_floating() {
         Ok(true) => {
@@ -1414,6 +1476,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     let monitor = MonitorWorker::start_with_history(data.root().to_path_buf())?;
     monitor.set_refresh_interval(display_settings.refresh_interval())?;
     monitor.select_gpu(display_settings.gpu_device().map(str::to_owned));
+    monitor.select_disk(display_settings.disk_device().map(str::to_owned));
     let mut version = OSVERSIONINFOW {
         dwOSVersionInfoSize: u32::try_from(size_of::<OSVERSIONINFOW>())
             .expect("version structure fits DWORD"),
@@ -1597,7 +1660,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             CW_USEDEFAULT,
             CW_USEDEFAULT,
             1120,
-            760 + i32::try_from(MonitorItem::ALL.len().saturating_sub(4))
+            900 + i32::try_from(MonitorItem::ALL.len().saturating_sub(4))
                 .expect("monitor item count")
                 * 32,
             None,

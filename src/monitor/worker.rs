@@ -38,6 +38,8 @@ pub struct HistoryEvent {
 
 /// A single-slot snapshot mailbox. Windows queries never run while holding its lock.
 pub struct MonitorWorker {
+    disk: super::disk::DiskWorker,
+    disk_device: Mutex<Option<String>>,
     gpu: super::gpu::GpuWorker,
     gpu_device: Mutex<(Option<String>, Option<String>)>,
     commands: Sender<Command>,
@@ -64,6 +66,7 @@ impl MonitorWorker {
     }
 
     fn start_inner(root: Option<PathBuf>) -> io::Result<Self> {
+        let disk = super::disk::DiskWorker::start()?;
         let gpu = super::gpu::GpuWorker::start()?;
         let (commands, receiver) = mpsc::channel();
         let (history_sender, history_events) = mpsc::channel();
@@ -134,6 +137,8 @@ impl MonitorWorker {
                 }
             })?;
         Ok(Self {
+            disk,
+            disk_device: Mutex::new(None),
             gpu,
             gpu_device: Mutex::new((None, None)),
             commands,
@@ -149,6 +154,7 @@ impl MonitorWorker {
         let _ = self.commands.send(Command::Select(selection));
     }
     pub fn reset(&self) {
+        self.disk.reset();
         self.gpu.reset();
         let _ = self.commands.send(Command::Reset);
     }
@@ -160,6 +166,12 @@ impl MonitorWorker {
     /// Applies the saved device preference without querying any driver on the caller.
     pub fn select_gpu(&self, device: Option<String>) {
         self.select_gpu_current(device, None);
+    }
+    /// Updates the persistent hardware choice without running storage queries on the caller.
+    pub fn select_disk(&self, device: Option<String>) {
+        if let Ok(mut selected) = self.disk_device.lock() {
+            *selected = device;
+        }
     }
 
     /// Session-only disambiguation for identical adapters; the LUID is never persisted.
@@ -187,6 +199,7 @@ impl MonitorWorker {
             return Err("刷新间隔必须为 250–3000 毫秒。".into());
         }
         self.gpu.set_interval(interval);
+        self.disk.set_interval(interval);
         self.commands
             .send(Command::RefreshInterval(interval))
             .map_err(|_| "基础采样线程已停止。".into())
@@ -207,6 +220,9 @@ impl MonitorWorker {
         let slot = self.latest.try_lock().ok()?;
         let (at, snapshot) = slot.as_ref()?;
         let mut snapshot = snapshot.clone();
+        if let Ok(selected) = self.disk_device.try_lock() {
+            snapshot.disk = self.disk.snapshot(selected.as_deref());
+        }
         if let Ok(selected) = self.gpu_device.try_lock() {
             snapshot.gpu = self
                 .gpu

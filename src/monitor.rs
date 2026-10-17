@@ -6,7 +6,9 @@ use std::mem::size_of;
 use std::time::Duration;
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 
+mod disk;
 mod frequency;
+pub use disk::{DiskCounters, DiskDevice, DiskIdleCounter, DiskSnapshot, SystemDiskCounters};
 mod gpu;
 pub(crate) mod system;
 pub use gpu::{GpuCounters, GpuDevice, GpuEngineCounter, GpuSnapshot, SystemGpuCounters};
@@ -106,6 +108,7 @@ pub struct BaseSnapshot {
     pub network: Reading<NetworkRate>,
     pub cpu_percent: Reading<f64>,
     pub gpu: GpuSnapshot,
+    pub disk: DiskSnapshot,
     pub cpu_frequency_ghz: Reading<f64>,
     pub memory: MemoryReading,
     pub interfaces: Vec<InterfaceCounters>,
@@ -357,6 +360,7 @@ impl BaseMonitor {
             network,
             cpu_percent,
             gpu: GpuSnapshot::default(),
+            disk: DiskSnapshot::default(),
             cpu_frequency_ghz: current.cpu_frequency_ghz.clone(),
             memory: current.memory,
             selection: self.selection,
