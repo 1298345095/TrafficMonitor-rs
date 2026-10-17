@@ -23,8 +23,12 @@ impl Drop for Peer {
         let _ = self.0.wait();
     }
 }
-fn receive(client: &mut PipeClient) -> io::Result<ProcessSnapshot> {
-    client.request_snapshot()?;
+fn receive(client: &mut PipeClient, diagnostics: bool) -> io::Result<ProcessSnapshot> {
+    if diagnostics {
+        client.request_snapshot_with_attribution_diagnostics()?;
+    } else {
+        client.request_snapshot()?;
+    }
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
         if let Some(snapshot) = client.receive_snapshot()? {
@@ -165,6 +169,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let arguments: Vec<_> = std::env::args().collect();
     let ipv6 = arguments.iter().any(|argument| argument == "--ipv6");
     let udp = arguments.iter().any(|argument| argument == "--udp");
+    let diagnostics = arguments
+        .iter()
+        .any(|argument| argument == "--attribution-diagnostics");
     if arguments.iter().any(|argument| argument == "--peer") {
         return Ok(peer(ipv6, udp)?);
     }
@@ -211,7 +218,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     lease(&mut client, true)?;
     let deadline = Instant::now() + Duration::from_secs(12);
     loop {
-        let snapshot = receive(&mut client)?;
+        let snapshot = receive(&mut client, diagnostics)?;
         if snapshot.state == CaptureState::Available {
             break;
         }
@@ -234,9 +241,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut previous = None;
     let deadline = Instant::now() + Duration::from_secs(12);
     while Instant::now() < deadline {
-        let mut snapshot = receive(&mut client)?;
+        let mut snapshot = receive(&mut client, diagnostics)?;
         if previous != Some((snapshot.session_id, snapshot.sequence)) {
             previous = Some((snapshot.session_id, snapshot.sequence));
+            // Keep opt-in global rejection evidence intact before narrowing fixture rows.
             snapshot
                 .processes
                 .retain(|row| row.identity.pid == own_pid || row.identity.pid == peer_pid);
@@ -259,7 +267,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     let remaining_after_stop = lease(&mut client, false)?;
-    let idle_after_stop = receive(&mut client)?.state == CaptureState::Idle;
+    let idle_after_stop = receive(&mut client, diagnostics)?.state == CaptureState::Idle;
     lease(&mut client, true)?;
     drop(client); // Deliberate desktop disconnect, rather than an explicit release.
     let mut observer = PipeClient::connect(PIPE_NAME, pid)?;
@@ -319,7 +327,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         serde_json::json!({ "session_id": sample.session_id, "sequence": sample.sequence, "pid": row.identity.pid,
             "upload_bytes_per_second": row.upload_bytes_per_second(sample.interval_ns),
             "download_bytes_per_second": row.download_bytes_per_second(sample.interval_ns) }))).collect();
-    let report = serde_json::json!({ "passed": passed,"capture_verified":passed,"protocol":if udp{"UDP"}else{"TCP"},"typed_flows_match":typed_flows_match,"selected_loopback_luid":loopback.id, "ipv6": ipv6, "service_pid": pid, "client_pid": own_pid, "peer_pid": peer_pid,
+    let report = serde_json::json!({ "passed": passed,"capture_verified":passed,"attribution_diagnostics_requested":diagnostics,"protocol":if udp{"UDP"}else{"TCP"},"typed_flows_match":typed_flows_match,"selected_loopback_luid":loopback.id, "ipv6": ipv6, "service_pid": pid, "client_pid": own_pid, "peer_pid": peer_pid,
         "expected_application_payload_upload_download": expected, "observed_etw_size_upload_download": totals,
         "payload_bytes_equal": payload_bytes_equal, "direction_and_endpoints_match": direction_and_endpoints_match,
         "accounting_basis": "Classic TCP/UDP PID and size properties; Send/Recv only; excludes Retransmit and Copy opcodes; each loopback endpoint belongs to its own PID; socket transport bytes, never summed as physical interface traffic",
