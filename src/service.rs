@@ -2,13 +2,21 @@
 #![allow(unsafe_code, reason = "owned Windows service and pipe handles")]
 #![deny(unsafe_op_in_unsafe_fn)]
 mod installation;
+pub(crate) mod recovery;
 mod runtime;
+mod watchdog;
 pub use installation::{
     ServiceAction, ServiceLocation, ServiceState, manage, query, request_elevation,
 };
 pub use runtime::dispatch;
 
-use crate::process_monitor::{MAX_PROCESSES, ProcessSnapshot};
+use crate::{
+    monitor::NetworkSelection,
+    process_monitor::{
+        CaptureError, CaptureState, MAX_FLOWS, MAX_PROCESSES, NetworkTopology, ProcessSnapshot,
+        select_snapshot,
+    },
+};
 use std::io;
 use windows::{
     Win32::{
@@ -99,6 +107,8 @@ struct Connection {
     connected: bool,
     requested: bool,
     peer_pid: u32,
+    selection: NetworkSelection,
+    after_sequence: Option<(u64, u64)>,
 }
 
 /// A bounded, local-only pipe endpoint. Collection requests belong to connections,
@@ -106,6 +116,7 @@ struct Connection {
 pub struct PipeServer {
     connections: Vec<Connection>,
     snapshot: ProcessSnapshot,
+    topology: Option<NetworkTopology>,
 }
 impl PipeServer {
     /// Creates the application endpoint; a pre-existing endpoint fails closed.
@@ -153,17 +164,66 @@ impl PipeServer {
                 connected: false,
                 requested: false,
                 peer_pid: 0,
+                selection: NetworkSelection::Automatic,
+                after_sequence: None,
             });
         }
         Ok(Self {
             connections,
             snapshot: ProcessSnapshot::idle(),
+            topology: None,
         })
     }
 
     /// Publishes the most recent bounded service-side interval; no history is kept.
     pub fn publish_snapshot(&mut self, snapshot: ProcessSnapshot) {
         self.snapshot = snapshot;
+    }
+
+    /// Publishes native traffic with its current adapter table. A changed table discards
+    /// the crossing interval, so old events cannot be reassigned to a new interface.
+    pub fn publish_network_snapshot(
+        &mut self,
+        mut snapshot: ProcessSnapshot,
+        topology: Result<NetworkTopology, CaptureError>,
+    ) {
+        match topology {
+            Ok(topology) => {
+                if self.topology.as_ref().is_some_and(|old| old != &topology) {
+                    snapshot.flows.clear();
+                    snapshot.processes.clear();
+                    snapshot.state = CaptureState::Interrupted;
+                    snapshot.error = Some(CaptureError {
+                        operation: "network topology".into(),
+                        windows_error: None,
+                        message:
+                            "interface/address/default-route changed; crossing interval discarded"
+                                .into(),
+                    });
+                }
+                self.topology = Some(topology);
+            }
+            Err(error) => {
+                self.topology = None;
+                snapshot.flows.clear();
+                snapshot.processes.clear();
+                snapshot.state = CaptureState::Failed;
+                snapshot.error = Some(error);
+            }
+        }
+        self.snapshot = snapshot;
+    }
+    pub(crate) fn attribution_status(&self) -> (CaptureState, Option<CaptureError>) {
+        if let Some(topology) = &self.topology {
+            for connection in self.connections.iter().filter(|c| c.requested) {
+                let snapshot =
+                    select_snapshot(self.snapshot.clone(), connection.selection, topology);
+                if snapshot.error.is_some() {
+                    return (snapshot.state, snapshot.error);
+                }
+            }
+        }
+        (self.snapshot.state, self.snapshot.error.clone())
     }
 
     #[must_use]
@@ -186,6 +246,10 @@ impl PipeServer {
     /// Performs a bounded nonblocking pass. Invalid/unauthorized peers are disconnected.
     /// # Errors
     /// Returns errors which prevent accepting connections.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one bounded pass owns the connection authentication, lease and reply lifetime"
+    )]
     pub fn poll(&mut self) -> io::Result<()> {
         for index in 0..self.connections.len() {
             let connection = &mut self.connections[index];
@@ -208,8 +272,12 @@ impl PipeServer {
                 Ok(None) => continue,
                 Ok(Some(frame))
                     if frame[..4] == *b"TMR1"
-                        && matches!(frame[4], 0..=3)
-                        && frame[5..].iter().all(|byte| *byte == 0) =>
+                        && ((matches!(frame[4], 0..=3)
+                            && frame[5..].iter().all(|byte| *byte == 0))
+                            || (frame[4] == 4
+                                && frame[5] <= 2
+                                && frame[6..8] == [0, 0]
+                                && (frame[5] == 1 || frame[8..].iter().all(|b| *b == 0)))) =>
                 {
                     frame
                 }
@@ -224,21 +292,63 @@ impl PipeServer {
             };
             connection.peer_pid = peer_pid;
             if request[4] == 3 {
-                let idle = ProcessSnapshot::idle();
-                let snapshot = if connection.requested {
-                    &self.snapshot
+                let mut snapshot = if connection.requested {
+                    self.snapshot.clone()
                 } else {
-                    &idle
+                    ProcessSnapshot::idle()
                 };
-                let reply = serde_json::to_vec(snapshot).map_err(io::Error::other)?;
+                if connection.requested {
+                    if let Some(topology) = &self.topology {
+                        snapshot = select_snapshot(snapshot, connection.selection, topology);
+                    }
+                    if snapshot.state != CaptureState::Failed
+                        && connection
+                            .after_sequence
+                            .is_some_and(|(session, sequence)| {
+                                snapshot.session_id == session && snapshot.sequence <= sequence
+                            })
+                    {
+                        snapshot.state = CaptureState::Starting;
+                        snapshot.error = None;
+                        snapshot.processes.clear();
+                        snapshot.flows.clear();
+                        snapshot.interval_ns = 0;
+                    }
+                    snapshot.selection = connection.selection;
+                }
+                let reply = serde_json::to_vec(&snapshot).map_err(io::Error::other)?;
                 if reply.len() > MAX_MESSAGE || write_message(connection.pipe.0, &reply).is_err() {
                     disconnect(connection);
                 }
                 continue;
             }
             match request[4] {
-                1 => connection.requested = true,
+                1 => {
+                    if !connection.requested {
+                        connection.after_sequence =
+                            Some((self.snapshot.session_id, self.snapshot.sequence));
+                    }
+                    connection.requested = true;
+                }
                 2 => connection.requested = false,
+                4 => {
+                    let selection = match request[5] {
+                        0 => NetworkSelection::Automatic,
+                        1 => {
+                            let mut id = [0; 8];
+                            id.copy_from_slice(&request[8..16]);
+                            NetworkSelection::Interface(u64::from_le_bytes(id))
+                        }
+                        _ => NetworkSelection::All,
+                    };
+                    if selection != connection.selection {
+                        connection.selection = selection;
+                        connection.after_sequence = Some((
+                            self.snapshot.session_id,
+                            self.snapshot.sequence.saturating_add(1),
+                        ));
+                    }
+                }
                 _ => {}
             }
             let status = self.status();
@@ -260,6 +370,13 @@ impl PipeServer {
             .map(|connection| connection.peer_pid)
             .collect()
     }
+    pub(crate) fn requested_networks(&self) -> Vec<(u32, NetworkSelection)> {
+        self.connections
+            .iter()
+            .filter(|c| c.requested)
+            .map(|c| (c.peer_pid, c.selection))
+            .collect()
+    }
 }
 
 fn disconnect(connection: &mut Connection) {
@@ -267,6 +384,8 @@ fn disconnect(connection: &mut Connection) {
     let _ = unsafe { DisconnectNamedPipe(connection.pipe.0) };
     connection.connected = false;
     connection.requested = false;
+    connection.selection = NetworkSelection::Automatic;
+    connection.after_sequence = None;
 }
 
 fn interactive_peer(pipe: HANDLE) -> Option<u32> {
@@ -350,6 +469,23 @@ impl PipeClient {
     pub fn request_collection(&mut self, requested: bool) -> io::Result<()> {
         self.send(if requested { 1 } else { 2 })
     }
+    /// Updates only this connection's network choice, preserving its collection lease.
+    /// # Errors
+    /// Returns a disconnected or busy pipe error.
+    pub fn select_network(&mut self, selection: NetworkSelection) -> io::Result<()> {
+        let mut frame = [0; FRAME];
+        frame[..4].copy_from_slice(b"TMR1");
+        frame[4] = 4;
+        match selection {
+            NetworkSelection::Automatic => {}
+            NetworkSelection::Interface(id) => {
+                frame[5] = 1;
+                frame[8..16].copy_from_slice(&id.to_le_bytes());
+            }
+            NetworkSelection::All => frame[5] = 2,
+        }
+        write_frame(self.pipe.0, &frame)
+    }
     /// Requests actual service state without changing collection demand.
     /// # Errors
     /// Returns a disconnected or busy pipe error.
@@ -373,6 +509,7 @@ impl PipeClient {
         let snapshot: ProcessSnapshot = serde_json::from_slice(&bytes)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
         if snapshot.processes.len() > MAX_PROCESSES
+            || snapshot.flows.len() > MAX_FLOWS
             || snapshot
                 .processes
                 .iter()

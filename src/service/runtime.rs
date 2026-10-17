@@ -1,8 +1,9 @@
 use super::{PIPE_NAME, PipeServer, ServiceLocation, installation::NAME, win};
+use super::{recovery::CaptureRetry, watchdog::Watchdog};
 use crate::{
     crashes::{self, CrashConfig},
     diagnostics::{Event, Level, RunLog},
-    process_monitor::{CaptureError, CaptureState, ProcessSnapshot, TcpCollector},
+    process_monitor::{CaptureError, CaptureState, NetworkTopology, ProcessSnapshot, TcpCollector},
 };
 use std::{
     io,
@@ -125,59 +126,32 @@ fn run() {
             details: "local pipe ready; no application collection request",
         })?;
         let mut previous = pipe.status();
+        let watchdog = Watchdog::start(&location.diagnostics, log.run_id())?;
+        let origin = Instant::now();
+        let mut retry = CaptureRetry::default();
         let mut collector = None;
         let mut active = false;
         let mut session_id = 0;
         let mut sampled = Instant::now();
         let mut capture_status = None;
+        let mut requested_networks = Vec::new();
         while !STOP.load(Ordering::Acquire) {
+            watchdog.tick(active || collector.is_some());
             pipe.poll()?;
             let current = pipe.status();
+            let networks = pipe.requested_networks();
+            if requested_networks != networks {
+                log.record(Event {level:Level::Info,module:"process_monitor",operation:"network_selection",result:"updated",windows_error:None,details:&format!("desktop_networks={networks:?}; automatic uses base-monitor route/LUID; All excludes loopback; socket transport bytes")})?;
+                requested_networks = networks;
+            }
             if (current.requests > 0) != active {
                 active = current.requests > 0;
                 if active {
-                    session_id = u64::try_from(
-                        SystemTime::now()
-                            .duration_since(UNIX_EPOCH)
-                            .unwrap_or_default()
-                            .as_nanos(),
-                    )
-                    .unwrap_or(session_id + 1);
-                    match TcpCollector::start(session_id) {
-                        Ok(value) => {
-                            collector = Some(value);
-                            let mut snapshot = ProcessSnapshot::idle();
-                            snapshot.session_id = session_id;
-                            snapshot.state = CaptureState::Starting;
-                            pipe.publish_snapshot(snapshot);
-                        }
-                        Err(error) => {
-                            let mut snapshot = ProcessSnapshot::idle();
-                            snapshot.session_id = session_id;
-                            snapshot.state = CaptureState::Failed;
-                            snapshot.error = Some(CaptureError {
-                                operation: "StartTrace/OpenTrace".into(),
-                                windows_error: error.raw_os_error(),
-                                message: error.to_string(),
-                            });
-                            log.record(Event {
-                                level: Level::Error,
-                                module: "process_monitor",
-                                operation: "session_start",
-                                result: "failed",
-                                windows_error: error.raw_os_error(),
-                                details: &format!(
-                                    "session_id={session_id}; desktop_pids={:?}; {error}",
-                                    pipe.requesting_processes()
-                                ),
-                            })?;
-                            pipe.publish_snapshot(snapshot);
-                        }
-                    }
-                    sampled = Instant::now();
+                    retry = CaptureRetry::default();
                 } else {
-                    // Drop cancels/joins our ETW consumer and stops only our own logger.
+                    // Keep the watchdog armed until native cleanup has completed.
                     collector = None;
+                    watchdog.tick(false);
                     pipe.publish_snapshot(ProcessSnapshot::idle());
                     capture_status = None;
                     log.record(Event {
@@ -190,15 +164,100 @@ fn run() {
                     })?;
                 }
             }
+            if active && collector.is_none() && retry.due(origin.elapsed()) {
+                watchdog.tick(true);
+                let attempt = retry.attempt();
+                session_id = u64::try_from(
+                    SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_nanos(),
+                )
+                .unwrap_or(session_id + 1);
+                log.record(Event {
+                    level: Level::Info,
+                    module: "process_monitor",
+                    operation: "recovery_attempt",
+                    result: "starting",
+                    windows_error: None,
+                    details: &format!(
+                        "session_id={session_id}; attempt={attempt}; desktop_pids={:?}",
+                        pipe.requesting_processes()
+                    ),
+                })?;
+                match TcpCollector::start_owned(
+                    session_id,
+                    &location.diagnostics.join("collector-session.json"),
+                ) {
+                    Ok(value) => {
+                        collector = Some(value);
+                        let mut snapshot = ProcessSnapshot::idle();
+                        snapshot.session_id = session_id;
+                        snapshot.state = CaptureState::Starting;
+                        pipe.publish_snapshot(snapshot);
+                    }
+                    Err(error) => {
+                        let delay = retry.failed(origin.elapsed());
+                        let mut snapshot = ProcessSnapshot::idle();
+                        snapshot.session_id = session_id;
+                        snapshot.state = CaptureState::Failed;
+                        snapshot.error = Some(CaptureError {
+                            operation: "StartTrace/OpenTrace".into(),
+                            windows_error: error.raw_os_error(),
+                            message: error.to_string(),
+                        });
+                        log.record(Event {
+                                level: Level::Error,
+                                module: "process_monitor",
+                                operation: "session_start",
+                                result: "failed",
+                                windows_error: error.raw_os_error(),
+                                details: &format!(
+                                    "session_id={session_id}; attempt={attempt}; retry_ms={}; desktop_pids={:?}; {error}",
+                                    delay.as_millis(),
+                                    pipe.requesting_processes()
+                                ),
+                            })?;
+                        pipe.publish_snapshot(snapshot);
+                    }
+                }
+                sampled = Instant::now();
+            }
             if sampled.elapsed() >= Duration::from_secs(1) {
-                if let Some(collector) = collector.as_mut() {
-                    let snapshot = collector.snapshot();
-                    let status = (snapshot.state, snapshot.error.clone());
+                if let Some(current_collector) = collector.as_mut() {
+                    let snapshot = current_collector.snapshot();
+                    let events_lost = snapshot.events_lost;
+                    let failed = snapshot.state == CaptureState::Failed;
+                    if snapshot.state == CaptureState::Available {
+                        retry.healthy(origin.elapsed());
+                    }
+                    let topology = NetworkTopology::query().map_err(|error| CaptureError {
+                        operation: "network topology".into(),
+                        windows_error: error.raw_os_error(),
+                        message: error.to_string(),
+                    });
+                    pipe.publish_network_snapshot(snapshot, topology);
+                    let status = pipe.attribution_status();
                     if capture_status.as_ref() != Some(&status) {
-                        log.record(Event { level: if snapshot.error.is_some() { Level::Error } else { Level::Info }, module: "process_monitor", operation: "capture_state", result: match snapshot.state { CaptureState::Available => "available", CaptureState::Starting => "starting", CaptureState::Interrupted => "interrupted", CaptureState::Failed => "failed", CaptureState::Idle => "idle" }, windows_error: snapshot.error.as_ref().and_then(|error| error.windows_error), details: &format!("session_id={session_id}; state={:?}; events_lost={}; error={:?}; TCP IPv4/IPv6 only; UDP not supported", snapshot.state, snapshot.events_lost, snapshot.error) })?;
+                        log.record(Event {level:if status.1.is_some(){Level::Error}else{Level::Info},module:"process_monitor",operation:"capture_state",result:match status.0 {CaptureState::Available=>"available",CaptureState::Starting=>"starting",CaptureState::Interrupted=>"interrupted",CaptureState::Failed=>"failed",CaptureState::Idle=>"idle"},windows_error:status.1.as_ref().and_then(|error|error.windows_error),details:&format!("session_id={session_id}; state={:?}; events_lost={events_lost}; error={:?}; classic TCP/UDP IPv4/IPv6 Send/Recv; socket transport bytes; per-client network selection",status.0,status.1)})?;
                         capture_status = Some(status);
                     }
-                    pipe.publish_snapshot(snapshot);
+                    if failed {
+                        let delay = retry.failed(origin.elapsed());
+                        log.record(Event {
+                            level: Level::Warning,
+                            module: "process_monitor",
+                            operation: "recovery_scheduled",
+                            result: "capture_unavailable",
+                            windows_error: None,
+                            details: &format!(
+                                "session_id={session_id}; retry_ms={}; next_attempt={}",
+                                delay.as_millis(),
+                                retry.attempt()
+                            ),
+                        })?;
+                        collector = None;
+                    }
                 }
                 sampled = Instant::now();
             }
@@ -225,6 +284,7 @@ fn run() {
         }
         report(handle, SERVICE_STOP_PENDING, 0)?;
         drop(collector);
+        watchdog.tick(false);
         drop(pipe);
         log.normal_exit()
     })();
