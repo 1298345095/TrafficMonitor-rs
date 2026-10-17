@@ -219,7 +219,7 @@ impl LegacySkin {
             ("hdd", "硬盘: "),
             ("cpu_freq", "CPU频率: "),
             ("total_speed", "↑↓: "),
-            ("today_traffic", "已用流量: "),
+            ("today_traffic", "总流量: "),
         ] {
             labels.entry(key.into()).or_insert_with(|| label.into());
         }
