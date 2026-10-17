@@ -9,6 +9,7 @@ use crate::history_import_window::{
 use crate::history_window::{HistoryWindow, OPEN_HISTORY};
 use crate::network_details_window::{NetworkDetailsWindow, OPEN_NETWORK_DETAILS};
 use crate::notification_window::{NotificationWindow, OPEN_NOTIFICATIONS};
+use crate::process_details_window::{OPEN_PROCESS_DETAILS, ProcessDetailsWindow};
 use crate::settings_controls::{APPLY_DISPLAY_SETTINGS, SettingsControls};
 use std::{
     cell::{Cell, RefCell},
@@ -99,6 +100,9 @@ impl Drop for DesktopWindow {
 }
 
 struct WindowState {
+    process_details: RefCell<Option<ProcessDetailsWindow>>,
+    process_details_model: Rc<RefCell<traffic_monitor_rs::process_details::ProcessDetailsModel>>,
+    process_details_revision: Cell<u64>,
     process_monitor: traffic_monitor_rs::process_monitor::ProcessMonitorController,
     notifications: RefCell<Option<NotificationWindow>>,
     history_import: RefCell<Option<HistoryImportWindow>>,
@@ -130,6 +134,17 @@ struct WindowState {
 }
 
 impl WindowState {
+    fn refresh_process_details(&self) {
+        let view = self.process_monitor.handle().snapshot();
+        if self.process_details_revision.replace(view.revision) != view.revision {
+            self.process_details_model
+                .borrow_mut()
+                .update(view.tcp.as_deref());
+            if let Some(window) = self.process_details.borrow().as_ref() {
+                window.refresh();
+            }
+        }
+    }
     fn refresh_notifications(&self, hwnd: HWND) {
         let Some(window) = self.notifications.borrow().as_ref().map(|window| {
             for event in window.events() {
@@ -996,6 +1011,12 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         AppendMenuW(
             popup.0,
             MF_STRING,
+            usize::from(OPEN_PROCESS_DETAILS),
+            w!("实时进程详情"),
+        )?;
+        AppendMenuW(
+            popup.0,
+            MF_STRING,
             usize::from(OPEN_NETWORK_DETAILS),
             w!("网络详细信息"),
         )?;
@@ -1024,6 +1045,11 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         return Err(windows::core::Error::from_thread().into());
     }
     let state = Box::new(WindowState {
+        process_details: RefCell::new(None),
+        process_details_model: Rc::new(RefCell::new(
+            traffic_monitor_rs::process_details::ProcessDetailsModel::default(),
+        )),
+        process_details_revision: Cell::new(u64::MAX),
         process_monitor: traffic_monitor_rs::process_monitor::ProcessMonitorController::start(),
         notifications: RefCell::new(None),
         history_import: RefCell::new(None),
@@ -1118,6 +1144,14 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     state
         .network_details
         .replace(Some(NetworkDetailsWindow::create(window.0)?));
+    state
+        .process_details
+        .replace(Some(ProcessDetailsWindow::create(
+            window.0,
+            data.root().to_path_buf(),
+            Rc::clone(&state.process_details_model),
+            state.process_monitor.handle(),
+        )?));
     state.history.replace(Some(HistoryWindow::create_with_root(
         window.0,
         data.root().to_path_buf(),
@@ -1285,6 +1319,11 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
                 .borrow()
                 .as_ref()
                 .is_some_and(|help| help.navigate(&message))
+            && !state
+                .process_details
+                .borrow()
+                .as_ref()
+                .is_some_and(|window| window.handle_message(&message))
         {
             // SAFETY: GetMessageW supplied a valid message for this thread.
             unsafe {
@@ -1468,6 +1507,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 }
             }
             WM_TIMER if wp.0 == SAMPLE_TIMER => {
+                state.refresh_process_details();
                 for update in state.process_monitor.events() {
                     state.record_event(Event {
                         level: if update.windows_error.is_some() {
@@ -1634,6 +1674,12 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                             crate::service_panel::show(hwnd, state.process_monitor.handle())
                         {
                             show_error(&format!("无法打开服务设置：{error}"));
+                        }
+                    }
+                    OPEN_PROCESS_DETAILS => {
+                        state.refresh_process_details();
+                        if let Some(window) = state.process_details.borrow().as_ref() {
+                            window.show();
                         }
                     }
                     CRASHES_CONTROL => state.show_crash_details(hwnd),
