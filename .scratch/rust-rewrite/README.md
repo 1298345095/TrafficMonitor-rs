@@ -85,6 +85,8 @@
 
 19已经开始后台累计 /自然日 /私有原生UI的行为红绿实施；随后按同一许可认领独立41。41先核官方API及现实现：owned-first，外部会话仅可只读消费，能力不足明确不可用，保持14已验owned健康保证，不新增未验证速率展示模式。实际外部session共存验收仍须以后协调，当前仅编码。19 /41均保持in-progress，未关闭10或改变31/48；38已完成的修正工作树随19新工作树启用后归档。
 
+19代码随后已完成双审 /退出修复closure及995精确源码81目标308/0/7全gate，代码合流cad6bf7、正式19仍未闭。依同一用户例外，12已闭且19父代码已审，现认领20插件设置 /历史导入到新独立工作树；基准v1–4支持及缺日期锚点的旧格式均先按源码取证，未执行用户数据导入。19 /20 /41代码进度不替代原依赖与实测，31/48不变。
+
 19代码final `c1383dcfb83a40096ffd28577c5a0d46116de194` 已从clean7788c2e ff-only合入；1,066个tracked非Markdown对象与受测995逐项相同，src /tests /Cargo身份及manifest /6份原审查研究材料hash核准。原独立两轴PASS、退出活性P2及真实blocked-management RED→GREEN /两轴closure0链完整保留；root对995的唯一全门禁为fmt /strict all-target Clippy /81 outer harness、308 passed /0failed /7ignored，merger已重汇原log SHA3182D304…A81275。ff后仅fmt /Git diff检查，无新build /suite /native /UI /服务 /网络，见[19代码合流复核](evidence/19-merger-review.md)。本次仅代码合流，19仍in-progress /六AC未勾 /Blocked by10、11不改，10实际TUN及31/48不变；41候选仍独立审查、未合代码，20及其他票不认领。
 
 2026-10-24后续14 run02已结束：用户新配合后仅实际安装 /卸载两次UAC，0 fault；活动JSONL的ReadLines共享模式错误使协调前置停止。GUI /observer正常exit0，SCM1060 /5记录PID gone /旧文件和Run不变；14仍未完、30/48不变。见[失败及清理](evidence/14-run02-live-read-failure.md)。原R2补充双审PASS作为历史保留，活动文件边界另记新P2；先修正外部snapshot adapter再独立双审，不回填产品失败或恢复通过。
