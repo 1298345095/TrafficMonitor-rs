@@ -694,14 +694,51 @@ fn run_exit_scenario(
                 let dialog = FindWindowW(w!("#32770"), None).unwrap();
                 let mut control = HWND::default();
                 let mut message = String::new();
+                let mut static_count = 0;
                 while let Ok(next) = FindWindowExW(Some(dialog), Some(control), w!("Static"), None)
                 {
+                    static_count += 1;
                     control = next;
                     let mut text = [0u16; 2048];
                     let n = GetWindowTextW(control, &mut text);
                     message.push_str(&String::from_utf16_lossy(
                         &text[..usize::try_from(n).unwrap()],
                     ));
+                }
+                let mut dialog_pid = 0;
+                let dialog_thread = GetWindowThreadProcessId(dialog, Some(&raw mut dialog_pid));
+                eprintln!(
+                    "[DEBUG50-dialog] initial hwnd={dialog:?} expected_pid={} pid={dialog_pid} thread={dialog_thread} live={} static_count={static_count} text={message:?}",
+                    std::process::id(),
+                    IsWindow(Some(dialog)).as_bool()
+                );
+                if message.is_empty() {
+                    for step in 1..=20 {
+                        thread::sleep(Duration::from_millis(5));
+                        let mut next_control = HWND::default();
+                        let mut next_message = String::new();
+                        let mut next_count = 0;
+                        while let Ok(next) =
+                            FindWindowExW(Some(dialog), Some(next_control), w!("Static"), None)
+                        {
+                            next_control = next;
+                            next_count += 1;
+                            let mut text = [0u16; 2048];
+                            let n = GetWindowTextW(next_control, &mut text);
+                            next_message.push_str(&String::from_utf16_lossy(
+                                &text[..usize::try_from(n).unwrap()],
+                            ));
+                        }
+                        let mut next_pid = 0;
+                        let next_thread = GetWindowThreadProcessId(dialog, Some(&raw mut next_pid));
+                        eprintln!(
+                            "[DEBUG50-dialog] step={step} hwnd={dialog:?} pid={next_pid} thread={next_thread} live={} static_count={next_count} text={next_message:?}",
+                            IsWindow(Some(dialog)).as_bool()
+                        );
+                        if !next_message.is_empty() || !IsWindow(Some(dialog)).as_bool() {
+                            break;
+                        }
+                    }
                 }
                 assert!(
                     message.contains("当前悬浮窗已生效，但未能保存到"),
