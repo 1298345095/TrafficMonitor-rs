@@ -27,3 +27,9 @@ Locate和Properties现在共用同一次 SHParseDisplayName 与既有PIDL RAII�
 A/B均stdin EOF正常Exit0，helper retained原handle Exit0；normal_finish deadline_incomplete=false，0 terminate操作。EXE hash6810533c1fd61fa27310001cadec3078d592c232f6ba2990b739d31aea27f316、target3525e8a8cf00aceb924dae22ec5f81fcea52b864e3039e4aae62d0f618ac3d3f前后不变。Locate日志中共用mask字段并非该Locate实际API参数，实际仍为SHParseDisplayName/SHOpenFolderAndSelectItems。
 
 此前原manual Cancel/End未执行的记录保持；本次不预勾原六AC、不改Progress或resolved数量，闭票由根逐项审核。
+
+## 独立复核及作者尾部（2026-10-24）
+
+固定base9e658859、candidate `fc49b2301f2be5d77e7550b94c6a0b2492d1ae11` 的两正式独立轴均PASS /0发现；原报告逐字收录为 [Spec](38-process-actions/properties-spec-review.md) / [Standards](38-process-actions/properties-standards-review.md)，两轴未互读报告。原SHA分别 `961a5bfae52b6a8c9b2d2c15116091d23e6a4410e3477aacc3120dccd9c3154b` / `b0857db985b5f8106b8bfc3fec8430904cc7529dbfb43590bccf54138dd448a5`。原作者[delivery receipt](38-process-actions/properties-delivery.json) SHA `c944cc78d48b4f44f7c9b0ff03aa3487307fbec0ad8e08954e0d450bd3e478b2`，其中12份raw身份已重新只读核对相符；旧收据不改写。
+
+Spec依原六AC确认：旧native own-child End/Cancel/birth/exit及private UI denial/history，加新真正GUI Locate/Properties和路径失败证据，足够推荐集成后闭票。上述“不预勾”是送审时状态；现作者已按原六项完成证据勾选，Progress仍留唯一merger正式落地。没有给原票增加“所有动作须在本次可见GUI重复”的门槛，也没有声称bcc做过End。尾部只改docs/evidence；runtime/src/tests/Cargo/build/examples等与fc49逐对象核对不变，不重跑gate或执行任何新原生/UI动作。
