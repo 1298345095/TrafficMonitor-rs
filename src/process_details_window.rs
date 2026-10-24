@@ -14,6 +14,7 @@ use std::{
 };
 use traffic_monitor_rs::{
     diagnostics::{Event, Level, RunLog},
+    geolocation::{GeoCache, GeoLanguage, GeoPaths, GeoResult, GeoSettings},
     process_details::{
         ProcessDetailsModel, ProcessDetailsRow, ProcessDetailsSettings, ProcessSort,
         format_process_start,
@@ -36,26 +37,28 @@ use windows::{
                 ICC_LISTVIEW_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx, LVCF_TEXT,
                 LVCF_WIDTH, LVCOLUMNW, LVIF_TEXT, LVM_GETHEADER, LVM_GETNEXTITEM,
                 LVM_INSERTCOLUMNW, LVM_SETCOLUMNWIDTH, LVM_SETEXTENDEDLISTVIEWSTYLE,
-                LVM_SETITEMCOUNT, LVN_COLUMNCLICK, LVN_GETDISPINFOW, LVN_KEYDOWN, LVNI_SELECTED,
-                LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT, LVS_EX_LABELTIP, LVS_OWNERDATA,
-                LVS_REPORT, LVS_SHOWSELALWAYS, LVSICF_NOINVALIDATEALL, LVSICF_NOSCROLL, NM_DBLCLK,
-                NMHDR, NMITEMACTIVATE, NMLISTVIEW, NMLVDISPINFOW, NMLVKEYDOWN,
+                LVM_SETITEMCOUNT, LVN_COLUMNCLICK, LVN_GETDISPINFOW, LVN_ITEMCHANGED, LVN_KEYDOWN,
+                LVN_ODSTATECHANGED, LVNI_SELECTED, LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT,
+                LVS_EX_LABELTIP, LVS_OWNERDATA, LVS_REPORT, LVS_SHOWSELALWAYS,
+                LVSICF_NOINVALIDATEALL, LVSICF_NOSCROLL, NM_DBLCLK, NMHDR, NMITEMACTIVATE,
+                NMLISTVIEW, NMLVDISPINFOW, NMLVKEYDOWN,
             },
             HiDpi::{
                 DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
                 SetThreadDpiAwarenessContext,
             },
             WindowsAndMessaging::{
-                CREATESTRUCTW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow,
-                ES_MULTILINE, ES_READONLY, GW_OWNER, GWLP_USERDATA, GetClientRect, GetDlgItem,
-                GetWindow, GetWindowLongPtrW, GetWindowRect, HMENU, IDC_ARROW, IsDialogMessageW,
-                IsIconic, IsWindow, IsZoomed, LoadCursorW, MINMAXINFO, MSG, MoveWindow,
-                PostMessageW, RegisterClassW, SW_HIDE, SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE,
-                SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
-                SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
-                WM_DESTROY, WM_DPICHANGED, WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_NCCREATE,
-                WM_NCDESTROY, WM_NOTIFY, WM_SETFONT, WM_SIZE, WNDCLASSW, WS_BORDER, WS_CHILD,
-                WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+                BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CREATESTRUCTW, CW_USEDEFAULT,
+                CreateWindowExW, DefWindowProcW, DestroyWindow, ES_MULTILINE, ES_READONLY,
+                GW_OWNER, GWLP_USERDATA, GetClientRect, GetDlgItem, GetWindow, GetWindowLongPtrW,
+                GetWindowRect, HMENU, IDC_ARROW, IsDialogMessageW, IsIconic, IsWindow, IsZoomed,
+                LoadCursorW, MINMAXINFO, MSG, MoveWindow, PostMessageW, RegisterClassW, SW_HIDE,
+                SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SendMessageW,
+                SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
+                WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_DPICHANGED,
+                WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_NCCREATE, WM_NCDESTROY, WM_NOTIFY,
+                WM_SETFONT, WM_SIZE, WNDCLASSW, WS_BORDER, WS_CHILD, WS_HSCROLL,
+                WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
             },
         },
     },
@@ -70,6 +73,7 @@ const DISABLE: usize = 2803;
 const CONNECTION_TOGGLE: usize = 2804;
 const CONNECTION_INFO: i32 = 2805;
 const CONNECTION_LIST: i32 = 2806;
+const GEO_TOGGLE: usize = 2808;
 // Desktop lifecycle commands persist the user's preference before changing the shared lease.
 const ENABLE_COLLECTION: usize = 42102;
 const DISABLE_COLLECTION: usize = 42103;
@@ -111,6 +115,13 @@ struct State {
     connection_rows: RefCell<Vec<ConnectionRow>>,
     connection_list: Cell<HWND>,
     connection_info: Cell<HWND>,
+    geo_settings: Cell<GeoSettings>,
+    geolocation: RefCell<Option<GeoCache>>,
+    geo_worker_error: Option<String>,
+    connection_geo: RefCell<Vec<GeoResult>>,
+    geo_selection: RefCell<Option<(ProcessIdentity, ConnectionRow)>>,
+    connection_info_text: RefCell<String>,
+    geo_diagnostic: RefCell<Option<String>>,
     signatures: RefCell<Option<ProcessSignatureCache>>,
     signature_text: RefCell<Vec<String>>,
     signature_log: RefCell<Option<Rc<RefCell<RunLog>>>>,
@@ -140,8 +151,18 @@ impl ProcessDetailsWindow {
     ) -> windows::core::Result<Self> {
         let _dpi_context = DpiContext::enter()?;
         let loaded = ProcessDetailsSettings::load(&root);
-        let error = loaded.as_ref().err().map(|e| format!("设置读取失败：{e}"));
+        let mut error = loaded.as_ref().err().map(|e| format!("设置读取失败：{e}"));
         let settings = loaded.unwrap_or_default();
+        let geo_loaded = GeoSettings::load(&root);
+        if let Err(failure) = &geo_loaded {
+            let detail = format!("归属地设置读取失败：{failure}");
+            error = Some(
+                error.map_or_else(|| detail.clone(), |previous| format!("{previous} {detail}")),
+            );
+        }
+        let geo_settings = geo_loaded.unwrap_or(GeoSettings { enabled: false });
+        let geolocation = GeoCache::start(GeoPaths::in_root(&root), geo_settings.enabled);
+        let geo_worker_error = geolocation.as_ref().err().map(ToString::to_string);
         let controls = INITCOMMONCONTROLSEX {
             dwSize: u32::try_from(size_of::<INITCOMMONCONTROLSEX>()).expect("common controls size"),
             dwICC: ICC_LISTVIEW_CLASSES,
@@ -179,6 +200,13 @@ impl ProcessDetailsWindow {
             connection_rows: RefCell::new(Vec::new()),
             connection_list: Cell::new(HWND::default()),
             connection_info: Cell::new(HWND::default()),
+            geo_settings: Cell::new(geo_settings),
+            geolocation: RefCell::new(geolocation.ok()),
+            geo_worker_error,
+            connection_geo: RefCell::new(Vec::new()),
+            geo_selection: RefCell::new(None),
+            connection_info_text: RefCell::new(String::new()),
+            geo_diagnostic: RefCell::new(None),
             signatures: RefCell::new(ProcessSignatureCache::start().ok()),
             signature_text: RefCell::new(Vec::new()),
             signature_log: RefCell::new(None),
@@ -241,6 +269,22 @@ impl ProcessDetailsWindow {
                 | WS_TABSTOP
                 | WINDOW_STYLE(ES_MULTILINE as u32 | ES_READONLY as u32),
         )?);
+        let geo_toggle = child(
+            hwnd,
+            "BUTTON",
+            "离线归属地",
+            i32::try_from(GEO_TOGGLE).expect("control id"),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_AUTOCHECKBOX as u32),
+        )?;
+        // SAFETY: the UI owns this checkbox; the message contains only the persisted scalar state.
+        unsafe {
+            SendMessageW(
+                geo_toggle,
+                BM_SETCHECK,
+                Some(WPARAM(usize::from(geo_settings.enabled))),
+                None,
+            );
+        }
         window.state.connection_list.set(child(
             hwnd,
             "SysListView32",
@@ -322,6 +366,7 @@ impl ProcessDetailsWindow {
                 ("本地端点", 230),
                 ("远端端点", 230),
                 ("状态", 130),
+                ("离线归属地", 280),
             ]
             .into_iter()
             .enumerate()
@@ -469,6 +514,7 @@ impl State {
                     i32::try_from(CONNECTION_TOGGLE).expect("control id"),
                     CONNECTION_INFO,
                     CONNECTION_LIST,
+                    i32::try_from(GEO_TOGGLE).expect("control id"),
                 ] {
                     if let Ok(child) = GetDlgItem(Some(hwnd), id) {
                         SendMessageW(
@@ -495,7 +541,12 @@ impl State {
                     Some(LPARAM((width * dpi / 96) as isize)),
                 );
             }
-            for (index, width) in [65, 230, 230, 130].into_iter().enumerate() {
+            for (index, width) in [65, 230, 230, 130, 280].into_iter().enumerate() {
+                let width = if index == 4 && !self.geo_settings.get().enabled {
+                    0
+                } else {
+                    width
+                };
                 SendMessageW(
                     self.connection_list.get(),
                     LVM_SETCOLUMNWIDTH,
@@ -634,9 +685,9 @@ impl State {
         }
     }
     fn render_connections(&self) {
-        let identity = self.connection_identity.borrow();
+        let identity = self.connection_identity.borrow().clone();
         let mut text = "请展开同名进程，再双击具体成员或选择成员后打开连接详情。".to_owned();
-        self.connection_rows.borrow_mut().clear();
+        let mut rows = Vec::new();
         if let Some(identity) = identity.as_ref() {
             let model = self.model.borrow();
             text = format!(
@@ -646,7 +697,7 @@ impl State {
                 model.connection_message(identity)
             );
             if let Some(process) = model.connection_details(identity) {
-                self.connection_rows.replace(process.rows.clone());
+                rows.clone_from(&process.rows);
                 text.push_str("\r\n路径：");
                 if let Some(path) = &process.path {
                     text.push_str(path);
@@ -661,20 +712,199 @@ impl State {
                 }
             }
         }
+        self.connection_rows.replace(rows);
+        self.render_connection_geo(identity.as_ref(), &mut text);
+        let changed = *self.connection_info_text.borrow() != text;
+        if changed {
+            self.connection_info_text.replace(text.clone());
+        }
+        let count = self.connection_rows.borrow().len();
         // SAFETY: UI-thread-owned children; all strings live through synchronous calls.
         unsafe {
-            let text = wide(&text);
-            let _ = SetWindowTextW(self.connection_info.get(), PCWSTR(text.as_ptr()));
+            if changed {
+                let text = wide(&text);
+                let _ = SetWindowTextW(self.connection_info.get(), PCWSTR(text.as_ptr()));
+            }
             SendMessageW(
                 self.connection_list.get(),
                 LVM_SETITEMCOUNT,
-                Some(WPARAM(self.connection_rows.borrow().len())),
+                Some(WPARAM(count)),
                 Some(LPARAM(
                     isize::try_from(LVSICF_NOINVALIDATEALL | LVSICF_NOSCROLL).expect("flags"),
                 )),
             );
             let _ = InvalidateRect(Some(self.connection_list.get()), None, false);
         }
+    }
+    fn render_connection_geo(&self, identity: Option<&ProcessIdentity>, text: &mut String) {
+        let rows = self.connection_rows.borrow();
+        let addresses: Vec<_> = rows
+            .iter()
+            .filter_map(|row| row.remote)
+            .map(|endpoint| endpoint.ip())
+            .collect();
+        let results = {
+            let mut cache = self.geolocation.borrow_mut();
+            if let Some(cache) = cache.as_mut() {
+                cache.refresh(&addresses);
+            }
+            rows.iter()
+                .map(|row| {
+                    if !self.geo_settings.get().enabled || row.remote.is_none() {
+                        return GeoResult::Disabled;
+                    }
+                    let address = row.remote.expect("checked endpoint").ip();
+                    cache.as_ref().map_or_else(
+                        || GeoResult::Unavailable {
+                            error: self
+                                .geo_worker_error
+                                .clone()
+                                .unwrap_or_else(|| "后台查询不可用".into()),
+                        },
+                        |cache| cache.result(address),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        self.record_geolocation(&results);
+        let selected = identity.and_then(|identity| {
+            let previous = self.geo_selection.borrow();
+            let index = previous
+                .as_ref()
+                .filter(|(owner, _)| owner == identity)
+                .and_then(|(_, previous)| {
+                    rows.iter().position(|row| {
+                        row.protocol == previous.protocol
+                            && row.local == previous.local
+                            && row.remote == previous.remote
+                    })
+                })
+                .or_else(|| (!rows.is_empty()).then_some(0));
+            index.map(|index| (identity.clone(), rows[index].clone(), index))
+        });
+        if self.geo_settings.get().enabled {
+            if let Some((_, row, index)) =
+                selected.as_ref().filter(|(_, row, _)| row.remote.is_some())
+            {
+                let _ = write!(
+                    text,
+                    "\r\n远端：{}\r\n归属地：{}",
+                    row.remote_text(),
+                    results[*index].text(GeoLanguage::Chinese)
+                );
+            }
+        }
+        self.geo_selection
+            .replace(selected.map(|(owner, row, _)| (owner, row)));
+        self.connection_geo.replace(results);
+    }
+    fn record_geolocation(&self, results: &[GeoResult]) {
+        if results
+            .iter()
+            .all(|result| matches!(result, GeoResult::Pending | GeoResult::Disabled))
+        {
+            return;
+        }
+        let failures: BTreeSet<_> = results
+            .iter()
+            .filter(|result| {
+                matches!(
+                    result,
+                    GeoResult::FamilyMissing(_)
+                        | GeoResult::InvalidDatabase { .. }
+                        | GeoResult::Unavailable { .. }
+                )
+            })
+            .map(|result| result.text(GeoLanguage::Chinese))
+            .collect();
+        let status = if failures.is_empty() {
+            "离线归属地可用".into()
+        } else {
+            failures.iter().cloned().collect::<Vec<_>>().join("; ")
+        };
+        if self.geo_diagnostic.borrow().as_ref() == Some(&status) {
+            return;
+        }
+        let log = self.signature_log.borrow();
+        let Some(log) = log.as_ref() else {
+            return;
+        };
+        let Ok(mut log) = log.try_borrow_mut() else {
+            return;
+        };
+        let paths = GeoPaths::in_root(&self.root);
+        if log
+            .record(Event {
+                level: if failures.is_empty() {
+                    Level::Info
+                } else {
+                    Level::Warning
+                },
+                module: "connection-geolocation",
+                operation: "lookup",
+                result: if failures.is_empty() {
+                    "ready"
+                } else {
+                    "unavailable"
+                },
+                windows_error: None,
+                details: &format!(
+                    "{status}; ipv4={} ipv6={}",
+                    paths.ipv4.display(),
+                    paths.ipv6.display()
+                ),
+            })
+            .is_ok()
+        {
+            self.geo_diagnostic.replace(Some(status));
+        }
+    }
+    fn select_geolocation(&self, index: isize) {
+        let selected = usize::try_from(index)
+            .ok()
+            .and_then(|index| self.connection_rows.borrow().get(index).cloned());
+        let selection = self.connection_identity.borrow().clone().zip(selected);
+        if *self.geo_selection.borrow() == selection {
+            return;
+        }
+        self.geo_selection.replace(selection);
+        self.render_connections();
+    }
+    fn toggle_geolocation(&self, hwnd: HWND) {
+        // SAFETY: this UI-owned checkbox supplies only a scalar state; no RefCell borrow crosses native calls.
+        let enabled = unsafe {
+            GetDlgItem(Some(hwnd), i32::try_from(GEO_TOGGLE).expect("control id"))
+                .is_ok_and(|control| SendMessageW(control, BM_GETCHECK, None, None).0 == 1)
+        };
+        let candidate = GeoSettings { enabled };
+        match candidate.save(&self.root) {
+            Ok(()) => {
+                self.geo_settings.set(candidate);
+                if let Some(cache) = self.geolocation.borrow_mut().as_mut() {
+                    cache.set_enabled(enabled);
+                }
+                self.geo_diagnostic.replace(None);
+            }
+            Err(error) => {
+                self.error
+                    .replace(Some(format!("归属地设置保存失败：{error}")));
+                // SAFETY: restore the checkbox to the actual retained setting after persistence failed.
+                unsafe {
+                    if let Ok(control) =
+                        GetDlgItem(Some(hwnd), i32::try_from(GEO_TOGGLE).expect("control id"))
+                    {
+                        SendMessageW(
+                            control,
+                            BM_SETCHECK,
+                            Some(WPARAM(usize::from(self.geo_settings.get().enabled))),
+                            None,
+                        );
+                    }
+                }
+            }
+        }
+        self.apply_dpi(hwnd);
+        self.render(hwnd);
     }
     fn sort_indicator(&self) {
         let settings = self.settings.borrow();
@@ -756,9 +986,15 @@ impl State {
                 scale(52),
                 true,
             );
-            for (id, x) in [(ENABLE, 12), (DISABLE, 168), (CONNECTION_TOGGLE, 324)] {
+            for (id, x) in [
+                (ENABLE, 12),
+                (DISABLE, 168),
+                (CONNECTION_TOGGLE, 324),
+                (GEO_TOGGLE, 480),
+            ] {
                 if let Ok(control) = GetDlgItem(Some(hwnd), i32::try_from(id).expect("id")) {
-                    let _ = MoveWindow(control, scale(x), scale(68), scale(144), scale(28), true);
+                    let width = if id == GEO_TOGGLE { 132 } else { 144 };
+                    let _ = MoveWindow(control, scale(x), scale(68), scale(width), scale(28), true);
                 }
             }
             let available = (rect.bottom - top - margin).max(1);
@@ -958,6 +1194,10 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                     }
                     return LRESULT(0);
                 }
+                if wp.0 & 0xffff == GEO_TOGGLE {
+                    state.toggle_geolocation(hwnd);
+                    return LRESULT(0);
+                }
                 let command = match wp.0 & 0xffff {
                     ENABLE => Some(ENABLE_COLLECTION),
                     DISABLE => Some(DISABLE_COLLECTION),
@@ -972,6 +1212,19 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
             }
             WM_NOTIFY => {
                 let header = &*(lp.0 as *const NMHDR);
+                if header.idFrom == CONNECTION_LIST as usize
+                    && matches!(header.code, LVN_ITEMCHANGED | LVN_ODSTATECHANGED)
+                {
+                    let selected = SendMessageW(
+                        state.connection_list.get(),
+                        LVM_GETNEXTITEM,
+                        Some(WPARAM(usize::MAX)),
+                        Some(LPARAM(isize::try_from(LVNI_SELECTED).expect("flags"))),
+                    )
+                    .0;
+                    state.select_geolocation(selected);
+                    return LRESULT(0);
+                }
                 if header.idFrom == CONNECTION_LIST as usize && header.code == LVN_GETDISPINFOW {
                     let info = &mut *(lp.0 as *mut NMLVDISPINFOW);
                     if info.item.mask.contains(LVIF_TEXT)
@@ -992,7 +1245,18 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                                 }
                                 1 => row.local_text(),
                                 2 => row.remote_text(),
-                                _ => row.state_text().into(),
+                                3 => row.state_text().into(),
+                                4 => usize::try_from(info.item.iItem)
+                                    .ok()
+                                    .and_then(|index| {
+                                        state
+                                            .connection_geo
+                                            .borrow()
+                                            .get(index)
+                                            .map(|result| result.text(GeoLanguage::Chinese))
+                                    })
+                                    .unwrap_or_default(),
+                                _ => String::new(),
                             };
                             let text: Vec<_> = text.encode_utf16().collect();
                             let count = text
