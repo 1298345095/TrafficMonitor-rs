@@ -1,0 +1,22 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket38-actions\TrafficMonitor-rs)
+error[E0599]: no method named `mark_exited` found for struct `ProcessDetailsModel` in the current scope
+   --> tests\process_actions.rs:107:11
+    |
+107 |     model.mark_exited(&ended);
+    |           ^^^^^^^^^^^ method not found in `ProcessDetailsModel`
+
+error[E0599]: no method named `is_exited` found for struct `ProcessDetailsModel` in the current scope
+   --> tests\process_actions.rs:123:19
+    |
+123 |     assert!(model.is_exited(&ended));
+    |                   ^^^^^^^^^ method not found in `ProcessDetailsModel`
+
+error[E0599]: no method named `is_exited` found for struct `ProcessDetailsModel` in the current scope
+   --> tests\process_actions.rs:130:20
+    |
+130 |     assert!(!model.is_exited(&replacement));
+    |                    ^^^^^^^^^ method not found in `ProcessDetailsModel`
+
+For more information about this error, try `rustc --explain E0599`.
+error: could not compile `TrafficMonitor-rs` (test "process_actions") due to 3 previous errors
+warning: build failed, waiting for other jobs to finish...

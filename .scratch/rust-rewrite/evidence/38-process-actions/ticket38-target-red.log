@@ -1,0 +1,63 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling shlex v2.0.1
+   Compiling windows-link v0.2.1
+   Compiling find-msvc-tools v0.1.14
+   Compiling syn v2.0.119
+   Compiling cc v1.8.0
+   Compiling cfg-if v1.0.5
+   Compiling ring v0.17.14
+   Compiling windows-interface v0.59.3
+   Compiling windows-implement v0.60.2
+   Compiling windows-strings v0.5.1
+   Compiling windows-result v0.4.1
+   Compiling zeroize v1.9.1
+   Compiling rustls-pki-types v1.15.1
+   Compiling windows-core v0.62.2
+   Compiling getrandom v0.2.17
+   Compiling serde_core v1.0.229
+   Compiling itoa v1.0.18
+   Compiling crc32fast v1.5.2
+   Compiling untrusted v0.9.0
+   Compiling httparse v1.10.1
+   Compiling rustls v0.23.46
+   Compiling adler2 v2.0.1
+   Compiling bytes v1.12.1
+   Compiling log v0.4.34
+   Compiling simd-adler32 v0.3.10
+   Compiling miniz_oxide v0.9.1
+   Compiling http v1.5.0
+   Compiling rustls-webpki v0.103.15
+   Compiling syn v3.0.9
+   Compiling windows-threading v0.2.1
+   Compiling subtle v2.6.1
+   Compiling memchr v2.8.3
+   Compiling serde v1.0.229
+   Compiling serde_json v1.0.145
+   Compiling base64 v0.22.1
+   Compiling once_cell v1.21.4
+   Compiling ureq-proto v0.5.3
+   Compiling serde_derive v1.0.229
+   Compiling windows-future v0.3.2
+   Compiling flate2 v1.1.10
+   Compiling windows-numerics v0.3.1
+   Compiling windows-collections v0.3.2
+   Compiling webpki-roots v1.0.9
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket38-actions\TrafficMonitor-rs)
+   Compiling percent-encoding v2.3.2
+   Compiling utf-8 v0.7.6
+   Compiling ryu v1.0.23
+   Compiling ureq v3.1.3
+   Compiling windows v0.62.2
+   Compiling roxmltree v0.21.1
+   Compiling semver v1.0.27
+error[E0432]: unresolved import `traffic_monitor_rs::process_actions`
+ --> tests\process_actions.rs:3:5
+  |
+3 |     process_actions::ActionTarget,
+  |     ^^^^^^^^^^^^^^^ could not find `process_actions` in `traffic_monitor_rs`
+
+For more information about this error, try `rustc --explain E0432`.
+error: could not compile `TrafficMonitor-rs` (test "process_actions") due to 1 previous error
+warning: build failed, waiting for other jobs to finish...

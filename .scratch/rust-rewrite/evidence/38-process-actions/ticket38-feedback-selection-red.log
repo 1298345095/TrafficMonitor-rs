@@ -1,0 +1,37 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket38-actions\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.07s
+     Running tests\process_actions_window.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket38-actions\debug\deps\process_actions_window-9090551860a62083.exe)
+
+running 1 test
+
+thread 'private_context_actions_require_member_keep_target_and_show_cancel_and_denied_results' (29348) panicked at tests\process_actions_window.rs:133:9:
+
+running 1 test
+test private_context_actions_require_member_keep_target_and_show_cancel_and_denied_results ... FAILED
+
+failures:
+
+failures:
+    private_context_actions_require_member_keep_target_and_show_cancel_and_denied_results
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+
+
+
+thread 'private_context_actions_require_member_keep_target_and_show_cancel_and_denied_results' (35780) panicked at tests\process_actions_window.rs:278:9:
+assertion `left == right` failed: refresh must preserve the user's selected error text for reading/copying
+  left: 0
+ right: 983050
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test private_context_actions_require_member_keep_target_and_show_cancel_and_denied_results ... FAILED
+
+failures:
+
+failures:
+    private_context_actions_require_member_keep_target_and_show_cancel_and_denied_results
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
+
+error: test failed, to rerun pass `--test process_actions_window`

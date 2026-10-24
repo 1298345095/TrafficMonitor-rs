@@ -1,0 +1,10 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket38-actions\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.16s
+     Running tests\process_actions_native.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket38-actions\debug\deps\process_actions_native-08d4f8bc589ed40d.exe)
+
+running 2 tests
+test inert_child_fixture ... ok
+test native_end_requires_consent_and_matching_birth_and_only_ends_selected_owned_instance ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+

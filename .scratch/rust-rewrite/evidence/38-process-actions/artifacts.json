@@ -1,0 +1,257 @@
+{
+  "source_commit": "794318a9816535313649d27d4f7763ad89ded376",
+  "base_commit": "be4491b097763d148be40d25af469d79d8fd8ce5",
+  "manual_build_ids": [
+    "0.1.0-794318a98165-1792816231746"
+  ],
+  "final_gate": {
+    "suites": 72,
+    "passed": 252,
+    "failed": 0,
+    "ignored": 6
+  },
+  "gate_commands": [
+    "cargo fmt --all --check",
+    "cargo clippy --all-targets -- -D warnings",
+    "cargo test --all-targets -- --nocapture",
+    "cargo build --bins --example process_actions_manual"
+  ],
+  "target_directory": "E:/RIIR/TrafficMonitor-rs-notes/build-ticket38-actions",
+  "build_jobs": 2,
+  "manual_execution": "not performed; visible Explorer/properties require fresh coordination",
+  "artifacts": [
+    {
+      "path": "E:/RIIR/TrafficMonitor-rs-notes/manual-actions-794318a-20261023/process_actions_manual.exe",
+      "bytes": 3256320,
+      "sha256": "3525e8a8cf00aceb924dae22ec5f81fcea52b864e3039e4aae62d0f618ac3d3f"
+    },
+    {
+      "path": "E:/RIIR/TrafficMonitor-rs-notes/manual-actions-794318a-20261023/process_actions_manual.pdb",
+      "bytes": 56668160,
+      "sha256": "c2bfaad515161dc7442252c10c4f5bfe7acbb668f001cec3116de7d5d22c23c8"
+    }
+  ],
+  "raw_evidence": [
+    {
+      "original": "E:/RIIR/TrafficMonitor-rs-notes/ticket38-target-red.log",
+      "path": "C:/Users/ctrls/.codex/worktrees/ticket38-actions/TrafficMonitor-rs/.scratch/rust-rewrite/evidence/38-process-actions/ticket38-target-red.log",
+      "bytes": 2256,
+      "sha256": "291d34b3a8449d1b8f46717b45030bcb16feeb68d19d695eca5354babad815b2",
+      "lf_normalized_sha256": "8c6f37486ac356e41d1eac6c36c3750d405594a61c0f214af23ca585e684a4aa"
+    },
+    {
+      "original": "E:/RIIR/TrafficMonitor-rs-notes/ticket38-target-green.log",
+      "path": "C:/Users/ctrls/.codex/worktrees/ticket38-actions/TrafficMonitor-rs/.scratch/rust-rewrite/evidence/38-process-actions/ticket38-target-green.log",
+      "bytes": 533,
+      "sha256": "4f4fe71e7934b0e40e85918456a071e9c2846b82312d554fc22389f376ffa036",
+      "lf_normalized_sha256": "717f1a6fa0375888ba2ebee9baabd065e818332edc225c77a3dc145562a440fe"
+    },
+    {
+      "original": "E:/RIIR/TrafficMonitor-rs-notes/ticket38-native-red.log",
+      "path": "C:/Users/ctrls/.codex/worktrees/ticket38-actions/TrafficMonitor-rs/.scratch/rust-rewrite/evidence/38-process-actions/ticket38-native-red.log",
+      "bytes": 1112,
+      "sha256": "c581d3a797cc468f5d1e666bca466bb296cebc124e31d5541275b38ce116d0dd",
+      "lf_normalized_sha256": "f8751f832541db44e9ffa87cce4e3d89f87599e0314e78e345912f167dd35fb3"
+    },
+    {
+      "original": "E:/RIIR/TrafficMonitor-rs-notes/ticket38-native-green.log",
+      "path": "C:/Users/ctrls/.codex/worktrees/ticket38-actions/TrafficMonitor-rs/.scratch/rust-rewrite/evidence/38-process-actions/ticket38-native-green.log",
+      "bytes": 589,
+      "sha256": "1a9a56333fcf5537a865700a66e00c6c2851fc669603c7fc3fa0ea6d04c0f6e1",
+      "lf_normalized_sha256": "b53b572b286f0991f37e7176cdf3bb741502e41c09f22201f97e99320805102e"
+    },
+    {
+      "original": "E:/RIIR/TrafficMonitor-rs-notes/ticket38-file-red.log",
+      "path": "C:/Users/ctrls/.codex/worktrees/ticket38-actions/TrafficMonitor-rs/.scratch/rust-rewrite/evidence/38-process-actions/ticket38-file-red.log",
+      "bytes": 4366,
+      "sha256": "88fb06e318443fcf067bceff633e0df97efdc945b919f89bb214daec80a04f29",
+      "lf_normalized_sha256": "a8b034db148de85090a69cec6fd9c73268f6665b15d894ad4cb798905104f807"
+    },
+    {
+      "original": "E:/RIIR/TrafficMonitor-rs-notes/ticket38-file-green.log",
+      "path": "C:/Users/ctrls/.codex/worktrees/ticket38-actions/TrafficMonitor-rs/.scratch/rust-rewrite/evidence/38-process-actions/ticket38-file-green.log",
+      "bytes": 743,
+      "sha256": "ef338f2ec14bf2b750cf798e437a046b43a10a7375bb30b8cf82aca5becafbaf",
+      "lf_normalized_sha256": "e73296f66bbfa0617f34a2fe82bbca73dbf388fa6b0a3a7f66470539a43eb3aa"
+    },
+    {
+      "original": "E:/RIIR/TrafficMonitor-rs-notes/ticket38-history-red.log",
+      "path": "C:/Users/ctrls/.codex/worktrees/ticket38-actions/TrafficMonitor-rs/.scratch/rust-rewrite/evidence/38-process-actions/ticket38-history-red.log",
+      "bytes": 1152,
+      "sha256": "7a4f34bb5b83311ea3373c5fceb05d670e2ffe6c7465b03510e26f706386f1fa",
+      "lf_normalized_sha256": "764635b97e90b366c6f28e46003580352b6ad252295c9f5b5fff10bbe42578dc"
+    },
+    {
+      "original": "E:/RIIR/TrafficMonitor-rs-notes/ticket38-history-green.log",
+      "path": "C:/Users/ctrls/.codex/worktrees/ticket38-actions/TrafficMonitor-rs/.scratch/rust-rewrite/evidence/38-process-actions/ticket38-history-green.log",
+      "bytes": 810,
+      "sha256": "432eeb4891260a92f159d3439806e7f76a4776f71ae0c020c26ea9f2c24d9a56",
+      "lf_normalized_sha256": "73d9f5cf93e8051d942d5897ff1195c12b8acfc9ff21c7c332bd1dded8df503b"
+    },
+    {
+      "original": "E:/RIIR/TrafficMonitor-rs-notes/ticket38-window-red.log",
+      "path": "C:/Users/ctrls/.codex/worktrees/ticket38-actions/TrafficMonitor-rs/.scratch/rust-rewrite/evidence/38-process-actions/ticket38-window-red.log",
+      "bytes": 626,
+      "sha256": "ecadacbdcbde61ba606ba3ecd0f78eaad32c8e43289fca3ed12569af61b054db",
+      "lf_normalized_sha256": "613cb9fdbfa9d5a8a44c9ba7ba9a6c3d0c72eb0f834c6ce914ab5aefb99f8510"
+    },
+    {
+      "original": "E:/RIIR/TrafficMonitor-rs-notes/ticket38-window-green.log",
+      "path": "C:/Users/ctrls/.codex/worktrees/ticket38-actions/TrafficMonitor-rs/.scratch/rust-rewrite/evidence/38-process-actions/ticket38-window-green.log",
+      "bytes": 556,
+      "sha256": "a0c922a2d7ea9b7bdf5f7027b8d52a016344ace9acba70b68847510662dc839e",
+      "lf_normalized_sha256": "ba7557d538c8266fe1e3fac786590ee3ebdbe35937af8784eac46c3355b16c79"
+    },
+    {
+      "original": "E:/RIIR/TrafficMonitor-rs-notes/ticket38-actions-targeted.log",
+      "path": "C:/Users/ctrls/.codex/worktrees/ticket38-actions/TrafficMonitor-rs/.scratch/rust-rewrite/evidence/38-process-actions/ticket38-actions-targeted.log",
+      "bytes": 1684,
+      "sha256": "9f7aee660933f9401c654d37c907b24be60b81e239cfe1d05cff5b3114ce571d",
+      "lf_normalized_sha256": "a6d0a9f49edcf775ef9beb26487b28a32ba5e14578228f742cad083848ffcdf6"
+    },
+    {
+      "original": "E:/RIIR/TrafficMonitor-rs-notes/ticket38-post-review-targeted.log",
+      "path": "C:/Users/ctrls/.codex/worktrees/ticket38-actions/TrafficMonitor-rs/.scratch/rust-rewrite/evidence/38-process-actions/ticket38-post-review-targeted.log",
+      "bytes": 4098,
+      "sha256": "1711478da2052fb16795bc9a7136d1c5588a0319be7aa98b113d830ac21d5eef",
+      "lf_normalized_sha256": "c36df3f85d9203d1f7d4c9b4c5b770a6dccfe125779d37675ec2398b024a848e"
+    },
+    {
+      "original": "E:/RIIR/TrafficMonitor-rs-notes/ticket38-feedback-selection-red.log",
+      "path": "C:/Users/ctrls/.codex/worktrees/ticket38-actions/TrafficMonitor-rs/.scratch/rust-rewrite/evidence/38-process-actions/ticket38-feedback-selection-red.log",
+      "bytes": 1700,
+      "sha256": "2ecfa60c4eef26d311bf443797abda41cbfc555577b3f84813dc479bc9a650af",
+      "lf_normalized_sha256": "4c3b61afa823947cf3033fa95f08f24f0a2a3bd6908aa3e21a11ec1f9e435dc8"
+    },
+    {
+      "original": "E:/RIIR/TrafficMonitor-rs-notes/ticket38-feedback-selection-green.log",
+      "path": "C:/Users/ctrls/.codex/worktrees/ticket38-actions/TrafficMonitor-rs/.scratch/rust-rewrite/evidence/38-process-actions/ticket38-feedback-selection-green.log",
+      "bytes": 556,
+      "sha256": "95c56a2a902be4c4985540d71f8797c9c70f878965a0315c0b8406688e4ec352",
+      "lf_normalized_sha256": "225bbe85f193490313f034a012094f906ded76e7b6f005b55321c2608d3d32a5"
+    },
+    {
+      "original": "E:/RIIR/TrafficMonitor-rs-notes/ticket38-desktop-replace-red.log",
+      "path": "C:/Users/ctrls/.codex/worktrees/ticket38-actions/TrafficMonitor-rs/.scratch/rust-rewrite/evidence/38-process-actions/ticket38-desktop-replace-red.log",
+      "bytes": 1009,
+      "sha256": "e2345d28f368169c3abf7b60ea1c229f1374ea9ee287ca79a209cfd2d62040c9",
+      "lf_normalized_sha256": "bd8a21b36c8b7848c26c83a8ac79da4de12a9e4926c13fbb93d12f72daef2573"
+    },
+    {
+      "original": "E:/RIIR/TrafficMonitor-rs-notes/ticket38-desktop-replace-green.log",
+      "path": "C:/Users/ctrls/.codex/worktrees/ticket38-actions/TrafficMonitor-rs/.scratch/rust-rewrite/evidence/38-process-actions/ticket38-desktop-replace-green.log",
+      "bytes": 541,
+      "sha256": "03d2c28c3ba80fb3e7b5baa32009f8cd9ee0138ef0fe9017186aad03b2ce156d",
+      "lf_normalized_sha256": "cd761db53c371ba56daa0941c9ba8c7eebfe7fab196384a360392bb1a0b7c69c"
+    },
+    {
+      "original": "E:/RIIR/TrafficMonitor-rs-notes/ticket38-freeze-29fe8a4-fmt.log",
+      "path": "C:/Users/ctrls/.codex/worktrees/ticket38-actions/TrafficMonitor-rs/.scratch/rust-rewrite/evidence/38-process-actions/ticket38-freeze-29fe8a4-fmt.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "lf_normalized_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "original": "E:/RIIR/TrafficMonitor-rs-notes/ticket38-freeze-29fe8a4-clippy.log",
+      "path": "C:/Users/ctrls/.codex/worktrees/ticket38-actions/TrafficMonitor-rs/.scratch/rust-rewrite/evidence/38-process-actions/ticket38-freeze-29fe8a4-clippy.log",
+      "bytes": 182,
+      "sha256": "2ef8c34501f782d9eaa71b5346392bb81c05c30a862c8fec7234846e2ae72c1f",
+      "lf_normalized_sha256": "a491be7f1e36cb125f22933c34aba5cf9b9fc5f1f36b0095437d1d1ec6e670f3"
+    },
+    {
+      "original": "E:/RIIR/TrafficMonitor-rs-notes/ticket38-freeze-29fe8a4-all-targets.log",
+      "path": "C:/Users/ctrls/.codex/worktrees/ticket38-actions/TrafficMonitor-rs/.scratch/rust-rewrite/evidence/38-process-actions/ticket38-freeze-29fe8a4-all-targets.log",
+      "bytes": 29363,
+      "sha256": "f29bb13b0f5c55b19d7da6dbecf6fdd332606423412d329257809c000a385f18",
+      "lf_normalized_sha256": "22308c134c61f47df03a22fa3b1551dde54a88d8f34a25a06b4f849179135127"
+    },
+    {
+      "original": "E:/RIIR/TrafficMonitor-rs-notes/ticket38-freeze-e6010bc-fmt.log",
+      "path": "C:/Users/ctrls/.codex/worktrees/ticket38-actions/TrafficMonitor-rs/.scratch/rust-rewrite/evidence/38-process-actions/ticket38-freeze-e6010bc-fmt.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "lf_normalized_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "original": "E:/RIIR/TrafficMonitor-rs-notes/ticket38-freeze-e6010bc-clippy.log",
+      "path": "C:/Users/ctrls/.codex/worktrees/ticket38-actions/TrafficMonitor-rs/.scratch/rust-rewrite/evidence/38-process-actions/ticket38-freeze-e6010bc-clippy.log",
+      "bytes": 847,
+      "sha256": "e63a68293df7dd36b768b58f815239a1814818b29aa05f9d2c87878abe2fdebd",
+      "lf_normalized_sha256": "27093ad7923accb19f392332547556eec6f8cb5ff5c735d7e7b58067df041c8b"
+    },
+    {
+      "original": "E:/RIIR/TrafficMonitor-rs-notes/ticket38-freeze-794318a-fmt.log",
+      "path": "C:/Users/ctrls/.codex/worktrees/ticket38-actions/TrafficMonitor-rs/.scratch/rust-rewrite/evidence/38-process-actions/ticket38-freeze-794318a-fmt.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "lf_normalized_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "original": "E:/RIIR/TrafficMonitor-rs-notes/ticket38-freeze-794318a-clippy.log",
+      "path": "C:/Users/ctrls/.codex/worktrees/ticket38-actions/TrafficMonitor-rs/.scratch/rust-rewrite/evidence/38-process-actions/ticket38-freeze-794318a-clippy.log",
+      "bytes": 182,
+      "sha256": "e636a27180a99b0443f209a63ffbe2389c39857e74d615047d767705486dac1d",
+      "lf_normalized_sha256": "68d75131297e0c1f19fab63091001980de9c1ab5450b38b0c97f6cb2fd4352ae"
+    },
+    {
+      "original": "E:/RIIR/TrafficMonitor-rs-notes/ticket38-freeze-794318a-all-targets.log",
+      "path": "C:/Users/ctrls/.codex/worktrees/ticket38-actions/TrafficMonitor-rs/.scratch/rust-rewrite/evidence/38-process-actions/ticket38-freeze-794318a-all-targets.log",
+      "bytes": 44253,
+      "sha256": "bba024fd40a81ef9f2d911d77ab0643c8bb62f37c6447ea0599c396a64446038",
+      "lf_normalized_sha256": "fb908a2ef8dbe951aefd09bc241acfb7e62b948788e562960f3deed3582d1aae"
+    },
+    {
+      "original": "E:/RIIR/TrafficMonitor-rs-notes/ticket38-freeze-794318a-build.log",
+      "path": "C:/Users/ctrls/.codex/worktrees/ticket38-actions/TrafficMonitor-rs/.scratch/rust-rewrite/evidence/38-process-actions/ticket38-freeze-794318a-build.log",
+      "bytes": 181,
+      "sha256": "e2fe1d2be326836b44de2c6bb16a08815015835478d2e968bef0c51ed33d5ae7",
+      "lf_normalized_sha256": "bb2ed9044b63ef6114c36053119480661e3afd4146bb1c4e50674c03f87368f8"
+    },
+    {
+      "original": "E:/RIIR/TrafficMonitor-rs-notes/ticket38-spec-review.md",
+      "path": "C:/Users/ctrls/.codex/worktrees/ticket38-actions/TrafficMonitor-rs/.scratch/rust-rewrite/evidence/38-process-actions/ticket38-spec-review.md",
+      "bytes": 2444,
+      "sha256": "0dbf4a6d094c8c19b594adbd11b5788f4191a6d4bd4d9bbffd6bcf9b885d4dda",
+      "lf_normalized_sha256": "0dbf4a6d094c8c19b594adbd11b5788f4191a6d4bd4d9bbffd6bcf9b885d4dda"
+    },
+    {
+      "original": "E:/RIIR/TrafficMonitor-rs-notes/ticket38-spec-closure.md",
+      "path": "C:/Users/ctrls/.codex/worktrees/ticket38-actions/TrafficMonitor-rs/.scratch/rust-rewrite/evidence/38-process-actions/ticket38-spec-closure.md",
+      "bytes": 1931,
+      "sha256": "46c424d70ba98375c4e27cc6c6946e7b6967d1026b69f09f1aa69e4a312f384d",
+      "lf_normalized_sha256": "46c424d70ba98375c4e27cc6c6946e7b6967d1026b69f09f1aa69e4a312f384d"
+    },
+    {
+      "original": "E:/RIIR/TrafficMonitor-rs-notes/ticket38-standards-review.md",
+      "path": "C:/Users/ctrls/.codex/worktrees/ticket38-actions/TrafficMonitor-rs/.scratch/rust-rewrite/evidence/38-process-actions/ticket38-standards-review.md",
+      "bytes": 1953,
+      "sha256": "6e1db299f1b58a4b125edd10325424b6d6beb609b45331c8678db8c7ac68efb4",
+      "lf_normalized_sha256": "6e1db299f1b58a4b125edd10325424b6d6beb609b45331c8678db8c7ac68efb4"
+    },
+    {
+      "original": "E:/RIIR/TrafficMonitor-rs-notes/ticket38-standards-closure.md",
+      "path": "C:/Users/ctrls/.codex/worktrees/ticket38-actions/TrafficMonitor-rs/.scratch/rust-rewrite/evidence/38-process-actions/ticket38-standards-closure.md",
+      "bytes": 1585,
+      "sha256": "d6f6495ab430d4470c7e880420c0a75dd69e6666b98b95b4fcea77e13dbcdf8a",
+      "lf_normalized_sha256": "d6f6495ab430d4470c7e880420c0a75dd69e6666b98b95b4fcea77e13dbcdf8a"
+    }
+  ],
+  "source_blobs": {
+    "Cargo.toml": "a356d1e365b2b292a5186c32190a5963186c8040",
+    "Cargo.lock": "19b841e033849ceca11faf63a5d292a42234bffc",
+    "build.rs": "06e38259517b45938e989c4c4e4ef95cabe03cc8",
+    "app.manifest": "359a1d5181c8b75acfb4160e3fbad1f4b9d49053",
+    "src/lib.rs": "c2889af96571f14b1c8be91fcba4cf7e0c712d16",
+    "src/desktop.rs": "63f851e0fb1451251037fb5525f1290321aaa632",
+    "src/process_details.rs": "42f18649b3db3681ae022bb9c8c9a7011384bcee",
+    "src/process_details_window.rs": "5a69f6d7975bbdfd14f09ad6c4b9c974d46ceff4",
+    "src/process_actions.rs": "282901550e11917ad5b3fc744b7edb7a22b3ad00",
+    "src/process_actions/native.rs": "e905709c8c561c92e523705a82c6af03a4604d49",
+    "tests/process_actions.rs": "b3d5717e0c9ba46b37a1946ab52ca250d1574ef1",
+    "tests/process_actions_native.rs": "9ea6f54b715bd6f707c1d43b36736695042535cf",
+    "tests/process_actions_window.rs": "67a356b493eae991ddb035f99dd8f1d44d9a46cf",
+    "tests/process_details_dpi.rs": "e54ad213e6ca36d89319b21dad05d0a071fb2be9",
+    "examples/process_actions_manual.rs": "fd2cfd1a7b925b1fe49185152a55a17b889411d0"
+  },
+  "raw_hash_semantics": "sha256 is original exact bytes; lf_normalized_sha256 separately identifies Git text normalization without rewriting original raw evidence"
+}

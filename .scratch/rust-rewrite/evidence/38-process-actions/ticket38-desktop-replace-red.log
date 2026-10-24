@@ -1,0 +1,19 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket38-actions\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.55s
+     Running tests\process_actions.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket38-actions\debug\deps\process_actions-deaf50a0cd772942.exe)
+
+running 1 test
+
+thread 'desktop_activity_replacement_keeps_confirmed_exit_without_changing_collector_history' (11704) panicked at tests\process_actions.rs:231:5:
+assertion failed: displayed.borrow().is_exited(&ended)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test desktop_activity_replacement_keeps_confirmed_exit_without_changing_collector_history ... FAILED
+
+failures:
+
+failures:
+    desktop_activity_replacement_keeps_confirmed_exit_without_changing_collector_history
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--test process_actions`

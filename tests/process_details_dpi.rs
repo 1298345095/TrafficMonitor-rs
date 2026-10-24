@@ -105,7 +105,7 @@ fn details_created_by_unaware_controller_owns_pmv2_children_and_restores_caller(
         let hwnd = FindWindowW(w!("TrafficMonitorRs.ProcessDetails.v1"), None).unwrap();
         let dpi = GetDpiForWindow(hwnd);
         let actual = GetAwarenessFromDpiAwarenessContext(GetWindowDpiAwarenessContext(hwnd));
-        let children = [2800, 2801, 2802, 2803].map(|id| {
+        let children = [2800, 2801, 2802, 2803, 2807].map(|id| {
             let child = GetDlgItem(Some(hwnd), id).unwrap();
             assert!(
                 AreDpiAwarenessContextsEqual(
@@ -225,7 +225,7 @@ unsafe fn verify_physical_layout(hwnd: HWND, dpi: i32) {
         let mut origin = POINT::default();
         assert!(ClientToScreen(hwnd, &raw mut origin).as_bool());
         let mut layout = Vec::new();
-        for id in [2800, 2801, 2802, 2803] {
+        for id in [2800, 2801, 2802, 2803, 2807] {
             let child = GetDlgItem(Some(hwnd), id).unwrap();
             let mut rect = RECT::default();
             GetWindowRect(child, &raw mut rect).unwrap();
@@ -257,14 +257,22 @@ unsafe fn verify_physical_layout(hwnd: HWND, dpi: i32) {
         let status = layout[1].1;
         let enable = layout[2].1;
         let disable = layout[3].1;
+        let action = layout[4].1;
         assert_eq!(
-            (list.left, list.top, client.bottom - list.bottom),
-            (scale(12), scale(104), scale(12))
+            (list.left, client.bottom - list.bottom),
+            (scale(12), scale(12))
         );
         assert!(list.right - list.left > scale(500) && list.bottom - list.top > scale(150));
         assert_eq!(status.bottom - status.top, scale(52));
         assert!(
-            status.bottom < enable.top && enable.bottom < list.top && disable.bottom < list.top
+            status.bottom < enable.top
+                && enable.bottom < action.top
+                && disable.bottom < action.top
+                && action.bottom < list.top
+        );
+        assert!(
+            action.bottom - action.top >= 2 * scale(14),
+            "action result needs room for multiple font lines"
         );
         assert_eq!(
             SendMessageW(

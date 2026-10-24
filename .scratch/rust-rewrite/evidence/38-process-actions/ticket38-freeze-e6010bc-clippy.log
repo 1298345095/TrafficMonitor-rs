@@ -1,0 +1,14 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket38-actions\TrafficMonitor-rs)
+error: using decimal literal for bitwise operation
+   --> tests\process_actions_window.rs:280:26
+    |
+280 |             (15 << 16) | 10,
+    |                          ^^
+    |
+    = help: use binary (0b1010), hex (0x000a), or octal (0o12) notation for better readability
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#decimal_bitwise_operands
+    = note: `-D clippy::decimal-bitwise-operands` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::decimal_bitwise_operands)]`
+
+error: could not compile `TrafficMonitor-rs` (test "process_actions_window") due to 1 previous error
+warning: build failed, waiting for other jobs to finish...

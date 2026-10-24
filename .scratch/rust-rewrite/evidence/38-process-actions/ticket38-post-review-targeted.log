@@ -1,0 +1,54 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket38-actions\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 12.19s
+     Running tests\process_actions.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket38-actions\debug\deps\process_actions-deaf50a0cd772942.exe)
+
+running 5 tests
+test desktop_activity_replacement_keeps_confirmed_exit_without_changing_collector_history ... ok
+test confirmed_exit_keeps_final_interval_once_and_does_not_mark_reused_pid_or_group_ended ... ok
+test group_requires_explicit_member_and_frozen_member_keeps_its_instance_and_file ... ok
+test file_dispatch_is_background_and_reports_the_frozen_target_after_selection_changes ... ok
+test missing_and_deleted_file_have_explicit_failure_without_shell_dispatch ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+     Running tests\process_actions_native.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket38-actions\debug\deps\process_actions_native-0942c63460c3e27b.exe)
+
+running 3 tests
+test inert_child_fixture ... ignored, child-only inert fixture, explicitly launched by the owning native behavior tests
+test owned_instance_that_exits_before_action_is_reported_without_another_termination ... ok
+test native_end_requires_consent_and_matching_birth_and_only_ends_selected_owned_instance ... ok
+
+test result: ok. 2 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.26s
+
+     Running tests\process_actions_window.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket38-actions\debug\deps\process_actions_window-9090551860a62083.exe)
+
+running 1 test
+test private_context_actions_require_member_keep_target_and_show_cancel_and_denied_results ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.33s
+
+     Running tests\process_connections_window.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket38-actions\debug\deps\process_connections_window-ca6cba5cdeb77ee3.exe)
+
+running 1 test
+test native_member_expansion_switches_live_connections_and_keeps_unavailable_feedback ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+
+     Running tests\process_details_dpi.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket38-actions\debug\deps\process_details_dpi-955b916752c9523c.exe)
+
+running 1 test
+unaware owner DPI=96; details awareness=2 DPI=144; children=[(2800, DPI_AWARENESS(2), 144), (2801, DPI_AWARENESS(2), 144), (2802, DPI_AWARENESS(2), 144), (2803, DPI_AWARENESS(2), 144), (2807, DPI_AWARENESS(2), 144)]; caller restored=true
+restored900x520DIP at 144DPI: physical1350x780
+DPI=144; minimum640x360DIP; client=RECT { left: 0, top: 0, right: 938, bottom: 484 }; children=[(2800, RECT { left: 18, top: 234, right: 920, bottom: 466 }), (2801, RECT { left: 18, top: 18, right: 920, bottom: 96 }), (2802, RECT { left: 18, top: 102, right: 234, bottom: 144 }), (2803, RECT { left: 252, top: 102, right: 468, bottom: 144 }), (2807, RECT { left: 18, top: 150, right: 920, bottom: 222 })]; font=21px
+DPI=144; minimum640x360DIP; client=RECT { left: 0, top: 0, right: 938, bottom: 484 }; children=[(2800, RECT { left: 18, top: 234, right: 920, bottom: 466 }), (2801, RECT { left: 18, top: 18, right: 920, bottom: 96 }), (2802, RECT { left: 18, top: 102, right: 234, bottom: 144 }), (2803, RECT { left: 252, top: 102, right: 468, bottom: 144 }), (2807, RECT { left: 18, top: 150, right: 920, bottom: 222 })]; font=21px
+test details_created_by_unaware_controller_owns_pmv2_children_and_restores_caller ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.33s
+
+     Running tests\process_details_window.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket38-actions\debug\deps\process_details_window-38a259129ec81918.exe)
+
+running 1 test
+test native_virtual_table_sorts_expands_scrolls_and_restores_without_owning_collection ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.86s
+

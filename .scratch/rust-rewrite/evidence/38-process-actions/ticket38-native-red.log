@@ -1,0 +1,14 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket38-actions\TrafficMonitor-rs)
+error[E0432]: unresolved imports `traffic_monitor_rs::process_actions::Action`, `traffic_monitor_rs::process_actions::ActionOutcome`, `traffic_monitor_rs::process_actions::ActionRequest`, `traffic_monitor_rs::process_actions::perform`
+ --> tests\process_actions_native.rs:4:23
+  |
+4 |     process_actions::{Action, ActionOutcome, ActionRequest, ActionTarget, perform},
+  |                       ^^^^^^  ^^^^^^^^^^^^^  ^^^^^^^^^^^^^                ^^^^^^^ no `perform` in `process_actions`
+  |                       |       |              |
+  |                       |       |              no `ActionRequest` in `process_actions`
+  |                       |       no `ActionOutcome` in `process_actions`
+  |                       no `Action` in `process_actions`
+
+For more information about this error, try `rustc --explain E0432`.
+error: could not compile `TrafficMonitor-rs` (test "process_actions_native") due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
