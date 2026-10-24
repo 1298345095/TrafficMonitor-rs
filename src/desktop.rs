@@ -196,6 +196,11 @@ struct WindowState {
 }
 
 impl WindowState {
+    fn today_bytes(&self, date: LocalDate) -> Option<u64> {
+        self.monitor
+            .history_snapshot()
+            .and_then(|snapshot| snapshot.today_bytes(date))
+    }
     fn open_language(&self, hwnd: HWND) {
         let existing = self.language_window.borrow_mut().take();
         let result = existing.map_or_else(|| LanguageWindow::create(hwnd, &self.data_root), Ok);
@@ -225,6 +230,7 @@ impl WindowState {
             self.display_settings
                 .borrow()
                 .content_for_items(self.snapshot.borrow().as_ref(), &items)
+                .with_today_traffic(self.today_bytes(LocalDate::now()))
         } else {
             self.display_content()
         }
@@ -833,17 +839,7 @@ impl WindowState {
                 });
             }
             let date = LocalDate::now();
-            let total = self
-                .monitor
-                .history_snapshot()
-                .filter(|snapshot| snapshot.error.is_none())
-                .map(|snapshot| {
-                    snapshot
-                        .rows
-                        .iter()
-                        .find(|row| row.date == date)
-                        .map_or(0, traffic_monitor_rs::history::DailyTraffic::total_bytes)
-                });
+            let total = self.today_bytes(date);
             window.evaluate(date, total, self.memory_reading.get())
         }) else {
             return;
@@ -890,6 +886,7 @@ impl WindowState {
                 &self.process_ranking_model.borrow(),
                 preferences.show_process_name,
             )
+            .with_today_traffic(self.today_bytes(LocalDate::now()))
             .with_ranking_area(if preferences.transparent_area {
                 preferences.transparent_width
             } else {
@@ -923,6 +920,7 @@ impl WindowState {
             window.refresh(
                 &self.display_settings.borrow(),
                 self.snapshot.borrow().as_ref(),
+                self.today_bytes(LocalDate::now()),
                 self.display_observation.get(),
                 ThemeState::read(),
             );
@@ -1690,6 +1688,7 @@ impl WindowState {
             window.refresh(
                 &self.display_settings.borrow(),
                 self.snapshot.borrow().as_ref(),
+                self.today_bytes(LocalDate::now()),
                 self.display_observation.get(),
                 ThemeState::read(),
             );
@@ -2035,6 +2034,36 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             .and_then(traffic_monitor_rs::host_settings::windows_error),
         details: &format!("{appearance_promotion:?}"),
     })?;
+    for (operation, promotion) in [
+        (
+            "promote_retained_total_today_display",
+            host_settings_store.promote_retained_total_today_display(),
+        ),
+        (
+            "promote_retained_total_today_appearance",
+            host_settings_store.promote_retained_total_today_appearance(),
+        ),
+    ] {
+        run_log.borrow_mut().record(Event {
+            level: if promotion.is_err() {
+                Level::Error
+            } else {
+                Level::Info
+            },
+            module: "host_settings",
+            operation,
+            result: match &promotion {
+                Ok(true) => "applied",
+                Ok(false) => "unchanged",
+                Err(_) => "failed",
+            },
+            windows_error: promotion
+                .as_ref()
+                .err()
+                .and_then(traffic_monitor_rs::host_settings::windows_error),
+            details: &format!("{promotion:?}"),
+        })?;
+    }
     let taskbar_appearance = match AppearanceStore::new(data.root()).load() {
         Ok(appearance) => appearance,
         Err(error) => {

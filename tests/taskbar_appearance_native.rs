@@ -188,3 +188,49 @@ fn native_frame_paints_graph_before_text_and_does_not_turn_missing_metrics_into_
         assert!(DeleteDC(dc).as_bool());
     }
 }
+
+#[test]
+fn total_rate_gets_a_native_speed_graph_but_daily_traffic_never_does() {
+    use traffic_monitor_rs::monitor::NetworkRate;
+    let settings = DisplaySettings::new(
+        vec![MonitorItem::TotalSpeed, MonitorItem::TodayTraffic],
+        NetworkUnit::Kibibytes,
+        MemoryUnit::Percent,
+        1000,
+    )
+    .unwrap();
+    let mut appearance = Appearance::default();
+    appearance.colors.background = 0xff_ff_ff;
+    appearance.colors.graph = 0x00_00_ff;
+    appearance.graph.network = true;
+    appearance.graph.utilization = true;
+    appearance.graph.network_max = 4;
+    let snapshot = BaseSnapshot {
+        network: Reading::Available(NetworkRate {
+            upload_bytes_per_second: 1024.0,
+            download_bytes_per_second: 1024.0,
+        }),
+        measured_traffic: None,
+        interface_session_traffic: vec![],
+        cpu_percent: Reading::Sampling,
+        gpu: traffic_monitor_rs::monitor::GpuSnapshot::default(),
+        disk: traffic_monitor_rs::monitor::DiskSnapshot::default(),
+        cpu_frequency_ghz: Reading::Sampling,
+        memory: MemoryReading::Unavailable { error_code: 0 },
+        interfaces: vec![],
+        selection: NetworkSelection::Automatic,
+        effective_interfaces: vec![],
+        interval: None,
+    };
+    let content = appearance.content(
+        settings
+            .content(Some(&snapshot))
+            .with_today_traffic(Some(1_048_576)),
+        Some(&snapshot),
+        1,
+        ThemeState::default(),
+    );
+    let graph = colored_pixels(&content, 0x00_00_ff, 0..40);
+    assert!(!graph.is_empty());
+    assert!(colored_pixels(&content, 0x00_00_ff, 40..80).is_empty());
+}

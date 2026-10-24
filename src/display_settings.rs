@@ -23,10 +23,12 @@ pub enum MonitorItem {
     Disk,
     ProcessUpload,
     ProcessDownload,
+    TotalSpeed,
+    TodayTraffic,
 }
 
 impl MonitorItem {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
         Self::Upload,
         Self::Download,
         Self::Cpu,
@@ -36,6 +38,8 @@ impl MonitorItem {
         Self::Disk,
         Self::ProcessUpload,
         Self::ProcessDownload,
+        Self::TotalSpeed,
+        Self::TodayTraffic,
     ];
     #[must_use]
     pub fn label(self) -> &'static str {
@@ -49,6 +53,8 @@ impl MonitorItem {
             Self::CpuFrequency => "CPU频率",
             Self::ProcessUpload => "进程上传",
             Self::ProcessDownload => "进程下载",
+            Self::TotalSpeed => "总网速",
+            Self::TodayTraffic => "今日流量",
         })
     }
     pub(crate) fn key(self) -> &'static str {
@@ -62,6 +68,8 @@ impl MonitorItem {
             Self::CpuFrequency => "cpu-frequency",
             Self::ProcessUpload => "process-upload",
             Self::ProcessDownload => "process-download",
+            Self::TotalSpeed => "total-speed",
+            Self::TodayTraffic => "today-traffic",
         }
     }
 }
@@ -153,6 +161,17 @@ pub struct DisplayValue {
     pub value: String,
 }
 impl DisplayContent {
+    /// Adds the desktop history owner's cached local-day total, never performing I/O or sampling.
+    #[must_use]
+    pub fn with_today_traffic(mut self, bytes: Option<u64>) -> Self {
+        for (index, value) in self.items.iter_mut().enumerate() {
+            if value.item == MonitorItem::TodayTraffic {
+                value.value = bytes.map_or_else(|| text("不可用").into(), today_value);
+                self.lines[index] = format!("{}{}", value.label, value.value);
+            }
+        }
+        self
+    }
     #[must_use]
     pub fn taskbar_frame(&self) -> Option<&crate::taskbar_appearance::TaskbarFrame> {
         self.taskbar_frame.as_deref()
@@ -195,6 +214,22 @@ impl DisplayContent {
     #[must_use]
     pub fn width_hints(&self) -> &[String] {
         &self.width_hints
+    }
+}
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "legacy daily traffic display is approximate above integer KiB"
+)]
+fn today_value(bytes: u64) -> String {
+    let kb = bytes / 1024;
+    if kb < 1024 {
+        format!("{kb} KB")
+    } else if kb < 1_048_576 {
+        format!("{:.2} MB", kb as f64 / 1024.0)
+    } else if kb < 1_073_741_824 {
+        format!("{:.2} GB", kb as f64 / 1_048_576.0)
+    } else {
+        format!("{:.2} TB", kb as f64 / 1_073_741_824.0)
     }
 }
 impl Default for DisplaySettings {
@@ -323,6 +358,7 @@ impl DisplaySettings {
                     let value = match item {
                         MonitorItem::Upload
                         | MonitorItem::Download
+                        | MonitorItem::TotalSpeed
                         | MonitorItem::ProcessUpload
                         | MonitorItem::ProcessDownload => match self.network_unit {
                             NetworkUnit::AutomaticBytes => "9999.9 GiB/s",
@@ -332,6 +368,7 @@ impl DisplaySettings {
                         },
                         MonitorItem::Cpu | MonitorItem::Gpu | MonitorItem::Disk => "100.0%",
                         MonitorItem::CpuFrequency => "99.99 GHz",
+                        MonitorItem::TodayTraffic => "999.99 TB",
                         MonitorItem::Memory => match self.memory_unit {
                             MemoryUnit::Percent => "100%",
                             MemoryUnit::Mebibytes => "999999/999999 MiB",
@@ -351,7 +388,17 @@ impl DisplaySettings {
     #[must_use]
     pub fn item_value(&self, item: MonitorItem, snapshot: Option<&BaseSnapshot>) -> String {
         match item {
-            MonitorItem::ProcessUpload | MonitorItem::ProcessDownload => text("不可用").into(),
+            MonitorItem::TotalSpeed => match snapshot.map(|s| &s.network) {
+                Some(Reading::Available(rate)) => rate.total_bytes_per_second().map_or_else(
+                    || text("不可用").into(),
+                    |bytes| self.network_unit.format(bytes),
+                ),
+                Some(Reading::Unavailable(_)) => text("不可用").into(),
+                _ => text("采样中").into(),
+            },
+            MonitorItem::TodayTraffic
+            | MonitorItem::ProcessUpload
+            | MonitorItem::ProcessDownload => text("不可用").into(),
             MonitorItem::Upload | MonitorItem::Download => match snapshot.map(|s| &s.network) {
                 Some(Reading::Available(rate)) => {
                     self.network_unit.format(if item == MonitorItem::Upload {

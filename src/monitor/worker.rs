@@ -27,6 +27,18 @@ pub struct HistorySnapshot {
     pub status: String,
     pub error: Option<String>,
 }
+impl HistorySnapshot {
+    /// Ready empty days are zero; failed history reads/writes remain unavailable.
+    #[must_use]
+    pub fn today_bytes(&self, date: LocalDate) -> Option<u64> {
+        self.error.is_none().then(|| {
+            self.rows
+                .iter()
+                .find(|row| row.date == date)
+                .map_or(0, DailyTraffic::total_bytes)
+        })
+    }
+}
 
 pub struct HistoryEvent {
     pub operation: &'static str,
@@ -128,6 +140,13 @@ impl MonitorWorker {
                             let windows_error = result.as_ref().err().and_then(crate::history::windows_error);
                             let error = result.as_ref().err().map(ToString::to_string);
                             let details = result.as_ref().map_or_else(|_| import.summary(), |result| result.summary.clone());
+                            // Publish the committed rows before acknowledging import completion.
+                            // UI readers never reopen the history file or wait for a new sample.
+                            if result.is_ok() {
+                                if let (Some(recorder),Ok(mut slot))=(recorder.as_ref(),history_output.lock()) {
+                                    *slot=Some(HistorySnapshot {rows:recorder.rows(),status:details.clone(),error:None});
+                                }
+                            }
                             let _ = history_sender.send(HistoryEvent { operation:"import", error, windows_error, details });
                             if let Ok(mut slot) = import_output.lock() { *slot = Some(result.map_err(|error| error.to_string())); }
                         }

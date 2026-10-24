@@ -1202,6 +1202,11 @@
     "UTC 时间戳按当前本地日历转换": "UTC timestamps converted using current local calendar",
     "{0}：v{1}，{2} 个本地日期，字节；{3}": "{0}: v{1}, {2} local dates, bytes; {3}",
     "{0}\n导入快照已保存；新版采样已保留。": "{0}\nImported snapshot saved; native observations retained.",
-    "历史导入失败：{0}": "History import failed: {0}"
+    "历史导入失败：{0}": "History import failed: {0}",
+    "今日流量": "Today's traffic",
+    "显示激活记录未保存，且原显示设置无法恢复：{0}": "Display activation receipt could not be saved and the previous display settings could not be restored: {0}",
+    "显示激活记录未保存；原显示设置已恢复，可重试": "Display activation receipt could not be saved; previous display settings were restored. Retry is available.",
+    "外观激活记录未保存，且原外观设置无法恢复：{0}": "Appearance activation receipt could not be saved and the previous appearance settings could not be restored: {0}",
+    "外观激活记录未保存；原外观设置已恢复，可重试": "Appearance activation receipt could not be saved; previous appearance settings were restored. Retry is available."
   }
 }
