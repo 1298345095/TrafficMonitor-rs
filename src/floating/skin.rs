@@ -303,6 +303,7 @@ impl NativeSkin {
         hwnd: windows::Win32::Foundation::HWND,
         content: &DisplayContent,
         dpi: u32,
+        alpha: u8,
     ) -> windows::core::Result<()> {
         use windows::Win32::{
             Foundation::{POINT, SIZE},
@@ -323,7 +324,7 @@ impl NativeSkin {
         let blend = BLENDFUNCTION {
             BlendOp: u8::try_from(AC_SRC_OVER).expect("constant fits"),
             BlendFlags: 0,
-            SourceConstantAlpha: 255,
+            SourceConstantAlpha: alpha,
             AlphaFormat: u8::try_from(AC_SRC_ALPHA).expect("constant fits"),
         };
         // SAFETY: the owned surface/DC and value pointers remain live until Windows copies the frame.

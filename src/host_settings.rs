@@ -60,6 +60,12 @@ fn status_text(status: &str) -> String {
     if l10n::is_chinese() || resolved.fallback.is_none() {
         return resolved.text.into_owned();
     }
+    if let Some(error) = status
+        .strip_prefix("失败：悬浮窗偏好未能保存：")
+        .and_then(|s| s.strip_suffix("；原值已保留"))
+    {
+        return l10n::format("失败：悬浮窗偏好未能保存：{0}；原值已保留", &[error]);
+    }
     for (prefix, english) in [
         ("失败：", "Failed: "),
         ("未生效：", "Not applied: "),
@@ -723,14 +729,14 @@ impl HostSettingsStore {
     pub fn promote_retained_floating(&self) -> io::Result<bool> {
         let native = FloatingSettingsStore::new(&self.root);
         if native.path().try_exists()? {
-            return Ok(false);
+            return self.promote_retained_floating_preferences();
         }
         let Some(mut import) = self.retained()? else {
             return Ok(false);
         };
         let (candidate, keys) = import.floating_candidate(&FloatingSettings::default());
         if keys.is_empty() {
-            return Ok(false);
+            return self.promote_retained_floating_preferences();
         }
         let mut receipt = self
             .document()?
@@ -759,7 +765,98 @@ impl HostSettingsStore {
                 error,
             ));
         }
+        self.promote_retained_floating_preferences()?;
         Ok(true)
+    }
+    fn promote_retained_floating_preferences(&self) -> io::Result<bool> {
+        let Some(import) = self.retained()? else {
+            return Ok(false);
+        };
+        let mut receipt = self
+            .document()?
+            .ok_or_else(|| io::Error::other("保留的配置导入记录不存在"))?;
+        let store = FloatingSettingsStore::new(&self.root);
+        let existed = store.path().try_exists()?;
+        let previous = store.load()?;
+        let mut entries = import.entries.clone();
+        let applied = self.apply_floating_preferences(&import, &mut entries)?;
+        if !applied && receipt["entries"] == entries_value(&entries) {
+            return Ok(false);
+        }
+        receipt["entries"] = entries_value(&entries);
+        if let Err(error) = self.write(&receipt) {
+            if applied {
+                let rollback = if existed {
+                    store.save(&previous)
+                } else {
+                    fs::remove_file(store.path())
+                };
+                if let Err(rollback) = rollback {
+                    return Err(at_context(
+                        format!("浮窗偏好收据保存失败，设置撤回也失败：{rollback}"),
+                        error,
+                    ));
+                }
+            }
+            return Err(error);
+        }
+        Ok(applied)
+    }
+    // The optional fields remain None in pre-50 native files, including DPI/position saves.
+    // A concrete native choice always wins over a retained legacy value, independently
+    // of the older floating group and its position/style import baseline.
+    fn apply_floating_preferences(
+        &self,
+        import: &HostSettingsImport,
+        entries: &mut [ImportedPreference],
+    ) -> io::Result<bool> {
+        let store = FloatingSettingsStore::new(&self.root);
+        let mut candidate = store.load()?;
+        let mut keys = Vec::new();
+        let opacity = import
+            .get("config", "transparency")
+            .and_then(|v| v.parse::<u8>().ok())
+            .filter(|v| crate::floating::OPACITY_CHOICES.contains(v));
+        let bounds = import
+            .get("config", "alow_out_of_border")
+            .and_then(parse_bool);
+        if candidate.opacity.is_none() {
+            if let Some(v) = opacity {
+                candidate.opacity = Some(v);
+                keys.push("transparency");
+            }
+        }
+        if candidate.allow_outside.is_none() {
+            if let Some(v) = bounds {
+                candidate.allow_outside = Some(v);
+                keys.push("alow_out_of_border");
+            }
+        }
+        if !keys.is_empty() {
+            store.save(&candidate).map_err(|error| {
+                at_context(format!("无法保存 {}", store.path().display()), error)
+            })?;
+        }
+        for entry in entries {
+            if entry.effective()
+                && entry.section == "config"
+                && matches!(entry.key.as_str(), "transparency" | "alow_out_of_border")
+            {
+                if keys.contains(&entry.key.as_str()) {
+                    entry.status = "已应用并保存：悬浮窗不透明度与越界选择".into();
+                } else if ((entry.key == "transparency" && opacity.is_some())
+                    || (entry.key == "alow_out_of_border" && bounds.is_some()))
+                    && (!entry
+                        .status
+                        .starts_with("已应用并保存：悬浮窗不透明度与越界选择")
+                        || (entry.key == "transparency" && candidate.opacity != opacity)
+                        || (entry.key == "alow_out_of_border" && candidate.allow_outside != bounds))
+                {
+                    entry.status = "未生效：保留新版悬浮窗明确选择；原值已保留".into();
+                }
+            }
+        }
+        Ok(!keys.is_empty())
     }
     /// Activates newly supported taskbar appearance from the confirmed retained snapshot.
     /// Existing native appearance always wins; later shared unit choices remain inherited.
@@ -1122,8 +1219,51 @@ impl HostSettingsStore {
                 }
             }
         }
+        for entry in &mut entries {
+            if !entry.effective() || entry.section != "config" {
+                continue;
+            }
+            let preference = match entry.key.as_str() {
+                "transparency"
+                    if entry
+                        .value
+                        .parse::<u8>()
+                        .is_ok_and(|v| crate::floating::OPACITY_CHOICES.contains(&v)) =>
+                {
+                    Some((
+                        "悬浮窗不透明度",
+                        floating.opacity.is_some(),
+                        format!("{}%", floating.opacity.unwrap_or(100)),
+                        format!("{}%", entry.value),
+                    ))
+                }
+                "alow_out_of_border" if parse_bool(&entry.value).is_some() => Some((
+                    "允许悬浮窗越出屏幕边界",
+                    floating.allow_outside.is_some(),
+                    floating.allow_outside.unwrap_or(false).to_string(),
+                    entry.value.clone(),
+                )),
+                _ => None,
+            };
+            if let Some((name, protected, before, after)) = preference {
+                lines.push(l10n::format(
+                    if protected {
+                        "{0}：保留新版明确选择；当前 {1}；来源建议 {2}"
+                    } else {
+                        "{0}：当前 {1} → 确认后 {2}"
+                    },
+                    &[l10n::text(name), &before, &after],
+                ));
+                entry.status = if protected {
+                    "未生效：保留新版悬浮窗明确选择；原值已保留"
+                } else {
+                    "确认后应用可用值；其余值保留为未生效"
+                }
+                .into();
+            }
+        }
         if policy == ReimportPolicy::ReplaceChanges {
-            lines.push(l10n::text("已选择覆盖：再次导入将替换上述新版修改。").into());
+            lines.push(l10n::text("已选择覆盖：再次导入将替换可覆盖的新版修改；悬浮窗不透明度与越界明确选择继续保留。").into());
         }
         mark_protected_appearance_units(&mut entries, &appearance_protected);
         lines.extend(entries.iter().map(|entry| {
@@ -1489,7 +1629,7 @@ impl HostSettingsStore {
         }
         self.write(&value)
             .map_err(|e| at_context("登录选择保存已尝试，但导入状态未能保存".into(), e))?;
-        let (floating_applied, floating_error) = apply_group(
+        let (mut floating_applied, mut floating_error) = apply_group(
             &mut value,
             &mut entries,
             "floating_baseline",
@@ -1507,6 +1647,21 @@ impl HostSettingsStore {
                 })
             },
         );
+        match self.apply_floating_preferences(import, &mut entries) {
+            Ok(applied) => floating_applied |= applied,
+            Err(error) => {
+                floating_error = error.raw_os_error().or(floating_error);
+                for entry in &mut entries {
+                    if entry.effective()
+                        && entry.section == "config"
+                        && matches!(entry.key.as_str(), "transparency" | "alow_out_of_border")
+                    {
+                        entry.status = format!("失败：悬浮窗偏好未能保存：{error}；原值已保留");
+                    }
+                }
+            }
+        }
+        value["entries"] = entries_value(&entries);
         self.write(&value)
             .map_err(|e| at_context("悬浮窗设置保存已尝试，但导入状态未能保存".into(), e))?;
         let (skins_applied, skin_error) = apply_group(
@@ -2123,12 +2278,20 @@ fn pending_status(section: &str, key: &str, value: &str) -> &'static str {
             | "show_task_bar_wnd"
             | "hide_main_wnd_when_fullscreen"
             | "hide_main_window"
+            | "alow_out_of_border"
             | "show_cpu_memory",
         ) if parse_bool(value).is_none() => {
             Some("失败：须为 true、false 或整数；保留当前设置与原值")
         }
         ("config", "position_x" | "position_y") if value.parse::<i32>().is_err() => {
             Some("失败：悬浮窗坐标须为 32 位整数；保留当前位置与原值")
+        }
+        ("config", "transparency")
+            if !value
+                .parse::<u8>()
+                .is_ok_and(|v| crate::floating::OPACITY_CHOICES.contains(&v)) =>
+        {
+            Some("未生效：不透明度仅支持 100、80、60、40%；原值已保留")
         }
         ("task_bar", "tbar_display_item") if value.parse::<u32>().is_err() => {
             Some("失败：监控项掩码须为非负整数；保留当前设置与原值")

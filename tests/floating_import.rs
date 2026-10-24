@@ -6,6 +6,125 @@ use traffic_monitor_rs::{
 };
 
 #[test]
+fn retained_opacity_and_bounds_activate_over_pre50_native_file_and_protect_explicit_choices() {
+    let root =
+        std::env::temp_dir().join(format!("tm-floating-new-retained-{}", std::process::id()));
+    let data = UserData::open_at(&root).unwrap();
+    let source = root.join("source.ini");
+    let bytes = b"[config]\ntransparency=60\nalow_out_of_border=true\n";
+    std::fs::write(&source, bytes).unwrap();
+    let import = HostSettingsImport::read(&source).unwrap();
+    let receipt = json!({"version":1,"source":source,"source_bytes":bytes.as_slice(),"encoding":"ASCII (ACP compatible)",
+        "entries":import.entries.iter().map(|e|json!({"section":e.section,"key":e.key,"value":e.value,"status":e.status})).collect::<Vec<_>>()});
+    std::fs::write(
+        root.join("host-settings-import.json"),
+        serde_json::to_vec(&receipt).unwrap(),
+    )
+    .unwrap();
+    std::fs::remove_file(source).unwrap();
+    let native = FloatingSettingsStore::new(&root);
+    native
+        .save(&FloatingSettings {
+            locked: true,
+            position: Some((-200, 50)),
+            ..Default::default()
+        })
+        .unwrap();
+    let host = HostSettingsStore::new(&data);
+    let temporary = root.join(format!("host-settings-import.{}.tmp", std::process::id()));
+    std::fs::write(&temporary, b"blocked receipt").unwrap();
+    assert!(host.promote_retained_floating().is_err());
+    assert_eq!(native.load().unwrap().opacity, None);
+    std::fs::remove_file(temporary).unwrap();
+    assert!(host.promote_retained_floating().unwrap());
+    let loaded = native.load().unwrap();
+    assert_eq!(loaded.opacity, Some(60));
+    assert_eq!(loaded.allow_outside, Some(true));
+    assert!(loaded.locked);
+    assert_eq!(loaded.position, Some((-200, 50)));
+    native
+        .save(&FloatingSettings {
+            opacity: Some(100),
+            allow_outside: Some(false),
+            ..loaded
+        })
+        .unwrap();
+    assert!(!host.promote_retained_floating().unwrap());
+    assert_eq!(native.load().unwrap().opacity, Some(100));
+    assert_eq!(native.load().unwrap().allow_outside, Some(false));
+    assert_eq!(host.retained().unwrap().unwrap().source_bytes, bytes);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn fresh_preferences_import_reports_invalid_values_and_never_replaces_native_choices() {
+    let root = std::env::temp_dir().join(format!("tm-floating-new-import-{}", std::process::id()));
+    let data = UserData::open_at(&root).unwrap();
+    let source = root.join("source.ini");
+    std::fs::write(
+        &source,
+        b"[config]\ntransparency=60\nalow_out_of_border=true\n",
+    )
+    .unwrap();
+    let native = FloatingSettingsStore::new(&root);
+    let host = HostSettingsStore::new(&data);
+    let preview = host
+        .preview(
+            &HostSettingsImport::read(&source).unwrap(),
+            ReimportPolicy::PreserveChanges,
+        )
+        .unwrap();
+    assert!(preview.contains("悬浮窗不透明度：当前 100% → 确认后 60%"));
+    assert!(!native.path().exists());
+    let report = host
+        .commit(
+            &HostSettingsImport::read(&source).unwrap(),
+            ReimportPolicy::PreserveChanges,
+        )
+        .unwrap();
+    assert!(report.floating_applied && !report.has_failures);
+    assert_eq!(native.load().unwrap().opacity, Some(60));
+    native
+        .save(&FloatingSettings {
+            opacity: Some(100),
+            allow_outside: Some(false),
+            ..native.load().unwrap()
+        })
+        .unwrap();
+    let report = host
+        .commit(
+            &HostSettingsImport::read(&source).unwrap(),
+            ReimportPolicy::ReplaceChanges,
+        )
+        .unwrap();
+    assert!(report.summary.contains("保留新版悬浮窗明确选择"));
+    assert_eq!(native.load().unwrap().opacity, Some(100));
+    std::fs::write(
+        &source,
+        b"[config]\ntransparency=256\nalow_out_of_border=wrong\n",
+    )
+    .unwrap();
+    let report = host
+        .commit(
+            &HostSettingsImport::read(&source).unwrap(),
+            ReimportPolicy::PreserveChanges,
+        )
+        .unwrap();
+    assert!(report.has_failures);
+    assert!(report.summary.contains("100、80、60、40%"));
+    assert_eq!(native.load().unwrap().allow_outside, Some(false));
+    assert!(
+        host.retained()
+            .unwrap()
+            .unwrap()
+            .entries
+            .iter()
+            .all(|entry| entry.status.contains("原值"))
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn retained_ticket16_preferences_activate_once_and_retry_without_reopening_the_source() {
     let root = std::env::temp_dir().join(format!("tm-floating-retained-{}", std::process::id()));
     let data = UserData::open_at(&root).unwrap();
@@ -53,7 +172,8 @@ fn retained_ticket16_preferences_activate_once_and_retry_without_reopening_the_s
             hide_fullscreen: false,
             taskbar_visible: false,
             position: Some((120, 240)),
-            dpi: 96
+            dpi: 96,
+            ..FloatingSettings::default()
         }
     );
     assert_eq!(store.retained().unwrap().unwrap().source_bytes, bytes);
@@ -114,7 +234,8 @@ fn fresh_import_applies_only_mapped_preferences_and_reimport_preserves_newer_nat
             hide_fullscreen: false,
             taskbar_visible: false,
             position: Some((140, 160)),
-            dpi: 144
+            dpi: 144,
+            ..FloatingSettings::default()
         }
     );
     let chosen = FloatingSettings {

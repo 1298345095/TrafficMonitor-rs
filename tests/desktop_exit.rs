@@ -608,6 +608,75 @@ fn run_exit_scenario(
                     "hidden startup keeps the settings controller hidden"
                 );
                 assert!(taskbar_present());
+                for (offset, expected) in [(0, 255), (1, 204), (2, 153), (3, 102)] {
+                    SendMessageW(
+                        hwnd,
+                        WM_COMMAND,
+                        Some(WPARAM(usize::from(OPACITY_FLOATING + offset))),
+                        None,
+                    );
+                    let mut alpha = 0;
+                    GetLayeredWindowAttributes(floating, None, Some(&raw mut alpha), None).unwrap();
+                    assert_eq!(alpha, expected);
+                    let saved = FloatingSettingsStore::new(log_root.parent().unwrap())
+                        .load()
+                        .unwrap();
+                    assert_eq!(saved.alpha(), expected);
+                }
+                SendMessageW(
+                    hwnd,
+                    WM_COMMAND,
+                    Some(WPARAM(usize::from(ALLOW_OUTSIDE_FLOATING))),
+                    None,
+                );
+                assert_eq!(
+                    FloatingSettingsStore::new(log_root.parent().unwrap())
+                        .load()
+                        .unwrap()
+                        .allow_outside,
+                    Some(true)
+                );
+                let store = FloatingSettingsStore::new(log_root.parent().unwrap());
+                let temporary = store
+                    .path()
+                    .with_extension(format!("{}.tmp", std::process::id()));
+                // The controller runs on another thread in this process; block only its private store.
+                fs::write(&temporary, b"blocked preference save").unwrap();
+                PostMessageW(
+                    Some(hwnd),
+                    WM_COMMAND,
+                    WPARAM(usize::from(OPACITY_FLOATING + 1)),
+                    LPARAM(0),
+                )
+                .unwrap();
+                wait_until(|| FindWindowW(w!("#32770"), None).is_ok());
+                let dialog = FindWindowW(w!("#32770"), None).unwrap();
+                let mut control = HWND::default();
+                let mut message = String::new();
+                while let Ok(next) = FindWindowExW(Some(dialog), Some(control), w!("Static"), None)
+                {
+                    control = next;
+                    let mut text = [0u16; 2048];
+                    let n = GetWindowTextW(control, &mut text);
+                    message.push_str(&String::from_utf16_lossy(
+                        &text[..usize::try_from(n).unwrap()],
+                    ));
+                }
+                assert!(
+                    message.contains("当前悬浮窗已生效，但未能保存到"),
+                    "{message}"
+                );
+                assert!(message.contains("floating-settings.json"));
+                assert_eq!(store.load().unwrap().opacity, Some(40));
+                SendMessageW(dialog, WM_COMMAND, Some(WPARAM(1)), None);
+                fs::remove_file(temporary).unwrap();
+                SendMessageW(
+                    hwnd,
+                    WM_COMMAND,
+                    Some(WPARAM(usize::from(OPACITY_FLOATING + 1))),
+                    None,
+                );
+                assert_eq!(store.load().unwrap().opacity, Some(80));
                 SendMessageW(
                     hwnd,
                     WM_COMMAND,
@@ -809,15 +878,29 @@ fn run_exit_scenario(
         );
         assert!(root.join("last-desktop-run").is_dir());
     } else {
-        assert!(
-            result.is_ok(),
-            "Menu Exit after recovery returned {result:?}\n{log}"
-        );
-        assert!(
-            fs::read_to_string(root.join("last-desktop-run"))
-                .unwrap()
-                .starts_with("normal ")
-        );
+        if exercise_floating {
+            assert!(
+                result.as_ref().err().is_some_and(|error| error
+                    .to_string()
+                    .contains("floating_settings: 当前悬浮窗已生效，但未能保存到")),
+                "{result:?}\n{log}"
+            );
+            assert!(
+                log.contains("operation=floating_settings event=floating_settings result=failed")
+            );
+        } else {
+            assert!(
+                result.is_ok(),
+                "Menu Exit after recovery returned {result:?}\n{log}"
+            );
+        }
+        if !exercise_floating {
+            assert!(
+                fs::read_to_string(root.join("last-desktop-run"))
+                    .unwrap()
+                    .starts_with("normal ")
+            );
+        }
     }
     assert!(log.contains("operation=tray_tooltip "), "{log}");
     assert!(log.contains("operation=tray_recovery "), "{log}");
@@ -830,7 +913,14 @@ fn run_exit_scenario(
         "{log}"
     );
     assert!(log.contains("result=stop_requested "), "{log}");
-    assert!(log.contains("operation=normal_exit "), "{log}");
+    if exercise_floating {
+        assert!(
+            log.contains("operation=run event=run result=failed"),
+            "{log}"
+        );
+    } else {
+        assert!(log.contains("operation=normal_exit "), "{log}");
+    }
     if retry_phase.as_deref() == Some("failed") {
         assert!(
             !traffic_monitor_rs::floating::FloatingSettingsStore::new(&root)
