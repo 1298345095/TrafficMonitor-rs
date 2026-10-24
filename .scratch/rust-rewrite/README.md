@@ -54,9 +54,10 @@
 ## 再次恢复实施（2026-10-23）
 
 - 用户要求继续剩余任务；上述 2026-10-17 暂停及当时未合入 13 的记录保留为历史。专属合并者已从 clean `2d42ae9dfa1c5802f04570dd29d4aee2c7f28c1a` fast-forward 合入 13 最终提交 `3897b0b84e03537f95de5e848bb774138409ac53`。生产源码 / Cargo 与已测试 `c2f1c74` 完全相同，测试仅两条 SAFETY 注释变化；提交内原始日志合计 237 passed / 0 failed / 3 existing ignored，两轴审查及唯一 P3 closure 已核对，9 个归档 / EXE / PDB 的大小与 SHA256 全部匹配。合入后 fmt / diff check 通过，未重复 build / suite，见 [13 合流复核](evidence/13-merger-review.md)。
-- 13 代码已合入，Progress 仍为 in-progress；11 / 13 的人工及实际交付验收未完成，所有 `Blocked by` 和 23 / 48 resolved 保持不变。37 / 38 / 46 仍 pending，可按既有用户明确例外先行编码；13 的合流未关闭 11，也未使 39 自动解除依赖。本次合流没有开启后续实现票。
+- 13 代码已合入，Progress 仍为 in-progress；11 / 13 的人工及实际交付验收未完成，所有 `Blocked by` 和 23 / 48 resolved 保持不变。37 已按既有用户明确例外认领编码：专属合并者仅合 `f0ae20dd223b5237a5981f824b890024caae9eee` 的37票状态 / 授权说明，确认其parent为 `49d10640` 且无其他文件变化，没有合作者后续功能代码；38 / 46仍pending。当前优先 `fix03-dpi-reentrancy` 故障修复，37在独立工作树推进；用户本轮要求继续，不再按旧收尾记录暂停。13合流及37认领均不关闭11，也未使39解除依赖。
 - 2026-10-23 普通缩放下拉已恢复可选。根用新源码 `d066c5e5` / BuildID `0.1.0-d066c5e5aea9-1792810720730` 冻结双 EXE 后，在真实 READY 下由用户切到 125%：同一详情 HWND 到 120 DPI，任务栏随后在 `src/desktop.rs:880` 发生 `RefCell already borrowed`，91 ms 后记录 cannot-unwind，Windows Application Error 为 `0xC0000409`；observer 自身失败文本是持续超过 1 秒的 clipped / overlapped，未据此推定首因。没有双窗口 120 DPI 稳定基线、PNG 或完整 120→144 验收，03 / 11 / 13 保持未完成。用户已恢复 150%，事后实际 DPI144、0 owned、原 HWND 消失、按钮边界和数据 / Run 均恢复核对；见 [本次失败及恢复证据](evidence/03-11-dpi-d066c5e5-failure.md)。旧三次尝试原样保留，当前优先独立 `fix03-dpi-reentrancy` 故障修复和离线证据分析，再准备新包另行协调；用户可继续使用电脑，CPU 不再测，本次不重试 / 修系统 / 重启 Explorer。
 - 2026-10-23 用户明确允许性能观察后，根使用既有冻结测试 EXE 执行一次 quiet 窗口，无编译 / GUI / 主动加负载 / 重试。频率有效 2.431368474865095 GHz，5 个 CPU 对照样本为 6.997996513640093%–19.98634829578323%，未达到预声明全部 ≤10% 门槛，结论 `pending-not-idle-or-invalid`。正常 Exit0 / PID 消失；27 仍 in-progress，最后一项验收不勾，23 / 48 不变，后续空闲比较须再协调。原始 provider 时间 / kind 与外部 UTC 包络分别保留，见 [27 本次限定记录](evidence/27-frequency/quiet-20261023-once.md)。
+- 独立离线报告已从匹配PDB的主线程保存栈确认 `WM_TIMER → SetWindowPos → nested TaskbarCreated → reconcile_taskbar` 的同一借用重入链。两dump均无ExceptionStream，CDB显示 `ExceptionAddress=0 / ExceptionCode=80000003` 不能当最终 `0xC0000409` 上下文；事件发送者 / Explorer是否重启仍不据此推断。报告与inventory的外部指针、哈希和证据边界已补入 [DPI失败记录](evidence/03-11-dpi-d066c5e5-failure.md)，未重复dump分析或执行新实机动作。
 
 ## 范围与阅读依据
 

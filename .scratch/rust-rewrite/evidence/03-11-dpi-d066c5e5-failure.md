@@ -55,3 +55,14 @@ runtime根：`E:/RIIR/TrafficMonitor-rs-notes/manual-dpi-runtime-d066c5e5-202610
 | taskbar-store/logs/crashes/dumps/desktop-1792810934391-2904-0-2904-000001.dmp | 125456 | CA6D746408533068BE61C7D4EBC2101417F246881014BEB5FABA711D56F3A4E9 |
 
 两个dump均标记 `MiniDumpNormal` / `dump_context=process_snapshot_not_panic_stack`，不能冒称保存了panic触发点的精确异常栈。旧三次raw / 成功检查不覆盖改写；03 / 11 / 13保持in-progress，未完成验收框、所有Blocked by及resolved **23 / 48** 不变。本次仅证据文档，不开启新功能票。
+
+## 独立离线报告补充（同日）
+
+独立代理已使用既有本地CDB、冻结EXE及匹配私有PDB分析这两份dump，未启动目标、attach、下载符号或执行桌面操作。专属合并者只读取其既有报告与inventory、保存文件身份，没有重做dump分析。
+
+- 报告：`E:/RIIR/TrafficMonitor-rs-notes/dpi-d066-crash-evidence.md`，11403字节，SHA256 **`8e4a8553009735ff7c414264271a6ea6bbd9f34fbcedf4b777918e92a133ffb5`**。
+- 结构 / 哈希inventory：`E:/RIIR/TrafficMonitor-rs-notes/dpi-d066-artifact-inventory.json`，6745字节，SHA256 **`7b29c96b388da6048dd5c24ebda3e6253c3ecc687ed6beff38bed458813c7fde`**。两份结构记录均无type6（ExceptionStream）。
+- 匹配PDB的第一份主线程保存栈支持：`WM_TIMER(0x113, TASKBAR_TIMER=2) → WindowState::reconcile_taskbar:889 → TaskbarDisplay::reconcile:515 → set_rect:628 → SetWindowPos → nested window_proc(本次注册TaskbarCreated=0xc0bd) → reconcile_taskbar:880 → 同一RefCell borrow_mut panic`。外层reconcile在SetWindowPos期间同步进入嵌套回调，是已捕获的重入链；`0xc0bd` 只属于本次注册值。
+- 第一份snapshot中线程正在panic hook内等待dump worker，保存栈保留业务调用者，栈顶等待不等于业务故障点。第二份同线程保存了cannot-unwind及相同外层调用链，支持这是一条失败序列。
+- 两份dump没有ExceptionStream。CDB `.exr -1` 的 `ExceptionAddress=0 / ExceptionCode=80000003` 不能解释为业务breakpoint或最终 `0xC0000409` 异常上下文；最终退出来自运行观察，不从该数值推断栈缓冲区越界。也不把release优化的不可用局部变量显示当成空指针 / 内存损坏证据。
+- 已捕获的业务重入链不证明谁发送TaskbarCreated、Explorer是否重启或Windows内部缩放通知机制；系统DLL导出范围的近似符号名不能给系统内部函数赋予精确语义。修复与回归保证仍由独立 `fix03-dpi-reentrancy` 提供，尚未因此关闭03 / 11 / 13。
