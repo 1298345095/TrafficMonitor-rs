@@ -10,9 +10,9 @@
 
 **依据：** [已确认规格](../spec.md)、[领域术语](../../../GLOSSARY.md)及规格引用的现行 ADR。ADR 0004 已被 ADR 0007 替代。
 
-**Progress:** pending
+**Progress:** in-progress
 
-**执行状态：** 2026-10-15 用户已授权按 implement-spec 开始实施；本票等待其阻塞任务完成后进入执行前沿。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
+**执行状态：** 2026-10-24 按用户扩展的先行编码许可认领：05已resolved，03恢复 /DPI相关代码已实现并经独立双审，正式03通知区宽度验收仍待。先核已存在的classic宿主路径及固定Win10基准，仅补真实代码缺口，不为票号强行新增后端框架；原六AC /Blocked by不改，实际Windows10版本与真实数据 /恢复验证仍须对应环境证据。当前未查询用户机器或改任务栏，31/49保持（原48主线31/48）。只读来源见外部 `E:/RIIR/TrafficMonitor-rs-notes/ticket33-34-native-taskbar-source-map.md`。
 
 ## 验收条件
 
