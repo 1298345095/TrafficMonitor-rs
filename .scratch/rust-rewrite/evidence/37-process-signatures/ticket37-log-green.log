@@ -1,0 +1,9 @@
+   Compiling TrafficMonitor-rs v0.1.0 ([isolated-worktree])
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.20s
+     Running tests\process_signatures_window.rs ([external-target]\debug\deps\process_signatures_window-37e02b8d3c734a2d.exe)
+
+running 1 test
+test private_signature_column_updates_collapsed_group_without_resetting_traffic_and_scales ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.34s
+

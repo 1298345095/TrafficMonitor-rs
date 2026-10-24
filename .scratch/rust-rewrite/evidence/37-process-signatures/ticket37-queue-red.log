@@ -1,0 +1,22 @@
+   Compiling TrafficMonitor-rs v0.1.0 ([isolated-worktree])
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.64s
+     Running tests\process_signatures.rs ([external-target]\debug\deps\process_signatures-3ecd08539d987a10.exe)
+
+running 1 test
+test bounded_background_queue_eventually_observes_every_member_before_rechecking_earlier_rows ... FAILED
+
+failures:
+
+---- bounded_background_queue_eventually_observes_every_member_before_rechecking_earlier_rows stdout ----
+
+thread 'bounded_background_queue_eventually_observes_every_member_before_rechecking_earlier_rows' (5556) panicked at tests\process_signatures.rs:122:5:
+assertion failed: targets.iter().all(|target| cache.result(target) == SignatureResult::Unsigned)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    bounded_background_queue_eventually_observes_every_member_before_rechecking_earlier_rows
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--test process_signatures`

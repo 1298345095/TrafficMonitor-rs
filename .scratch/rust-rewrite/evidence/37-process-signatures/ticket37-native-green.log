@@ -1,0 +1,28 @@
+   Compiling TrafficMonitor-rs v0.1.0 ([isolated-worktree])
+warning: value assigned to `settings` is never read
+   --> src\process_signatures\native.rs:102:9
+    |
+102 |         settings.dwFlags = WSS_VERIFY_SPECIFIC;
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: maybe it is overwritten before being read?
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `settings` is never read
+   --> src\process_signatures\native.rs:103:9
+    |
+103 |         settings.dwIndex = index;
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: maybe it is overwritten before being read?
+
+warning: `TrafficMonitor-rs` (lib) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.05s
+     Running tests\process_signatures.rs ([external-target]\debug\deps\process_signatures-3ecd08539d987a10.exe)
+
+running 2 tests
+test signature_is_pending_without_waiting_and_late_pid_result_does_not_replace_new_lifetime ... ok
+test offline_unsigned_executable_and_missing_file_have_distinct_results ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+

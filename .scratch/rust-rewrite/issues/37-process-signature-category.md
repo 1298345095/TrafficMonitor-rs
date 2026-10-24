@@ -26,4 +26,5 @@
 ## Comments
 
 - 2026-10-23：按用户恢复实施及允许 11 人工未完成时先行编码的明确例外认领。独立分支 `codex/ticket37-signatures` 从 `49d10640` 开工；不修改 Blocked by，不关闭 11 或本票，不增加 resolved 数。实现接缝为进程 lifetime / 路径关联的非阻塞签名缓存、离线 WinTrust 内嵌及 CAT member 验证、详情署名列；采用已确认接口 TDD。当前桌面、真实 DPI、服务、信任证书存储及网络均不在本次操作范围；原生样本执行另与根协调。
+- 2026-10-23：实现及固定源码 `7c2d4a0` 的验证 / 两轴独立审查完成；全目标 244 passed / 0 failed / 5 ignored（既有 3 加本票默认忽略的 2 个样本 fixture），另经根协调以相同源码运行本票 native 2 passed。真实 Microsoft embedded / CAT member、Google embedded、Unsigned、篡改 `0x80096010`、复制件替换 / 删除及私有非输入桌面署名列 / 日志均有材料；两轴均 PASS / 0 项。见 [实施与证据](../evidence/37-process-signatures.md)。默认 disabled controller 的只读 SCM query 在允许范围内，未执行 SCM 写、服务启停 / 管理或 collection 请求。仅完成编码、自动 / 受控验证，不关闭 11 / 37，不修改 Blocked by 或 23 / 48；后续合流可暂保留本票功能分支以维持根正在协调的固定 DPI 包对象。
 

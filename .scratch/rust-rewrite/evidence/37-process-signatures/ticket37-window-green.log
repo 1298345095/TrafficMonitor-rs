@@ -1,0 +1,27 @@
+   Compiling TrafficMonitor-rs v0.1.0 ([isolated-worktree])
+warning: constant `OPEN_PROCESS_DETAILS` is never used
+  --> tests\..\src\process_details_window.rs:62:11
+   |
+62 | pub const OPEN_PROCESS_DETAILS: u16 = 41700;
+   |           ^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: method `handle_message` is never used
+   --> tests\..\src\process_details_window.rs:368:12
+    |
+118 | impl ProcessDetailsWindow {
+    | ------------------------- method in this implementation
+...
+368 |     pub fn handle_message(&self, message: &MSG) -> bool {
+    |            ^^^^^^^^^^^^^^
+
+warning: `TrafficMonitor-rs` (test "process_signatures_window") generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.50s
+     Running tests\process_signatures_window.rs ([external-target]\debug\deps\process_signatures_window-37e02b8d3c734a2d.exe)
+
+running 1 test
+test private_signature_column_updates_collapsed_group_without_resetting_traffic_and_scales ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+

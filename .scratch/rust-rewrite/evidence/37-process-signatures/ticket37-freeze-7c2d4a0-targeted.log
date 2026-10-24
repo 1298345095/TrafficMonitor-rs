@@ -1,0 +1,53 @@
+   Compiling TrafficMonitor-rs v0.1.0 ([isolated-worktree])
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.69s
+     Running tests\desktop_exit.rs ([external-target]\debug\deps\desktop_exit-7fb0f00b9908a6b1.exe)
+
+running 7 tests
+test taskbar_created_during_native_reservation_change_recovers_and_exits ... ok
+test floating_and_taskbar_commands_preserve_collection_and_tray_recovery ... ok
+test menu_exit_reports_failure_when_the_normal_exit_marker_cannot_be_written ... ok
+test committed_session_message_stops_desktop_after_cancelled_query_kept_it_running ... ok
+test successful_import_logs_completed_when_source_and_value_contain_failure_word ... ok
+test menu_exit_succeeds_after_notification_icon_recovers ... ok
+test failed_retained_activation_survives_shutdown_and_applies_on_next_start ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.45s
+
+     Running tests\process_connections.rs ([external-target]\debug\deps\process_connections-39b45c66fa3b68b6.exe)
+
+running 5 tests
+test endpoint_and_state_text_preserve_ipv6_scope_and_udp_has_no_tcp_state ... ok
+test one_untracked_or_inaccessible_member_does_not_turn_another_verified_zero_unavailable ... ok
+test unavailable_partial_stale_and_reused_lifetimes_never_inherit_a_connection_count ... ok
+test global_query_failure_remains_diagnosable_without_any_member_result ... ok
+test group_and_member_counts_are_derived_from_the_same_live_connection_rows ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\process_details.rs ([external-target]\debug\deps\process_details-48d10602ecdf18a4.exe)
+
+running 3 tests
+test same_name_group_is_a_single_sum_and_retains_the_name_after_short_lived_lookup_fails ... ok
+test retained_activity_distinguishes_pid_reuse_and_never_double_counts_a_snapshot ... ok
+test incomplete_identity_never_transfers_bytes_to_a_later_lifetime_or_grows_per_interval ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\process_signatures.rs ([external-target]\debug\deps\process_signatures-3ecd08539d987a10.exe)
+
+running 5 tests
+test collapsed_group_requires_all_member_signatures_and_keeps_mixed_publishers_distinct ... ok
+test collapsed_signature_members_follow_unicode_grouping_and_exclude_unresolved_observations ... ok
+test signature_is_pending_without_waiting_and_late_pid_result_does_not_replace_new_lifetime ... ok
+test bounded_background_queue_eventually_observes_every_member_before_rechecking_earlier_rows ... ok
+test offline_unsigned_executable_and_missing_file_have_distinct_results ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests\process_signatures_window.rs ([external-target]\debug\deps\process_signatures_window-37e02b8d3c734a2d.exe)
+
+running 1 test
+test private_signature_column_updates_collapsed_group_without_resetting_traffic_and_scales ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.36s
+

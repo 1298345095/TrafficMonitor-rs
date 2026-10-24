@@ -39,9 +39,18 @@
 
 私有桌面 fixture 从未调用 SwitchDesktop，也不操作当前 GUI。私有 `WM_DPICHANGED` 仅验证控件宽度，不能代替 03 / 11 的真实系统 DPI 条件。fixture 沿用默认 disabled 的既有 controller，可能进行只读 SCM 状态查询；根已明确这属于允许的只读范围。没有 SCM 写操作、服务启停 / 管理、collection 请求或 ETW 采集，也未对用户进程执行结束、属性面板、样本执行、CPU 采样或主动负载操作；原签名样本只读，复制件仅在自有临时目录修改。
 
-## 仍待收尾
+## 最终冻结、检查与独立复核
 
-最终源码冻结后的 targeted / fmt / strict Clippy、独立两轴审查及交付材料身份仍待记录。UI 的真实日常使用、11 未完成人工项和本票正式 closure 均未完成；没有因此勾选全部验收或 resolve。
+功能提交 `2494209` 合入集成 `6074886` 后，固定源码为 `7c2d4a0e45992a592dd0abf77fdde02bfbc639df`。该源码完成：
+
+- fmt check 与 strict `cargo clippy --all-targets -- -D warnings` 通过。
+- `cargo test --all-targets`：**244 passed / 0 failed / 5 ignored**。5 个 ignored 为既有 3 个专用探针加本票 2 个需另行协调的 native 样本 fixture；未显式运行既有探针或 CPU load。
+- 在相同固定源码显式运行本票 2 个受控 native fixture：**2 passed / 0 failed**，覆盖上述公开本地样本、篡改 / 替换 / 删除及 file ID / write / change-time 的原始观察。
+- [规格独立审查原件](37-process-signatures/ticket37-spec-review.md)：PASS / 0 项；[规范及 FFI 独立审查原件](37-process-signatures/ticket37-standards-review.md)：PASS / 0 项。审查均固定在 `6074886...7c2d4a0`，未将静态审查代替运行证据。
+
+[产物与证据身份](37-process-signatures/artifacts.json) 记录 4 份 EXE / 4 份对应 PDB、5 个公开签名样本的 SHA256 / 大小、受测 source blobs、两份原始审查报告及 18 份日志。EXE / PDB 另存于外部 notes 的 `ticket37-freeze-7c2d4a0/`；原始日志仍在外部 notes，repo 日志副本移除宿主工作树 / target 路径和 volume / file ID 行，原件与脱敏副本分别保留 SHA256。公开样本 SHA 在最终 gate 后读取，不冒称日志没有记录的在线吊销状态或内存映像测量。
+
+此后的集成 `0409071cff6f8f799d15ff0da64b8b17b64a9557` 仅更新 DPI / 27 文档；本分支合入该 tip 后，以 source blob / diff 确认 Cargo、源码、测试和构建脚本与已测试 / 审查的 `7c2d4a0` 相同，未为文档尾部重复运行测试。UI 的真实日常使用、11 未完成人工项和本票正式 closure 均未完成；没有因此勾选全部验收或 resolve。
 
 ## Primary API 依据
 

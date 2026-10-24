@@ -1,0 +1,25 @@
+   Compiling TrafficMonitor-rs v0.1.0 ([isolated-worktree])
+   Compiling windows v0.62.2
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 32.69s
+     Running tests\process_signatures.rs ([external-target]\debug\deps\process_signatures-3ecd08539d987a10.exe)
+
+running 1 test
+test offline_unsigned_executable_and_missing_file_have_distinct_results ... FAILED
+
+failures:
+
+---- offline_unsigned_executable_and_missing_file_have_distinct_results stdout ----
+
+thread 'offline_unsigned_executable_and_missing_file_have_distinct_results' (11156) panicked at tests\process_signatures.rs:56:5:
+assertion `left == right` failed
+  left: Unavailable { operation: "file verification unavailable", status: None }
+ right: Unsigned
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    offline_unsigned_executable_and_missing_file_have_distinct_results
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--test process_signatures`

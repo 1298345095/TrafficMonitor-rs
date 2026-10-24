@@ -1,0 +1,9 @@
+   Compiling TrafficMonitor-rs v0.1.0 ([isolated-worktree])
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.71s
+     Running tests\process_signatures.rs ([external-target]\debug\deps\process_signatures-54237b8e0daffc3a.exe)
+
+running 1 test
+test signature_is_pending_without_waiting_and_late_pid_result_does_not_replace_new_lifetime ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

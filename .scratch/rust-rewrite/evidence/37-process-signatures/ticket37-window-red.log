@@ -1,0 +1,58 @@
+   Compiling TrafficMonitor-rs v0.1.0 ([isolated-worktree])
+warning: constant `OPEN_PROCESS_DETAILS` is never used
+  --> tests\..\src\process_details_window.rs:62:11
+   |
+62 | pub const OPEN_PROCESS_DETAILS: u16 = 41700;
+   |           ^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: method `handle_message` is never used
+   --> tests\..\src\process_details_window.rs:368:12
+    |
+118 | impl ProcessDetailsWindow {
+    | ------------------------- method in this implementation
+...
+368 |     pub fn handle_message(&self, message: &MSG) -> bool {
+    |            ^^^^^^^^^^^^^^
+
+warning: `TrafficMonitor-rs` (test "process_signatures_window") generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.27s
+     Running tests\process_signatures_window.rs ([external-target]\debug\deps\process_signatures_window-37e02b8d3c734a2d.exe)
+
+running 1 test
+test private_signature_column_updates_collapsed_group_without_resetting_traffic_and_scales ... FAILED
+
+failures:
+
+---- private_signature_column_updates_collapsed_group_without_resetting_traffic_and_scales stdout ----
+
+thread 'private_signature_column_updates_collapsed_group_without_resetting_traffic_and_scales' (6920) panicked at tests\process_signatures_window.rs:22:9:
+
+running 1 test
+test private_signature_column_updates_collapsed_group_without_resetting_traffic_and_scales ... FAILED
+
+failures:
+
+failures:
+    private_signature_column_updates_collapsed_group_without_resetting_traffic_and_scales
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+
+
+
+thread 'private_signature_column_updates_collapsed_group_without_resetting_traffic_and_scales' (30652) panicked at tests\process_signatures_window.rs:51:9:
+assertion `left == right` failed
+  left: 320
+ right: 480
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    private_signature_column_updates_collapsed_group_without_resetting_traffic_and_scales
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.32s
+
+error: test failed, to rerun pass `--test process_signatures_window`

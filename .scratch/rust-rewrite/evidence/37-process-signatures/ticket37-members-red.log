@@ -1,0 +1,24 @@
+   Compiling TrafficMonitor-rs v0.1.0 ([isolated-worktree])
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.47s
+     Running tests\process_signatures.rs ([external-target]\debug\deps\process_signatures-3ecd08539d987a10.exe)
+
+running 1 test
+test collapsed_signature_members_follow_unicode_grouping_and_exclude_unresolved_observations ... FAILED
+
+failures:
+
+---- collapsed_signature_members_follow_unicode_grouping_and_exclude_unresolved_observations stdout ----
+
+thread 'collapsed_signature_members_follow_unicode_grouping_and_exclude_unresolved_observations' (30920) panicked at tests\process_signatures.rs:151:5:
+assertion `left == right` failed
+  left: [1, 2, 3]
+ right: [1, 2]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    collapsed_signature_members_follow_unicode_grouping_and_exclude_unresolved_observations
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--test process_signatures`

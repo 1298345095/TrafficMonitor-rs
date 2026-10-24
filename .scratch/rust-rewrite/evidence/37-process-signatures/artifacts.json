@@ -1,0 +1,299 @@
+{
+  "source_commit": "7c2d4a0e45992a592dd0abf77fdde02bfbc639df",
+  "integration_base": "6074886",
+  "toolchain": "rustc 1.98.1 (48a229cea 2026-09-01)",
+  "platform": "x86_64-pc-windows-msvc",
+  "profile": "test / dev",
+  "full_suite": {
+    "passed": 244,
+    "failed": 0,
+    "ignored": 5,
+    "existing_ignored": 3,
+    "ticket37_coordinated_native_ignored": 2
+  },
+  "coordinated_native": {
+    "passed": 2,
+    "failed": 0,
+    "default_ignored": true,
+    "policy": "WTD_UI_NONE; WTD_REVOKE_NONE; WTD_CACHE_ONLY_URL_RETRIEVAL | WTD_REVOCATION_CHECK_NONE; exact LONG zero only"
+  },
+  "artifacts": [
+    {
+      "artifact": "TrafficMonitor-rs.exe",
+      "archive": "ticket37-freeze-7c2d4a0/TrafficMonitor-rs.exe",
+      "sha256": "2AA25C493B0DB4352377CFA91BF1B9874DC6822149ABB84CBA504EBCF444F7BE",
+      "bytes": 10501632
+    },
+    {
+      "artifact": "deps/process_signatures-3ecd08539d987a10.exe",
+      "archive": "ticket37-freeze-7c2d4a0/deps/process_signatures-3ecd08539d987a10.exe",
+      "sha256": "63A5D9BBD4BB9506F64985102B6EB5DCC1A4E3D733EEA0DB5A6043E4B0CD7BC4",
+      "bytes": 2054656
+    },
+    {
+      "artifact": "deps/process_signatures_native-26579b104b28c3d6.exe",
+      "archive": "ticket37-freeze-7c2d4a0/deps/process_signatures_native-26579b104b28c3d6.exe",
+      "sha256": "A1F4DEE1D77FA21108D1F6CC7F26ED5ADF5CA037B7F247F901A344C13AE752F9",
+      "bytes": 1738240
+    },
+    {
+      "artifact": "deps/process_signatures_window-37e02b8d3c734a2d.exe",
+      "archive": "ticket37-freeze-7c2d4a0/deps/process_signatures_window-37e02b8d3c734a2d.exe",
+      "sha256": "86F7FCECCE2DBB383F24A3A64EE539B4EF221CE96C2493E4AE5815D7EFF1CC9F",
+      "bytes": 3491328
+    },
+    {
+      "artifact": "TrafficMonitor_rs.pdb",
+      "archive": "ticket37-freeze-7c2d4a0/TrafficMonitor_rs.pdb",
+      "sha256": "2E6BE728CBCAB62C078FADB768A17FA8A341B3CEEBE92879B9E238379D3D3924",
+      "bytes": 81244160
+    },
+    {
+      "artifact": "deps/process_signatures-3ecd08539d987a10.pdb",
+      "archive": "ticket37-freeze-7c2d4a0/deps/process_signatures-3ecd08539d987a10.pdb",
+      "sha256": "9D1D3BDA3D71977A5F69F366E0F70467DBDCDFF274E4D8D08DA71471C93F8780",
+      "bytes": 59920384
+    },
+    {
+      "artifact": "deps/process_signatures_native-26579b104b28c3d6.pdb",
+      "archive": "ticket37-freeze-7c2d4a0/deps/process_signatures_native-26579b104b28c3d6.pdb",
+      "sha256": "8D8FAF0DB0FA24C219D9A2EC91C1B193B572AA928E579F43AE4EB8F0428DF561",
+      "bytes": 58101760
+    },
+    {
+      "artifact": "deps/process_signatures_window-37e02b8d3c734a2d.pdb",
+      "archive": "ticket37-freeze-7c2d4a0/deps/process_signatures_window-37e02b8d3c734a2d.pdb",
+      "sha256": "691179D839455249E30E498ECB2F80DC60E49E37B4296442555F415459727E9D",
+      "bytes": 66498560
+    }
+  ],
+  "public_samples": [
+    {
+      "sample": "Windows kernel32",
+      "sha256": "8F8629741558B5DF71DEF4E1DD8EF9645D4F806B949762C47757C50FEA1A9E6D",
+      "bytes": 844496,
+      "publisher": "Microsoft Windows",
+      "channel": "embedded",
+      "native_status": 0
+    },
+    {
+      "sample": "Windows ntdll",
+      "sha256": "A74F7482085EAB125CCC09152AB7E0B5994BCB13E1A7B29880BDBB24179ECB8B",
+      "bytes": 2522080,
+      "publisher": "Microsoft Windows",
+      "channel": "embedded",
+      "native_status": 0
+    },
+    {
+      "sample": "Windows notepad",
+      "sha256": "468FFE129C395ABF6B21A09EFDF261910A95FB98AA982EAD73CAA7B2B684577E",
+      "bytes": 360448,
+      "publisher": "Microsoft Windows",
+      "channel": "catalog member",
+      "native_status": 0
+    },
+    {
+      "sample": "Windows PowerShell",
+      "sha256": "8BB6FA8C283B4D92120B1EF249A9B311B0F804D4CABBE9981159976C8BE76A5E",
+      "bytes": 495616,
+      "publisher": "Microsoft Windows",
+      "channel": "catalog member",
+      "native_status": 0
+    },
+    {
+      "sample": "Installed Chrome",
+      "sha256": "480F275B63D1EA39113CBC8344AC395578ACC25B432BD39AF5FBC77005179ACA",
+      "bytes": 4522648,
+      "publisher": "Google LLC",
+      "channel": "embedded",
+      "native_status": 0
+    }
+  ],
+  "source_blobs": [
+    {
+      "file": "Cargo.toml",
+      "git_blob": "1d31a60de9da5045dde335a08029b6e03921f339"
+    },
+    {
+      "file": "Cargo.lock",
+      "git_blob": "19b841e033849ceca11faf63a5d292a42234bffc"
+    },
+    {
+      "file": "src/process_signatures.rs",
+      "git_blob": "a91e165b1137ea2170d539422aa6c61aba2b5e27"
+    },
+    {
+      "file": "src/process_signatures/native.rs",
+      "git_blob": "4a46a217255007b4abfee1d3e254a33ac13c6461"
+    },
+    {
+      "file": "src/process_details.rs",
+      "git_blob": "d01954bb2657a25ca48d87b762f3ff8cc056e58d"
+    },
+    {
+      "file": "src/process_details_window.rs",
+      "git_blob": "4742e790fbd83a4718d09967b28e11d7a0dbf384"
+    },
+    {
+      "file": "src/desktop.rs",
+      "git_blob": "417a7d7d22a0d35476e127ef9e004b4b397ea0d4"
+    },
+    {
+      "file": "tests/process_signatures.rs",
+      "git_blob": "6929e2a7d062547955992f30fc7a0e16f3ce5e17"
+    },
+    {
+      "file": "tests/process_signatures_native.rs",
+      "git_blob": "2288738c7aba85ab0c7e125d738adab961eb07da"
+    },
+    {
+      "file": "tests/process_signatures_window.rs",
+      "git_blob": "844e9d1f6c2aed884133979ced4f3469d5b2552a"
+    }
+  ],
+  "reviews": [
+    {
+      "name": "ticket37-spec-review.md",
+      "sha256": "C2D6F66857F4D82B962B8D93F4EE43AFB834B53B12ABB0AB76D0BD059762F668",
+      "bytes": 2545,
+      "reviewed_source": "7c2d4a0e45992a592dd0abf77fdde02bfbc639df",
+      "findings": 0
+    },
+    {
+      "name": "ticket37-standards-review.md",
+      "sha256": "405ECE0E07281C84FFD505E21403FF605870F494902F2DBDA6B0050081A60C46",
+      "bytes": 2805,
+      "reviewed_source": "7c2d4a0e45992a592dd0abf77fdde02bfbc639df",
+      "findings": 0
+    }
+  ],
+  "logs": [
+    {
+      "name": "ticket37-first-red.log",
+      "raw_sha256": "56130B970E54AE23583E2EDF726D8516CF8F1EB8ED832C7C4F59A50AD0A6BB05",
+      "raw_bytes": 2374,
+      "redacted_sha256": "149281E48F08F98EC301E90ADB1C3E23FC561B54E626FE7C2B9C9EC20A0310B0",
+      "redacted_bytes": 2324
+    },
+    {
+      "name": "ticket37-lifetime-green.log",
+      "raw_sha256": "87987899EDF9558D855B86537E7BB35517FFEEA104A1E80F028EB4E412B0747E",
+      "raw_bytes": 555,
+      "redacted_sha256": "0442E178AF1F74C584BF2AF1D2BA29E423480C83E576D164C8BEB88572FC5A43",
+      "redacted_bytes": 465
+    },
+    {
+      "name": "ticket37-native-red.log",
+      "raw_sha256": "56C621A820B788F924B074C9E852788E2FAFD72FBA4C705D7578167150A46E46",
+      "raw_bytes": 1170,
+      "redacted_sha256": "1A3E7911BF88A9E3DB515AA02B6BBE954FFC6C07634B971A22F4369920620745",
+      "redacted_bytes": 1080
+    },
+    {
+      "name": "ticket37-native-green.log",
+      "raw_sha256": "DECCA62B0347B27669EEE6BF6F3E118CBD84503DBC241C3AD923FC1F1527A8EC",
+      "raw_bytes": 1312,
+      "redacted_sha256": "140FC9E544A02D1BBAD4A04D258C1037B2C27C3CA59C0ECC93FC6F537BC84DDA",
+      "redacted_bytes": 1222
+    },
+    {
+      "name": "ticket37-group-red.log",
+      "raw_sha256": "4A75755F05273BA98EAA278EDEAC3B4CA405AC6517D2DD5A2399B0BE4DF13CAC",
+      "raw_bytes": 1469,
+      "redacted_sha256": "2D5237B9DC94B7CD6A3763D6096D8DF114A54E1616B72FA87D8AE69CD6BA99D2",
+      "redacted_bytes": 1419
+    },
+    {
+      "name": "ticket37-group-green.log",
+      "raw_sha256": "4257C9DE55A77D28BD680BC51666EF3B9955A07DCDC338170F3778C130A9CE40",
+      "raw_bytes": 732,
+      "redacted_sha256": "1BDAA44EE8455A623EEAFF2AD61C0FB70447DA565D453A032DCE91F953654F90",
+      "redacted_bytes": 642
+    },
+    {
+      "name": "ticket37-queue-red.log",
+      "raw_sha256": "AD4C8239243CA9094ED1D1C962DB9D967289B5EFDA6C0B2C573303500A0CC404",
+      "raw_bytes": 1191,
+      "redacted_sha256": "C91A581F0141C120992C995A3A3C32726119458B70C73FA8ACC77DE3E3E6F55E",
+      "redacted_bytes": 1101
+    },
+    {
+      "name": "ticket37-queue-green.log",
+      "raw_sha256": "DE5F6EB5AFD8FF2366EDC35FAF709B9F1112A06F7FD8D3026DCD0FBE5826A338",
+      "raw_bytes": 834,
+      "redacted_sha256": "27027920FBD685CAF9FBBE34AB8B136842D0775484CE8BC8F5CEF005625074DC",
+      "redacted_bytes": 744
+    },
+    {
+      "name": "ticket37-members-red.log",
+      "raw_sha256": "7D1D16EA4114702ED2FE2FC502F71EDDED09650798F8F868E5F47621C3A759D7",
+      "raw_bytes": 1159,
+      "redacted_sha256": "6E58B96B6842DBBCDCD554189EB94925128D5FA9DD78BF28061986C8F4E253EC",
+      "redacted_bytes": 1069
+    },
+    {
+      "name": "ticket37-window-red.log",
+      "raw_sha256": "072A8CAAB74BF8EBE752A080FC89B46142F551D69C41E5EB3B82504DE04001F6",
+      "raw_bytes": 2434,
+      "redacted_sha256": "B9BA70F61E3C5937E4EDE639B2B9CA8424BB4271B86D5A7C343691BAF38F8BAD",
+      "redacted_bytes": 2344
+    },
+    {
+      "name": "ticket37-window-green.log",
+      "raw_sha256": "73D416207C262DCC5FBE20FE5CC93BB1CEB2C60FA52AF73957776D023BC10D7D",
+      "raw_bytes": 1251,
+      "redacted_sha256": "F4E66519B5C04957F9E45A5B3CFF8FD19DF944E76226CC0F4470AEE388D4472B",
+      "redacted_bytes": 1161
+    },
+    {
+      "name": "ticket37-log-red.log",
+      "raw_sha256": "60ECFB85B02FB03EFAE5DC42C81141CBF370E7408A45E408634BE76FB7CBBCAF",
+      "raw_bytes": 2115,
+      "redacted_sha256": "7AB0175F8A27FA0BA17D6D1A06CE480B4031ED2F2391F8B9074555BA5317E12A",
+      "redacted_bytes": 2065
+    },
+    {
+      "name": "ticket37-log-green.log",
+      "raw_sha256": "0DD1D65BA3674DB008FFF608FFD155E6C2D13F07A9580F852721C8F9769A0239",
+      "raw_bytes": 568,
+      "redacted_sha256": "37514F4CF04F9F532A1C7E2C4E6C764F980044330C8A8C7F49A81E923129AE9B",
+      "redacted_bytes": 478
+    },
+    {
+      "name": "ticket37-freeze-7c2d4a0-fmt.log",
+      "raw_sha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855",
+      "raw_bytes": 0,
+      "redacted_sha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855",
+      "redacted_bytes": 0
+    },
+    {
+      "name": "ticket37-freeze-7c2d4a0-targeted.log",
+      "raw_sha256": "B4648B80D4ABB75067E7CAE896A3AD1384896860F5E2ABA20835B60C3B52893E",
+      "raw_bytes": 3412,
+      "redacted_sha256": "722AE56632C4854D6A76209E6603B99C2C69B2FEDB6FCE393A72ED091C165037",
+      "redacted_bytes": 3162
+    },
+    {
+      "name": "ticket37-freeze-7c2d4a0-clippy.log",
+      "raw_sha256": "713571371D2D7E08FF25A8F0DD52E125D766A203673D34846C14F375CC2B2AE4",
+      "raw_bytes": 185,
+      "redacted_sha256": "EEA2551880547AF3AFCC0E3B6A7E6C7027CB188062C67BE3D84D752118DE278C",
+      "redacted_bytes": 135
+    },
+    {
+      "name": "ticket37-freeze-7c2d4a0-native.log",
+      "raw_sha256": "5A83481C18E7B6A1FF9CB92AF14DEB21B6BCB4EC158C823E8D11A42969E3A2A2",
+      "raw_bytes": 2081,
+      "redacted_sha256": "0E4C2732E8E70E142D5247BD385E7BA2FF7D92A792D2C6EE5C9F49F73749EB34",
+      "redacted_bytes": 1401
+    },
+    {
+      "name": "ticket37-freeze-7c2d4a0-all-targets.log",
+      "raw_sha256": "ACBC42EA2EBFE64D941751FE75B7333DCA0AC1F54225CA1923AB0B390BC7B2F9",
+      "raw_bytes": 40838,
+      "redacted_sha256": "6F995CF2DEF1445C4D06FA66926C82E664365CAEF1E16CF42EFD86D3C1E24E88",
+      "redacted_bytes": 38068
+    }
+  ],
+  "redaction": "Raw originals remain external; repository copies remove local workspace/target roots and volume/file-id evidence lines."
+}

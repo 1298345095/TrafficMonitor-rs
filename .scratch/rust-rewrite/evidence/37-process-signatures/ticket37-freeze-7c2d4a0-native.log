@@ -1,0 +1,18 @@
+   Compiling TrafficMonitor-rs v0.1.0 ([isolated-worktree])
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.47s
+     Running tests\process_signatures_native.rs ([external-target]\debug\deps\process_signatures_native-26579b104b28c3d6.exe)
+
+running 2 tests
+public-system-sample=System32/kernel32.dll Verified { publisher: "Microsoft Windows", microsoft: true, catalog: false }
+public-system-sample=System32/ntdll.dll Verified { publisher: "Microsoft Windows", microsoft: true, catalog: false }
+modified-copy Invalid { operation: "embedded trust", status: -2146869232 }
+public-system-sample=System32/notepad.exe Verified { publisher: "Microsoft Windows", microsoft: true, catalog: true }
+public-system-sample=System32/WindowsPowerShell/v1.0/powershell.exe Verified { publisher: "Microsoft Windows", microsoft: true, catalog: true }
+installed-third-party-sample Verified { publisher: "Google LLC", microsoft: false, catalog: false }
+test offline_selected_local_samples_report_verified_publisher_and_channel ... ok
+replaced-copy Verified { publisher: "Microsoft Windows", microsoft: true, catalog: false }
+removed-copy Unavailable { operation: "open file", status: Some(2) }
+test offline_file_modification_replacement_and_removal_invalidate_cached_verified_result ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+

@@ -1,0 +1,46 @@
+   Compiling TrafficMonitor-rs v0.1.0 ([isolated-worktree])
+warning: unused imports: `Event` and `Level`
+  --> src\process_details_window.rs:16:27
+   |
+16 |     diagnostics::{RunLog, Event, Level},
+   |                           ^^^^^  ^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: fields `signature_log` and `signature_logged` are never read
+   --> src\process_details_window.rs:116:5
+    |
+ 97 | struct State {
+    |        ----- fields in this struct
+...
+116 |     signature_log: RefCell<Option<Rc<RefCell<RunLog>>>>,
+    |     ^^^^^^^^^^^^^
+117 |     signature_logged: RefCell<BTreeMap<SignatureTarget, SignatureResult>>,
+    |     ^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused imports: `Event` and `Level`
+  --> tests\..\src\process_details_window.rs:16:27
+   |
+16 |     diagnostics::{RunLog, Event, Level},
+   |                           ^^^^^  ^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0599]: no method named `set_log` found for struct `ProcessDetailsWindow` in the current scope
+   --> tests\process_signatures_window.rs:176:14
+    |
+176 |         view.set_log(Rc::clone(&log));
+    |              ^^^^^^^ method not found in `ProcessDetailsWindow`
+    |
+   ::: tests\..\src\process_details_window.rs:119:1
+    |
+119 | pub struct ProcessDetailsWindow {
+    | ------------------------------- method `set_log` not found for this struct
+
+For more information about this error, try `rustc --explain E0599`.
+warning: `TrafficMonitor-rs` (test "process_signatures_window") generated 1 warning
+error: could not compile `TrafficMonitor-rs` (test "process_signatures_window") due to 1 previous error; 1 warning emitted
+warning: build failed, waiting for other jobs to finish...
+warning: `TrafficMonitor-rs` (bin "TrafficMonitor-rs") generated 2 warnings (run `cargo fix --bin "TrafficMonitor-rs" -p TrafficMonitor-rs` to apply 1 suggestion)
