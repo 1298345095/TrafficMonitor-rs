@@ -35,7 +35,8 @@ pub struct ProcessHistoryView {
 }
 #[derive(Clone)]
 pub struct ProcessHistoryHandle {
-    commands: mpsc::Sender<Command>,
+    // Serializes interval admission with the close marker across all producer clones.
+    commands: Arc<Mutex<Option<mpsc::Sender<Command>>>>,
     view: Arc<Mutex<Arc<ProcessHistoryView>>>,
     diagnostics: Arc<Mutex<VecDeque<HistoryDiagnostic>>>,
     thread: Arc<Mutex<Option<std::thread::JoinHandle<()>>>>,
@@ -62,7 +63,7 @@ impl ProcessHistoryHandle {
             .name("process-history".into())
             .spawn(move || run(&root, &receiver, &output, &events))?;
         Ok(Self {
-            commands,
+            commands: Arc::new(Mutex::new(Some(commands))),
             view,
             diagnostics,
             thread: Arc::new(Mutex::new(Some(thread))),
@@ -78,7 +79,7 @@ impl ProcessHistoryHandle {
         )
     }
     pub fn query(&self, range: HistoryRange, sort: ProcessSort, descending: bool) {
-        let _ = self.commands.send(Command::Query(range, sort, descending));
+        self.send(Command::Query(range, sort, descending));
     }
     /// Drains load/failure/recovery events independently of view coalescing.
     #[must_use]
@@ -95,12 +96,29 @@ impl ProcessHistoryHandle {
         interval.connections = None;
         interval.flows.clear();
         interval.attribution_diagnostics = None;
-        let _ = self.commands.send(Command::Observe(Box::new(interval)));
+        self.send(Command::Observe(Box::new(interval)));
+    }
+    fn send(&self, command: Command) {
+        let commands = self
+            .commands
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(commands) = commands.as_ref() {
+            let _ = commands.send(command);
+        }
     }
     pub(crate) fn shutdown(&self) {
-        let _ = self.commands.send(Command::Shutdown);
+        let mut commands = self
+            .commands
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(commands) = commands.take() {
+            // Every accepted interval is already ahead of this marker. No producer can
+            // admit a later interval once the shared sender is removed.
+            let _ = commands.send(Command::Shutdown);
+        }
     }
-    /// Waits only after the controller has stopped sending intervals and enqueued Shutdown.
+    /// Waits after closing history admission, independently of service management completion.
     pub(crate) fn finish(&self) -> std::io::Result<()> {
         let thread = self
             .thread

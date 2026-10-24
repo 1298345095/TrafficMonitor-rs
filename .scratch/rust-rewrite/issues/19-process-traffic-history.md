@@ -33,3 +33,5 @@
 
 作者的红绿日志、受测源码和验证范围见 `E:/RIIR/TrafficMonitor-rs-notes/ticket19-process-history/`。候选需要新的独立 Spec/Standards 双审。此记录不勾选六项最终验收，不修改 Blocked by；10 实际 TUN 条件仍未完成，不改变正式完成数。
 
+2026-10-24 退出收尾窄修复：独立补充复核发现，历史关闭标记原来需要等待 controller 消费 Quit，未完成的服务管理回调可能使退出后的历史 join 等待该回调。现由退出 handle 直接关闭共享历史输入并入队关闭标记，所有 producer 的入账和关闭使用同一短锁；已接纳区间先排空，关闭后不再入账，历史收尾不等待无关管理回调。自有私有管道/阻塞 backend 回归在释放管理回调之前断言退出收尾及已接纳 4096 字节可重读，再验证退出后的 8192 字节未入账；失败时也在 finally 路径释放回调并清理。`12-shutdown-red.log` 记录修复前真实超时，`12-shutdown-green.log`、`13-shutdown-related.log` 和 `14-recorder-after-shutdown.log` 记录修复及定向回归。此测试不运行真实 UAC/SCM，不声称原管理分支保留旧采集 lease；正式验收状态保持不变。
+
