@@ -1044,23 +1044,7 @@ impl HostSettingsStore {
         store.save(&candidate).map_err(io::Error::other)?;
         for entry in &mut entries {
             if entry.effective() && mapped.contains(&(entry.section.as_str(), entry.key.as_str())) {
-                let partial = entry.section == "task_bar"
-                    && match entry.key.as_str() {
-                        "tbar_display_item" => entry
-                            .value
-                            .parse::<u32>()
-                            .is_ok_and(|mask| mask & !supported_mask() != 0),
-                        "item_order" => entry
-                            .value
-                            .split(',')
-                            .filter_map(|value| value.trim().parse::<usize>().ok())
-                            .any(|ordinal| {
-                                !MonitorItem::ALL.into_iter().any(|item| {
-                                    legacy_item(item).is_some_and(|(_, known)| known == ordinal)
-                                })
-                            }),
-                        _ => false,
-                    };
+                let partial = entry.section == "task_bar" && partial_display_entry(entry);
                 entry.status = if partial {
                     "部分应用：磁盘等可用监控项已应用；其余项目或序号未生效，原值保留"
                 } else {
@@ -1561,27 +1545,11 @@ impl HostSettingsStore {
             for entry in &mut entries {
                 if entry.status == "待应用：显示设置" {
                     let partial = entry.section == "task_bar"
-                        && match entry.key.as_str() {
-                            "tbar_display_item" => entry
-                                .value
-                                .parse::<u32>()
-                                .is_ok_and(|mask| mask & !supported_mask() != 0),
-                            "item_order" => entry
-                                .value
-                                .split(',')
-                                .filter_map(|s| s.trim().parse::<usize>().ok())
-                                .any(|ordinal| {
-                                    !MonitorItem::ALL.into_iter().any(|item| {
-                                        legacy_item(item).is_some_and(|(_, known)| known == ordinal)
-                                    })
-                                }),
-                            "plugin_display_item" => {
-                                entry.value.split(',').map(str::trim).any(|id| {
+                        && (partial_display_entry(entry)
+                            || (entry.key == "plugin_display_item"
+                                && entry.value.split(',').map(str::trim).any(|id| {
                                     !id.is_empty() && !matches!(id, "SpdUp01" | "SpdDn01")
-                                })
-                            }
-                            _ => false,
-                        };
+                                })));
                     entry.status = if partial {
                         "部分应用：可用监控项已应用；其余项目或序号未生效，原值已保留"
                     } else {

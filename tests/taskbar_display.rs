@@ -264,6 +264,8 @@ fn total_and_today_reach_both_native_views_without_sampling_or_owning_history() 
             FloatingWindow::create(host.root, FloatingSettings::default(), content).unwrap();
         let window_text = |hwnd| {
             let mut buffer = [0u16; 512];
+            // SAFETY: the fixture owns this live HWND on this thread and supplies an
+            // initialized, bounded UTF-16 buffer for the synchronous copy.
             let length = unsafe {
                 windows::Win32::UI::WindowsAndMessaging::GetWindowTextW(hwnd, &mut buffer)
             };
