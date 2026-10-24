@@ -7,6 +7,16 @@
     "ProcessNetMonitor": "45e192bad3ee275c5986f3a3194b2a8230a226a8"
   },
   "entries": {
+    "本区间未观察到传统 TCP 计数增量。\r\n": "No traditional TCP counter increments were observed in this interval.\r\n",
+    "传统 TCP（EStats）；统计状态尚未验证。": "Traditional TCP (EStats); counter state is not verified yet.",
+    "已读取相邻 TCP 计数差值": "Adjacent TCP counter deltas verified",
+    "正在建立 TCP 连接基线": "Establishing TCP connection baselines",
+    "TCP 计数间断；速率不可用": "TCP counter interval incomplete; rates unavailable",
+    "TCP 计数读取失败；速率不可用": "TCP counter read failed; rates unavailable",
+    "TCP 轮询未启用": "TCP polling is disabled",
+    "传统 TCP（EStats，IPv4/IPv6）；UDP 不支持。仅轮询已建立的非回环连接 DataBytesIn/Out，含重传；短连接和关闭尾量可能漏记。{0}；可读 {1}，基线 {2}，不可读 {3}，丢弃基线 {4}。": "Traditional TCP (EStats, IPv4/IPv6); UDP is not supported. Polls DataBytesIn/Out only for established, non-loopback connections, including retransmissions; short connections and unread closing tails can be missed. {0}; readable {1}, baselines {2}, unreadable {3}, discarded baselines {4}.",
+    "计数器：{0}。": "Counters: {0}.",
+    "上次 ETW 状态：{0}。": "Last ETW state: {0}.",
     "自有 ETW 会话": "Owned ETW session",
     "只读附加 ETW 会话": "Read-only attached ETW session",
     "占用者未知": "Owner unknown",

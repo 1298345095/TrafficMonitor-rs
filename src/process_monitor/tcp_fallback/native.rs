@@ -108,8 +108,10 @@ fn native_row(row: &TcpConnection) -> Result<NativeRow, CaptureError> {
             dwRemotePort: u32::from(remote.port().to_be()),
         })),
         (SocketAddr::V6(local), SocketAddr::V6(remote)) => {
-            let mut value = MIB_TCP6ROW::default();
-            value.State = MIB_TCP_STATE(5);
+            let mut value = MIB_TCP6ROW {
+                State: MIB_TCP_STATE(5),
+                ..MIB_TCP6ROW::default()
+            };
             value.LocalAddr.u.Byte = local.ip().octets();
             value.RemoteAddr.u.Byte = remote.ip().octets();
             value.dwLocalScopeId = local.scope_id().to_be();
@@ -454,13 +456,13 @@ mod tests {
         let offset4 = std::mem::offset_of!(MIB_TCPTABLE_OWNER_MODULE, table);
         let bytes4 = offset4 + size_of::<MIB_TCPROW_OWNER_MODULE>();
         let mut storage4 = vec![0_u64; bytes4.div_ceil(8)];
+        assert_eq!(offset4 % size_of::<u64>(), 0);
         // SAFETY: aligned, zero-initialized owned allocation has room for one exact native row.
         unsafe {
             storage4.as_mut_ptr().cast::<u32>().write(1);
             let row = storage4
                 .as_mut_ptr()
-                .cast::<u8>()
-                .add(offset4)
+                .add(offset4 / size_of::<u64>())
                 .cast::<MIB_TCPROW_OWNER_MODULE>();
             (*row).dwState = 5;
             (*row).dwOwningPid = 42;
@@ -477,13 +479,13 @@ mod tests {
         let offset6 = std::mem::offset_of!(MIB_TCP6TABLE_OWNER_MODULE, table);
         let bytes6 = offset6 + size_of::<MIB_TCP6ROW_OWNER_MODULE>();
         let mut storage6 = vec![0_u64; bytes6.div_ceil(8)];
+        assert_eq!(offset6 % size_of::<u64>(), 0);
         // SAFETY: same owned native layout discipline, preserving padding initialization.
         unsafe {
             storage6.as_mut_ptr().cast::<u32>().write(1);
             let row = storage6
                 .as_mut_ptr()
-                .cast::<u8>()
-                .add(offset6)
+                .add(offset6 / size_of::<u64>())
                 .cast::<MIB_TCP6ROW_OWNER_MODULE>();
             (*row).dwState = 5;
             (*row).dwOwningPid = 42;

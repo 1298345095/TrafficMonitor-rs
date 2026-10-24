@@ -19,8 +19,12 @@ pub(super) trait TcpApi {
 }
 pub(super) fn poll_with(api: &mut impl TcpApi) -> Result<Vec<TcpObservation>, CaptureError> {
     let rows = api.rows()?;
+    unique_tuples(&rows)?;
     let mut observations = Vec::new();
     for row in rows {
+        if super::loopback(row.local) || super::loopback(row.remote) {
+            continue;
+        }
         let (identity, counters) = match api.identity(row.pid) {
             Ok(identity) => {
                 let counters = read_enabled(api, &row);
@@ -45,7 +49,9 @@ pub(super) fn poll_with(api: &mut impl TcpApi) -> Result<Vec<TcpObservation>, Ca
             counters,
         });
     }
-    let after: BTreeSet<_> = api.rows()?.into_iter().collect();
+    let after = api.rows()?;
+    unique_tuples(&after)?;
+    let after: BTreeSet<_> = after.into_iter().collect();
     for observation in &mut observations {
         if observation.counters.is_err() {
             continue;
@@ -57,15 +63,7 @@ pub(super) fn poll_with(api: &mut impl TcpApi) -> Result<Vec<TcpObservation>, Ca
             remote: key.remote,
             created_at_100ns: key.created_at_100ns,
         };
-        if !after.contains(&row) {
-            observation.counters = Err(CaptureError {
-                operation: "TCP connection changed".into(),
-                windows_error: None,
-                message:
-                    "connection tuple/generation changed while reading EStats; sample discarded"
-                        .into(),
-            });
-        } else {
+        if after.contains(&row) {
             observation.counters = match api.alive(&key.identity) {
                 Ok(true) => observation.counters.clone(),
                 Ok(false) => Err(CaptureError {
@@ -75,9 +73,40 @@ pub(super) fn poll_with(api: &mut impl TcpApi) -> Result<Vec<TcpObservation>, Ca
                 }),
                 Err(error) => Err(error),
             };
+        } else {
+            observation.counters = Err(CaptureError {
+                operation: "TCP connection changed".into(),
+                windows_error: None,
+                message:
+                    "connection tuple/generation changed while reading EStats; sample discarded"
+                        .into(),
+            });
         }
     }
     Ok(observations)
+}
+fn unique_tuples(rows: &[TcpConnection]) -> Result<(), CaptureError> {
+    let mut seen = BTreeSet::new();
+    for row in rows {
+        if super::loopback(row.local) || super::loopback(row.remote) {
+            continue;
+        }
+        // EStats selects by endpoints, without PID or creation time. Ambiguous table
+        // evidence cannot safely identify which connection its counters describe.
+        if !seen.insert((
+            super::flow_endpoint(row.local),
+            super::flow_endpoint(row.remote),
+        )) {
+            return Err(CaptureError {
+                operation: "TCP connection evidence".into(),
+                windows_error: None,
+                message:
+                    "duplicate or mapped-alias connection tuple; counter attribution is unavailable"
+                        .into(),
+            });
+        }
+    }
+    Ok(())
 }
 fn read_enabled(api: &mut impl TcpApi, row: &TcpConnection) -> Result<TcpCounters, CaptureError> {
     let mut counters = api.read(row)?;
@@ -148,6 +177,27 @@ mod tests {
             } else {
                 Ok(())
             }
+        }
+    }
+    #[test]
+    fn duplicate_or_mapped_alias_rows_are_rejected_before_touching_shared_counters() {
+        let row = connection();
+        let mut alias = row.clone();
+        alias.local = "[::ffff:192.0.2.1]:40000".parse().unwrap();
+        alias.remote = "[::ffff:198.51.100.2]:443".parse().unwrap();
+        for duplicate in [row.clone(), alias] {
+            let before = vec![row.clone(), duplicate];
+            let mut api = Fixture {
+                rows: VecDeque::from([before.clone(), before]),
+                reads: 0,
+                enables: 0,
+                fail_enable: false,
+                values: VecDeque::new(),
+            };
+            let result = poll_with(&mut api);
+            assert!(result.is_err());
+            assert_eq!(api.reads, 0);
+            assert_eq!(api.enables, 0);
         }
     }
     #[test]

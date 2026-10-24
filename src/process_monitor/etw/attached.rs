@@ -102,8 +102,8 @@ impl Attachment {
     pub(super) fn source(&self, heartbeat_fresh: bool) -> CaptureSource {
         CaptureSource {
             mode: CaptureMode::AttachedReadOnly,
-            session_name: super::SESSION_NAME.into(),
-            session_guid: format!("{:?}", self.guid),
+            session_name: Some(super::SESSION_NAME.into()),
+            session_guid: Some(format!("{:?}", self.guid)),
             owner: None,
             configured_network: self.configuration.is_none(),
             network_schemas: [
@@ -122,6 +122,7 @@ impl Attachment {
             } else {
                 self.status.or(self.reason(heartbeat_fresh))
             },
+            tcp: None,
         }
     }
     pub(super) fn available(&mut self) {

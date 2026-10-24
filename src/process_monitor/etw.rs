@@ -94,6 +94,7 @@ struct Shared {
     started: Instant,
     progress: Progress,
     consumer_thread_id: u32,
+    sampling_cutoff_100ns: Option<i64>,
     attachment: Option<attached::Attachment>,
 }
 
@@ -149,6 +150,15 @@ impl StartFailure {
     }
 }
 impl TcpCollector {
+    /// Renews only the logical published epoch, retaining the native logger certificate,
+    /// heartbeat nonce and this exact consumer. Pre-boundary backlog cannot enter the new epoch.
+    pub(crate) fn begin_sampling_epoch(&mut self, epoch: u64) {
+        let mut state = self
+            .shared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        renew_epoch(&mut state, epoch, self.started.elapsed(), filetime_now());
+    }
     pub(crate) fn start_owned(
         session_id: u64,
         path: &std::path::Path,
@@ -294,6 +304,7 @@ impl TcpCollector {
             started,
             progress: Progress::new(session_id),
             consumer_thread_id: 0,
+            sampling_cutoff_100ns: None,
             attachment,
         }));
         let mut logger_name: Vec<_> = SESSION_NAME.encode_utf16().chain(Some(0)).collect();
@@ -438,18 +449,33 @@ impl TcpCollector {
         if matches!(self.session, Session::Owned(_)) {
             snapshot.capture_source = Some(CaptureSource {
                 mode: CaptureMode::Owned,
-                session_name: SESSION_NAME.into(),
-                session_guid: format!("{:?}", Properties::new(self.session_id).value.Wnode.Guid),
+                session_name: Some(SESSION_NAME.into()),
+                session_guid: Some(format!(
+                    "{:?}",
+                    Properties::new(self.session_id).value.Wnode.Guid
+                )),
                 owner: Some("TrafficMonitor-rs".into()),
                 configured_network: true,
                 network_schemas: Vec::new(),
                 heartbeat_verified: state.progress.received()
                     && !state.progress.stalled(self.started.elapsed()),
                 unavailable: None,
+                tcp: None,
             });
         }
         snapshot
     }
+}
+fn renew_epoch(state: &mut Shared, epoch: u64, elapsed: Duration, cutoff_100ns: i64) {
+    state.sampler = TcpSampler::new(epoch);
+    let _ = state.sampler.sample(elapsed, unix_ms());
+    state.sampling_cutoff_100ns = Some(cutoff_100ns);
+    state.identities.clear();
+}
+fn before_sampling_epoch(state: &Shared, timestamp: i64) -> bool {
+    state
+        .sampling_cutoff_100ns
+        .is_some_and(|cutoff| timestamp < cutoff)
 }
 fn assemble_snapshot(
     state: &mut Shared,
@@ -689,11 +715,12 @@ unsafe fn on_event_with_identity(
     if provider == PROCESS_GUID && matches!(opcode, 1..=4) {
         // SAFETY: record and static property names remain live through TDH's synchronous read.
         if let Ok(pid) = unsafe { property(record, w!("ProcessId")) } {
-            shared
+            let mut state = shared
                 .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .identities
-                .remove(&pid);
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if !before_sampling_epoch(&state, record.EventHeader.TimeStamp) {
+                state.identities.remove(&pid);
+            }
         }
         return;
     }
@@ -702,6 +729,10 @@ unsafe fn on_event_with_identity(
     let mut state = shared
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // Recheck under the final recording lock: TDH decoding may overlap an epoch handoff.
+    if before_sampling_epoch(&state, record.EventHeader.TimeStamp) {
+        return;
+    }
     match decoded {
         Ok(Some(event)) if event.pid != 0 && event.pid != u32::MAX => {
             if let Some(attachment) = state.attachment.as_mut() {
@@ -928,6 +959,86 @@ mod tests {
     };
 
     #[test]
+    fn renewed_sampling_epoch_keeps_the_consumer_progress_nonce_and_discards_old_event_backlog() {
+        let shared = Mutex::new(Shared {
+            sampler: TcpSampler::new(18),
+            identities: BTreeMap::new(),
+            buffers: 1,
+            error: None,
+            ended: false,
+            started: Instant::now().checked_sub(Duration::from_secs(5)).unwrap(),
+            progress: Progress::new(18),
+            consumer_thread_id: 7,
+            sampling_cutoff_100ns: None,
+            attachment: None,
+        });
+        let mut payload = [0_u8; 16];
+        payload[..8].copy_from_slice(&18_u64.to_le_bytes());
+        payload[8..].copy_from_slice(&5000_u64.to_le_bytes());
+        let mut heartbeat_record = EVENT_RECORD::default();
+        heartbeat_record.EventHeader.ProviderId = heartbeat::PROVIDER;
+        heartbeat_record.EventHeader.ProcessId = std::process::id();
+        heartbeat_record.EventHeader.EventDescriptor.Id = 1;
+        heartbeat_record.UserDataLength = 16;
+        heartbeat_record.UserData = payload.as_mut_ptr().cast();
+        heartbeat_record.UserContext = (&raw const shared).cast_mut().cast();
+        // SAFETY: exact initialized heartbeat payload and live owned callback context.
+        unsafe {
+            on_event_with_identity(&raw const heartbeat_record, |_, _| unreachable!());
+        }
+        renew_epoch(
+            &mut shared.lock().unwrap(),
+            200,
+            Duration::from_secs(5),
+            100,
+        );
+        let mut network_payload = [0_u8; 40];
+        network_payload[..4].copy_from_slice(&42_u32.to_le_bytes());
+        network_payload[4..8].copy_from_slice(&4096_u32.to_le_bytes());
+        let mut record = EVENT_RECORD::default();
+        record.EventHeader.ProviderId = TCP_GUID;
+        record.EventHeader.EventDescriptor.Version = 2;
+        record.EventHeader.EventDescriptor.Opcode = 10;
+        record.EventHeader.Flags =
+            u16::try_from(EVENT_HEADER_FLAG_64_BIT_HEADER | EVENT_HEADER_FLAG_CLASSIC_HEADER)
+                .unwrap();
+        record.UserDataLength = 40;
+        record.UserData = network_payload.as_mut_ptr().cast();
+        record.UserContext = (&raw const shared).cast_mut().cast();
+        record.EventHeader.TimeStamp = 99;
+        // SAFETY: owned classic schema fixture; a stale event must be rejected before identity lookup.
+        unsafe {
+            on_event_with_identity(&raw const record, |_, _| {
+                panic!("old source interval cannot be relabelled")
+            });
+        }
+        record.EventHeader.TimeStamp = 101;
+        // SAFETY: same initialized native fixture, now in the new sampling window.
+        unsafe {
+            on_event_with_identity(&raw const record, |pid, _| ProcessIdentity {
+                pid,
+                started_at_100ns: Some(100),
+                name: "fixture".into(),
+            });
+        }
+        let snapshot = assemble_snapshot(
+            &mut shared.lock().unwrap(),
+            Duration::from_secs(6),
+            6000,
+            0,
+            (0, 0),
+            &mut (0, 0),
+            None,
+        );
+        assert_eq!(snapshot.session_id, 200);
+        assert_eq!(snapshot.state, CaptureState::Available);
+        assert_eq!(snapshot.consumer_thread_id, Some(7));
+        assert_eq!(snapshot.consumer_heartbeat_age_ms, Some(1000));
+        assert_eq!(snapshot.processes[0].upload_bytes, 4096);
+        assert_eq!(snapshot.interval_ns, 1_000_000_000);
+    }
+
+    #[test]
     fn attached_network_only_session_does_not_report_idle_zero_or_a_consumer_stall() {
         let mut state = Shared {
             sampler: TcpSampler::new(41),
@@ -938,6 +1049,7 @@ mod tests {
             started: Instant::now(),
             progress: Progress::new(41),
             consumer_thread_id: 0,
+            sampling_cutoff_100ns: None,
             attachment: Some(attached::Attachment::new(100)),
         };
         state.sampler.record(super::super::TcpTraffic {
@@ -1016,6 +1128,7 @@ mod tests {
             started: Instant::now().checked_sub(Duration::from_secs(1)).unwrap(),
             progress: Progress::new(41),
             consumer_thread_id: 0,
+            sampling_cutoff_100ns: None,
             attachment: Some(attached::Attachment::new(cutoff)),
         });
         let mut heartbeat_payload = [0_u8; 16];
@@ -1145,6 +1258,7 @@ mod tests {
             started: Instant::now(),
             progress: Progress::new(42),
             consumer_thread_id: 0,
+            sampling_cutoff_100ns: None,
             attachment: Some(attached::Attachment::new(filetime_now())),
         };
         let recheck = assemble_snapshot(
@@ -1215,6 +1329,7 @@ mod tests {
             started: Instant::now(),
             progress: Progress::new(41),
             consumer_thread_id: 0,
+            sampling_cutoff_100ns: None,
             attachment: Some(attached::Attachment::new(100)),
         };
         let snapshot = assemble_snapshot(
@@ -1258,6 +1373,7 @@ mod tests {
             started: Instant::now(),
             progress: Progress::new(41),
             consumer_thread_id: 0,
+            sampling_cutoff_100ns: None,
             attachment: Some(attachment),
         };
         // The controller disabled process lifecycle events. A cached PID may have exited/reused.
@@ -1293,6 +1409,7 @@ mod tests {
             started: Instant::now(),
             progress: Progress::new(18),
             consumer_thread_id: 0,
+            sampling_cutoff_100ns: None,
             attachment: None,
         };
         let mut record = EVENT_RECORD::default();
@@ -1361,6 +1478,7 @@ mod tests {
                 started: Instant::now(),
                 progress: Progress::new(55),
                 consumer_thread_id: 0,
+                sampling_cutoff_100ns: None,
                 attachment: None,
             });
             let mut logfile = EVENT_TRACE_LOGFILEW {
