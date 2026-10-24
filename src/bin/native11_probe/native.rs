@@ -82,8 +82,8 @@ pub(super) fn capture(file: &mut File) -> io::Result<Outcome> {
             nodes: vec![],
             failures: vec![],
             elapsed_ms: 0,
-            visited: 0,
-            external_nodes: 0,
+            visited: None,
+            external_nodes: None,
         }
     };
     let after = snapshot

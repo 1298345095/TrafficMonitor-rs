@@ -20,6 +20,8 @@ Win32 只寻找 `Shell_TrayWnd`，内部以只读 process query 核 `WindowsDire
 
 UIA 从上述 root 的 ElementFromHandle 开始，raw walker 不请求 root 的 sibling。仅输出数字 ControlType、整数树路径、NativeWindowHandle、PID、BoundingRectangle、IsOffscreen；先核 PID，外部 PID 不读其他属性且不下钻。**从不请求 Name、窗口标题、AutomationId、AppID、Value、HelpText 或应用 payload。** 节点上限 256、深度 16、节点 JSON 总预算 512 KiB、错误上限 64；整体 JSON 上限 1 MiB，超限保留质量状态并缩减列表。部分失败保留已收到元数据，原始 HRESULT 与阶段可查，不序列化 provider 的错误消息。
 
+`uia.visited` 和 `uia.external_nodes` 仅在收到 worker 的终止汇总后才输出数值；deadline、接收预算或断连抢先结束时为 JSON `null`（unknown），不把未确认的总数写成零。已收到的 `nodes`/`failures` 列表独立保留；收到预算终止汇总时仍可报告已确认的访问/排除数量，但不因此声称整个树已遍历。原 c4 审查发现的零值问题及原日志保留，修复以阻塞 provider 的真实失败→通过和汇总/断连/预算 fixture 验证；未新增进度框架。
+
 三秒期限从 UIA worker 创建阶段开始，主线程 `recv_timeout` 后标 partial、设置 cancellation 并丢弃接收端，不 join 超时 worker。ConnectionTimeout/TransactionTimeout 分别设 200ms，但不把 provider 遵守它们当全局保证。**三秒不覆盖前置 Win32 API、线程创建系统调用及最终输出 I/O**，该范围也在 JSON 内记录。Rust 进程退出会终止其线程；不承诺超时 worker 在进程结束后继续完成。此工具没有常驻 observer、watchdog、重试或退出 join 框架。
 
 版本输出同时保留 manifest-aware GetVersionExW 读数、ntdll RtlGetVersion 的 NTSTATUS/读数和 IsWow64Process2 的 native machine 数字。仅自身内嵌 manifest 声明、native 读数有效且两次版本一致时 `version_trusted=true`；不一致时保留 native 读数并标 partial，不能把兼容模式的 6.2/9200 当真实 build。manifest 校验读取自身只读 PE 资源，使用 XML 结构判定；没有读取用户文件、注册表或当前 Explorer 设置。

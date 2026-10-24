@@ -187,5 +187,7 @@ mod tests {
         assert_eq!(report.nodes.len(), 2);
         assert_eq!(count.load(Ordering::Relaxed), 2);
         assert_eq!(report.nodes[1].path, vec![0]);
+        assert_eq!(report.visited, Some(2));
+        assert_eq!(report.external_nodes, Some(0));
     }
 }

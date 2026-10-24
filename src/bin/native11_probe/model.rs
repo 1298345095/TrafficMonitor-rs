@@ -283,8 +283,10 @@ pub(super) struct UiaReport {
     pub nodes: Vec<Node>,
     pub failures: Vec<Failure>,
     pub elapsed_ms: u128,
-    pub visited: u32,
-    pub external_nodes: u32,
+    // Only the worker's terminal summary can confirm these totals. A deadline,
+    // receiver budget, or disconnect can occur before that summary arrives.
+    pub visited: Option<u32>,
+    pub external_nodes: Option<u32>,
 }
 pub(super) fn collect(
     limits: Limits,
@@ -303,8 +305,8 @@ pub(super) fn collect(
         nodes: Vec::new(),
         failures: Vec::new(),
         elapsed_ms: 0,
-        visited: 0,
-        external_nodes: 0,
+        visited: None,
+        external_nodes: None,
     };
     let mut bytes = 0;
     loop {
@@ -349,8 +351,8 @@ pub(super) fn collect(
                 external_nodes,
                 cap,
             }) => {
-                report.visited = visited;
-                report.external_nodes = external_nodes;
+                report.visited = Some(visited);
+                report.external_nodes = Some(external_nodes);
                 if let Some(cap) = cap {
                     report.state = cap;
                 }
@@ -410,6 +412,8 @@ mod tests {
         .unwrap();
         assert_eq!(byte.state, State::ByteCap);
         assert!(byte.nodes.is_empty());
+        assert!(byte.visited.is_none());
+        assert!(byte.external_nodes.is_none());
         let depth = collect(
             Limits {
                 max_depth: 1,
@@ -421,6 +425,8 @@ mod tests {
         )
         .unwrap();
         assert_eq!(depth.state, State::DepthCap);
+        assert!(depth.visited.is_none());
+        assert!(depth.external_nodes.is_none());
         let errors = collect(Limits::default(), |sender, _| {
             for _ in 0..100 {
                 if sender
@@ -437,6 +443,35 @@ mod tests {
         .unwrap();
         assert_eq!(errors.state, State::ErrorCap);
         assert_eq!(errors.failures.len(), 64);
+        assert!(errors.visited.is_none());
+        assert!(errors.external_nodes.is_none());
+    }
+    #[test]
+    fn only_a_terminal_worker_summary_confirms_visit_and_exclusion_totals() {
+        let disconnected = collect(Limits::default(), |sender, _| {
+            sender.send(Event::Node(node(vec![]))).unwrap();
+        })
+        .unwrap();
+        assert_eq!(disconnected.state, State::Disconnected);
+        assert_eq!(disconnected.nodes.len(), 1);
+        assert!(disconnected.visited.is_none());
+        assert!(disconnected.external_nodes.is_none());
+        let summarized = collect(Limits::default(), |sender, _| {
+            sender.send(Event::Node(node(vec![]))).unwrap();
+            sender
+                .send(Event::Finished {
+                    visited: 3,
+                    external_nodes: 2,
+                    cap: None,
+                })
+                .unwrap();
+        })
+        .unwrap();
+        assert_eq!(summarized.state, State::ProviderError);
+        let json = serde_json::to_value(summarized).unwrap();
+        assert_eq!(json["visited"], 3);
+        assert_eq!(json["external_nodes"], 2);
+        assert_eq!(json["nodes"].as_array().unwrap().len(), 1);
     }
     #[test]
     fn deadline_returns_observed_scalars_as_partial_without_joining_a_blocked_provider() {
@@ -462,15 +497,24 @@ mod tests {
                         offscreen: false,
                     }))
                     .unwrap();
+                sender.send(Event::Node(node(vec![1]))).unwrap();
                 blocked.recv().unwrap();
             },
         )
         .unwrap();
         assert_eq!(report.state, State::Deadline);
-        assert_eq!(report.nodes.len(), 1);
+        assert_eq!(report.nodes.len(), 2);
         assert_eq!(report.nodes[0].role, 50000);
         release.send(()).unwrap();
         let json = serde_json::to_value(&report).unwrap();
+        assert!(
+            json["visited"].is_null(),
+            "no final summary: visited count is unknown, not zero"
+        );
+        assert!(
+            json["external_nodes"].is_null(),
+            "no final summary: excluded count is unknown, not zero"
+        );
         assert_eq!(json["nodes"][0]["pid"], 7);
         assert!(json["nodes"][0].get("name").is_none());
         assert!(json["nodes"][0].get("automation_id").is_none());
@@ -507,8 +551,8 @@ mod tests {
                 nodes: vec![],
                 failures: vec![],
                 elapsed_ms: 0,
-                visited: 0,
-                external_nodes: 0,
+                visited: Some(0),
+                external_nodes: Some(0),
             },
             0,
             0,
@@ -543,8 +587,8 @@ mod tests {
                 nodes: vec![],
                 failures: vec![],
                 elapsed_ms: 0,
-                visited: 0,
-                external_nodes: 0,
+                visited: Some(0),
+                external_nodes: Some(0),
             },
             0,
             0,
