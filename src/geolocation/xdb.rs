@@ -55,26 +55,6 @@ impl Xdb {
         {
             return Err(INVALID.into());
         }
-        for vector in (256..VECTOR_END).step_by(8) {
-            let first = u32_at(&bytes, vector)?;
-            let mut last = u32_at(&bytes, vector + 4)?;
-            // Both authorized installed v3 databases use an EOF sentinel in the FFFF bucket.
-            // Header end remains inclusive. Accept only that observed tail form, not arbitrary overshoot.
-            if vector == VECTOR_END - 8 && last == end + segment {
-                last = end;
-            }
-            if first == 0 && last == 0 {
-                continue;
-            }
-            if first < start
-                || last > end
-                || first > last
-                || (first - start) % segment != 0
-                || (last - first) % segment != 0
-            {
-                return Err(INVALID.into());
-            }
-        }
         let database = Self {
             bytes,
             start,
@@ -82,6 +62,9 @@ impl Xdb {
             family,
             width,
         };
+        for prefix in 0..=u16::MAX {
+            database.vector_bounds(prefix)?;
+        }
         let mut previous = None;
         for offset in (start..=end).step_by(segment) {
             let first = database.boundary(offset)?;
@@ -108,24 +91,10 @@ impl Xdb {
             ),
             _ => return Err("xdb 地址族不匹配".into()),
         };
-        let vector = 256 + usize::from(prefix) * 8;
-        let start = u32_at(&self.bytes, vector)?;
-        let mut end = u32_at(&self.bytes, vector + 4)?;
-        if vector == VECTOR_END - 8 && end == self.end + self.width * 2 + 6 {
-            end = self.end;
-        }
-        if start == 0 && end == 0 {
+        let Some((start, end)) = self.vector_bounds(prefix)? else {
             return Ok(None);
-        }
+        };
         let segment = self.width * 2 + 6;
-        if start < self.start
-            || end > self.end
-            || start > end
-            || (start - self.start) % segment != 0
-            || (end - start) % segment != 0
-        {
-            return Err(INVALID.into());
-        }
         let (mut low, mut high) = (0, (end - start) / segment + 1);
         while low < high {
             let middle = low + (high - low) / 2;
@@ -154,6 +123,29 @@ impl Xdb {
             }
         }
         Ok(None)
+    }
+    fn vector_bounds(&self, prefix: u16) -> Result<Option<(usize, usize)>, String> {
+        let vector = 256 + usize::from(prefix) * 8;
+        let first = u32_at(&self.bytes, vector)?;
+        let mut last = u32_at(&self.bytes, vector + 4)?;
+        let segment = self.width * 2 + 6;
+        // Both authorized installed v3 databases use an EOF sentinel in the FFFF bucket.
+        // Header end remains inclusive. Accept only that observed tail form, not arbitrary overshoot.
+        if prefix == u16::MAX && last == self.end + segment {
+            last = self.end;
+        }
+        if first == 0 && last == 0 {
+            return Ok(None);
+        }
+        if first < self.start
+            || last > self.end
+            || first > last
+            || (first - self.start) % segment != 0
+            || (last - first) % segment != 0
+        {
+            return Err(INVALID.into());
+        }
+        Ok(Some((first, last)))
     }
     fn region_text(&self, offset: usize) -> Result<Option<&str>, String> {
         let length = usize::from(u16_at(&self.bytes, offset + self.width * 2)?);
