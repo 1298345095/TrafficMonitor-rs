@@ -26,4 +26,5 @@
 ## Comments
 
 - 2026-10-23 认领 / 计划：沿已确认的用户设置、后台更新结果、离线查询与原六 AC 接缝逐项 TDD。扩展39的独立 GeoSettings（启用、1–365 / 默认7天、raw proxy URI），纯 Rust 后台下载与取消 generation，默认空代理显式直连，保留原候选源顺序、SOCKS5本地DNS / socks5h远端DNS及基准缺省端口1080。安装前复用 Xdb 全校验，更新时旧查询保持可用，每族部分结果真实呈现，只清本任务 staging；成功后复用 GeoCache.reload。生命周期由仍在运行的桌面端驱动，不依赖详情窗可见，也不扩服务 / ABI / 20导入。先 backend 与本地 HTTP / CONNECT / SOCKS5 fixture，再和46协调现有UI稳定接缝。仅自有数据目录和 loopback 受控网络；不启动当前桌面 / 服务、不下载真实外部 DB / 查询在线IP、不改原版库或用户数据。实际外部来源可达性未验证；最终冻结门禁、独立两轴及合并复核完成前不关闭本票。
+- 2026-10-23 实施 / 冻结门禁：`5440fe6` 完成桌面生命周期单worker、每族真实状态、保存/立即更新/代理/1–365天设置窗及中英文目录，安装前复用全XDB校验、旧库保护与GeoCache reload；loopback真实HTTP/CONNECT/SOCKS5、DNS、回退、截断/无效、禁用/取消、共享锁安装失败、Found/NoMatch失效及私有窗口红绿验证完成。fmt/strictClippy PASS，唯一 all-targets 80目标/292通过/0失败/7既有忽略。固定ureq SOCKS凭据冒号按明确支持边界在保存前拒绝，HTTP含冒号密码可用；真实外部来源可达性未测。详见[证据](../evidence/40-geolocation-database-management.md)。独立两轴及合并复核待完成，Progress/六AC暂不提前关闭。
 

@@ -1,6 +1,6 @@
 # 40：归属地数据库管理验证记录
 
-状态：实现与受控验证进行中；最终冻结门禁及独立两轴审查尚未完成，本文不表示正式闭票。
+状态：实现、受控验证与冻结门禁完成；独立两轴审查尚未完成，本文不表示正式闭票。
 
 ## 范围与实际数据来源
 
@@ -41,9 +41,16 @@
 | 查询切换 | 安装后既有Found/NoMatch仍旧值，reload后均为新Found | cache-install-green |
 | 应用寿命 | shutdown保留enabled偏好且本实例不再接受请求；七种私有桌面退出/恢复场景通过 | shutdown-red/green-v2、app-integration-green |
 | 管理窗/详情同步 | 间隔和代理保存、无效设置保留、日志无凭据、状态选择不因周期刷新丢失；隐藏详情同步开关 | status-selection-red/green、app-integration-green |
+| 中英文管理窗 | 独立进程一次初始化 zh-CN/en-US，实际窗口按钮、帮助及错误显示；数据 URI/凭据不做模板解释 | localization-red/green |
+| 空代理直连 | 子进程设置六种 HTTP/HTTPS/ALL_PROXY 环境变量并移除 NO_PROXY，环境代理 trap 0请求；正常 origin 首次下载/回退仍通过 | localization-red 内 network 9/9；最终 all-targets |
 
 日志均位于本任务外部 notes，前缀 `ticket40-`；测试文件不嵌入宿主敏感路径或真实代理凭据。上述 red/green 文件是开发证据，最终冻结门禁结果另记，不将中间失败当最终通过。
 
 ## 最终冻结及审查
 
-待语言集成后的固定 source、一次适当全目标测试/静态门禁及两独立轴审查收尾。本票 Progress 暂为 in-progress，六 AC 暂不勾选。
+- 冻结源码：`5440fe626247c73ddfcd1a7e70045c765c689632`；其 runtime 包含40及46固定候选1420。之后合入正式46/root `9e65885` 仅文档，src/tests/examples/Cargo.toml/Cargo.lock/build.rs 与冻结源码逐对象相等。
+- `cargo fmt --all -- --check`：PASS，`ticket40-final-fmt-5440fe6.log`。
+- `cargo clippy --all-targets -- -D warnings`：PASS，`ticket40-final-clippy-v4.log`。该 gate 运行于 `efddef4`，与冻结源码上述 runtime/test/build 路径逐对象相等；前面的局部 lint 失败已修复，未在失败源码上启动完整套件。
+- `cargo test --all-targets -- --test-threads=1`：PASS，**80目标 /292通过 /0失败 /7既有忽略**；`ticket40-final-all-targets-5440fe6.log`，exit0。全套仅运行一次；未显式运行既有 ignored CPU负载、当前桌面或本地样本人工验收项。
+- 源码对象清单：外部 `ticket40-testedsource-5440fe6.txt`。所有构建保持 jobs2、自有外部 target；未创建当前桌面窗口或真实来源流量。
+- 两独立轴审查待收尾。本票 Progress 暂为 in-progress，六 AC 暂不勾选；正式闭票由独立合并复核完成后决定。
