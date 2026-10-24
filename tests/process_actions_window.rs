@@ -277,7 +277,7 @@ fn private_context_actions_require_member_keep_target_and_show_cancel_and_denied
         view.refresh();
         assert_eq!(
             SendMessageW(feedback, EM_GETSEL, None, None).0,
-            (15 << 16) | 10,
+            0x000F_000A, // EM_GETSEL packs end=15 and start=10 in its return value.
             "refresh must preserve the user's selected error text for reading/copying"
         );
         let before_blank = dialogs.seen.borrow().len();
