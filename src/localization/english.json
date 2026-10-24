@@ -1133,6 +1133,11 @@
     "UTC 时间戳按当前本地日历转换": "UTC timestamps converted using current local calendar",
     "{0}：v{1}，{2} 个本地日期，字节；{3}": "{0}: v{1}, {2} local dates, bytes; {3}",
     "{0}\n导入快照已保存；新版采样已保留。": "{0}\nImported snapshot saved; native observations retained.",
-    "历史导入失败：{0}": "History import failed: {0}"
+    "历史导入失败：{0}": "History import failed: {0}",
+    "用法：native11-taskbar-probe --collect --output <外部绝对路径.json>；只读且不覆盖已有文件。": "Usage: native11-taskbar-probe --collect --output <external-absolute-path.json>; read-only, never overwrites an existing file.",
+    "必须显式给出采集许可和外部绝对输出路径。": "Explicit collection consent and an external absolute output path are required.",
+    "观察结果必须写到源码工作区之外。": "The observation must be written outside the source workspace.",
+    "观察结果超过输出字节上限。": "The observation exceeds the output byte cap.",
+    "输出目录不可用。": "The output directory is unavailable."
   }
 }

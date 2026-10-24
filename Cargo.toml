@@ -2,6 +2,7 @@
 name = "TrafficMonitor-rs"
 version = "0.1.0"
 edition = "2024"
+default-run = "TrafficMonitor-rs"
 rust-version = "1.85"
 
 [lib]
@@ -56,6 +57,7 @@ windows = { version = "=0.62.2", features = [
     "Win32_UI_Shell",
     "Win32_UI_Shell_Common",
     "Win32_UI_Controls",
+    "Win32_UI_Accessibility",
     "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
