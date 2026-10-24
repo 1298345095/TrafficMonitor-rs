@@ -10,7 +10,7 @@
 
 **依据：** [已确认规格](../spec.md)、[领域术语](../../../GLOSSARY.md)及规格引用的现行 ADR。ADR 0004 已被 ADR 0007 替代。
 
-**Progress:** pending
+**Progress:** in-progress
 
 **执行状态：** 2026-10-15 用户已授权按 implement-spec 开始实施；本票等待其阻塞任务完成后进入执行前沿。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
 
@@ -22,4 +22,8 @@
 - [ ] 无法访问或验证出错有可区分的状态和诊断，不把读取失败直接伪装成已证实的某种签名分类。
 - [ ] 分类与正确进程及文件关联，进程退出或 PID 重用不覆盖另一进程的结果。
 - [ ] 使用各类别和失败样本验证离线行为及界面响应，不引入旧插件组件。
+
+## Comments
+
+- 2026-10-23：按用户恢复实施及允许 11 人工未完成时先行编码的明确例外认领。独立分支 `codex/ticket37-signatures` 从 `49d10640` 开工；不修改 Blocked by，不关闭 11 或本票，不增加 resolved 数。实现接缝为进程 lifetime / 路径关联的非阻塞签名缓存、离线 WinTrust 内嵌及 CAT member 验证、详情署名列；采用已确认接口 TDD。当前桌面、真实 DPI、服务、信任证书存储及网络均不在本次操作范围；原生样本执行另与根协调。
 
