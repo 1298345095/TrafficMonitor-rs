@@ -71,6 +71,153 @@ fn all_monitor_items_fit_without_panicking_when_frequency_adds_a_third_column() 
 }
 
 #[test]
+fn appearance_font_is_used_for_native_measurement_update_and_recovery() {
+    use traffic_monitor_rs::taskbar_appearance::{Appearance, ThemeState};
+    on_host(|host| {
+        let original = host.buttons_rect();
+        let settings = DisplaySettings::new(
+            vec![MonitorItem::Cpu],
+            NetworkUnit::Kibibytes,
+            MemoryUnit::Percent,
+            1000,
+        )
+        .unwrap();
+        let mut appearance = Appearance::default();
+        appearance.font.face = "Consolas".into();
+        let small = appearance.content(settings.content(None), None, 1, ThemeState::default());
+        let mut display = TaskbarDisplay::attach(host.root, small.clone()).unwrap();
+        let small_width =
+            display.status().unwrap().view.right - display.status().unwrap().view.left;
+        appearance.font.points = 18;
+        display
+            .update(appearance.content(settings.content(None), None, 1, ThemeState::default()))
+            .unwrap();
+        display.reconcile().unwrap();
+        let large = display.status().unwrap();
+        assert!(
+            large.view.right - large.view.left > small_width + 30,
+            "same-DPI font changes must use the new font when measuring the reservation"
+        );
+        // SAFETY: destroy only the fixture's own monitor child, never Explorer.
+        unsafe {
+            DestroyWindow(large.window).unwrap();
+        }
+        display.reconcile().unwrap();
+        assert_eq!(display.status().unwrap().view, large.view);
+        display.update(small).unwrap();
+        display.reconcile().unwrap();
+        assert_eq!(
+            display.status().unwrap().view.right - display.status().unwrap().view.left,
+            small_width
+        );
+        display.detach().unwrap();
+        assert_eq!(host.buttons_rect(), original);
+    });
+}
+
+#[test]
+fn appearance_reflows_long_labels_and_digits_without_reserving_runtime_process_names() {
+    use traffic_monitor_rs::{
+        process_monitor::{CaptureState, ProcessIdentity, ProcessSnapshot, ProcessTraffic},
+        process_ranking::ProcessRanking,
+        taskbar_appearance::{Appearance, ThemeState},
+    };
+    on_host(|host| {
+        let original = host.buttons_rect();
+        let settings = DisplaySettings::new(
+            vec![MonitorItem::Cpu, MonitorItem::Memory],
+            NetworkUnit::Kibibytes,
+            MemoryUnit::Percent,
+            1000,
+        )
+        .unwrap();
+        let mut appearance = Appearance::default();
+        let mut display = TaskbarDisplay::attach(
+            host.root,
+            appearance.content(settings.content(None), None, 1, ThemeState::default()),
+        )
+        .unwrap();
+        let first = display.status().unwrap().view;
+        appearance.item_mut(MonitorItem::Cpu).label = Some("long custom CPU label: ".repeat(2));
+        appearance.layout.horizontal = true;
+        appearance.layout.digits = 7;
+        display
+            .update(appearance.content(settings.content(None), None, 1, ThemeState::default()))
+            .unwrap();
+        display.reconcile().unwrap();
+        let wide = display.status().unwrap().view;
+        let text = display.status().unwrap().text;
+        assert!(wide.right - wide.left > first.right - first.left + 100);
+        assert_eq!(
+            display.reconcile().unwrap(),
+            traffic_monitor_rs::taskbar::ReconcileOutcome::Unchanged
+        );
+        appearance.layout.digits = 3;
+        display
+            .update(appearance.content(settings.content(None), None, 1, ThemeState::default()))
+            .unwrap();
+        display.reconcile().unwrap();
+        let narrow = display.status().unwrap().view;
+        assert!(narrow.right - narrow.left <= wide.right - wide.left);
+        assert_eq!(display.status().unwrap().text, text);
+        display.detach().unwrap();
+        assert_eq!(host.buttons_rect(), original);
+        let settings = DisplaySettings::new(
+            vec![MonitorItem::ProcessUpload],
+            NetworkUnit::Kibibytes,
+            MemoryUnit::Percent,
+            1000,
+        )
+        .unwrap();
+        let appearance = Appearance::default();
+        let mut ranking = ProcessRanking::default();
+        let mut snapshot = ProcessSnapshot {
+            session_id: 320,
+            sequence: 1,
+            interval_ns: 1_000_000_000,
+            state: CaptureState::Available,
+            processes: vec![ProcessTraffic {
+                identity: ProcessIdentity {
+                    pid: 42,
+                    started_at_100ns: Some(100),
+                    name: "short.exe".into(),
+                },
+                upload_bytes: 1024,
+                download_bytes: 0,
+            }],
+            ..ProcessSnapshot::idle()
+        };
+        ranking.observe(Some(&snapshot));
+        let mut display = TaskbarDisplay::attach(
+            host.root,
+            appearance.content(
+                settings.content_with_processes(None, &ranking, true),
+                None,
+                2,
+                ThemeState::default(),
+            ),
+        )
+        .unwrap();
+        let before = display.status().unwrap().view;
+        snapshot.sequence = 2;
+        snapshot.processes[0].identity.name = "long-runtime-name-without-spaces-".repeat(20);
+        ranking.observe(Some(&snapshot));
+        display
+            .update(appearance.content(
+                settings.content_with_processes(None, &ranking, true),
+                None,
+                3,
+                ThemeState::default(),
+            ))
+            .unwrap();
+        display.reconcile().unwrap();
+        assert_eq!(display.status().unwrap().view, before);
+        display.detach().unwrap();
+        assert_eq!(host.buttons_rect(), original);
+    });
+}
+
+#[test]
 fn transparent_entry_reserves_configured_width_and_remains_clickable_without_process_rows() {
     on_host(|host| {
         let content = DisplaySettings::default().content(None);

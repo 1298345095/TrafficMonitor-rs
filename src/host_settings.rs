@@ -7,6 +7,7 @@ use crate::{
     notifications::{NotificationSettings, TrafficUnit},
     process_ranking::ProcessRankingSettings,
     skins::{SkinSettings, SkinSettingsStore, import_candidate as skin_candidate},
+    taskbar_appearance::{Appearance, AppearanceStore, import_candidate as appearance_candidate},
     updates::UpdateSettings,
     user_data::UserData,
 };
@@ -28,6 +29,26 @@ fn ranking_options_description(settings: &ProcessRankingSettings) -> String {
             choice(settings.transparent_area),
             choice(settings.taskbar_tooltip_enabled),
             choice(settings.floating_tooltip_enabled),
+        ],
+    )
+}
+fn appearance_description(value: &Appearance) -> String {
+    l10n::format(
+        "字体 {0}，{1} pt；{2}；{3} 个自定义标签",
+        &[
+            &value.font.face,
+            &value.font.points.to_string(),
+            l10n::text(if value.layout.horizontal {
+                "单行排列"
+            } else {
+                "双行排列"
+            }),
+            &value
+                .items
+                .iter()
+                .filter(|item| item.label.is_some())
+                .count()
+                .to_string(),
         ],
     )
 }
@@ -85,6 +106,7 @@ pub enum ReimportPolicy {
     reason = "independent feature groups report their application outcomes"
 )]
 pub struct SettingsImportResult {
+    pub appearance_applied: bool,
     pub ranking_options_applied: bool,
     pub skins_applied: bool,
     pub floating_applied: bool,
@@ -739,6 +761,75 @@ impl HostSettingsStore {
         }
         Ok(true)
     }
+    /// Activates newly supported taskbar appearance from the confirmed retained snapshot.
+    /// Existing native appearance always wins; later shared unit choices remain inherited.
+    /// # Errors
+    /// Reports native/receipt failures without reopening or changing the legacy source file.
+    pub fn promote_retained_appearance(&self) -> io::Result<bool> {
+        let native = AppearanceStore::new(&self.root);
+        if native.path().try_exists()? {
+            return Ok(false);
+        }
+        let Some(mut import) = self.retained()? else {
+            return Ok(false);
+        };
+        let mut receipt = self
+            .document()?
+            .ok_or_else(|| io::Error::other(l10n::text("保留的配置导入记录不存在")))?;
+        let data = UserData::open_at(&self.root)?;
+        let display_store = SettingsStore::new(&data);
+        let display = display_store.load().map_err(io::Error::other)?.settings;
+        let current = Appearance::default();
+        let (mut candidate, mut owned_keys) = appearance_candidate(&import, &current);
+        let protected = protect_inherited_appearance_units(
+            Some(&receipt),
+            ReimportPolicy::PreserveChanges,
+            &display,
+            &current,
+            &mut candidate,
+            &mut owned_keys,
+            display_store.path().try_exists()?,
+        );
+        let keys: Vec<_> = owned_keys
+            .iter()
+            .map(|(section, key)| (section.as_str(), key.as_str()))
+            .collect();
+        if keys.is_empty() {
+            mark_protected_appearance_units(&mut import.entries, &protected);
+            let entries = entries_value(&import.entries);
+            if receipt["entries"] != entries {
+                receipt["entries"] = entries;
+                self.write(&receipt)?;
+            }
+            return Ok(false);
+        }
+        native.save(&candidate)?;
+        for entry in &mut import.entries {
+            if entry.effective() && keys.contains(&(entry.section.as_str(), entry.key.as_str())) {
+                entry.status = "已应用并保存：任务栏外观（保留快照）".into();
+            }
+        }
+        mark_partial_appearance_colors(&mut import.entries, &keys);
+        mark_protected_appearance_units(&mut import.entries, &protected);
+        receipt["appearance_baseline"] = json!(candidate);
+        receipt["entries"] = entries_value(&import.entries);
+        if let Err(error) = self.write(&receipt) {
+            if let Err(rollback) = fs::remove_file(native.path()) {
+                return Err(at_context(
+                    l10n::format(
+                        "保留的任务栏外观状态保存失败，且新建文件无法撤回：{0}",
+                        &[&rollback.to_string()],
+                    ),
+                    error,
+                ));
+            }
+            return Err(at_context(
+                l10n::text("保留的任务栏外观状态未能保存；新建设置已撤回，可重试").into(),
+                error,
+            ));
+        }
+        Ok(true)
+    }
     #[must_use]
     pub fn new(data: &UserData) -> Self {
         Self {
@@ -847,11 +938,27 @@ impl HostSettingsStore {
     ) -> io::Result<String> {
         let prior = self.document()?;
         let data = UserData::open_at(&self.root)?;
-        let current = SettingsStore::new(&data)
-            .load()
-            .map_err(io::Error::other)?
-            .settings;
+        let display_store = SettingsStore::new(&data);
+        let current = display_store.load().map_err(io::Error::other)?.settings;
         let (candidate, display_keys) = import.display_candidate(&current);
+        let appearance_store = AppearanceStore::new(&self.root);
+        let has_native_appearance = appearance_store.path().try_exists()?;
+        let appearance = appearance_store.load()?;
+        let (mut appearance_candidate, mut appearance_owned_keys) =
+            appearance_candidate(import, &appearance);
+        let appearance_protected = protect_inherited_appearance_units(
+            prior.as_ref(),
+            policy,
+            &current,
+            &appearance,
+            &mut appearance_candidate,
+            &mut appearance_owned_keys,
+            display_store.path().try_exists()?,
+        );
+        let appearance_keys = appearance_owned_keys
+            .iter()
+            .map(|(section, key)| (section.as_str(), key.as_str()))
+            .collect();
         let notifications = NotificationSettings::load(&self.root)?;
         let (notification_candidate, notification_keys) =
             import.notification_candidate(&notifications);
@@ -884,6 +991,14 @@ impl HostSettingsStore {
             .get("general", "language")
             .and_then(|raw| LanguageSettings::from_legacy(raw).ok());
         let groups = [
+            (
+                "任务栏外观",
+                "appearance_baseline",
+                json!(appearance),
+                appearance_description(&appearance),
+                appearance_description(&appearance_candidate),
+                appearance_keys,
+            ),
             (
                 "统一语言（下次启动生效）",
                 "language_baseline",
@@ -976,6 +1091,9 @@ impl HostSettingsStore {
                 && !(key == "ranking_options_baseline"
                     && prior.as_ref().and_then(|v| v.get(key)).is_none()
                     && !self.has_ranking_area_choice()?)
+                && !(key == "appearance_baseline"
+                    && prior.as_ref().and_then(|value| value.get(key)).is_none()
+                    && !has_native_appearance)
                 && prior
                     .as_ref()
                     .and_then(|v| v.get(key))
@@ -1007,6 +1125,7 @@ impl HostSettingsStore {
         if policy == ReimportPolicy::ReplaceChanges {
             lines.push(l10n::text("已选择覆盖：再次导入将替换上述新版修改。").into());
         }
+        mark_protected_appearance_units(&mut entries, &appearance_protected);
         lines.extend(entries.iter().map(|entry| {
             format!(
                 "[{}] {} = {} — {}",
@@ -1135,6 +1254,10 @@ impl HostSettingsStore {
         let store = SettingsStore::new(&data);
         let current = store.load().map_err(io::Error::other)?.settings;
         let (candidate, mapped) = import.display_candidate(&current);
+        let appearance_store = AppearanceStore::new(&self.root);
+        let appearance = appearance_store.load()?;
+        let (mut appearance_candidate, mut appearance_owned_keys) =
+            appearance_candidate(import, &appearance);
         let notifications = NotificationSettings::load(&self.root)?;
         let (notification_candidate, notification_keys) =
             import.notification_candidate(&notifications);
@@ -1166,6 +1289,19 @@ impl HostSettingsStore {
             update_keys.push(("general", "check_update_when_start"));
         }
         let prior = self.document()?;
+        let appearance_protected = protect_inherited_appearance_units(
+            prior.as_ref(),
+            policy,
+            &current,
+            &appearance,
+            &mut appearance_candidate,
+            &mut appearance_owned_keys,
+            store.path().try_exists()?,
+        );
+        let appearance_keys: Vec<_> = appearance_owned_keys
+            .iter()
+            .map(|(section, key)| (section.as_str(), key.as_str()))
+            .collect();
         let language_store = LanguageStore::new(&self.root);
         let language = language_store.load()?;
         let has_native_language = language_store.path().try_exists()?;
@@ -1238,6 +1374,14 @@ impl HostSettingsStore {
             Some(baseline) => baseline.clone(),
             None if has_native_language => Value::Null,
             None => json!(language),
+        };
+        value["appearance_baseline"] = match prior
+            .as_ref()
+            .and_then(|value| value.get("appearance_baseline"))
+        {
+            Some(baseline) => baseline.clone(),
+            None if prior.is_some() && appearance_store.path().try_exists()? => Value::Null,
+            None => json!(appearance),
         };
         self.write(&value)?;
         if !preserve && !mapped.is_empty() {
@@ -1456,11 +1600,34 @@ impl HostSettingsStore {
         value["entries"] = entries_value(&entries);
         self.write(&value)
             .map_err(|error| at_context("语言选择保存已尝试，但导入状态未能保存".into(), error))?;
+        let (appearance_applied, appearance_error) = apply_group(
+            &mut value,
+            &mut entries,
+            "appearance_baseline",
+            &appearance_keys,
+            prior.is_some(),
+            policy,
+            &json!(appearance),
+            json!(appearance_candidate),
+            || appearance_store.save(&appearance_candidate),
+        );
+        if appearance_applied {
+            mark_partial_appearance_colors(&mut entries, &appearance_keys);
+        }
+        mark_protected_appearance_units(&mut entries, &appearance_protected);
+        value["entries"] = entries_value(&entries);
+        self.write(&value).map_err(|error| {
+            at_context(
+                l10n::text("任务栏外观保存已尝试，但导入状态未能保存").into(),
+                error,
+            )
+        })?;
         let has_failures = ranking_failed
             || entries
                 .iter()
                 .any(|entry| entry.status.starts_with("失败："));
         Ok(SettingsImportResult {
+            appearance_applied,
             ranking_options_applied,
             skins_applied,
             floating_applied,
@@ -1499,7 +1666,8 @@ impl HostSettingsStore {
                 .or(floating_error)
                 .or(ranking_error)
                 .or(skin_error)
-                .or(language_error),
+                .or(language_error)
+                .or(appearance_error),
             has_failures,
         })
     }
@@ -1674,9 +1842,77 @@ pub fn windows_error(error: &io::Error) -> Option<i32> {
         {
             settings.windows_error
         } else {
-            None
+            crate::history::windows_error(error)
         }
     })
+}
+
+fn protect_inherited_appearance_units(
+    prior: Option<&Value>,
+    policy: ReimportPolicy,
+    display: &DisplaySettings,
+    current: &Appearance,
+    candidate: &mut Appearance,
+    keys: &mut Vec<(String, String)>,
+    has_native_display: bool,
+) -> Vec<(String, String)> {
+    if prior.is_none() || policy == ReimportPolicy::ReplaceChanges {
+        return Vec::new();
+    }
+    let native = display_value(display);
+    let baseline = prior.and_then(|value| value.get("display_baseline"));
+    let changed = |field: &str| {
+        baseline
+            .and_then(|value| value.get(field))
+            .map_or(has_native_display, |before| before != &native[field])
+    };
+    let network = current.format.speed.is_none() && changed("network");
+    let memory = current.format.memory == crate::taskbar_appearance::MemoryFormat::Inherit
+        && changed("memory");
+    if network {
+        candidate.format.speed = current.format.speed;
+    }
+    if memory {
+        candidate.format.memory = current.format.memory;
+    }
+    let mut protected = Vec::new();
+    keys.retain(|(section, key)| {
+        let shared = section == "task_bar"
+            && ((network && matches!(key.as_str(), "unit_byte" | "task_bar_speed_unit"))
+                || (memory && key == "memory_display"));
+        if shared {
+            protected.push((section.clone(), key.clone()));
+        }
+        !shared
+    });
+    protected
+}
+fn mark_protected_appearance_units(entries: &mut [ImportedPreference], keys: &[(String, String)]) {
+    for entry in entries {
+        if entry.effective()
+            && keys
+                .iter()
+                .any(|(section, key)| section == &entry.section && key == &entry.key)
+        {
+            entry.status = "未生效：保留新版共享单位选择".into();
+        }
+    }
+}
+fn mark_partial_appearance_colors(entries: &mut [ImportedPreference], keys: &[(&str, &str)]) {
+    for entry in entries {
+        if entry.effective()
+            && keys.contains(&(entry.section.as_str(), entry.key.as_str()))
+            && entry.key.ends_with("text_color")
+            && entry
+                .value
+                .split(',')
+                .filter(|value| !value.trim().is_empty())
+                .count()
+                > 12
+        {
+            entry.status = "部分应用：任务栏内建颜色已保存；其余颜色原值保留".into();
+        }
+    }
 }
 
 #[allow(

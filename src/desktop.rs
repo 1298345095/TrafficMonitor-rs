@@ -25,6 +25,8 @@ use crate::process_ranking_window::{
     OPEN_PROCESS_RANKING, OPEN_RANKING_OPTIONS, ProcessRankingWindow,
 };
 use crate::settings_controls::{APPLY_DISPLAY_SETTINGS, SettingsControls};
+#[path = "taskbar_appearance_window.rs"]
+mod taskbar_appearance_window;
 use crate::skin_window::{APPLY_SKIN, SkinWindow};
 use std::{
     cell::{Cell, RefCell},
@@ -33,6 +35,7 @@ use std::{
     mem::size_of,
     rc::Rc,
 };
+use taskbar_appearance_window::{APPEARANCE_CHANGED, AppearanceWindow, OPEN_APPEARANCE};
 use traffic_monitor_rs::{
     crashes::{self, CrashConfig},
     diagnostics::{BUILD_ID, Event, Level},
@@ -55,6 +58,7 @@ use traffic_monitor_rs::{
         ReconcileOutcome, TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TASKBAR_PROCESS_MESSAGE,
         TaskbarDisplay,
     },
+    taskbar_appearance::{Appearance, AppearanceStore, ThemeState},
     updates::UpdateStatus,
     user_data::{RunLog, UserData},
 };
@@ -161,6 +165,10 @@ struct WindowState {
     host_settings_import: RefCell<Option<HostSettingsWindow>>,
     host_settings_store: HostSettingsStore,
     display_settings: RefCell<DisplaySettings>,
+    taskbar_appearance: Rc<RefCell<Appearance>>,
+    appearance_window: RefCell<Option<AppearanceWindow>>,
+    snapshot_publication: Cell<Option<std::time::Instant>>,
+    display_observation: Cell<u64>,
     settings_store: SettingsStore,
     settings_controls: RefCell<Option<SettingsControls>>,
     settings_status: String,
@@ -874,7 +882,8 @@ impl WindowState {
 
     fn display_content(&self) -> DisplayContent {
         let preferences = self.process_ranking_preferences.borrow();
-        self.display_settings
+        let content = self
+            .display_settings
             .borrow()
             .content_with_processes(
                 self.snapshot.borrow().as_ref(),
@@ -885,7 +894,40 @@ impl WindowState {
                 preferences.transparent_width
             } else {
                 0
-            })
+            });
+        self.taskbar_appearance.borrow().content(
+            content,
+            self.snapshot.borrow().as_ref(),
+            self.display_observation.get(),
+            ThemeState::read(),
+        )
+    }
+    fn open_appearance(&self, hwnd: HWND) {
+        if self.appearance_window.borrow().is_none() {
+            match AppearanceWindow::create(
+                hwnd,
+                self.data_root.clone(),
+                Rc::clone(&self.taskbar_appearance),
+            ) {
+                Ok(window) => {
+                    window.set_log(Rc::clone(&self.run_log));
+                    self.appearance_window.replace(Some(window));
+                }
+                Err(error) => {
+                    self.windows_failure("open_taskbar_appearance", &error);
+                    return;
+                }
+            }
+        }
+        if let Some(window) = self.appearance_window.borrow().as_ref() {
+            window.refresh(
+                &self.display_settings.borrow(),
+                self.snapshot.borrow().as_ref(),
+                self.display_observation.get(),
+                ThemeState::read(),
+            );
+            window.show();
+        }
     }
     fn apply_display_settings(&self, hwnd: HWND) {
         let candidate = self
@@ -999,6 +1041,10 @@ impl WindowState {
             };
             let executable=std::env::current_exe()?;
             let mut imported = self.host_settings_store.commit_with_login_registration(&import, policy,&LoginStartup::default(),&executable)?;
+            if imported.appearance_applied {
+                self.taskbar_appearance.replace(AppearanceStore::new(&self.data_root).load()?);
+                if let Some(window) = self.appearance_window.borrow().as_ref() { window.set_settings(); }
+            }
             if imported.ranking_options_applied {
                 self.process_ranking_preferences.replace(ProcessRankingSettings::load(&self.data_root)?);
                 self.refresh_memory(hwnd);
@@ -1172,6 +1218,7 @@ impl WindowState {
     }
 
     fn reconcile_taskbar(&self, hwnd: HWND) {
+        let content = self.display_content();
         let result = {
             let mut slot = self.taskbar.borrow_mut();
             if self
@@ -1182,9 +1229,10 @@ impl WindowState {
             {
                 Ok(ReconcileOutcome::Unchanged)
             } else if let Some(taskbar) = slot.as_mut() {
+                let _ = taskbar.update(content);
                 taskbar.reconcile()
             } else {
-                TaskbarDisplay::attach(hwnd, self.display_content()).map(|taskbar| {
+                TaskbarDisplay::attach(hwnd, content).map(|taskbar| {
                     *slot = Some(taskbar);
                     ReconcileOutcome::Recovered
                 })
@@ -1514,9 +1562,13 @@ impl WindowState {
         self.refresh_geo_updates();
         self.refresh_process_ranking();
         self.refresh_history();
-        let Some(snapshot) = self.monitor.snapshot() else {
+        let Some((publication, snapshot)) = self.monitor.snapshot_observation() else {
             return;
         };
+        if self.snapshot_publication.replace(Some(publication)) != Some(publication) {
+            self.display_observation
+                .set(self.display_observation.get().wrapping_add(1));
+        }
         // Observe actual base selection transitions as well as explicit combo commands.
         // Repeated old snapshots must not revert a newly queued user selection.
         if self.process_base_selection.replace(snapshot.selection) != snapshot.selection {
@@ -1634,6 +1686,14 @@ impl WindowState {
             self.connection_items.replace(items);
         }
         self.snapshot.replace(Some(snapshot));
+        if let Some(window) = self.appearance_window.borrow().as_ref() {
+            window.refresh(
+                &self.display_settings.borrow(),
+                self.snapshot.borrow().as_ref(),
+                self.display_observation.get(),
+                ThemeState::read(),
+            );
+        }
         if let Some(view) = self.floating.borrow().as_ref() {
             if let Err(error) = view.update(self.floating_content()) {
                 self.windows_failure("floating_update", &error);
@@ -1955,6 +2015,40 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         ),
     })?;
     let host_settings_store = HostSettingsStore::new(data);
+    let appearance_promotion = host_settings_store.promote_retained_appearance();
+    run_log.borrow_mut().record(Event {
+        level: if appearance_promotion.is_err() {
+            Level::Error
+        } else {
+            Level::Info
+        },
+        module: "taskbar_appearance",
+        operation: "promote_retained",
+        result: match appearance_promotion.as_ref() {
+            Ok(true) => "applied",
+            Ok(false) => "unchanged",
+            Err(_) => "failed",
+        },
+        windows_error: appearance_promotion
+            .as_ref()
+            .err()
+            .and_then(traffic_monitor_rs::host_settings::windows_error),
+        details: &format!("{appearance_promotion:?}"),
+    })?;
+    let taskbar_appearance = match AppearanceStore::new(data.root()).load() {
+        Ok(appearance) => appearance,
+        Err(error) => {
+            run_log.borrow_mut().record(Event {
+                level: Level::Error,
+                module: "taskbar_appearance",
+                operation: "load",
+                result: "failed",
+                windows_error: traffic_monitor_rs::history::windows_error(&error),
+                details: &error.to_string(),
+            })?;
+            Appearance::default()
+        }
+    };
     let skin_store = SkinSettingsStore::new(data.root());
     let skin_initial_error = host_settings_store
         .promote_retained_skins()
@@ -2191,6 +2285,10 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         host_settings_import: RefCell::new(None),
         host_settings_store,
         display_settings: RefCell::new(display_settings),
+        taskbar_appearance: Rc::new(RefCell::new(taskbar_appearance)),
+        appearance_window: RefCell::new(None),
+        snapshot_publication: Cell::new(None),
+        display_observation: Cell::new(0),
         settings_store,
         settings_controls: RefCell::new(None),
         settings_status,
@@ -2604,6 +2702,11 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
                 .as_ref()
                 .is_some_and(|window| window.handle_message(&message))
             && !state
+                .appearance_window
+                .borrow()
+                .as_ref()
+                .is_some_and(|window| window.navigate(&message))
+            && !state
                 .process_import
                 .borrow()
                 .as_ref()
@@ -2993,6 +3096,21 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     ENABLE_COLLECTION => state.set_collection_preference(true),
                     DISABLE_COLLECTION => state.set_collection_preference(false),
                     APPLY_DISPLAY_SETTINGS => state.apply_display_settings(hwnd),
+                    OPEN_APPEARANCE => state.open_appearance(hwnd),
+                    APPEARANCE_CHANGED => {
+                        state.reconcile_taskbar(hwnd);
+                        state.record_event(Event {
+                            level: Level::Info,
+                            module: "taskbar_appearance",
+                            operation: "apply",
+                            result: "saved",
+                            windows_error: None,
+                            details: &AppearanceStore::new(&state.data_root)
+                                .path()
+                                .display()
+                                .to_string(),
+                        });
+                    }
                     OPEN_COMMAND => restore(hwnd),
                     SHOW_FLOATING
                     | TOPMOST_FLOATING

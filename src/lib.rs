@@ -23,5 +23,6 @@ pub mod ranking_interactions;
 pub mod service;
 pub mod skins;
 pub mod taskbar;
+pub mod taskbar_appearance;
 pub mod updates;
 pub mod user_data;

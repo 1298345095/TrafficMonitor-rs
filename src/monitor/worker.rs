@@ -217,6 +217,12 @@ impl MonitorWorker {
     /// A busy mailbox never stalls the UI; old data is explicitly unavailable.
     #[must_use]
     pub fn snapshot(&self) -> Option<BaseSnapshot> {
+        self.snapshot_observation().map(|(_, snapshot)| snapshot)
+    }
+    /// Returns the existing mailbox publication identity with its current effective metrics.
+    /// This is not a complete sequence of raw samples; the mailbox still coalesces publications.
+    #[must_use]
+    pub fn snapshot_observation(&self) -> Option<(Instant, BaseSnapshot)> {
         let slot = self.latest.try_lock().ok()?;
         let (at, snapshot) = slot.as_ref()?;
         let mut snapshot = snapshot.clone();
@@ -234,7 +240,7 @@ impl MonitorWorker {
             snapshot.cpu_frequency_ghz = Reading::Unavailable("采样已中断".into());
             snapshot.memory = super::MemoryReading::Unavailable { error_code: 1460 };
         }
-        Some(snapshot)
+        Some((*at, snapshot))
     }
 }
 
