@@ -24,13 +24,16 @@
 
 ## 验证指针
 
-逐 slice red / green 日志位于 `E:/RIIR/TrafficMonitor-rs-notes/build-ticket41-slice1..8-*.log`；第 1 次 red 的补充日志为 `slice1-red2`。第 5 slice 首次尝试被 E 盘空间不足挡住，`slice5-red2` 是临时 `debug=0` 的真实行为 red；`slice5-green` 已恢复默认 debug，并使用下述 C 盘独立 target。未修改 Cargo profile。
+逐 slice red / green 日志位于 `E:/RIIR/TrafficMonitor-rs-notes/build-ticket41-slice1..9-*.log`；第 1 次 red 的补充日志为 `slice1-red2`。第 5 slice 首次尝试被 E 盘空间不足挡住，`slice5-red2` 是临时 `debug=0` 的真实行为 red；`slice5-green` 已恢复默认 debug，并使用 C 盘独立 target。未修改 Cargo profile。
 
 - `process_monitor::etw::attached`：私有 heartbeat 能力、backlog、激活与健康变化基线。
 - `process_monitor::etw::tests`：能力不足不 stall、不伪零；foreign resource release；QUERY 原始错误；配置变化清 PID cache；native callback / TDH 精确字节与 backlog；曾 Available 的 reader 失收、只关本 consumer、replacement 无能力不循环及 fresh 收件恢复。
 - `process_monitor::controller::tests`：本地 pipe 下 lease、退出、通信、基础 UI 响应与附加状态文案。
+- `service_panel::capture_status_tests`：模式、能力与未知 owner 也在可滚动采集文本区呈现，避免上方 60px 静态状态控件截断完整原因；只验证格式化，不操作窗口。
 - 复跑既有 14 的 heartbeat / ownership / loss 回归，以及 `tests/network_protocols.rs` 的 TCP/UDP IPv4/IPv6 decoder 与网络选择边界；未开启 ignored 探针。
 
-最终必要命令使用 `CARGO_BUILD_JOBS=2`、`CARGO_INCREMENTAL=0`、`CARGO_TARGET_DIR=C:/Users/ctrls/.codex/tmp/trafficmonitor-build-ticket41`、默认 dev/test debug、`--locked --offline`。日志保存在 E 盘 notes；没有调用真实 ETW 创建/停止/查询，没有服务管理、UAC、当前桌面、实际 AppData、旧文件、公网或负载测试。查询与消费的 API 研究参见 `E:/RIIR/TrafficMonitor-rs-notes/ticket41-attach-feasibility.md`，SHA256 `2D07992DC99001151CDF419D48D5BBCB03AA260AEE75C24A26066924A1C9143F`。
+所有正式必要命令使用 `CARGO_BUILD_JOBS=2`、`CARGO_INCREMENTAL=0`、默认 dev/test debug、`--locked --offline`。首冻结 `829fb54de8824a40cc016408454dc6dbac3b23f0` 的 fmt、clippy、27 项 monitor 与 35 项 decoder / 网络选择 / pipe / 语言边界检查使用 `CARGO_TARGET_DIR=C:/Users/ctrls/.codex/tmp/trafficmonitor-build-ticket41`；日志为 `build-ticket41-freeze-829-*`。用户清理 E 盘后明确偏好回到 E 盘，slice 9 与合流 19 后最终交汇验证使用 `E:/RIIR/TrafficMonitor-rs-notes/build-ticket41-target`；C 盘产物保留，没有删除或搬移。各轮真实 target 与 source SHA 分开记录。
+
+日志保存在 E 盘 notes；没有调用真实 ETW 创建/停止/查询，没有服务管理、UAC、当前桌面、实际 AppData、旧文件、公网或负载测试。查询与消费的 API 研究参见 `E:/RIIR/TrafficMonitor-rs-notes/ticket41-attach-feasibility.md`，SHA256 `2D07992DC99001151CDF419D48D5BBCB03AA260AEE75C24A26066924A1C9143F`。
 
 当前作者验证不代替独立 Spec / Standards 审查；正式闭票仍由原依赖、原六 AC 与后续真实受控实测决定。

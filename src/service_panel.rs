@@ -96,18 +96,28 @@ pub fn show(owner: HWND, monitor: ProcessMonitorHandle) -> windows::core::Result
         }
     }
 }
-fn traffic_text(snapshot: &ProcessSnapshot) -> String {
+fn traffic_text(snapshot: Option<&ProcessSnapshot>, status: &str) -> String {
+    snapshot.map_or_else(|| status.to_owned(), interval_traffic_text)
+}
+fn interval_traffic_text(snapshot: &ProcessSnapshot) -> String {
+    let source = snapshot
+        .capture_source
+        .as_ref()
+        .map_or_else(String::new, |source| {
+            format!("{}\r\n", source.description())
+        });
     if snapshot.state != CaptureState::Available {
-        return l10n::text(match snapshot.state {
+        let state = l10n::text(match snapshot.state {
             CaptureState::Idle => "采集空闲",
             CaptureState::Starting => "采样准备中",
             CaptureState::Available => "可用",
             CaptureState::Interrupted => "采样中断；速率不可用",
             CaptureState::Failed => "采集失败；速率不可用",
-        })
-        .into();
+        });
+        return format!("{source}{state}");
     }
-    let mut text = l10n::format(
+    let mut text = source;
+    text.push_str(&l10n::format(
         "采样时间（Unix ms）：{0}；实际区间：{1} 秒\r\n进程 / PID / 创建时间       上传 B/s       下载 B/s\r\n",
         &[
             &snapshot.sampled_at_unix_ms.to_string(),
@@ -116,7 +126,7 @@ fn traffic_text(snapshot: &ProcessSnapshot) -> String {
                 std::time::Duration::from_nanos(snapshot.interval_ns).as_secs_f64()
             ),
         ],
-    );
+    ));
     for row in &snapshot.processes {
         use std::fmt::Write as _;
         let _ = write!(
@@ -136,6 +146,38 @@ fn traffic_text(snapshot: &ProcessSnapshot) -> String {
     }
     text.push_str(l10n::text("统计 ETW TCP/UDP Send/Recv 的 size（IPv4/IPv6）；不叠加重传/Copy 事件。服务只保留当前区间。具体字节口径以受控实测为准。"));
     text
+}
+
+#[cfg(test)]
+mod capture_status_tests {
+    use super::*;
+    #[test]
+    fn scrollable_traffic_text_keeps_foreign_capability_reason_readable_without_rates() {
+        use traffic_monitor_rs::process_monitor::{AttachmentReason, CaptureMode, CaptureSource};
+        let mut snapshot = ProcessSnapshot::idle();
+        snapshot.state = CaptureState::Interrupted;
+        snapshot.capture_source = Some(CaptureSource {
+            mode: CaptureMode::AttachedReadOnly,
+            session_name: "controlled foreign".into(),
+            session_guid: "fixture".into(),
+            owner: None,
+            configured_network: true,
+            network_schemas: Vec::new(),
+            heartbeat_verified: false,
+            unavailable: Some(AttachmentReason::HeartbeatUnverified),
+        });
+        let text = traffic_text(Some(&snapshot), "status");
+        assert!(text.contains("只读附加"));
+        assert!(text.contains("未验证同路径心跳"));
+        assert!(text.contains("占用者未知"));
+        assert!(!text.contains("0 B/s"));
+        let status = snapshot.capture_source.as_ref().unwrap().description();
+        let unavailable = traffic_text(None, &status);
+        assert_eq!(
+            unavailable, status,
+            "unavailable source information survives when the controller withholds raw rates"
+        );
+    }
 }
 
 #[allow(
@@ -265,10 +307,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                     if let Ok(label) = GetDlgItem(Some(hwnd), 1400) {
                         let _ = SetWindowTextW(label, PCWSTR(text.as_ptr()));
                     }
-                    let traffic = wide(&update.tcp.as_deref().map_or_else(
-                        || l10n::text("数据不可用；等待启用和有效采样。").into(),
-                        traffic_text,
-                    ));
+                    let traffic = wide(&traffic_text(update.tcp.as_deref(), &update.text));
                     if let Ok(label) = GetDlgItem(Some(hwnd), 2100) {
                         let _ = SetWindowTextW(label, PCWSTR(traffic.as_ptr()));
                     }
