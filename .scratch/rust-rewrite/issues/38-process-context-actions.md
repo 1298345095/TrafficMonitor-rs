@@ -12,7 +12,7 @@
 
 **Progress:** in-progress
 
-**执行状态：** 2026-10-23 最终 `f1d47d9` 已合入，生产 / 测试与受测审查 `794318a` 一致；Spec P2及两轴closure通过，72 suites 252/0/6。AC1/3/5已有证据，AC2/4/6仍等具体可见Shell / 普通权限流程协调；静态manual包未launch，Progress仍in-progress，不resolve或改变26 / 48。Status和Blocked by不变。
+**执行状态：** 2026-10-23 源码 `f1d47d9` 已合，冻结794的首次可见Properties实测失败，用户看到“桌面 / 此项目的属性未知”。BOOL成功 / Dispatched不代表属性显示；Locate也仅dispatched、无独立选中文件确认。取消 / 结束阶段未执行，helper及A/B原handle均Exit0，observer首次visibility竞态单独保留。AC1/3/5自动证据仍在，AC2/4/6未通过；Progress仍in-progress，26 / 48及Status / Blocked by不变，待离线诊断后新协调。
 
 **认领：** 2026-10-23，11 / 13 / 37 已 resolved，基于集成 `e15f105049d49771caea6ebe666b9877c41ab464`，在独立 managed worktree / `codex/ticket38-actions` 实施。先沿用户已确认的公开操作边界逐项 red → green：精确成员目标在菜单 / 确认前冻结；文件定位 / 属性 / 明确确认后的单实例结束与结果；普通权限同句柄 birth 复核；保留末区间与累计。沿用 13 的 path 和 37 的 set_log，不新增服务特权接口或重复缓存。受控 inert 子进程和私有桌面 fixture 可执行；真实可见 Explorer / 属性须准备具体 fixture 后另由根协调，不自动操作用户桌面。本条仅认领与计划，不表示任何验收已完成。
 
@@ -34,4 +34,10 @@
 静态 EXE/PDB 与精确操作/清理说明已放在 `E:/RIIR/TrafficMonitor-rs-notes/manual-actions-794318a-20261023`，BuildID为`0.1.0-794318a98165-1792816231746`；用户仍可正常使用电脑，本次不自动打开可见 Shell。
 
 专属合并者已从clean `be4491b` ff-only合入精确final `f1d47d91dc75cb17254b769e7df5317d5eba7c8d`；15 blobs / 29 raw及LF规范化 / 2静态产物身份均核，合流后fmt与排除原始日志的源码 / MD / JSON diff check通过。10份Cargo日志EOF提示保留，不把全patch宣称无警告。仅代码交付、不闭票，未重跑suite/build/native，见 [38合流复核](../evidence/38-merger-review.md)。
+
+## Answer
+
+**仍未完成。** 2026-10-23 根在用户新授权后启动一次冻结helper；用户实际Properties报告为“桌面 / 此项目的属性未知”，验收失败。Locate requested/dispatched不能替代独立Explorer选择确认；ShellExecuteExW为BOOL、binding Ok(()) / Dispatched不是已观测的native HRESULT / S_OK，数值hInstApp及Shell内部实际目标未记录，不猜根因。
+
+没有取消 / 确认结束阶段，完整日志0 terminate请求；helper6928 / A27744 / B34600均由原handle确认正常Exit0，observer exit0。首次created-before-show visibility竞态原样保留，同一实例随后只读确认可见，不是第二次launch或产品crash。19组raw原件 / 副本及15冻结blob核对通过，见 [失败及清理摘要](../evidence/38-visible-failed-run-01.md)与[脱敏清单](../evidence/38-process-actions/visible-failed-run-01-inventory.json)。此前AC1/3/5自动证据不改，2/4/6继续未勾；不新增runtime修正、测试或实机重试，不合39代码，不改变26 / 48。
 

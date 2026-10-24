@@ -1,0 +1,176 @@
+{
+  "schema": 1,
+  "external_evidence_root": "E:/RIIR/TrafficMonitor-rs-notes/ticket38-visible-failed-run-01",
+  "source_commit": "794318a9816535313649d27d4f7763ad89ded376",
+  "build_id": "0.1.0-794318a98165-1792816231746",
+  "recorded_source_head": "f1d47d91dc75cb17254b769e7df5317d5eba7c8d",
+  "runtime_source_changed_from_frozen": false,
+  "launch_count": 1,
+  "helper_pid": 6928,
+  "helper_birth_filetime": "134372909205833813",
+  "details_hwnd": "0x1F109C",
+  "owned_children": [
+    {
+      "pid": 27744,
+      "birth_filetime": "134372909208349111",
+      "alive": false,
+      "exit_code": 0
+    },
+    {
+      "pid": 34600,
+      "birth_filetime": "134372909208804239",
+      "alive": false,
+      "exit_code": 0
+    }
+  ],
+  "helper_exit_code": 0,
+  "termination_requests": 0,
+  "runtime_blobs": {
+    "Cargo.toml": "a356d1e365b2b292a5186c32190a5963186c8040",
+    "Cargo.lock": "19b841e033849ceca11faf63a5d292a42234bffc",
+    "build.rs": "06e38259517b45938e989c4c4e4ef95cabe03cc8",
+    "app.manifest": "359a1d5181c8b75acfb4160e3fbad1f4b9d49053",
+    "src/lib.rs": "c2889af96571f14b1c8be91fcba4cf7e0c712d16",
+    "src/desktop.rs": "63f851e0fb1451251037fb5525f1290321aaa632",
+    "src/process_details.rs": "42f18649b3db3681ae022bb9c8c9a7011384bcee",
+    "src/process_details_window.rs": "5a69f6d7975bbdfd14f09ad6c4b9c974d46ceff4",
+    "src/process_actions.rs": "282901550e11917ad5b3fc744b7edb7a22b3ad00",
+    "src/process_actions/native.rs": "e905709c8c561c92e523705a82c6af03a4604d49",
+    "tests/process_actions.rs": "b3d5717e0c9ba46b37a1946ab52ca250d1574ef1",
+    "tests/process_actions_native.rs": "9ea6f54b715bd6f707c1d43b36736695042535cf",
+    "tests/process_actions_window.rs": "67a356b493eae991ddb035f99dd8f1d44d9a46cf",
+    "tests/process_details_dpi.rs": "e54ad213e6ca36d89319b21dad05d0a071fb2be9",
+    "examples/process_actions_manual.rs": "fd2cfd1a7b925b1fe49185152a55a17b889411d0"
+  },
+  "external_manifests": [
+    {
+      "path": "SUMMARY.md",
+      "bytes": 5056,
+      "sha256": "fbaba259096c454ad76f8eb67e90601eddab6a31d5b1733babebb1f67c20d03d"
+    },
+    {
+      "path": "inventory.json",
+      "bytes": 18795,
+      "sha256": "8b5bb0afac6deb1d6b660f79fb3bf46f24a8306483bad962992c39c1b2a11f3c"
+    }
+  ],
+  "original_and_copy_pairs_verified": true,
+  "file_count": 19,
+  "files": [
+    {
+      "path": "run/fixture.json",
+      "bytes": 542,
+      "sha256": "a0c671bb2c537f092bfe9f369127ca81ee10677378bdcae7a5e0dd5a33093f71",
+      "lf_normalized_sha256": "a0c671bb2c537f092bfe9f369127ca81ee10677378bdcae7a5e0dd5a33093f71"
+    },
+    {
+      "path": "run/last-desktop-run",
+      "bytes": 28,
+      "sha256": "7bdd6e934790e308812e96db41b129e795f0ac5cd459fdf1ea424e3ce4b03215",
+      "lf_normalized_sha256": "7bdd6e934790e308812e96db41b129e795f0ac5cd459fdf1ea424e3ce4b03215"
+    },
+    {
+      "path": "run/logs/desktop-1792817320918-6928-0.log",
+      "bytes": 3429,
+      "sha256": "6691596c88ea7df4698a411bdf4754e20ce1782dfb6f62d121ce41b3eb51b8a8",
+      "lf_normalized_sha256": "6691596c88ea7df4698a411bdf4754e20ce1782dfb6f62d121ce41b3eb51b8a8"
+    },
+    {
+      "path": "run/process-details.json",
+      "bytes": 92,
+      "sha256": "d84f6abc7ff8b79682f02ac12a52f3b53f971c2be92c7749fc37983b4785eb97",
+      "lf_normalized_sha256": "d84f6abc7ff8b79682f02ac12a52f3b53f971c2be92c7749fc37983b4785eb97"
+    },
+    {
+      "path": "observer/exit.json",
+      "bytes": 555,
+      "sha256": "6c197fc1763e701035b1247322391fbb966155e23c500075bcf7415d6c90f209",
+      "lf_normalized_sha256": "9ef9fe85da9f213fd1bf796ac25eccb35376ac8685237dab42d6daf218569f13"
+    },
+    {
+      "path": "observer/failure.json",
+      "bytes": 274,
+      "sha256": "8ece20c6ff21aae7dc1288b820ccb04c5c8dc3bacbe724059e982bb7375bf5e1",
+      "lf_normalized_sha256": "cac6475a95e9a78d9dd7678625d5e43859c78df34786e44d535adde8369ff882"
+    },
+    {
+      "path": "observer/latest-handles.json",
+      "bytes": 352,
+      "sha256": "7d55c980d1b5dab81f2ba25a527d6651c4cbbbc28b1f932b9ac4357f518eb704",
+      "lf_normalized_sha256": "2cf52a1f40e71d62c88e559af680351c550ffb27862956b82412299470880cf3"
+    },
+    {
+      "path": "observer/launch-intent.json",
+      "bytes": 363,
+      "sha256": "a16ade7757c389481951aaf01fa08aa604808b04d464e313dd97c1029e966daa",
+      "lf_normalized_sha256": "04aa9bf401b6671314ec6ab19cb9fd8db7b8f0af2e3316bdef5990151d2b9adc"
+    },
+    {
+      "path": "observer/properties-native-contract.json",
+      "bytes": 884,
+      "sha256": "b29d06407645b92f91e30e0cfb1da1f30e56bb15b36c34dd2c13bdec471a0002",
+      "lf_normalized_sha256": "ed7789e2481701654a5ea47660c81e2626d07e2fb010dc5d1cd2827bed794990"
+    },
+    {
+      "path": "observer/readonly-visibility.json",
+      "bytes": 1029,
+      "sha256": "8e85ec1c90307851637fba04ac291fb55a66ff37bccb47f51f9b6445f5209293",
+      "lf_normalized_sha256": "bfafdcac046aba2d3d6ba7393eb17287ce6b4c4d213451a2a5027d52e86b5b17"
+    },
+    {
+      "path": "observer/runtime-file-check.json",
+      "bytes": 466,
+      "sha256": "133c2a818f5fae7e42fb0d60f0ce4cc501d2b362c777f79bb3c742deb3caca6c",
+      "lf_normalized_sha256": "04faf636350fc506e3d43dad198d49eab783efeb88d9db036fa741b3d8688dc6"
+    },
+    {
+      "path": "observer/stage-stop-original-handles.json",
+      "bytes": 352,
+      "sha256": "7d55c980d1b5dab81f2ba25a527d6651c4cbbbc28b1f932b9ac4357f518eb704",
+      "lf_normalized_sha256": "2cf52a1f40e71d62c88e559af680351c550ffb27862956b82412299470880cf3"
+    },
+    {
+      "path": "observer/stage-stop-snapshot.log",
+      "bytes": 3429,
+      "sha256": "6691596c88ea7df4698a411bdf4754e20ce1782dfb6f62d121ce41b3eb51b8a8",
+      "lf_normalized_sha256": "6691596c88ea7df4698a411bdf4754e20ce1782dfb6f62d121ce41b3eb51b8a8"
+    },
+    {
+      "path": "observer/stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "lf_normalized_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "observer/stdout.log",
+      "bytes": 372,
+      "sha256": "91265c9801d0020cabf81bb542a6314d6183bf5521656828cf6d1a9577064285",
+      "lf_normalized_sha256": "91265c9801d0020cabf81bb542a6314d6183bf5521656828cf6d1a9577064285"
+    },
+    {
+      "path": "observer/user-witness-properties-failure.json",
+      "bytes": 418,
+      "sha256": "ca7b3fab81eccc66806cf106659c45d736958e2dbc928fc8f57b27cba2049b4e",
+      "lf_normalized_sha256": "fbe7b20be727b519f58bb8a4a99d713e9aa9a61c0094c3aa9a172b0f14edc12f"
+    },
+    {
+      "path": "ticket38-visible-observer.ps1",
+      "bytes": 10964,
+      "sha256": "4c44311c9d8be711e6d6b026567e7ab745ffe92d9db2aad4218c489c78bbcd1a",
+      "lf_normalized_sha256": "4c44311c9d8be711e6d6b026567e7ab745ffe92d9db2aad4218c489c78bbcd1a"
+    },
+    {
+      "path": "ticket38-visible-readonly-check.ps1",
+      "bytes": 2105,
+      "sha256": "436bcbb0fcd592fdbe23d71bc25d3637a6b312e948fd429d3d12fc98a016b54c",
+      "lf_normalized_sha256": "436bcbb0fcd592fdbe23d71bc25d3637a6b312e948fd429d3d12fc98a016b54c"
+    },
+    {
+      "path": "ticket38-failed-visible-inventory.py",
+      "bytes": 5140,
+      "sha256": "d24e14412ec0d06dabf3cb68c4102621ba1816ea619d9ca599704088cf0ea011",
+      "lf_normalized_sha256": "d24e14412ec0d06dabf3cb68c4102621ba1816ea619d9ca599704088cf0ea011"
+    }
+  ],
+  "hash_semantics": "sha256 and bytes describe the preserved external copy, verified equal to original; lf_normalized_sha256 is separately computed after CRLF to LF. This sanitized index contains no raw log bodies or user profile paths."
+}
