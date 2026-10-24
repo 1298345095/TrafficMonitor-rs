@@ -1,0 +1,20 @@
+{
+  "built_utc": "2026-10-24T07:34:40.0603988Z",
+  "engine_source": "c15ce9f0d8d39ca93601d2a16dfbdcd028805da9",
+  "author_head": "bc79b2b8d9a7158e4dea5e497b0a03706b636fd1",
+  "inherited_parent": "7a79786122d353cd167d4e44e7d018f7a9ffa0c6",
+  "only_inherited_runtime_delta": "src/process_actions/native.rs; independently reviewed root38 fc49",
+  "proxy_enabled": 1,
+  "proxy_loopback": true,
+  "proxy_userinfo": false,
+  "proxy_uri": "http://127.0.0.1:7891",
+  "proxy_read_utc": "2026-10-24T07:33:13.4336297Z",
+  "build": "cargo build --offline; jobs2; original dependency versions/checksums",
+  "executed": false,
+  "probe_network_requests": 0,
+  "exe_sha256": "48624BC980A11ACE3AC5A6D99B3E8288E0BA4B11DC0AAFFB28CE679FB4B01D71",
+  "rust_source_sha256": "93EFA72882FB4A773EECFA584B77821AB3E9D5590DE3A106F3153ACB6206FD0A",
+  "runner_sha256": "E91B2FF61860065B55619BFA0C052F019E9DCB3A5826CFDCA003BB8AE09C4128",
+  "cargo_lock_sha256": "62053914B7F8A98C2604A5736BDA62132F3A3BAB6C0AF1338D3CFA6D39689E3E",
+  "engine_inputs_sha256": "F1332A235CA00D60925C9ABDF78B35C3018A03937CE00208BC425B2DEB41CB5F"
+}

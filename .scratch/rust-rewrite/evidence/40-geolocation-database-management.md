@@ -8,7 +8,7 @@
 - 设置仍为独立 `geolocation-settings.json` version1；保留39的 enabled 和未知键，新增 update_days（1–365、默认7）及 raw proxy URI。空代理通过 ureq `.proxy(None)` 显式直连；不继承环境代理。默认缺省代理端口1080；HTTP、SOCKS5本地DNS、socks5h代理DNS分别处理。
 - 生产 IPv4 来源顺序：cdn.jsdelivr.net 的 lionsoul2014/ip2region master/data/ip2region_v4.xdb → ip.adysec.com/ip2region/ip2region.xdb → fastly.jsdelivr.net 同上 → gcore.jsdelivr.net 同上 → raw.githubusercontent.com/lionsoul2014/ip2region/master/data/ip2region_v4.xdb。
 - 生产 IPv6 来源顺序：raw.githubusercontent.com/lionsoul2014/ip2region/master/data/ip2region_v6.xdb → cdn.staticaly.com/gh/lionsoul2014/ip2region@master/data/ip2region_v6.xdb → fastly.jsdelivr.net 同库 → gcore.jsdelivr.net 同库。源常量保留基准顺序；失效来源会记录失败后继续下一项。
-- **本轮实际使用来源仅为测试创建的 `127.0.0.1` HTTP/CONNECT/SOCKS5 服务，DNS 名仅 localhost；响应为仓库测试生成的结构完整 XDB、404、无效文件及截断响应。没有向上述真实外部来源发出数据库请求，没有在线IP查询；真实来源可达性、实时数据新鲜度未验证。**
+- **首轮及窄修冻结门禁使用来源仅为测试创建的 `127.0.0.1` HTTP/CONNECT/SOCKS5 服务，DNS 名仅 localhost；响应为仓库测试生成的结构完整 XDB、404、无效文件及截断响应。这些门禁没有向上述真实外部来源发出数据库请求，没有在线IP查询；当时真实来源可达性、实时数据新鲜度未验证。后续root单独协调的必要真实补证见本文末尾，不改写原门禁范围。**
 - 自有私有桌面通过 CreateDesktop/SetThreadDesktop 隔离，未 SwitchDesktop，未启动当前交互桌面上的应用窗口。App 原有 SCM 只读状态查询允许；没有 SCM 写入、服务启停、安装、lease/collection 请求或采样负载。所有 run_with_data 的测试/手工 probe 显式保存 disabled，避免 fresh enabled 默认引发真实来源请求；未改变生产默认或引入通用测试阻网开关。
 - 原版数据库和用户数据未修改；只写自有临时数据目录。清理只针对本次 create_new 成功的 staging 文件，不扫描/删除其他临时文件。
 
@@ -27,7 +27,7 @@
 
 为已证实的有界故障处理问题，SOCKS 路径采用必要的私有 Connector：复用固定 ureq 公开 TcpConnector 的关联输出类型和 TransportAdapter，每次握手读写使用同一个绝对deadline，再链官方 RustlsConnector。TcpTransport 在固定版并未公开，未复制其实现、未新增自写 Transport/无限detach线程/worker、未升级依赖或构建通用下载框架；HTTP/空代理保持默认连接器。DNS语义及原有取消epoch保留。greeting/认证/CONNECT三个停滞阶段实际约159/154/151ms超时返回，服务器700ms后释放；HTTPS实际发送TLS ClientHello（`ticket40-deadline-tls-template-green.log`）。
 
-该必要接缝自然保存用户名/密码两个独立值，因此旧“SOCKS凭据冒号暂不支持”限制已撤销；真实RFC1929 fixture覆盖密码及用户名中的percent编码冒号，HTTP Basic含冒号密码也保持可用。认证拒绝明确失败且0直连旁路，错误/Debug不含凭据；未宣称完整curl参数兼容。真实外部来源可达性仍未验证。
+该必要接缝自然保存用户名/密码两个独立值，因此旧“SOCKS凭据冒号暂不支持”限制已撤销；真实RFC1929 fixture覆盖密码及用户名中的percent编码冒号，HTTP Basic含冒号密码也保持可用。认证拒绝明确失败且0直连旁路，错误/Debug不含凭据；未宣称完整curl参数兼容。当时未实测真实外部来源，后续两条official实际补证见末尾，其余镜像未测。
 
 ## 已完成的受控验证
 
@@ -69,3 +69,30 @@
 - 固定对象清单 `ticket40-testedsource-c15ce9f.txt`，外部研究与实际受控 red/green/API边界 `ticket40-socks-bounded-transport-notes.md`。原初始化中文前缀已改为目录模板，纯Catalog测试确认英文且provider花括号保持原文；管理窗中英文私有进程均通过。
 - 两原独立轴对 `5440fe6..c15ce9f` 的窄复核均 PASS，原各两项 P2 已关闭，delta 无新增具体 finding；均为独立静态复核，没有冒称运行作者 gate。原报告与closure逐字收录为 [Spec原审](40-spec-review.md)、[Standards原审](40-standards-review.md)、[Spec closure](40-spec-closure.md)、[Standards closure](40-standards-closure.md)。首轮三项发现及实际red/green不删除，最终297项门禁由作者独立执行。
 - 2026-10-24 作者收尾只含本证据、原审查报告副本及票据AC标记；runtime/test/build对象维持 `c15ce9f`。六AC按已完成的受控验证和两轴闭环勾选，Progress仍留 in-progress 交唯一merger正式复核。真实九来源可达性仍未验证，未据此增设票外网络门槛。
+
+### 正式父分支组合的对象边界
+
+2026-10-24 吸收正式38/root `7a79786122d353cd167d4e44e7d018f7a9ffa0c6`，作者HEAD为 `bc79b2b8d9a7158e4dea5e497b0a03706b636fd1`。相对c15，40的geo/update/worker/settings/proxy/transport/Xdb/countries、localization、tests/examples/Cargo/lock/build仍逐对象相同；唯一生产差异是继承root已独立受审 `fc49b230` 的 `src/process_actions/native.rs`（blob `a15b29a8ffcafe3a1cd009ec5ba8c31c07cb9380`）。不能将此组合笼统说成“全src对象等c15”，也不把c15的297项门禁冒称在组合后重跑。Root负责必要的组合合流门禁；此处未启动额外suite。外部HTTP probe的 `ENGINE-INPUTS.json` 保留逐项对象对照。
+
+### 必要真实来源补证：Direct实际失败
+
+Root随后协调了与loopback门禁不同的真实首次获取/格式兼容补证：外部49行opt-in探针复用c15生产路径，只用原v4第五/原v6第一的两条official rawGitHub URL；每族一个候选、一次request_update、不tick/重试镜像，fresh外部root、显式Direct、普通TLS校验与原限长/期限。两独立静态审查均PASS0后，由root执行一次；未修改生产API、原版库、正常AppData或服务。
+
+实际 `2026-10-24T07:22:31.5972858Z` 到 `07:23:13.9538263Z`，exit1，两族均 `phase=Failed / available=false / HTTP request: timeout: connect`，各一次attempt；`files=[]`，两条离线查询分别 `FamilyMissing(V4)` / `FamilyMissing(V6)`。外部原始 `ticket40-real-source-probe/result-20261024-072231-9b151f4b.{json,log}` 及冻结包/EXE/源码/收据保持不变。该结果**不证明来源不存在、不证明程序缺陷，也不表示任何下载/格式验证成功**。
+
+Root只读发现当前启用的常规用户网络为无userinfo的loopback HTTP代理，于是另准备独立HTTP代理/TLS/首取探针包，仍只相同两official各一次；默认不联网，未更改系统代理/DNS/TLS或原版/AppData。这是实际HTTP代理路径的单独必要验收；旧Direct冻结包/失败原件没有修改，不将它改写为成功。
+
+### 必要真实来源补证：显式现有HTTP代理实际成功
+
+独立新包经过 [Spec静态PASS0](40-real-http-probe-spec-review.md) / [Standards静态PASS0](40-real-http-probe-standards-review.md) 后，root协调执行冻结runner一次。仅只读确认并显式使用当前已启用的无凭据 `http://127.0.0.1:7891`；没有改系统代理或DNS、绕过TLS、请求其他路由/镜像、GUI或服务。冻结EXE为 `48624BC980A11ACE3AC5A6D99B3E8288E0BA4B11DC0AAFFB28CE679FB4B01D71`，[build receipt](40-real-sources/http-build-receipt.json)记录准确source/runner/lock/input清单哈希；其 `executed=false` 为执行前冻结快照，后续执行事实由独立结果证明。
+
+实际 `2026-10-24T07:40:05.1799626Z` 到 `07:40:52.3864602Z`，**exit0**。原v4第五/原v6第一的两条official rawGitHub URL各一次attempt、无fallback/tick重试；两族均 `Updated / available=true / Xdb_family_readable=true`，实际安装于全新外部notes目录。原始 [result JSON](40-real-sources/http-result.json) / [log](40-real-sources/http-result.log)逐字归档；旧 [Direct result](40-real-sources/direct-result.json) / [log](40-real-sources/direct-result.log) / [build receipt](40-real-sources/direct-build-receipt.json)和 [原两轴静态审查](40-real-source-probe-spec-review.md)、[Standards](40-real-source-probe-standards-review.md)同时保留。
+
+| 实际文件 | bytes | SHA256 |
+| --- | ---: | --- |
+| ip2region_v4.xdb | 11,122,642 | `27ECBA8C9A6D5E3B280AEDBE7EE15C65372B179FBD0DAD3845D8C608F2FCACE1` |
+| ip2region_v6.xdb | 37,277,813 | `939F6B46BD2B8BEC3CF7C5CEB8BA782266AE9B1F35B5BA7916700DEC0B7506ED` |
+
+两条查询均为下载后本地离线 lookup，没有逐IP外部请求：`8.8.8.8` 读到 United States / California / Google LLC / US，`2001:4860:4860::8888` 读到 United States / Florida / Miami / Google LLC / US。这证明本次真实官方文件可被既有parser/安装/读取路径使用，不证明任意地域内容的现实精度。
+
+数据库大文件及两个原冻结probe包均留外部，不入Git。只实测上述两个官方URL在本次显式HTTP代理路径的可达性/格式首取；不声称九项候选全部可达、Direct已成功、上游永远最新或公网SOCKS已测。原c15的297项gate范围未扩写成真实外网验收；本节为root协调的独立实际补证。40代码仍是c15，唯一继承生产差异为前述正式38 native.rs；后续只文档尾，不重建运行或额外请求。

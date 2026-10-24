@@ -1,0 +1,27 @@
+{
+  "started_utc": "2026-10-24T07:40:05.1799626Z",
+  "finished_utc": "2026-10-24T07:40:52.3864602Z",
+  "exit_code": 0,
+  "engine": "c15ce9f0d8d39ca93601d2a16dfbdcd028805da9",
+  "exe_sha256": "48624BC980A11ACE3AC5A6D99B3E8288E0BA4B11DC0AAFFB28CE679FB4B01D71",
+  "proxy": "http://127.0.0.1:7891",
+  "invocation": "one request_update; no tick/retry",
+  "root": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket40-real-source-http-c15-20261024-074005-320cee66",
+  "log": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket40-real-source-http-probe\\result-20261024-074005-320cee66.log",
+  "sources": [
+    "https://raw.githubusercontent.com/lionsoul2014/ip2region/master/data/ip2region_v4.xdb",
+    "https://raw.githubusercontent.com/lionsoul2014/ip2region/master/data/ip2region_v6.xdb"
+  ],
+  "files": [
+    {
+      "file": "ip2region_v4.xdb",
+      "bytes": 11122642,
+      "sha256": "27ECBA8C9A6D5E3B280AEDBE7EE15C65372B179FBD0DAD3845D8C608F2FCACE1"
+    },
+    {
+      "file": "ip2region_v6.xdb",
+      "bytes": 37277813,
+      "sha256": "939F6B46BD2B8BEC3CF7C5CEB8BA782266AE9B1F35B5BA7916700DEC0B7506ED"
+    }
+  ]
+}

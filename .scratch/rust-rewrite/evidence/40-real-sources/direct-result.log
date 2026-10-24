@@ -1,0 +1,6 @@
+engine=c15ce9f; mode=Direct; one request per family; no tick/retry/mirrors; root=E:\RIIR\TrafficMonitor-rs-notes\ticket40-real-source-c15-20261024-072231-9b151f4b
+family=IPv4 phase=Failed available=false source=Some("https://raw.githubusercontent.com/lionsoul2014/ip2region/master/data/ip2region_v4.xdb") attempts=[DownloadAttempt { source: "https://raw.githubusercontent.com/lionsoul2014/ip2region/master/data/ip2region_v4.xdb", error: Some(UpdateFailure { operation: "HTTP request", windows_error: None, message: "timeout: connect" }) }] error=Some(UpdateFailure { operation: "HTTP request", windows_error: None, message: "timeout: connect" })
+family=IPv6 phase=Failed available=false source=Some("https://raw.githubusercontent.com/lionsoul2014/ip2region/master/data/ip2region_v6.xdb") attempts=[DownloadAttempt { source: "https://raw.githubusercontent.com/lionsoul2014/ip2region/master/data/ip2region_v6.xdb", error: Some(UpdateFailure { operation: "HTTP request", windows_error: None, message: "timeout: connect" }) }] error=Some(UpdateFailure { operation: "HTTP request", windows_error: None, message: "timeout: connect" })
+offline_lookup 8.8.8.8: FamilyMissing(V4)
+offline_lookup 2001:4860:4860::8888: FamilyMissing(V6)
+Error: "one or both official source attempts failed; see family status"

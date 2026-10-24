@@ -1,0 +1,7 @@
+engine=c15ce9f; mode=explicit-http-proxy http://127.0.0.1:7891; one request per family; no tick/retry/mirrors; root=E:\RIIR\TrafficMonitor-rs-notes\ticket40-real-source-http-c15-20261024-074005-320cee66
+family=IPv4 phase=Updated available=true source=Some("https://raw.githubusercontent.com/lionsoul2014/ip2region/master/data/ip2region_v4.xdb") attempts=[DownloadAttempt { source: "https://raw.githubusercontent.com/lionsoul2014/ip2region/master/data/ip2region_v4.xdb", error: None }] error=None
+file=E:\RIIR\TrafficMonitor-rs-notes\ticket40-real-source-http-c15-20261024-074005-320cee66\geolocation/ip2region_v4.xdb bytes=11122642 Xdb_family_readable=true
+family=IPv6 phase=Updated available=true source=Some("https://raw.githubusercontent.com/lionsoul2014/ip2region/master/data/ip2region_v6.xdb") attempts=[DownloadAttempt { source: "https://raw.githubusercontent.com/lionsoul2014/ip2region/master/data/ip2region_v6.xdb", error: None }] error=None
+file=E:\RIIR\TrafficMonitor-rs-notes\ticket40-real-source-http-c15-20261024-074005-320cee66\geolocation/ip2region_v6.xdb bytes=37277813 Xdb_family_readable=true
+offline_lookup 8.8.8.8: Found(Region { country: "United States", province: "California", city: "0", isp: "Google LLC", iso: "US" })
+offline_lookup 2001:4860:4860::8888: Found(Region { country: "United States", province: "Florida", city: "Miami", isp: "Google LLC", iso: "US" })

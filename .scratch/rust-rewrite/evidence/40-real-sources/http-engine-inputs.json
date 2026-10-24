@@ -1,0 +1,27 @@
+{
+  "engine": "c15ce9f0d8d39ca93601d2a16dfbdcd028805da9",
+  "actual_parent": "bc79b2b8d9a7158e4dea5e497b0a03706b636fd1",
+  "matched_objects": [
+    "100644 blob 6d9ad6350f3a4928d9590690fe29fc1ff3fe5e1f\tCargo.lock",
+    "100644 blob b4f05231dc8abd483d22958b2daadb2dd192cfaf\tCargo.toml",
+    "100644 blob c58704db47985c7defeb1efc17953a6dcd9a5944\tbuild.rs",
+    "100644 blob 4a385d1b48c11c8563e997c3b604a76f6f5db4e8\tsrc/geolocation.rs",
+    "100644 blob e80745dce0ebdc54a784cbcede417f800057ea03\tsrc/geolocation/countries.tsv",
+    "100644 blob a06b8df400695569c7721d50fb89909ef378f720\tsrc/geolocation/settings.rs",
+    "100644 blob 086aea39f2e63afbf58c33a641a4fd1b0be250dd\tsrc/geolocation/update.rs",
+    "100644 blob 2e8139cf33cf16ebdfeaa1b7a645eb9ef0faceec\tsrc/geolocation/update/proxy.rs",
+    "100644 blob 22de9b821ea00c8772296fb192ca9ab15109a8bf\tsrc/geolocation/update/transport.rs",
+    "100644 blob cc721f509a664a4d9e3dcf16a566fc0792d34f61\tsrc/geolocation/update/worker.rs",
+    "100644 blob 6cbe62fa39b8152c027a1d7c2c46529fa105bcda\tsrc/geolocation/worker.rs",
+    "100644 blob 81a193a552ba7f414fee7a6d59e6d3e05c9d9727\tsrc/geolocation/xdb.rs",
+    "100644 blob a1f0dcc61280a1ac7e6c6310f82626b6b2fc9867\tsrc/localization.rs",
+    "100644 blob 775da8710e84d39038d4b606902433f4f5ae1605\tsrc/localization/english.json",
+    "100644 blob 25883afbf268cce9feaf7683853089ed393e95b7\tsrc/localization/native.rs"
+  ],
+  "unrelated_inherited_delta": {
+    "path": "src/process_actions/native.rs",
+    "blob": "a15b29a8ffcafe3a1cd009ec5ba8c31c07cb9380",
+    "reviewed_source": "fc49b2301f2be5d77e7550b94c6a0b2492d1ae11",
+    "formal_parent": "7a79786122d353cd167d4e44e7d018f7a9ffa0c6"
+  }
+}

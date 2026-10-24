@@ -1,0 +1,16 @@
+{
+  "started_utc": "2026-10-24T07:22:31.5972858Z",
+  "finished_utc": "2026-10-24T07:23:13.9538263Z",
+  "exit_code": 1,
+  "engine": "c15ce9f0d8d39ca93601d2a16dfbdcd028805da9",
+  "exe_sha256": "FF8CBAE1C54992F6368F9C706EC4CA4E445449FAD5DEF45EEB55B2CD56ECE31B",
+  "proxy": "Direct",
+  "invocation": "one request_update; no tick/retry",
+  "root": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket40-real-source-c15-20261024-072231-9b151f4b",
+  "log": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket40-real-source-probe\\result-20261024-072231-9b151f4b.log",
+  "sources": [
+    "https://raw.githubusercontent.com/lionsoul2014/ip2region/master/data/ip2region_v4.xdb",
+    "https://raw.githubusercontent.com/lionsoul2014/ip2region/master/data/ip2region_v6.xdb"
+  ],
+  "files": []
+}
