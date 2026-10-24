@@ -4,6 +4,7 @@ pub(crate) mod connections;
 mod controller;
 mod etw;
 mod heartbeat;
+pub(crate) mod tcp_fallback;
 pub(crate) use attribution::select_snapshot_with_diagnostics;
 pub use attribution::{
     AttributionDiagnostics, AttributionFailure, NetworkInterface, NetworkTopology, RejectedFlow,
@@ -302,6 +303,34 @@ impl TcpSampler {
             direction: event.direction,
             bytes: event.bytes,
         });
+    }
+    /// Counter polling can produce a delta larger than one ETW event's u32 payload.
+    pub(crate) fn record_flow(&mut self, traffic: FlowTraffic) {
+        let key = (
+            traffic.identity.clone(),
+            traffic.protocol,
+            traffic.source,
+            traffic.destination,
+        );
+        if (self.flows.len() >= MAX_FLOWS && !self.flows.contains_key(&key))
+            || (self.rows.len() >= MAX_PROCESSES && !self.rows.contains_key(&traffic.identity))
+        {
+            self.overflowed = true;
+            return;
+        }
+        let flow = self.flows.entry(key).or_default();
+        let row = self.rows.entry(traffic.identity).or_default();
+        if let (Some(flow_up), Some(flow_down), Some(up), Some(down)) = (
+            flow.0.checked_add(traffic.upload_bytes),
+            flow.1.checked_add(traffic.download_bytes),
+            row.0.checked_add(traffic.upload_bytes),
+            row.1.checked_add(traffic.download_bytes),
+        ) {
+            *flow = (flow_up, flow_down);
+            *row = (up, down);
+        } else {
+            self.overflowed = true;
+        }
     }
     #[must_use]
     pub fn sample(&mut self, elapsed: Duration, unix_ms: u64) -> ProcessSnapshot {
