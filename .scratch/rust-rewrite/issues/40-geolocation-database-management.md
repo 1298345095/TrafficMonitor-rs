@@ -10,9 +10,9 @@
 
 **依据：** [已确认规格](../spec.md)、[领域术语](../../../GLOSSARY.md)及规格引用的现行 ADR。ADR 0004 已被 ADR 0007 替代。
 
-**Progress:** in-progress
+**Progress:** resolved
 
-**执行状态：** 2026-10-23，39 已正式 resolved，本票按正常前沿认领实施；独立分支 `codex/ticket40-geodb-updates`，基线 `a1d1548d50e867cd1da1aa3f24a39600682d10f5`。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
+**执行状态：** 2026-10-24父39完成，专属merger核六AC、三项P2关闭 / c15门禁 / 190输入及两源真实结果后，从clean7a79786合final `4389925`，正式resolved /30-of-48。40引擎维持c15，唯一组合差异为已审root38 native.rs；不冒称组合门禁已运行。Status / Blocked by不变，旧Direct失败、其余七真实候选未测及10 /14等独立缺口保留。
 
 ## 验收条件
 
@@ -31,4 +31,17 @@
 - 2026-10-23 窄修冻结门禁：`c15ce9f` 的 fmt/strictClippy PASS，最终有理由 all-targets **80目标/297通过/0失败/7既有忽略**，无真实外部库请求/当前桌面/服务写或采集请求；原两轴窄复核待完成，详见证据，不提前resolved。
 - 2026-10-24 作者收尾：原Spec/Standards窄复核均PASS、各原两P2关闭且delta无新增具体finding，四份原审/closure逐字收录于证据目录。runtime/test/build维持受测及受审 `c15ce9f`；六AC按受控验证与独立闭环勾选，Progress仍为in-progress交唯一merger正式合流复核，不由作者提前resolved。真实九外部来源当前可达性/实时数据仍未测，实际来源仅loopback合成XDB，详见证据限定。
 - 2026-10-24 正式父分支及必要真实补证：吸收38/root `7a79786`，唯一继承生产差异为已独立审定 `fc49` 的 native.rs，40引擎与相关Cargo/tests/locale对象仍c15，未为文档重gate。root另协调两个独立静态双轴PASS0的opt-in小探针：Direct一次两族connect timeout/exit1原件保留；显式当前已启用无auth loopback HTTP代理（不改OS/DNS/TLS）下，同两个official rawGitHub URL各一次、无fallback，实际两族Updated/available/Xdb family可读/exit0。v4 11,122,642B、v6 37,277,813B，SHA及原始result/log/build/input清单、四份probe原审均已归档；离线public-IP lookup读到US/Google记录，无逐IP在线请求。只验证本次HTTP代理路径的一对official真实文件，不声称其余七候选镜像可达或上游永远最新。DB大文件/冻结probe留外部，代码无新改动；仍由唯一merger做组合门禁及正式Progress resolved。
+
+## Answer
+
+原六AC完成，final `4389925fb4979a1e29395381d02887919132f684` 已ff-only合入，父39已完成，Progress正式resolved /30-of-48；[合流复核](../evidence/40-merger-review.md)及[完整证据](../evidence/40-geolocation-database-management.md)对应：
+
+1. 私有真实管理窗 / 详情共享开关、状态 / 立即更新 / 代理及1–365天设置，保存后重建 / 失败保原值，中英文目录齐备。
+2. 首次缺库下载、严格超过默认7天 / 分钟检查、手动两族和404回退有受控验证；独立实际HTTP代理下两official均首次Updated / 可读，其他七源只保留实现 / fixture证据。
+3. HTTP CONNECT与SOCKS5本地DNS / socks5h远端DNS、缺省1080、独立冒号凭据、拒绝无直连 / 泄漏和握手绝对deadline已实际fixture验证；失败保留旧库可用性，空代理显式Direct。
+4. staging落盘后全Xdb校验再替换，失败 / 截断 / 取消 / 共享锁保旧库；committed revision跨设置epoch只消费一次，GeoCache Found / NoMatch正确失效，下载中旧查询可用。
+5. 关闭与shutdown不发后续来源 / 另一族 / late install，窗口及时显示关闭 / 收尾，原启用偏好及共享开关持久化准确。
+6. 受控HTTP / CONNECT / SOCKS、来源回退 / 中断 / 禁用、真实两official文件及offline public-IP记录覆盖原验证范围；无逐IP在线查询，实际来源和Direct失败分别记录。
+
+c15受测80目标297/0/7、fmt / strict Clippy及两轴closure0；final190对象除独立已审38 native外等c15，实际两DB size / SHA亲核。合流fmt / diff通过，未重gate / native / UI / network；根另执行一次组合集成门禁，不提前写pass。大DB仅外部，原Direct失败和order等旧证据不改；10 /14 /03 /15 /27及23 /48仍独立未完成，Status / Blocked by保留。
 
