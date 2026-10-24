@@ -12,7 +12,7 @@
 
 **Progress:** in-progress
 
-**执行状态：** 2026-10-23 源码 `f1d47d9` 已合，冻结794的首次可见Properties实测失败，用户看到“桌面 / 此项目的属性未知”。BOOL成功 / Dispatched不代表属性显示；Locate也仅dispatched、无独立选中文件确认。取消 / 结束阶段未执行，helper及A/B原handle均Exit0，observer首次visibility竞态单独保留。AC1/3/5自动证据仍在，AC2/4/6未通过；Progress仍in-progress，26 / 48及Status / Blocked by不变，待离线诊断后新协调。
+**执行状态：** 794原GUI Properties的“桌面 / 此项目的属性未知”失败保留。5072对照准备原PASS后新增路径P2，b44只修字面且两轴closure通过；已授权b44 run01只有一次baseline，用户报告“什么窗口都没有”，未收窗口census / 截图，Properties仍未过、原确切症状未复现，未放行variant。约57.405秒显式finish、原handle Exit0，EXE / target hash不变。没有debug / runtime合流或修复结论；AC / Progress保持in-progress、27 / 48不变，下一步由根另行安排。
 
 **认领：** 2026-10-23，11 / 13 / 37 已 resolved，基于集成 `e15f105049d49771caea6ebe666b9877c41ab464`，在独立 managed worktree / `codex/ticket38-actions` 实施。先沿用户已确认的公开操作边界逐项 red → green：精确成员目标在菜单 / 确认前冻结；文件定位 / 属性 / 明确确认后的单实例结束与结果；普通权限同句柄 birth 复核；保留末区间与累计。沿用 13 的 path 和 37 的 set_log，不新增服务特权接口或重复缓存。受控 inert 子进程和私有桌面 fixture 可执行；真实可见 Explorer / 属性须准备具体 fixture 后另由根协调，不自动操作用户桌面。本条仅认领与计划，不表示任何验收已完成。
 
@@ -40,4 +40,10 @@
 **仍未完成。** 2026-10-23 根在用户新授权后启动一次冻结helper；用户实际Properties报告为“桌面 / 此项目的属性未知”，验收失败。Locate requested/dispatched不能替代独立Explorer选择确认；ShellExecuteExW为BOOL、binding Ok(()) / Dispatched不是已观测的native HRESULT / S_OK，数值hInstApp及Shell内部实际目标未记录，不猜根因。
 
 没有取消 / 确认结束阶段，完整日志0 terminate请求；helper6928 / A27744 / B34600均由原handle确认正常Exit0，observer exit0。首次created-before-show visibility竞态原样保留，同一实例随后只读确认可见，不是第二次launch或产品crash。19组raw原件 / 副本及15冻结blob核对通过，见 [失败及清理摘要](../evidence/38-visible-failed-run-01.md)与[脱敏清单](../evidence/38-process-actions/visible-failed-run-01-inventory.json)。此前AC1/3/5自动证据不改，2/4/6继续未勾；不新增runtime修正、测试或实机重试，不合39代码，不改变26 / 48。
+
+### 后续b44对照baseline（仍未完成）
+
+原5072准备两轴PASS、随后Spec路径字面P2及b44两轴窄closure均保留；5072未launch，b44 actual run01为根新授权的一次baseline。production perform约60ms后Dispatched，随后约57.405秒由根显式finish，原handle Exit0；用户报告“什么窗口都没有”，本轮没有census或截图，既未通过Properties，也未复现原Desktop确切错误，根未授权PIDL variant。EXE / 目标hash不变，10组原件 / 副本及两包receipt已核，详见 [b44准备 / 实际结果与哈希](../evidence/38-properties-b44-baseline-run01.md)。这不是修复或根因证明，不合debug branch / runtime，AC仍1/3/5已勾、2/4/6未勾，38in-progress及27 / 48不变。
+
+用户后续澄清报告包括主窗口；b44本来隐藏console且不建details主窗，根事前未讲清该预期。不将原报告缩窄为只缺属性页，也不记为产品GUI启动失败；此澄清已随最新外部SUMMARY及哈希收录。
 
