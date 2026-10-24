@@ -10,9 +10,9 @@
 
 **依据：** [已确认规格](../spec.md)、[领域术语](../../../GLOSSARY.md)及规格引用的现行 ADR。ADR 0004 已被 ADR 0007 替代。
 
-**Progress:** pending
+**Progress:** in-progress
 
-**执行状态：** 2026-10-15 用户已授权按 implement-spec 开始实施；本票等待其阻塞任务完成后进入执行前沿。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
+**执行状态：** 2026-10-23 13 已 resolved，本票进入正常前沿；在独立 `codex/ticket39-geolocation` 工作树认领实施，基线 `e15f105049d49771caea6ebe666b9877c41ab464`。采用离线 xdb 解析 / 后台查询 / 原生连接详情显示，不下载数据库，40 的下载与更新管理、20 的旧插件设置导入不在本票实施范围。未完成验收不标 resolved。
 
 ## 验收条件
 
