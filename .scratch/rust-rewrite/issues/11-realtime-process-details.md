@@ -12,7 +12,7 @@
 
 **Progress:** in-progress
 
-**执行状态：** 2026-10-17 已实现共享桌面进程采集 controller 和原生实时详情表，并与 10 / 14 / 15 的网络选择、恢复和登录生命周期实现汇合。第三次实际尝试已在 150% / DPI144 通过 READY；411 次详情观察仍全为144，无 DPI120 或捕获。用户报告 custom scaling 状态禁用正常百分比选择并要求注销，根要求不注销；当前待用户解决该系统状态后重新协调，非新的 app 故障或用户延期。前两次 pre-READY 失败仍保留。Progress 保持 in-progress。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
+**执行状态：** 共享controller及原生详情表已实现。2026-10-23 d066真实缩放中详情同HWND曾到120，但任务栏借用panic使本轮失败，没有双窗口120稳定基线、PNG或完整120→144验收；用户已恢复150并完成清理。重入修复候选 `1216818c` 经私有回调red→green、238/0/3及两轴0发现，最终 `f00240b` 已合入，等待修复后新包真实复测；不据此宣称全部原因已解决。旧三次、真实失败与私有诊断停滞材料保留。Progress仍in-progress，未完成验收不得标为resolved。
 
 ## 验收条件
 
@@ -24,6 +24,10 @@
 - [ ] 验证多进程同名、短命进程、退出、PID 重用、排序恢复和窗口缩放；连接内容由 13 补齐。
 
 ## Comments
+
+- 2026-10-23 修复合流：最终 `f00240b` 已ff-only合入，生产 / 测试与 `1216818c` 冻结候选一致；真实私有同步回调重入red→green、238/0/3、两轴各0发现和raw hashes已核。根已构建121源码 / BuildID `0.1.0-1216818cd928-1792812223511` 的新包，尚待独立核包与另行协调实际系统DPI及像素，见 [修复证据](../evidence/03-dpi-reentrancy.md)。没有新的真实过渡通过，本票DPI框、13正式条件、37状态及23 / 48不变；旧crash及私有诊断停滞保留。合并者未重跑suite / build / native / CPU。
+
+- 2026-10-23：新包 `d066c5e5` / BuildID `0.1.0-d066c5e5aea9-1792810720730` 真实 READY 后由用户切125%，详情同 HWND199400 / PID6556出现120。任务栏原 HWND199532 / PID2904 尚144时，在 `src/desktop.rs:880` 发生借用 panic 并以 `0xC0000409` 退出；observer 单独记录 >1s 裁切 / 重叠，详情由协调器关闭后触发 visibility guard 单独 exit1，不混作首因。没有 PNG 或完整120→144通过，不能据详情短暂120关闭本票。用户恢复150后实际144 / 0 owned / 0 HWND / 几何与数据恢复已核，25 raw 与关键新包哈希匹配。见 [本次失败及恢复记录](../evidence/03-11-dpi-d066c5e5-failure.md)；旧材料保留，待独立修复后再协调，11 / 13正式验收及23 / 48不变。
 
 - 2026-10-17：第三次实际 READY / 三次数值匹配已通过，但没有实际125%→150%过渡或PNG，合成详情411次观察均144；用户报告自定义缩放灰显 / 注销要求，未执行注销，仍150%。取消后的详情 exit1 / manual_end false 与 observer exit1 不能算实际 DPI 失败或通过；桌面 exit0 / restore、0 owned 和保存比较均限定在[脱敏摘要](../evidence/03-11-dpi-third-attempt.md)，[合流核对](../evidence/03-11-dpi-third-attempt-merger.md)已核22 raw hashes及60秒计划 / 实际102.123秒关闭差别。Progress / 框不变；本轮仅收尾记证，后续真实过渡需新协调。
 

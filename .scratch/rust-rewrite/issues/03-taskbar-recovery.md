@@ -12,9 +12,13 @@
 
 **Progress:** in-progress
 
-**执行状态：** 2026-10-17 第三次授权尝试已在当前 150% / DPI144 通过真实 READY，但用户报告 Windows 自定义缩放使普通百分比下拉灰显并要求注销，根要求不注销；未进入 125% / DPI120 或捕获。用户愿意配合，当前待其解决该系统状态后重新协调，非新的 app 故障或用户延期。前两次 pre-READY 失败原样保留。通知区宽度等未完成验收仍保留。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
+**执行状态：** 2026-10-23 真实125%尝试在 `d066c5e5` 任务栏发生借用panic / cannot-unwind；未取得双窗口120 DPI稳定基线、PNG或完整120→144通过，用户已恢复150并完成清理核对。重入修复候选 `1216818c` 经私有真实回调red→green、238/0/3及两轴0发现，最终 `f00240b` 已合入；当前等待新包真实复测，未宣称所有故障原因已解决。旧三次、d066真实失败及私有诊断停滞记录保留；Progress、通知区宽度等未完成验收不变，不得标为resolved。
 
 ## Comments
+
+- 2026-10-23 修复合流：`f00240b59b4832c82dfc86c3a9d68825846b08df` 已ff-only合入，生产 / 测试等于审查及测试候选 `1216818c`；TaskbarCreated仍记录并清托盘标志，恢复交给既有250ms timer。私有真实SetWindowPos→同步通知red→green同时验证托盘恢复、唯一visible / 无重叠、normal exit及空间恢复；65 suites 238/0/3、两轴各0、10 raw hashes已核，合入后fmt / diff check通过，未重跑suite或实机。第二次production-hook私有红例在诊断转储阶段停滞的原记录保留。新121源码包已由根构建，尚待核包 / 协调实际复测；不把私有等待上限当真实5秒或DPI通过，见 [修复证据](../evidence/03-dpi-reentrancy.md)。03 / 11 / 13 / 37及23 / 48不变。
+
+- 2026-10-23：新包源码 `d066c5e5`、BuildID `0.1.0-d066c5e5aea9-1792810720730`；真实 READY 后用户切 125%，详情 HWND199400 / PID6556 已120，协调器同时看到任务栏 HWND199532 / PID2904 仍144。任务栏 UI tid25468 在 `03:02:51.522Z` 记录借用 panic，+91ms cannot-unwind，Application Error `0xC0000409`；observer 自身为 >1s clipped / overlapped，因果不凭失败文本猜定。用户恢复150后实际144、0 owned / 0 HWND、按钮基线和数据 / Run 一致，未重试 / 修系统 / 重启 Explorer。25 raw 哈希及新包关键产物已独立核对；dump / event 仅外部指针与哈希，不提交 dump 或用户路径。详见 [本次失败记录](../evidence/03-11-dpi-d066c5e5-failure.md)。当前先由独立 `fix03-dpi-reentrancy` 修复并离线复核，再新协调；不关闭03 / 11 / 13，不改变23 / 48。
 
 - 2026-10-17 第三次 DPI 尝试：真实 READY / 三次数值匹配通过，411 次详情观察均 DPI144；无 DPI120 / PNG。当前阻碍为用户报告的 custom scaling 状态，未注销或再次缩放。原计划 60 秒响应门槛与实际 READY 后 102.1230281 秒 WM_CLOSE 分开记录；中断详情 / observer exit1、桌面 exit0 / restore、0 owned、原版 / native / Run 未变的限定见[脱敏摘要](../evidence/03-11-dpi-third-attempt.md)和[22 文件核对](../evidence/03-11-dpi-third-attempt-merger.md)。本次只记证，不测试 / 实机 / resolve；用户要求本轮收尾后暂停。
 
