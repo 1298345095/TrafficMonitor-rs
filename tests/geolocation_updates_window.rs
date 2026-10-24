@@ -48,17 +48,28 @@ fn input(parent: HWND, id: i32, value: &str) {
 fn private_settings_window_preserves_failed_edits_and_saves_proxy_interval_without_secret_logs() {
     assert_eq!(geolocation_settings_window::OPEN_GEO_DATABASE, 42600);
     if std::env::var_os("TM_GEODB_UI_CHILD").is_none() {
-        let output = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "private_settings_window_preserves_failed_edits_and_saves_proxy_interval_without_secret_logs", "--nocapture", "--test-threads=1"]).env("TM_GEODB_UI_CHILD", "1").output().unwrap();
-        assert!(
-            output.status.success(),
-            "{}\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
+        for language in ["zh-CN", "en-US"] {
+            let output = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "private_settings_window_preserves_failed_edits_and_saves_proxy_interval_without_secret_logs", "--nocapture", "--test-threads=1"]).env("TM_GEODB_UI_CHILD", "1").env("TM_GEODB_UI_LANGUAGE", language).output().unwrap();
+            assert!(
+                output.status.success(),
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
         return;
     }
     let root = std::env::temp_dir().join(format!("tm-geodb-ui-{}", std::process::id()));
     let data = UserData::open_at(&root).unwrap();
+    let language = std::env::var("TM_GEODB_UI_LANGUAGE").unwrap_or_else(|_| "zh-CN".into());
+    let language_store = traffic_monitor_rs::localization::LanguageStore::new(&root);
+    language_store
+        .save(&traffic_monitor_rs::localization::LanguageSettings::for_language(&language).unwrap())
+        .unwrap();
+    traffic_monitor_rs::localization::initialize(
+        traffic_monitor_rs::localization::LanguageSession::start(&language_store, "zh-CN").unwrap(),
+    )
+    .unwrap();
     let initial = GeoUpdateSettings {
         enabled: false,
         ..GeoUpdateSettings::default()
@@ -117,6 +128,20 @@ fn private_settings_window_preserves_failed_edits_and_saves_proxy_interval_witho
         window.set_log(Rc::clone(&log));
         window.show();
         let hwnd = FindWindowW(w!("TrafficMonitorRs.GeoDatabaseSettings.v1"), None).unwrap();
+        if language == "en-US" {
+            assert_eq!(
+                text(GetDlgItem(Some(hwnd), 3600).unwrap()),
+                "Enable geolocation and database updates"
+            );
+            assert_eq!(
+                text(GetDlgItem(Some(hwnd), 42602).unwrap()),
+                "Save and update now"
+            );
+            assert!(
+                text(GetDlgItem(Some(hwnd), 3606).unwrap())
+                    .contains("The current SOCKS5 implementation")
+            );
+        }
         input(hwnd, 3601, "0");
         SendMessageW(hwnd, WM_COMMAND, Some(WPARAM(42601)), Some(LPARAM(0)));
         assert_eq!(GeoUpdateSettings::load(&root).unwrap(), initial);
@@ -131,10 +156,9 @@ fn private_settings_window_preserves_failed_edits_and_saves_proxy_interval_witho
         input(hwnd, 3602, "socks5://user:p%3Aa@127.0.0.1:1080");
         SendMessageW(hwnd, WM_COMMAND, Some(WPARAM(42601)), Some(LPARAM(0)));
         assert_eq!(GeoUpdateSettings::load(&root).unwrap(), saved);
-        assert!(
-            text(GetDlgItem(Some(hwnd), 3603).unwrap())
-                .contains("当前 SOCKS5 实现暂不支持凭据中的冒号")
-        );
+        assert!(text(GetDlgItem(Some(hwnd), 3603).unwrap()).contains(
+            traffic_monitor_rs::localization::text("当前 SOCKS5 实现暂不支持凭据中的冒号")
+        ));
         let status_control = GetDlgItem(Some(hwnd), 3603).unwrap();
         SendMessageW(
             status_control,
@@ -156,6 +180,26 @@ fn private_settings_window_preserves_failed_edits_and_saves_proxy_interval_witho
         .0;
         assert_eq!(selection & 0xffff, 10);
         assert_eq!((selection >> 16) & 0xffff, 20);
+        input(hwnd, 3602, "");
+        let enabled = GetDlgItem(Some(hwnd), 3600).unwrap();
+        SendMessageW(
+            enabled,
+            windows::Win32::UI::WindowsAndMessaging::BM_SETCHECK,
+            Some(WPARAM(1)),
+            None,
+        );
+        SendMessageW(hwnd, WM_COMMAND, Some(WPARAM(42602)), None);
+        assert!(GeoUpdateSettings::load(&root).unwrap().enabled);
+        assert!(owner.borrow().as_ref().unwrap().status().running);
+        SendMessageW(
+            enabled,
+            windows::Win32::UI::WindowsAndMessaging::BM_SETCHECK,
+            Some(WPARAM(0)),
+            None,
+        );
+        SendMessageW(hwnd, WM_COMMAND, Some(WPARAM(42601)), None);
+        assert!(!GeoUpdateSettings::load(&root).unwrap().enabled);
+        assert!(!owner.borrow_mut().as_mut().unwrap().poll());
         let diagnostic = std::fs::read_to_string(log_path).unwrap();
         assert!(diagnostic.contains("module=geolocation-updates"));
         assert!(!diagnostic.contains("user:pass"));

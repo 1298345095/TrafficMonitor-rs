@@ -72,7 +72,12 @@ impl FloatingSettingsStore {
             Err(e) => return Err(e),
         };
         let v: Value = serde_json::from_slice(&bytes)?;
-        let invalid = || io::Error::new(io::ErrorKind::InvalidData, "无效的悬浮窗设置");
+        let invalid = || {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                crate::localization::text("无效的悬浮窗设置"),
+            )
+        };
         if v["version"].as_u64() != Some(1) {
             return Err(invalid());
         }

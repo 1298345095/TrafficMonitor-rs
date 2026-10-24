@@ -4,7 +4,6 @@
     reason = "audited native common-control and window ownership"
 )]
 #![deny(unsafe_op_in_unsafe_fn)]
-use std::fmt::Write as _;
 use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, BTreeSet},
@@ -16,6 +15,7 @@ use traffic_monitor_rs::{
     diagnostics::{Event, Level, RunLog},
     geolocation::update::GeoUpdateManager,
     geolocation::{GeoCache, GeoLanguage, GeoPaths, GeoResult, GeoSettings},
+    localization as l10n,
     process_actions::{
         Action, ActionOutcome, ActionRequest, ActionResult, ActionTarget, ActionWorker,
     },
@@ -86,6 +86,14 @@ const ACTION_STATUS: i32 = 2807;
 const ENABLE_COLLECTION: usize = 42102;
 const DISABLE_COLLECTION: usize = 42103;
 
+fn geo_language() -> GeoLanguage {
+    if l10n::is_chinese() {
+        GeoLanguage::Chinese
+    } else {
+        GeoLanguage::English
+    }
+}
+
 /// Native menu and confirmation are external UI boundaries, replaced only by controlled fixtures.
 pub trait ActionDialogs {
     fn choose(&self, hwnd: HWND, target: &ActionTarget, point: POINT) -> Option<Action>;
@@ -110,15 +118,28 @@ impl ActionDialogs for NativeActionDialogs {
             ));
             AppendMenuW(menu.0, MF_STRING | MF_GRAYED, 0, PCWSTR(title.as_ptr())).ok()?;
             AppendMenuW(menu.0, MF_SEPARATOR, 0, PCWSTR::null()).ok()?;
-            AppendMenuW(menu.0, MF_STRING, 1, w!("定位文件")).ok()?;
-            AppendMenuW(menu.0, MF_STRING, 2, w!("文件属性")).ok()?;
+            AppendMenuW(
+                menu.0,
+                MF_STRING,
+                1,
+                PCWSTR(wide(l10n::text("定位文件")).as_ptr()),
+            )
+            .ok()?;
+            AppendMenuW(
+                menu.0,
+                MF_STRING,
+                2,
+                PCWSTR(wide(l10n::text("文件属性")).as_ptr()),
+            )
+            .ok()?;
             AppendMenuW(menu.0, MF_SEPARATOR, 0, PCWSTR::null()).ok()?;
             let (flags, label) = if target.identity.started_at_100ns.is_some() {
-                (MF_STRING, w!("结束此进程实例…"))
+                (MF_STRING, "结束此进程实例…")
             } else {
-                (MF_STRING | MF_GRAYED, w!("结束进程（创建身份不可用）"))
+                (MF_STRING | MF_GRAYED, "结束进程（创建身份不可用）")
             };
-            AppendMenuW(menu.0, flags, 3, label).ok()?;
+            let label = wide(l10n::text(label));
+            AppendMenuW(menu.0, flags, 3, PCWSTR(label.as_ptr())).ok()?;
             match TrackPopupMenu(
                 menu.0,
                 TPM_RETURNCMD | TPM_RIGHTBUTTON,
@@ -138,18 +159,20 @@ impl ActionDialogs for NativeActionDialogs {
         }
     }
     fn confirm_end(&self, hwnd: HWND, target: &ActionTarget) -> bool {
-        let text = wide(&format!(
-            "结束 {} 的这一进程实例？\r\nPID {}\r\n创建：{}\r\n未保存的数据可能丢失。",
-            target.identity.name,
-            target.identity.pid,
-            format_process_start(target.identity.started_at_100ns)
+        let text = wide(&l10n::format(
+            "结束 {0} 的这一进程实例？\r\nPID {1}\r\n创建：{2}\r\n未保存的数据可能丢失。",
+            &[
+                &target.identity.name,
+                &target.identity.pid.to_string(),
+                &format_process_start(target.identity.started_at_100ns),
+            ],
         ));
         // SAFETY: UI-owned parent and frozen owned target; no RefCell borrow crosses MessageBox's loop.
         unsafe {
             MessageBoxW(
                 Some(hwnd),
                 PCWSTR(text.as_ptr()),
-                w!("结束选中的进程"),
+                PCWSTR(wide(l10n::text("结束选中的进程")).as_ptr()),
                 MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
             ) == IDYES
         }
@@ -313,11 +336,14 @@ impl ProcessDetailsWindow {
     ) -> windows::core::Result<Self> {
         let _dpi_context = DpiContext::enter()?;
         let loaded = ProcessDetailsSettings::load(&root);
-        let mut error = loaded.as_ref().err().map(|e| format!("设置读取失败：{e}"));
+        let mut error = loaded
+            .as_ref()
+            .err()
+            .map(|e| l10n::format("设置读取失败：{0}", &[&e.to_string()]));
         let settings = loaded.unwrap_or_default();
         let geo_loaded = GeoSettings::load(&root);
         if let Err(failure) = &geo_loaded {
-            let detail = format!("归属地设置读取失败：{failure}");
+            let detail = l10n::format("归属地设置读取失败：{0}", &[&failure.to_string()]);
             error = Some(
                 error.map_or_else(|| detail.clone(), |previous| format!("{previous} {detail}")),
             );
@@ -377,7 +403,7 @@ impl ProcessDetailsWindow {
             actions: RefCell::new(actions),
             action_dialogs,
             action_feedback: RefCell::new(
-                "右键具体成员可定位文件、查看属性或结束该进程实例。".into(),
+                l10n::text("右键具体成员可定位文件、查看属性或结束该进程实例。").into(),
             ),
             action_status: Cell::new(HWND::default()),
             action_dirty: Cell::new(true),
@@ -387,7 +413,7 @@ impl ProcessDetailsWindow {
             CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
                 class.lpszClassName,
-                w!("TrafficMonitor Rust — 实时进程详情"),
+                PCWSTR(wide(l10n::text("TrafficMonitor Rust — 实时进程详情")).as_ptr()),
                 WS_OVERLAPPEDWINDOW,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
@@ -403,7 +429,7 @@ impl ProcessDetailsWindow {
         window.state.status.set(child(
             hwnd,
             "STATIC",
-            "等待采样…",
+            l10n::text("等待采样…"),
             STATUS,
             WS_CHILD | WS_VISIBLE,
         )?);
@@ -421,21 +447,21 @@ impl ProcessDetailsWindow {
         child(
             hwnd,
             "BUTTON",
-            "启用进程监控",
+            l10n::text("启用进程监控"),
             i32::try_from(ENABLE).expect("control id"),
             WS_CHILD | WS_VISIBLE | WS_TABSTOP,
         )?;
         child(
             hwnd,
             "BUTTON",
-            "停止进程监控",
+            l10n::text("停止进程监控"),
             i32::try_from(DISABLE).expect("control id"),
             WS_CHILD | WS_VISIBLE | WS_TABSTOP,
         )?;
         child(
             hwnd,
             "BUTTON",
-            "连接详情",
+            l10n::text("连接详情"),
             i32::try_from(CONNECTION_TOGGLE).expect("id"),
             WS_CHILD | WS_VISIBLE | WS_TABSTOP,
         )?;
@@ -453,7 +479,7 @@ impl ProcessDetailsWindow {
         let geo_toggle = child(
             hwnd,
             "BUTTON",
-            "离线归属地",
+            l10n::text("离线归属地"),
             i32::try_from(GEO_TOGGLE).expect("control id"),
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_AUTOCHECKBOX as u32),
         )?;
@@ -518,7 +544,7 @@ impl ProcessDetailsWindow {
             .into_iter()
             .enumerate()
             {
-                let mut title = wide(label);
+                let mut title = wide(l10n::text(label));
                 let column = LVCOLUMNW {
                     mask: LVCF_TEXT | LVCF_WIDTH,
                     cx: width,
@@ -552,7 +578,7 @@ impl ProcessDetailsWindow {
             .into_iter()
             .enumerate()
             {
-                let mut title = wide(label);
+                let mut title = wide(l10n::text(label));
                 let column = LVCOLUMNW {
                     mask: LVCF_TEXT | LVCF_WIDTH,
                     cx: width,
@@ -752,12 +778,12 @@ impl State {
         self.render_signatures(&rows);
         self.rows.replace(rows);
         let snapshot = self.monitor.snapshot();
-        let mut text = format!(
-            "{}\r\n有过流量的已确认身份保留于本次应用运行；身份不完整的条目只展示当前区间。",
-            snapshot.text
+        let mut text = l10n::format(
+            "{0}\r\n有过流量的已确认身份保留于本次应用运行；身份不完整的条目只展示当前区间。",
+            &[&snapshot.text],
         );
         if let Some(error) = self.error.borrow().as_ref() {
-            text.push_str(" 设置：");
+            text.push_str(l10n::text(" 设置："));
             text.push_str(error);
         }
         let text = wide(&text);
@@ -984,7 +1010,8 @@ impl State {
     }
     fn render_connections(&self) {
         let identity = self.connection_identity.borrow().clone();
-        let mut text = "请展开同名进程，再双击具体成员或选择成员后打开连接详情。".to_owned();
+        let mut text =
+            l10n::text("请展开同名进程，再双击具体成员或选择成员后打开连接详情。").to_owned();
         let mut rows = Vec::new();
         if let Some(identity) = identity.as_ref() {
             let model = self.model.borrow();
@@ -996,17 +1023,20 @@ impl State {
             );
             if let Some(process) = model.connection_details(identity) {
                 rows.clone_from(&process.rows);
-                text.push_str("\r\n路径：");
+                text.push_str(l10n::text("\r\n路径："));
                 if let Some(path) = &process.path {
                     text.push_str(path);
                 } else if let Some(error) = &process.path_error {
-                    let _ = write!(
-                        text,
-                        "不可用 — {} ({:?}) {}",
-                        error.operation, error.windows_error, error.message
-                    );
+                    text.push_str(&l10n::format(
+                        "不可用 — {0} ({1}) {2}",
+                        &[
+                            &error.operation,
+                            &format!("{:?}", error.windows_error),
+                            &error.message,
+                        ],
+                    ));
                 } else {
-                    text.push_str("不可用：未提供路径。");
+                    text.push_str(l10n::text("不可用：未提供路径。"));
                 }
             }
         }
@@ -1057,7 +1087,7 @@ impl State {
                             error: self
                                 .geo_worker_error
                                 .clone()
-                                .unwrap_or_else(|| "后台查询不可用".into()),
+                                .unwrap_or_else(|| l10n::text("后台查询不可用").into()),
                         },
                         |cache| cache.result(address),
                     )
@@ -1084,12 +1114,10 @@ impl State {
             if let Some((_, row, index)) =
                 selected.as_ref().filter(|(_, row, _)| row.remote.is_some())
             {
-                let _ = write!(
-                    text,
-                    "\r\n远端：{}\r\n归属地：{}",
-                    row.remote_text(),
-                    results[*index].text(GeoLanguage::Chinese)
-                );
+                text.push_str(&l10n::format(
+                    "\r\n远端：{0}\r\n归属地：{1}",
+                    &[&row.remote_text(), &results[*index].text(geo_language())],
+                ));
             }
         }
         self.geo_selection
@@ -1213,8 +1241,10 @@ impl State {
                     windows_error: error.raw_os_error(),
                     details: &error.to_string(),
                 });
-                self.error
-                    .replace(Some(format!("归属地设置保存失败：{error}")));
+                self.error.replace(Some(l10n::format(
+                    "归属地设置保存失败：{0}",
+                    &[&error.to_string()],
+                )));
                 // SAFETY: restore the checkbox to the actual retained setting after persistence failed.
                 unsafe {
                     if let Ok(control) =
@@ -1285,9 +1315,12 @@ impl State {
         }
         self.error
             .replace(self.settings.borrow().save(&self.root).err().map(|error| {
-                format!(
-                    "保存 {} 失败：{error}",
-                    self.root.join("process-details.json").display()
+                l10n::format(
+                    "保存 {0} 失败：{1}",
+                    &[
+                        &self.root.join("process-details.json").display().to_string(),
+                        &error.to_string(),
+                    ],
                 )
             }));
     }
@@ -1374,11 +1407,11 @@ impl State {
             if let Ok(button) =
                 GetDlgItem(Some(hwnd), i32::try_from(CONNECTION_TOGGLE).expect("id"))
             {
-                let text = wide(if self.connection_open.get() {
+                let text = wide(l10n::text(if self.connection_open.get() {
                     "收起连接详情"
                 } else {
                     "连接详情"
-                });
+                }));
                 let _ = SetWindowTextW(button, PCWSTR(text.as_ptr()));
             }
         }
@@ -1432,33 +1465,35 @@ fn cell(row: &ProcessDetailsRow, column: i32, expanded: bool) -> String {
             .as_ref()
             .map_or_else(|| "—".into(), |identity| identity.pid.to_string()),
         2 => row.identity.as_ref().map_or_else(
-            || "多个进程".into(),
+            || l10n::text("多个进程").into(),
             |identity| format_process_start(identity.started_at_100ns),
         ),
         3 => row
             .upload_rate
-            .map_or_else(|| "不可用".into(), |rate| format!("{rate:.0}")),
+            .map_or_else(|| l10n::text("不可用").into(), |rate| format!("{rate:.0}")),
         4 => row
             .download_rate
-            .map_or_else(|| "不可用".into(), |rate| format!("{rate:.0}")),
+            .map_or_else(|| l10n::text("不可用").into(), |rate| format!("{rate:.0}")),
         5 => row.upload_total.to_string(),
         6 => row.download_total.to_string(),
         8 => row
             .connection_count
-            .map_or_else(|| "不可用".into(), |count| count.to_string()),
-        _ => if row
-            .identity
-            .as_ref()
-            .is_some_and(|identity| identity.started_at_100ns.is_none())
-        {
-            "身份不完整；仅本区间"
-        } else if row.upload_rate.is_none() {
-            "采样不可用；保留记录"
-        } else if row.active {
-            "本区间有流量"
-        } else {
-            "本区间无流量；保留记录"
-        }
+            .map_or_else(|| l10n::text("不可用").into(), |count| count.to_string()),
+        _ => l10n::text(
+            if row
+                .identity
+                .as_ref()
+                .is_some_and(|identity| identity.started_at_100ns.is_none())
+            {
+                "身份不完整；仅本区间"
+            } else if row.upload_rate.is_none() {
+                "采样不可用；保留记录"
+            } else if row.active {
+                "本区间有流量"
+            } else {
+                "本区间无流量；保留记录"
+            },
+        )
         .into(),
     }
 }
@@ -1634,7 +1669,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                                             .connection_geo
                                             .borrow()
                                             .get(index)
-                                            .map(|result| result.text(GeoLanguage::Chinese))
+                                            .map(|result| result.text(geo_language()))
                                     })
                                     .unwrap_or_default(),
                                 _ => String::new(),
@@ -1671,13 +1706,13 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                                             .and_then(|index| {
                                                 state.signature_text.borrow().get(index).cloned()
                                             })
-                                            .unwrap_or_else(|| "待定".into())
+                                            .unwrap_or_else(|| l10n::text("待定").into())
                                     } else if info.item.iSubItem == 7
                                         && row.identity.as_ref().is_some_and(|identity| {
                                             state.model.borrow().is_exited(identity)
                                         })
                                     {
-                                        "已退出；累计流量记录保留".into()
+                                        l10n::text("已退出；累计流量记录保留").into()
                                     } else {
                                         cell(
                                             &row,

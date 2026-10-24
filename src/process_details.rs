@@ -1,4 +1,5 @@
 //! Retained process activity and the sortable projection consumed by native views.
+use crate::localization as l10n;
 use crate::process_monitor::{
     CaptureState, ConnectionSnapshot, ProcessConnections, ProcessIdentity, ProcessSnapshot,
 };
@@ -69,7 +70,7 @@ impl ProcessDetailsSettings {
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                "进程详情设置版本或窗口尺寸无效。",
+                l10n::text("进程详情设置版本或窗口尺寸无效。"),
             ));
         }
         Ok(value)
@@ -175,10 +176,10 @@ impl ProcessDetailsModel {
     #[must_use]
     pub fn connection_message(&self, identity: &ProcessIdentity) -> String {
         if self.is_exited(identity) {
-            return "所选进程已退出；旧连接不再显示，累计流量记录保留。".into();
+            return l10n::text("所选进程已退出；旧连接不再显示，累计流量记录保留。").into();
         }
         let Some(snapshot) = self.state.connections.as_ref() else {
-            return "连接不可用：尚未提供、已过期或采集已停止。".into();
+            return l10n::text("连接不可用：尚未提供、已过期或采集已停止。").into();
         };
         if identity.started_at_100ns.is_none() || self.connection_details(identity).is_none() {
             let issue = snapshot
@@ -191,13 +192,19 @@ impl ProcessDetailsModel {
                 .and_then(|process| process.path_error.as_ref());
             let mut text = issue.map_or_else(
                 || {
-                    "连接身份不可用：进程已退出、身份不完整、未跟踪/目标超限或生命周期已变化。"
-                        .into()
+                    l10n::text(
+                        "连接身份不可用：进程已退出、身份不完整、未跟踪/目标超限或生命周期已变化。",
+                    )
+                    .into()
                 },
                 |error| {
-                    format!(
-                        "连接身份不可用：{} ({:?}) {}",
-                        error.operation, error.windows_error, error.message
+                    l10n::format(
+                        "连接身份不可用：{0} ({1}) {2}",
+                        &[
+                            &error.operation,
+                            &format!("{:?}", error.windows_error),
+                            &error.message,
+                        ],
                     )
                 },
             );
@@ -210,9 +217,12 @@ impl ProcessDetailsModel {
             }
             return text;
         }
-        let mut text = "所有网卡系统连接（含监听及 UDP 端点）；约每 3 秒刷新。".to_owned();
+        let mut text =
+            l10n::text("所有网卡系统连接（含监听及 UDP 端点）；约每 3 秒刷新。").to_owned();
         if snapshot.truncated || !snapshot.errors.is_empty() {
-            text.push_str(" 快照不完整；未列成员或不完整行集的计数不可用。");
+            text.push_str(l10n::text(
+                " 快照不完整；未列成员或不完整行集的计数不可用。",
+            ));
         }
         for error in &snapshot.errors {
             let _ = write!(

@@ -1,0 +1,49 @@
+# 40：归属地数据库管理验证记录
+
+状态：实现与受控验证进行中；最终冻结门禁及独立两轴审查尚未完成，本文不表示正式闭票。
+
+## 范围与实际数据来源
+
+- 基准：原 ProcessNetMonitor 固定 `45e192bad3ee275c5986f3a3194b2a8230a226a8` 的数据库设置/下载实现，原票六 AC。39 离线 XDB 读取、GeoCache 和独立设置边界保持复用；不增加插件 ABI、服务下载职责或20导入行为。
+- 设置仍为独立 `geolocation-settings.json` version1；保留39的 enabled 和未知键，新增 update_days（1–365、默认7）及 raw proxy URI。空代理通过 ureq `.proxy(None)` 显式直连；不继承环境代理。默认缺省代理端口1080；HTTP、SOCKS5本地DNS、socks5h代理DNS分别处理。
+- 生产 IPv4 来源顺序：cdn.jsdelivr.net 的 lionsoul2014/ip2region master/data/ip2region_v4.xdb → ip.adysec.com/ip2region/ip2region.xdb → fastly.jsdelivr.net 同上 → gcore.jsdelivr.net 同上 → raw.githubusercontent.com/lionsoul2014/ip2region/master/data/ip2region_v4.xdb。
+- 生产 IPv6 来源顺序：raw.githubusercontent.com/lionsoul2014/ip2region/master/data/ip2region_v6.xdb → cdn.staticaly.com/gh/lionsoul2014/ip2region@master/data/ip2region_v6.xdb → fastly.jsdelivr.net 同库 → gcore.jsdelivr.net 同库。源常量保留基准顺序；失效来源会记录失败后继续下一项。
+- **本轮实际使用来源仅为测试创建的 `127.0.0.1` HTTP/CONNECT/SOCKS5 服务，DNS 名仅 localhost；响应为仓库测试生成的结构完整 XDB、404、无效文件及截断响应。没有向上述真实外部来源发出数据库请求，没有在线IP查询；真实来源可达性、实时数据新鲜度未验证。**
+- 自有私有桌面通过 CreateDesktop/SetThreadDesktop 隔离，未 SwitchDesktop，未启动当前交互桌面上的应用窗口。App 原有 SCM 只读状态查询允许；没有 SCM 写入、服务启停、安装、lease/collection 请求或采样负载。所有 run_with_data 的测试/手工 probe 显式保存 disabled，避免 fresh enabled 默认引发真实来源请求；未改变生产默认或引入通用测试阻网开关。
+- 原版数据库和用户数据未修改；只写自有临时数据目录。清理只针对本次 create_new 成功的 staging 文件，不扫描/删除其他临时文件。
+
+## 对外行为和所有权
+
+- 桌面生命周期持有唯一更新器，分钟间隔检查有效性/修改时间，默认严格超过7天到期，首次缺库即下载，立即更新强制检查两族。隐藏或关闭详情/数据库窗口不会停止后台策略；应用退出/会话结束永久取消本生命周期，不改下次启动偏好。
+- 下载使用 pinned ureq3.1.3（仅启用 socks-proxy feature），单工作线程、有界请求/结果通道、128MiB响应/文件上限、连接60秒/全局300秒超时。UI不读整库或等待网络线程。
+- 每族独立报告可用性、来源、尝试记录、操作、原生错误码及结果；v4失败/v6成功按真实部分结果呈现。失败不把旧可读数据库标为不可用。
+- 同目录独立 staging 写入、落盘，复用39的 Xdb 全格式校验后替换。epoch取消和最终替换共用窄锁，锁不包网络/读取/解析；配置禁用或 shutdown 返回后旧 generation 不能执行文件替换。正在阻塞的网络调用协作停止，UI明确显示收尾，后续来源及另一族不会启动。
+- 成功安装事件触发已有 GeoCache.reload；旧查询在下载中继续可用，Found/NoMatch 都按新 epoch 重新解析。详情开关与管理窗共享实际 settings，保存后才改变行为；无效设置保存失败保留旧配置和运行方式。
+- 日志不记录 proxy URI/凭据；用户提供的代理、URI、路径和 provider/OS 原始错误保持数据身份，不把它们作为本地化模板。
+
+## 已知支持边界
+
+固定 ureq SOCKS 连接器把已解码凭据按最后一个冒号拆分。真实 RFC1929 fixture 已复现 `user / p:a:ss` 被发送为 `user:p:a / ss`（`ticket40-socks-colon-red.log`）。本票采用明确的最小支持边界：**当前 SOCKS5 实现暂不支持凭据中的冒号**，在保存前拒绝，保留原有效设置，0网络，不错误认证、不绕过代理直连。该输入可能是合法 URI/RFC 字段，未误称 URI 语法错误。帮助及错误文案说明此限制。HTTP Basic 的含冒号密码按原语义可用；未宣称与 curl 全参数兼容，未升级 ureq 或新建泛用 transport/connector。
+
+## 已完成的受控验证
+
+| 场景 | 可观察断言 | 证据 |
+| --- | --- | --- |
+| 默认/保存/重启读取 | 默认7、1–365校验、raw proxy/未知键保留、39开关不丢新字段、失败保持原字节 | settings red/green；`tests/geolocation_updates.rs` |
+| 首次下载/来源回退 | 404→v4有效→v6有效，精确请求顺序，新库实际 lookup 成功 | first-download red/green；network fixture |
+| 失败/中断 | 无效完整响应、Content-Length截断明确不同操作；旧两族字节保持、无本次 part、无关文件保持 | interruption-green、backend-green |
+| HTTP CONNECT 代理 | 实际 CONNECT/Proxy-Authorization，包括含冒号密码；origin无直接旁路请求 | http-proxy red/green-v3 |
+| SOCKS/DNS | 实际 RFC1929 percent解码 user/p@ss；socks5 ATYP1本地解析、socks5h ATYP3 localhost代理解析 | socks5-green、proxy-scope-green |
+| 不支持的 SOCKS 冒号 | 实际错误认证red后，保存拒绝/原配置字节保持/代理和origin均0请求 | socks-colon-red、proxy-scope-green |
+| 周期/立即更新 | 正好7天不更新、61秒下次检查只更新到期v4，手动再更新两族 | period-disable-green-v2 |
+| 禁用/取消 | 半响应屏障期间保存立即返回，UI报告Disabled/cancelling，无fallback/另一族/替换/late activation | disable-red、period-disable-green-v2、install-cancel-gate |
+| 安装失败/部分成功 | 自有文件共享锁拒绝v4替换，保留旧库及原生5/32；v6成功；释放锁后重试成功 | install-red/green |
+| 查询切换 | 安装后既有Found/NoMatch仍旧值，reload后均为新Found | cache-install-green |
+| 应用寿命 | shutdown保留enabled偏好且本实例不再接受请求；七种私有桌面退出/恢复场景通过 | shutdown-red/green-v2、app-integration-green |
+| 管理窗/详情同步 | 间隔和代理保存、无效设置保留、日志无凭据、状态选择不因周期刷新丢失；隐藏详情同步开关 | status-selection-red/green、app-integration-green |
+
+日志均位于本任务外部 notes，前缀 `ticket40-`；测试文件不嵌入宿主敏感路径或真实代理凭据。上述 red/green 文件是开发证据，最终冻结门禁结果另记，不将中间失败当最终通过。
+
+## 最终冻结及审查
+
+待语言集成后的固定 source、一次适当全目标测试/静态门禁及两独立轴审查收尾。本票 Progress 暂为 in-progress，六 AC 暂不勾选。

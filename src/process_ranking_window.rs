@@ -6,6 +6,7 @@ use std::{
     path::PathBuf,
     rc::Rc,
 };
+use traffic_monitor_rs::localization as l10n;
 use traffic_monitor_rs::{
     display_settings::NetworkUnit,
     process_icons::ProcessIconCache,
@@ -186,7 +187,13 @@ impl ProcessRankingWindow {
             CreateWindowExW(
                 WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                 CLASS,
-                w!("TrafficMonitor Rust — 进程 Top 5"),
+                PCWSTR(
+                    l10n::text("TrafficMonitor Rust — 进程 Top 5")
+                        .encode_utf16()
+                        .chain(Some(0))
+                        .collect::<Vec<_>>()
+                        .as_ptr(),
+                ),
                 WS_POPUP,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
@@ -201,7 +208,7 @@ impl ProcessRankingWindow {
         let window = Self { hwnd, state };
         window.state.names.set(child(
             hwnd,
-            "任务栏显示进程名",
+            l10n::text("任务栏显示进程名"),
             SHOW_NAMES,
             [18, 510, 260, 30],
             dpi,
@@ -210,7 +217,7 @@ impl ProcessRankingWindow {
         )?);
         child(
             hwnd,
-            "选项",
+            l10n::text("选项"),
             OPEN_RANKING_OPTIONS,
             [280, 510, 75, 30],
             dpi,
@@ -219,7 +226,7 @@ impl ProcessRankingWindow {
         )?;
         child(
             hwnd,
-            "查看详细",
+            l10n::text("查看详细"),
             DETAILS,
             [365, 510, 115, 30],
             dpi,
@@ -228,7 +235,7 @@ impl ProcessRankingWindow {
         )?;
         child(
             hwnd,
-            "关闭",
+            l10n::text("关闭"),
             CLOSE,
             [495, 510, 115, 30],
             dpi,
@@ -311,13 +318,16 @@ impl ProcessRankingWindow {
         Ok(())
     }
     pub fn show_direction(&self, direction: Direction) {
-        let title = if direction == Direction::Upload {
-            w!("TrafficMonitor Rust — 进程上传 Top 5 / 下载 Top 5")
+        let title = l10n::text(if direction == Direction::Upload {
+            "TrafficMonitor Rust — 进程上传 Top 5 / 下载 Top 5"
         } else {
-            w!("TrafficMonitor Rust — 进程下载 Top 5 / 上传 Top 5")
-        };
+            "TrafficMonitor Rust — 进程下载 Top 5 / 上传 Top 5"
+        })
+        .encode_utf16()
+        .chain(Some(0))
+        .collect::<Vec<_>>();
         // SAFETY: static title copied synchronously into this owned window.
-        let _ = unsafe { SetWindowTextW(self.hwnd, title) };
+        let _ = unsafe { SetWindowTextW(self.hwnd, PCWSTR(title.as_ptr())) };
         self.show();
     }
     pub fn refresh(&self, unit: NetworkUnit, status: &str) {
@@ -543,11 +553,14 @@ impl State {
         match candidate.save(&self.root) {
             Ok(()) => {
                 self.preferences.replace(candidate);
-                self.preference_error.replace("设置已保存。".into());
+                self.preference_error
+                    .replace(l10n::text("设置已保存。").into());
             }
             Err(error) => {
-                self.preference_error
-                    .replace(format!("无法保存进程排行设置：{error}"));
+                self.preference_error.replace(l10n::format(
+                    "无法保存进程排行设置：{0}",
+                    &[&error.to_string()],
+                ));
                 // SAFETY: restore visible state to the preference actually in effect.
                 unsafe {
                     SendMessageW(
@@ -596,7 +609,7 @@ impl State {
             };
             text(
                 dc,
-                state_text,
+                l10n::text(state_text),
                 [18, 12, 612, 25],
                 self.dpi.get(),
                 DT_LEFT | DT_END_ELLIPSIS,
@@ -612,11 +625,11 @@ impl State {
             for (direction, y) in [(Direction::Upload, 76), (Direction::Download, 282)] {
                 text(
                     dc,
-                    if direction == Direction::Upload {
+                    l10n::text(if direction == Direction::Upload {
                         "↑ 上传 Top 5"
                     } else {
                         "↓ 下载 Top 5"
-                    },
+                    }),
                     [18, y, 612, 28],
                     self.dpi.get(),
                     DT_LEFT,
@@ -624,9 +637,9 @@ impl State {
                 let rows = model.top(direction);
                 if rows.is_empty() {
                     let empty = if model.state() == CaptureState::Available {
-                        format!("暂无近期活跃进程 · {}", self.unit.get().format(0.0))
+                        l10n::format("暂无近期活跃进程 · {0}", &[&self.unit.get().format(0.0)])
                     } else {
-                        "— 当前无有效速率 —".to_owned()
+                        l10n::text("— 当前无有效速率 —").to_owned()
                     };
                     text(dc, &empty, [45, y + 34, 565, 28], self.dpi.get(), DT_LEFT);
                 }
@@ -833,7 +846,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                         if let Err(error) = state.show_options() {
                             state
                                 .preference_error
-                                .replace(format!("无法打开选项：{error}"));
+                                .replace(l10n::format("无法打开选项：{0}", &[&error.to_string()]));
                         }
                     }
                     SHOW_NAMES => {

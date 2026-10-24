@@ -54,7 +54,7 @@ impl NotificationSettings {
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "流量阈值须为 1–32767，内存阈值须为 1–100%",
+                crate::localization::text("流量阈值须为 1–32767，内存阈值须为 1–100%"),
             ));
         }
         Ok(())
@@ -72,7 +72,12 @@ impl NotificationSettings {
             Err(e) => return Err(e),
         };
         let v: serde_json::Value = serde_json::from_slice(&bytes)?;
-        let invalid = || io::Error::new(io::ErrorKind::InvalidData, "提醒设置格式或版本无效");
+        let invalid = || {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                crate::localization::text("提醒设置格式或版本无效"),
+            )
+        };
         if v["version"] != 1 {
             return Err(invalid());
         }
@@ -244,7 +249,7 @@ impl NotificationEngine {
             if let Some(bytes) = today_bytes {
                 let exceeded = bytes >= self.settings.traffic_threshold_bytes();
                 if exceeded && !self.traffic_exceeded {
-                    messages.push(Notification { title: "TrafficMonitor — 今日流量提醒".into(), message: format!("今日流量已达 {bytes} 字节，达到设定的 {} {}（1 MB = 1024² 字节，1 GB = 1024³ 字节）。", self.settings.traffic_tip_value, self.settings.traffic_tip_unit.label()) });
+                    messages.push(Notification { title: crate::localization::text("TrafficMonitor — 今日流量提醒").into(), message: crate::localization::format("今日流量已达 {0} 字节，达到设定的 {1} {2}（1 MB = 1024² 字节，1 GB = 1024³ 字节）。", &[&bytes.to_string(), &self.settings.traffic_tip_value.to_string(), self.settings.traffic_tip_unit.label()]) });
                 }
                 self.traffic_exceeded = exceeded;
             }
@@ -260,10 +265,14 @@ impl NotificationEngine {
                     let exceeded = percent >= u128::from(self.settings.memory_tip_value);
                     if exceeded && !self.memory_exceeded {
                         messages.push(Notification {
-                            title: "TrafficMonitor — 内存用量提醒".into(),
-                            message: format!(
-                                "内存使用率已达 {percent}%，达到设定的 {}%。",
-                                self.settings.memory_tip_value
+                            title: crate::localization::text("TrafficMonitor — 内存用量提醒")
+                                .into(),
+                            message: crate::localization::format(
+                                "内存使用率已达 {0}%，达到设定的 {1}%。",
+                                &[
+                                    &percent.to_string(),
+                                    &self.settings.memory_tip_value.to_string(),
+                                ],
                             ),
                         });
                     }

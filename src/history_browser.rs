@@ -33,7 +33,7 @@ impl Unit {
     #[must_use]
     pub fn format(self, value: Option<u128>) -> String {
         let Some(value) = value else {
-            return "未知".into();
+            return crate::localization::text("未知").into();
         };
         let (divisor, suffix) = match self {
             Self::Bytes => (1, "B"),
@@ -101,12 +101,14 @@ impl TrafficSummary {
     }
     #[must_use]
     pub fn text(&self, unit: Unit) -> String {
-        format!(
-            "上传 {}；下载 {}；合计 {}；{} 个有记录日期",
-            unit.format(self.upload_bytes),
-            unit.format(self.download_bytes),
-            unit.format(Some(self.total_bytes)),
-            self.recorded_days
+        crate::localization::format(
+            "上传 {0}；下载 {1}；合计 {2}；{3} 个有记录日期",
+            &[
+                &unit.format(self.upload_bytes),
+                &unit.format(self.download_bytes),
+                &unit.format(Some(self.total_bytes)),
+                &self.recorded_days.to_string(),
+            ],
         )
     }
 }
@@ -188,7 +190,7 @@ impl HistoryBrowser {
         if query.start > query.end {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "起始日期晚于结束日期",
+                crate::localization::text("起始日期晚于结束日期"),
             ));
         }
         let mut groups = BTreeMap::<String, TrafficSummary>::new();
@@ -219,8 +221,12 @@ impl HistoryBrowser {
     /// # Errors
     /// Rejects invalid years or months.
     pub fn calendar(&self, year: u16, month: u16, sunday_first: bool) -> io::Result<CalendarMonth> {
-        let first = LocalDate::new(year, month, 1)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "无效年月"))?;
+        let first = LocalDate::new(year, month, 1).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                crate::localization::text("无效年月"),
+            )
+        })?;
         let mut days = Vec::new();
         let mut summary = TrafficSummary::empty();
         for day in 1..=31 {
@@ -305,7 +311,12 @@ impl BrowserSettings {
             Err(error) => return Err(error),
         };
         let value: serde_json::Value = serde_json::from_slice(&bytes)?;
-        let invalid = || io::Error::new(io::ErrorKind::InvalidData, "无效历史视图设置");
+        let invalid = || {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                crate::localization::text("无效历史视图设置"),
+            )
+        };
         if value["version"] != 1 {
             return Err(invalid());
         }

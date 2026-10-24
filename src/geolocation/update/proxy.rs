@@ -61,7 +61,7 @@ pub(super) fn configuration(raw: &str) -> io::Result<Option<ureq::Proxy>> {
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "当前 SOCKS5 实现暂不支持凭据中的冒号",
+                crate::localization::text("当前 SOCKS5 实现暂不支持凭据中的冒号"),
             ));
         }
         builder = builder.username(&username).password(&password);

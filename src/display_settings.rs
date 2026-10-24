@@ -1,4 +1,5 @@
 //! One validated display model, shared by native settings, taskbar and persistence.
+use crate::localization::text;
 use crate::monitor::{BaseSnapshot, MemoryReading, Reading};
 use crate::process_monitor::{CaptureState, Direction};
 use crate::process_ranking::ProcessRanking;
@@ -37,8 +38,8 @@ impl MonitorItem {
         Self::ProcessDownload,
     ];
     #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
+    pub fn label(self) -> &'static str {
+        text(match self {
             Self::Upload => "上传",
             Self::Download => "下载",
             Self::Cpu => "CPU",
@@ -48,7 +49,7 @@ impl MonitorItem {
             Self::CpuFrequency => "CPU频率",
             Self::ProcessUpload => "进程上传",
             Self::ProcessDownload => "进程下载",
-        }
+        })
     }
     pub(crate) fn key(self) -> &'static str {
         match self {
@@ -80,13 +81,13 @@ impl NetworkUnit {
         Self::AutomaticBits,
     ];
     #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
+    pub fn label(self) -> &'static str {
+        text(match self {
             Self::AutomaticBytes => "自动字节 (B/KiB/MiB/s)",
             Self::Kibibytes => "KiB/s (1024 字节)",
             Self::Mibibytes => "MiB/s (1024² 字节)",
             Self::AutomaticBits => "自动比特 (bit/kbit/Mbit/s)",
-        }
+        })
     }
     fn key(self) -> &'static str {
         match self {
@@ -107,12 +108,12 @@ pub enum MemoryUnit {
 impl MemoryUnit {
     pub const ALL: [Self; 3] = [Self::Percent, Self::Mebibytes, Self::Gibibytes];
     #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
+    pub fn label(self) -> &'static str {
+        text(match self {
             Self::Percent => "使用率 (%)",
             Self::Mebibytes => "已用 / 总量 (MiB)",
             Self::Gibibytes => "已用 / 总量 (GiB)",
-        }
+        })
     }
     fn key(self) -> &'static str {
         match self {
@@ -217,15 +218,18 @@ impl DisplaySettings {
         refresh_ms: u32,
     ) -> Result<Self, String> {
         if items.is_empty() {
-            return Err("请至少选择一个监控项。".into());
+            return Err(text("请至少选择一个监控项。").into());
         }
         for (index, item) in items.iter().enumerate() {
             if items[..index].contains(item) {
-                return Err(format!("监控项“{}”重复；每项只能显示一次。", item.label()));
+                return Err(crate::localization::format(
+                    "监控项“{0}”重复；每项只能显示一次。",
+                    &[item.label()],
+                ));
             }
         }
         if !(250..=3000).contains(&refresh_ms) {
-            return Err("刷新间隔必须为 250–3000 毫秒的整数。".into());
+            return Err(text("刷新间隔必须为 250–3000 毫秒的整数。").into());
         }
         Ok(Self {
             items,
@@ -339,7 +343,7 @@ impl DisplaySettings {
     #[must_use]
     pub fn item_value(&self, item: MonitorItem, snapshot: Option<&BaseSnapshot>) -> String {
         match item {
-            MonitorItem::ProcessUpload | MonitorItem::ProcessDownload => "不可用".into(),
+            MonitorItem::ProcessUpload | MonitorItem::ProcessDownload => text("不可用").into(),
             MonitorItem::Upload | MonitorItem::Download => match snapshot.map(|s| &s.network) {
                 Some(Reading::Available(rate)) => {
                     self.network_unit.format(if item == MonitorItem::Upload {
@@ -348,35 +352,35 @@ impl DisplaySettings {
                         rate.download_bytes_per_second
                     })
                 }
-                Some(Reading::Unavailable(_)) => "不可用".into(),
-                _ => "采样中".into(),
+                Some(Reading::Unavailable(_)) => text("不可用").into(),
+                _ => text("采样中").into(),
             },
             MonitorItem::Cpu => match snapshot.map(|s| &s.cpu_percent) {
                 Some(Reading::Available(value)) => format!("{value:.1}%"),
-                Some(Reading::Unavailable(_)) => "不可用".into(),
-                _ => "采样中".into(),
+                Some(Reading::Unavailable(_)) => text("不可用").into(),
+                _ => text("采样中").into(),
             },
             MonitorItem::Gpu => match snapshot.map(|s| &s.gpu.percent) {
                 Some(Reading::Available(value)) => format!("{value:.1}%"),
-                Some(Reading::Unavailable(_)) => "不可用".into(),
-                _ => "采样中".into(),
+                Some(Reading::Unavailable(_)) => text("不可用").into(),
+                _ => text("采样中").into(),
             },
             MonitorItem::Disk => match snapshot.map(|s| &s.disk.percent) {
                 Some(Reading::Available(value)) => format!("{value:.0}%"),
-                Some(Reading::Unavailable(_)) => "不可用".into(),
-                _ => "采样中".into(),
+                Some(Reading::Unavailable(_)) => text("不可用").into(),
+                _ => text("采样中").into(),
             },
             MonitorItem::CpuFrequency => match snapshot.map(|s| &s.cpu_frequency_ghz) {
                 Some(Reading::Available(value)) => format!("{value:.2} GHz"),
-                Some(Reading::Unavailable(_)) => "不可用".into(),
-                _ => "采样中".into(),
+                Some(Reading::Unavailable(_)) => text("不可用").into(),
+                _ => text("采样中").into(),
             },
             MonitorItem::Memory => match snapshot.map(|s| s.memory) {
                 Some(MemoryReading::Available {
                     used_bytes,
                     total_bytes,
                 }) if total_bytes > 0 => self.memory_unit.format(used_bytes, total_bytes),
-                _ => "不可用".into(),
+                _ => text("不可用").into(),
             },
         }
     }
@@ -406,15 +410,16 @@ impl DisplaySettings {
                 CaptureState::Available => self
                     .network_unit
                     .format(top.first().map_or(0.0, |row| row.rate(direction))),
-                CaptureState::Interrupted => "采样中断".into(),
-                CaptureState::Starting => "采样中".into(),
-                CaptureState::Idle => "未启用".into(),
-                CaptureState::Failed => "不可用".into(),
+                CaptureState::Interrupted => text("采样中断").into(),
+                CaptureState::Starting => text("采样中").into(),
+                CaptureState::Idle => text("未启用").into(),
+                CaptureState::Failed => text("不可用").into(),
             };
             content.lines[index] = format!("{label} {rate}");
             content.items[index].label = format!("{label} ");
             content.items[index].value.clone_from(&rate);
-            content.width_hints[index] = format!("{} 进程名称进程名 9999.9 Gbit/s", item.label());
+            content.width_hints[index] =
+                format!("{} {} 9999.9 Gbit/s", item.label(), text("进程名称进程名"));
             content.process_parts[index] = Some((label, rate));
         }
         content
@@ -517,40 +522,40 @@ impl SettingsStore {
     fn decode(bytes: &[u8]) -> Result<DisplaySettings, String> {
         let value: Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
         if value["version"].as_u64() != Some(1) {
-            return Err("不支持的显示设置版本。".into());
+            return Err(text("不支持的显示设置版本。").into());
         }
         let items = value["items"]
             .as_array()
-            .ok_or("缺少监控项列表。")?
+            .ok_or(text("缺少监控项列表。"))?
             .iter()
             .map(|value| {
                 MonitorItem::ALL
                     .into_iter()
                     .find(|item| Some(item.key()) == value.as_str())
-                    .ok_or_else(|| "无法识别监控项。".to_owned())
+                    .ok_or_else(|| text("无法识别监控项。").to_owned())
             })
             .collect::<Result<Vec<_>, _>>()?;
         let network = NetworkUnit::ALL
             .into_iter()
             .find(|unit| Some(unit.key()) == value["network_unit"].as_str())
-            .ok_or("无法识别网速单位。")?;
+            .ok_or(text("无法识别网速单位。"))?;
         let memory = MemoryUnit::ALL
             .into_iter()
             .find(|unit| Some(unit.key()) == value["memory_unit"].as_str())
-            .ok_or("无法识别内存单位。")?;
+            .ok_or(text("无法识别内存单位。"))?;
         let refresh = value["refresh_ms"]
             .as_u64()
             .and_then(|value| u32::try_from(value).ok())
-            .ok_or("刷新间隔必须为整数。")?;
+            .ok_or(text("刷新间隔必须为整数。"))?;
         let gpu_device = match &value["gpu_device"] {
             Value::Null => None,
             Value::String(id) if !id.is_empty() => Some(id.clone()),
-            _ => return Err("无法识别 GPU 设备选择。".into()),
+            _ => return Err(text("无法识别 GPU 设备选择。").into()),
         };
         let disk_device = match &value["disk_device"] {
             Value::Null => None,
             Value::String(id) if !id.is_empty() => Some(id.clone()),
-            _ => return Err("无法识别磁盘设备选择。".into()),
+            _ => return Err(text("无法识别磁盘设备选择。").into()),
         };
         DisplaySettings::new(items, network, memory, refresh)
             .map(|s| s.with_gpu_device(gpu_device).with_disk_device(disk_device))

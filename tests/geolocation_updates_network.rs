@@ -380,6 +380,45 @@ fn finish(manager: &mut GeoUpdateManager) -> bool {
 
 #[test]
 fn first_download_uses_ordered_fallback_and_installs_only_readable_family_databases() {
+    if std::env::var_os("TM_GEODB_DIRECT_CHILD").is_none() {
+        let environment_proxy = Server::start();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child
+            .args([
+                "--exact",
+                "first_download_uses_ordered_fallback_and_installs_only_readable_family_databases",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env("TM_GEODB_DIRECT_CHILD", "1")
+            .env_remove("NO_PROXY")
+            .env_remove("no_proxy");
+        for name in [
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "ALL_PROXY",
+            "http_proxy",
+            "https_proxy",
+            "all_proxy",
+        ] {
+            child.env(name, &environment_proxy.base);
+        }
+        let output = child.output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            matches!(
+                environment_proxy.requests.try_recv(),
+                Err(mpsc::TryRecvError::Empty)
+            ),
+            "blank proxy must not inherit the process environment"
+        );
+        return;
+    }
     let root = Root::new("first");
     let server = Server::start();
     let sources = GeoSources {

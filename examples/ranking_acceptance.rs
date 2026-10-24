@@ -15,6 +15,8 @@ mod history_import_window;
 mod history_window;
 #[path = "../src/host_settings_window.rs"]
 mod host_settings_window;
+#[path = "../src/language_window.rs"]
+mod language_window;
 #[path = "../src/login_window.rs"]
 mod login_window;
 #[path = "../src/network_details_window.rs"]

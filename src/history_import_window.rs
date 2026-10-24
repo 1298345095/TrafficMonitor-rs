@@ -3,6 +3,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 use std::path::PathBuf;
 use traffic_monitor_rs::history::LegacyHistoryImport;
+use traffic_monitor_rs::localization as l10n;
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, WPARAM},
@@ -63,7 +64,7 @@ impl HistoryImportWindow {
             let hwnd = CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
                 class.lpszClassName,
-                w!("TrafficMonitor Rust — 导入原版历史"),
+                PCWSTR(wide(l10n::text("TrafficMonitor Rust — 导入原版历史")).as_ptr()),
                 WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
@@ -75,7 +76,7 @@ impl HistoryImportWindow {
                 None,
             )?;
             let window = Self { hwnd };
-            window.control(w!("STATIC"), "选择原版 history_traffic.dat；默认路径仅为候选，可输入便携版或备份文件。\n先预览来源和范围，再确认一次性导入。原文件保持不变。",0,16,16,730,48,WINDOW_STYLE::default())?;
+            window.control(w!("STATIC"), l10n::text("选择原版 history_traffic.dat；默认路径仅为候选，可输入便携版或备份文件。\n先预览来源和范围，再确认一次性导入。原文件保持不变。"),0,16,16,730,48,WINDOW_STYLE::default())?;
             let default_source = std::env::var_os("APPDATA").map(PathBuf::from).map_or_else(
                 || PathBuf::from("history_traffic.dat"),
                 |root| root.join("TrafficMonitor/history_traffic.dat"),
@@ -92,7 +93,7 @@ impl HistoryImportWindow {
             )?;
             window.control(
                 w!("BUTTON"),
-                "预览并确认导入",
+                l10n::text("预览并确认导入"),
                 i32::from(PREVIEW_HISTORY_IMPORT),
                 16,
                 116,
@@ -100,7 +101,7 @@ impl HistoryImportWindow {
                 32,
                 WS_TABSTOP,
             )?;
-            window.control(w!("EDIT"), "尚未导入。仅保留一个原版快照，后续导入将替换此前快照；新版采样累计始终保留，日期重叠相加。旧总量的上传/下载拆分保持未知。",RESULT,16,166,730,306,WS_BORDER|WS_TABSTOP|WS_VSCROLL|WINDOW_STYLE((ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL) as u32))?;
+            window.control(w!("EDIT"), l10n::text("尚未导入。仅保留一个原版快照，后续导入将替换此前快照；新版采样累计始终保留，日期重叠相加。旧总量的上传/下载拆分保持未知。"),RESULT,16,166,730,306,WS_BORDER|WS_TABSTOP|WS_VSCROLL|WINDOW_STYLE((ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL) as u32))?;
             Ok(window)
         }
     }
@@ -158,14 +159,14 @@ impl HistoryImportWindow {
                 message: error.to_string(),
             })?;
             self.set_result(&import.summary());
-            let summary = wide(&format!(
-                "{}\n\n确认将此快照导入新版独立存储？",
-                import.summary()
+            let summary = wide(&l10n::format(
+                "{0}\n\n确认将此快照导入新版独立存储？",
+                &[&import.summary()],
             ));
             if MessageBoxW(
                 Some(self.hwnd),
                 PCWSTR(summary.as_ptr()),
-                w!("确认历史来源与合并规则"),
+                PCWSTR(wide(l10n::text("确认历史来源与合并规则")).as_ptr()),
                 MB_YESNO | MB_ICONQUESTION,
             ) == IDYES
             {

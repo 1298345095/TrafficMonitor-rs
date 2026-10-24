@@ -11,6 +11,7 @@ use std::{
 };
 use traffic_monitor_rs::{
     diagnostics::BUILD_ID,
+    localization as l10n,
     updates::{UpdateCheck, UpdateSettings, UpdateStatus},
 };
 use windows::{
@@ -41,6 +42,14 @@ const AUTOMATIC: u16 = 1101;
 const STATUS: u16 = 1102;
 const CONTENT: u16 = 1103;
 
+fn help_document() -> &'static str {
+    if l10n::is_chinese() {
+        include_str!("../docs/help.txt")
+    } else {
+        include_str!("../docs/help.en.txt")
+    }
+}
+
 struct State {
     root: PathBuf,
     settings: RefCell<UpdateSettings>,
@@ -67,7 +76,7 @@ impl HelpWindow {
                     source: String::new(),
                 },
                 Some(UpdateStatus::Unavailable {
-                    reason: format!("读取版本设置失败：{error}"),
+                    reason: l10n::format("读取版本设置失败：{0}", &[&error.to_string()]),
                 }),
             ),
         };
@@ -75,9 +84,9 @@ impl HelpWindow {
         let status = load_error.as_ref().map_or_else(
             || {
                 if check.is_some() {
-                    "正在检查版本…".into()
+                    l10n::text("正在检查版本…").into()
                 } else {
-                    "启动检查已关闭。可随时手动检查。".into()
+                    l10n::text("启动检查已关闭。可随时手动检查。").into()
                 }
             },
             UpdateStatus::display_text,
@@ -109,7 +118,7 @@ impl HelpWindow {
             CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
                 class.lpszClassName,
-                w!("TrafficMonitor Rust — 帮助与版本"),
+                PCWSTR(wide(l10n::text("TrafficMonitor Rust — 帮助与版本")).as_ptr()),
                 WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
@@ -131,20 +140,26 @@ impl HelpWindow {
         child(
             self.hwnd,
             "STATIC",
-            &format!(
-                "TrafficMonitor-rs {}\r\n构建：{}",
-                env!("CARGO_PKG_VERSION"),
-                BUILD_ID
+            &l10n::format(
+                "TrafficMonitor-rs {0}\r\n构建：{1}",
+                &[env!("CARGO_PKG_VERSION"), BUILD_ID],
             ),
             1110,
             [20, 15, 710, 55],
             0,
         )?;
-        child(self.hwnd, "BUTTON", "使用帮助", HELP, [20, 75, 120, 30], 0)?;
         child(
             self.hwnd,
             "BUTTON",
-            "本项目说明",
+            l10n::text("使用帮助"),
+            HELP,
+            [20, 75, 120, 30],
+            0,
+        )?;
+        child(
+            self.hwnd,
+            "BUTTON",
+            l10n::text("本项目说明"),
             PROJECT,
             [150, 75, 130, 30],
             0,
@@ -152,7 +167,7 @@ impl HelpWindow {
         state.content.set(child(
             self.hwnd,
             "EDIT",
-            &document(include_str!("../docs/help.txt")),
+            &document(help_document()),
             CONTENT,
             [20, 115, 710, 270],
             (ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL) as u32 | WS_VSCROLL.0 | WS_BORDER.0,
@@ -160,7 +175,7 @@ impl HelpWindow {
         child(
             self.hwnd,
             "STATIC",
-            "Rust 发布清单地址（未配置时留空；仅填写维护者提供的真实来源）：",
+            l10n::text("Rust 发布清单地址（未配置时留空；仅填写维护者提供的真实来源）："),
             1111,
             [20, 400, 710, 25],
             0,
@@ -176,7 +191,7 @@ impl HelpWindow {
         state.automatic.set(child(
             self.hwnd,
             "BUTTON",
-            "启动时检查新版本",
+            l10n::text("启动时检查新版本"),
             AUTOMATIC,
             [20, 475, 250, 30],
             BS_AUTOCHECKBOX as u32,
@@ -195,7 +210,7 @@ impl HelpWindow {
         child(
             self.hwnd,
             "BUTTON",
-            "保存设置",
+            l10n::text("保存设置"),
             SAVE,
             [310, 475, 130, 30],
             0,
@@ -203,7 +218,7 @@ impl HelpWindow {
         child(
             self.hwnd,
             "BUTTON",
-            "立即检查",
+            l10n::text("立即检查"),
             CHECK,
             [460, 475, 130, 30],
             0,
@@ -235,7 +250,7 @@ impl HelpWindow {
         self.state.settings.replace(settings);
         set_text(
             self.state.status.get(),
-            "导入设置已保存；启动检查开关下次启动生效。",
+            l10n::text("导入设置已保存；启动检查开关下次启动生效。"),
         );
         Ok(())
     }
@@ -286,13 +301,14 @@ impl State {
 
     fn command(&self, command: u16) {
         match command {
-            HELP => set_text(
-                self.content.get(),
-                &document(include_str!("../docs/help.txt")),
-            ),
+            HELP => set_text(self.content.get(), &document(help_document())),
             PROJECT => set_text(
                 self.content.get(),
-                &document(include_str!("../docs/project.txt")),
+                &document(if l10n::is_chinese() {
+                    include_str!("../docs/project.txt")
+                } else {
+                    include_str!("../docs/project.en.txt")
+                }),
             ),
             SAVE => {
                 let mut text = vec![0_u16; 4096];
@@ -316,11 +332,13 @@ impl State {
                         self.settings.replace(settings);
                         set_text(
                             self.status.get(),
-                            "设置已保存。启动检查开关下次启动生效；立即检查使用已保存的来源。",
+                            l10n::text(
+                                "设置已保存。启动检查开关下次启动生效；立即检查使用已保存的来源。",
+                            ),
                         );
                     }
                     Err(error) => self.report(UpdateStatus::Unavailable {
-                        reason: format!("保存设置失败：{error}"),
+                        reason: l10n::format("保存设置失败：{0}", &[&error.to_string()]),
                     }),
                 }
             }
@@ -328,7 +346,10 @@ impl State {
                 self.check.replace(Some(UpdateCheck::start(
                     self.settings.borrow().source.clone(),
                 )));
-                set_text(self.status.get(), "正在检查版本…可继续监控或退出程序。");
+                set_text(
+                    self.status.get(),
+                    l10n::text("正在检查版本…可继续监控或退出程序。"),
+                );
             }
             _ => {}
         }

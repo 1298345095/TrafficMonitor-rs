@@ -64,18 +64,23 @@ pub(super) fn file_action(request: &ActionRequest) -> ActionOutcome {
             };
         }
         return ActionOutcome::PathUnavailable(
-            "快照未提供可确认的路径；请等待新快照或重新选择成员。".into(),
+            crate::localization::text("快照未提供可确认的路径；请等待新快照或重新选择成员。")
+                .into(),
         );
     };
     let mut wide: Vec<_> = path.as_os_str().encode_wide().collect();
     if !path.is_absolute() || wide.contains(&0) {
-        return ActionOutcome::PathUnavailable("不是有效的绝对文件路径。".into());
+        return ActionOutcome::PathUnavailable(
+            crate::localization::text("不是有效的绝对文件路径。").into(),
+        );
     }
     let check = File::open(path).and_then(|file| {
         if file.metadata()?.is_file() {
             Ok(())
         } else {
-            Err(std::io::Error::other("所选路径不是程序文件。"))
+            Err(std::io::Error::other(crate::localization::text(
+                "所选路径不是程序文件。",
+            )))
         }
     });
     if let Err(error) = check {

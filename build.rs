@@ -25,6 +25,8 @@ fn main() {
     // These are compiled with include_str!, so changing them changes the executable too.
     println!("cargo:rerun-if-changed=docs/help.txt");
     println!("cargo:rerun-if-changed=docs/project.txt");
+    println!("cargo:rerun-if-changed=docs/help.en.txt");
+    println!("cargo:rerun-if-changed=docs/project.en.txt");
     println!("cargo:rerun-if-changed=Cargo.toml");
     println!("cargo:rerun-if-changed=Cargo.lock");
     println!("cargo:rerun-if-changed=app.manifest");

@@ -221,7 +221,9 @@ impl LegacySkin {
             ("total_speed", "↑↓: "),
             ("today_traffic", "总流量: "),
         ] {
-            labels.entry(key.into()).or_insert_with(|| label.into());
+            labels
+                .entry(key.into())
+                .or_insert_with(|| crate::localization::text(label).into());
         }
         let (background_large, background_small, png, mut warnings) = backgrounds(&directory)?;
         for p in large

@@ -16,6 +16,8 @@ mod history_import_window;
 mod history_window;
 #[path = "../src/host_settings_window.rs"]
 mod host_settings_window;
+#[path = "../src/language_window.rs"]
+mod language_window;
 #[path = "../src/login_window.rs"]
 mod login_window;
 #[path = "../src/network_details_window.rs"]
@@ -343,6 +345,11 @@ fn run_exit_scenario(
         std::path::PathBuf::from,
     );
     let data = UserData::open_at(&root).unwrap();
+    // This existing driver identifies its own confirmation by Chinese caption. Its independent
+    // preferences must pin that fixture locale instead of inheriting the machine's System choice.
+    traffic_monitor_rs::localization::LanguageStore::new(data.root())
+        .save(&traffic_monitor_rs::localization::LanguageSettings::for_language("zh-CN").unwrap())
+        .unwrap();
     let receipt_blocker = root.join(format!("host-settings-import.{}.tmp", std::process::id()));
     traffic_monitor_rs::geolocation::GeoSettings { enabled: false }
         .save(data.root())

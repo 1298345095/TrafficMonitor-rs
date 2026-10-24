@@ -17,6 +17,7 @@ use traffic_monitor_rs::{
         GeoSettings,
         update::{FamilyUpdate, GeoUpdateManager, GeoUpdateSettings, GeoUpdateStatus, UpdatePhase},
     },
+    localization::{format as localized, text as tr},
 };
 use windows::{
     Win32::{
@@ -116,12 +117,13 @@ impl GeoDatabaseWindow {
             ..Default::default()
         };
         // SAFETY: class/callback are static; the box remains stable until after HWND destruction.
+        let title = wide(tr("TrafficMonitor Rust — 归属地数据库管理"));
         let hwnd = unsafe {
             RegisterClassW(&raw const class);
             CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
                 class.lpszClassName,
-                w!("TrafficMonitor Rust — 归属地数据库管理"),
+                PCWSTR(title.as_ptr()),
                 WS_OVERLAPPEDWINDOW,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
@@ -191,7 +193,7 @@ impl GeoDatabaseWindow {
             ),
         ] {
             let class = wide(class);
-            let text = wide(text);
+            let text = wide(tr(text));
             // SAFETY: strings are copied synchronously; all children are owned by this same-thread HWND.
             unsafe {
                 CreateWindowExW(
@@ -257,7 +259,7 @@ impl GeoDatabaseWindow {
             Err(error) => {
                 self.state
                     .feedback
-                    .replace(format!("读取数据库设置失败：{error}"));
+                    .replace(localized("读取数据库设置失败：{0}", &[&error.to_string()]));
                 GeoUpdateSettings {
                     enabled: GeoSettings::load(&self.state.root).is_ok_and(|value| value.enabled),
                     ..GeoUpdateSettings::default()
@@ -447,7 +449,7 @@ impl State {
     fn apply(&self, hwnd: HWND, update: bool) {
         let result = (|| -> io::Result<String> {
             let days = read_child(hwnd, DAYS)?.parse::<u16>().map_err(|_| {
-                io::Error::new(io::ErrorKind::InvalidInput, "更新间隔必须为 1–365 天")
+                io::Error::new(io::ErrorKind::InvalidInput, tr("更新间隔必须为 1–365 天"))
             })?;
             // SAFETY: synchronous scalar read of this window's checkbox.
             let enabled = unsafe {
@@ -468,7 +470,10 @@ impl State {
                     *owner = Some(
                         GeoUpdateManager::start(self.root.clone(), settings.clone()).map_err(
                             |error| {
-                                io::Error::other(format!("设置已保存，但更新线程无法启动：{error}"))
+                                io::Error::other(localized(
+                                    "设置已保存，但更新线程无法启动：{0}",
+                                    &[&error.to_string()],
+                                ))
                             },
                         )?,
                     );
@@ -487,7 +492,7 @@ impl State {
                     settings.enabled, settings.update_days
                 ),
             );
-            Ok(if update && !enabled {
+            Ok(tr(if update && !enabled {
                 "设置已保存；归属地已关闭，不会启动下载。"
             } else if queued {
                 "设置已保存，正在更新数据库…"
@@ -495,14 +500,14 @@ impl State {
                 "设置已保存；当前更新正在运行或收尾，请稍后重试。"
             } else {
                 "数据库设置已保存。"
-            }
+            })
             .into())
         })();
         let feedback = match result {
             Ok(message) => message,
             Err(error) => {
                 self.record("failed", error.raw_os_error(), &error.to_string());
-                format!("保存或更新失败：{error}")
+                localized("保存或更新失败：{0}", &[&error.to_string()])
             }
         };
         self.feedback.replace(feedback);
@@ -538,17 +543,17 @@ impl State {
                 }
             }
             if !settings.enabled {
-                text.push_str(if cancelling {
+                text.push_str(tr(if cancelling {
                     "\r\n归属地已关闭；正在停止当前传输，不会启动后续下载。"
                 } else {
                     "\r\n归属地已关闭；不会启动下载或显示归属地。"
-                });
+                }));
             }
             text.push_str(&status_text(&status));
         } else {
-            text.push_str(
+            text.push_str(tr(
                 "\r\n更新器不可用；请检查设置并保存后重试。已有可读本地数据库仍可用于离线查询。",
-            );
+            ));
         }
         let changed = *self.rendered.borrow() != text;
         if changed {
@@ -558,7 +563,6 @@ impl State {
     }
 }
 fn status_text(status: &GeoUpdateStatus) -> String {
-    use std::fmt::Write as _;
     let mut text = String::new();
     for family in [&status.ipv4, &status.ipv6] {
         let availability = if family.available {
@@ -582,25 +586,23 @@ fn status_text(status: &GeoUpdateStatus) -> String {
             UpdatePhase::Failed => "更新失败",
             UpdatePhase::Disabled => "已关闭",
         };
-        let _ = write!(
-            text,
-            "\r\n{}：{availability}；{phase}",
-            family.family.name()
-        );
+        text.push_str(&localized(
+            "\r\n{0}：{1}；{2}",
+            &[family.family.name(), tr(availability), tr(phase)],
+        ));
         if let Some(source) = &family.source {
-            let _ = write!(text, "\r\n来源：{source}");
+            text.push_str(&localized("\r\n来源：{0}", &[source]));
         }
         append_failure(&mut text, family);
     }
     text
 }
 fn append_failure(text: &mut String, family: &FamilyUpdate) {
-    use std::fmt::Write as _;
     if let Some(error) = &family.update_error {
-        let _ = write!(text, "\r\n更新原因：{error}");
+        text.push_str(&localized("\r\n更新原因：{0}", &[&error.to_string()]));
     }
     if let Some(error) = &family.database_error {
-        let _ = write!(text, "\r\n本地数据库：{error}");
+        text.push_str(&localized("\r\n本地数据库：{0}", &[&error.to_string()]));
     }
 }
 fn wide(value: &str) -> Vec<u16> {
