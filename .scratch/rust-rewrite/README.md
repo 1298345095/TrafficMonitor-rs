@@ -55,7 +55,8 @@
 
 - 用户要求继续剩余任务；上述 2026-10-17 暂停及当时未合入 13 的记录保留为历史。专属合并者已从 clean `2d42ae9dfa1c5802f04570dd29d4aee2c7f28c1a` fast-forward 合入 13 最终提交 `3897b0b84e03537f95de5e848bb774138409ac53`。生产源码 / Cargo 与已测试 `c2f1c74` 完全相同，测试仅两条 SAFETY 注释变化；提交内原始日志合计 237 passed / 0 failed / 3 existing ignored，两轴审查及唯一 P3 closure 已核对，9 个归档 / EXE / PDB 的大小与 SHA256 全部匹配。合入后 fmt / diff check 通过，未重复 build / suite，见 [13 合流复核](evidence/13-merger-review.md)。
 - 13 代码已合入，Progress 仍为 in-progress；11 / 13 的人工及实际交付验收未完成，所有 `Blocked by` 和 23 / 48 resolved 保持不变。37 / 38 / 46 仍 pending，可按既有用户明确例外先行编码；13 的合流未关闭 11，也未使 39 自动解除依赖。本次合流没有开启后续实现票。
-- 03 / 11 的第三次 DPI 尝试实际 READY、仍为 150%、无 120 DPI / PNG 的事实不变；custom scaling 的灰显 / 注销条件须由用户处理后另行协调真实过渡。CPU 空闲比较继续等待用户通知，不自主采样；新的 UAC / 服务安装、Explorer、系统缩放或当前桌面指针操作仍须另行协调。冻结 DPI 包身份不因文档 HEAD 改变。
+- 03 / 11 的第三次 DPI 尝试实际 READY、仍为 150%、无 120 DPI / PNG 的事实不变。2026-10-23 用户确认普通缩放下拉已可选 125%，当前仍为 150%；原 custom scaling 灰显条件已解除，真实过渡尚未执行，等待基于当前源码的新验证包后另行协调。旧冻结 DPI 包身份不因文档 HEAD 改变；新的 UAC / 服务安装、Explorer、系统缩放或当前桌面指针操作仍须按实机步骤协调。
+- 2026-10-23 用户明确允许性能观察后，根使用既有冻结测试 EXE 执行一次 quiet 窗口，无编译 / GUI / 主动加负载 / 重试。频率有效 2.431368474865095 GHz，5 个 CPU 对照样本为 6.997996513640093%–19.98634829578323%，未达到预声明全部 ≤10% 门槛，结论 `pending-not-idle-or-invalid`。正常 Exit0 / PID 消失；27 仍 in-progress，最后一项验收不勾，23 / 48 不变，后续空闲比较须再协调。原始 provider 时间 / kind 与外部 UTC 包络分别保留，见 [27 本次限定记录](evidence/27-frequency/quiet-20261023-once.md)。
 
 ## 范围与阅读依据
 

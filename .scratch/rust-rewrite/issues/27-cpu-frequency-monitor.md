@@ -12,7 +12,7 @@
 
 **Progress:** in-progress
 
-**执行状态：** 实现、真实普通权限显示/保存、导入及故障恢复已验证；2026-10-17 单次 quiet-slot 观测仍超过预声明 CPU 空闲门槛，保持 in-progress。未完成的验收不得标为 resolved。
+**执行状态：** 实现、真实普通权限显示/保存、导入及故障恢复已验证；2026-10-23 经用户允许的新单次 quiet 观察仍未达到全部 5 个 CPU 样本 ≤10% 的预声明空闲门槛，保持 in-progress。旧失败观察保留，未完成的验收不得标为 resolved。
 
 ## 验收条件
 
@@ -36,4 +36,6 @@
 2026-10-17 用户说明仍在使用电脑，因此存在负载，使用完后会通知；27剩余空闲验收明确等待用户通知，停止新的quiet探测/采样/负载，不再自主寻找quiet时机。当前非空闲结果和预声明全部5样本≤10%的门槛不变。
 
 2026-10-17 专属合并者将最终 `adc626dc` 无冲突合入为 `6240131733b20b680750ed2ffbb0bb4e67555173`，核对 frozen test/lock 身份与五份 raw 的原件 SHA / size / blob，确认仅既有测试多一行 println、产品和断言不变。见 [窄合流记录](../evidence/27-frequency-merger.md)。无新的 build / suite / native / quiet 动作；13–23% 不达≤10%，provider UTC 不作时间对齐依据，仍等待用户通知，Progress / 最后一框 / 23-of-48 不变。
+
+2026-10-23 用户明确允许性能观察后，根用冻结 EXE（SHA256 `783DAF2C5BDC5F411546698051CD642D10974E8CF9998090260583DB1C646591`）执行一次现有真实频率测试，无编译 / GUI / 主动负载 / 重试。Rust 有效 2.431368474865095 GHz，5 个独立 CPU 样本 6.997996513640093%–19.98634829578323%，未全部 ≤10%，故 `pending-not-idle-or-invalid`，不能算空闲通过。对照名义 MHz 来自本次 runtime CIM；原始 provider timestamp / kind 和外部 UTC 包络分别保留，不沿用旧时间偏移假设，样本区间不声称精确同步。测试 Exit0 / PID 消失。见 [本次限定记录](../evidence/27-frequency/quiet-20261023-once.md)；旧 raw 原样保留，最后一框不勾，Progress / Blocked by / 23-of-48 不变，后续空闲比较须再协调。
 
