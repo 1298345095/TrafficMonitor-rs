@@ -10,9 +10,9 @@
 
 **依据：** [已确认规格](../spec.md)、[领域术语](../../../GLOSSARY.md)及规格引用的现行 ADR。ADR 0004 已被 ADR 0007 替代。
 
-**Progress:** pending
+**Progress:** in-progress
 
-**执行状态：** 2026-10-15 用户已授权按 implement-spec 开始实施；本票等待其阻塞任务完成后进入执行前沿。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
+**执行状态：** 2026-10-23，39 已正式 resolved，本票按正常前沿认领实施；独立分支 `codex/ticket40-geodb-updates`，基线 `a1d1548d50e867cd1da1aa3f24a39600682d10f5`。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
 
 ## 验收条件
 
@@ -22,4 +22,8 @@
 - [ ] 更新完成后核对新库可读取再切换；下载中断或无效文件不破坏已有可用查询。
 - [ ] 关闭功能后不发起数据库下载或显示归属地，界面反映实际开关状态。
 - [ ] 验证首次获取、已有库更新、代理、来源失败、下载中断及关闭后无更新行为，记录实际使用的数据来源。
+
+## Comments
+
+- 2026-10-23 认领 / 计划：沿已确认的用户设置、后台更新结果、离线查询与原六 AC 接缝逐项 TDD。扩展39的独立 GeoSettings（启用、1–365 / 默认7天、raw proxy URI），纯 Rust 后台下载与取消 generation，默认空代理显式直连，保留原候选源顺序、SOCKS5本地DNS / socks5h远端DNS及基准缺省端口1080。安装前复用 Xdb 全校验，更新时旧查询保持可用，每族部分结果真实呈现，只清本任务 staging；成功后复用 GeoCache.reload。生命周期由仍在运行的桌面端驱动，不依赖详情窗可见，也不扩服务 / ABI / 20导入。先 backend 与本地 HTTP / CONNECT / SOCKS5 fixture，再和46协调现有UI稳定接缝。仅自有数据目录和 loopback 受控网络；不启动当前桌面 / 服务、不下载真实外部 DB / 查询在线IP、不改原版库或用户数据。实际外部来源可达性未验证；最终冻结门禁、独立两轴及合并复核完成前不关闭本票。
 
