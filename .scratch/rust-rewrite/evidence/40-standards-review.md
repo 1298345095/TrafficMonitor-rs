@@ -1,0 +1,14 @@
+# Ticket 40 — independent Standards review
+
+Fixed candidate: `5440fe626247c73ddfcd1a7e70045c765c689632`.
+Verified actual merge-base: `a2f086e2c015a1e964a0da724b409411ddd8f382`.
+
+Reviewed the ticket/evidence/frontier note, current repository conventions and applicable domain/ADR constraints, update/settings/proxy/GUI ownership, integration and controlled fixtures. No tool-enforced lint finding, documented-rule breach or actionable Fowler smell is reported. Two integration/resource findings remain:
+
+1. **[P2] Preserve committed-install invalidation across settings generations.** `src/geolocation/update.rs:306–309` discards `installed=true` replies after `save_settings` advances the epoch at line 259. If a family replacement already committed but its reply has not been polled, saving an enabled-preserving proxy/day change drops the only cache-reload event. The same loss occurs when settings change between rename and the worker's post-download `current()` check (`update/worker.rs:201`). Subsequent validity checks see the new disk database as Current and emit no installed event; `desktop::refresh_geo_updates` therefore never tells the existing GeoCache to reload, leaving Found/NoMatch results stale. Keep a committed-install revision/latch under the replacement gate that survives configuration cancellation, and consume it independently of status-reply generation.
+
+2. **[P2] The selected SOCKS connector does not actually bound a stalled handshake.** `update/worker.rs:60–74` relies on ureq's 60/300-second configuration, but pinned **ureq 3.1.3** `unversioned/transport/socks.rs:153–160` uses `thread::scope` around `recv_timeout`: returning Timeout still joins the connector thread. The locked **socks 0.3.4** `v5.rs:147` opens a blocking TcpStream and performs untimed handshake reads. A proxy that accepts TCP then withholds its greeting can monopolize this sole update worker indefinitely; disable/reenable or changed settings cannot resume updates/fallback until that I/O returns. Establish a genuinely bounded SOCKS connection path rather than treating configured timeout values as the bound. This finding comes from the fixed local dependency source, not a network experiment or a request for a generic adapter/upgrade.
+
+Otherwise, cancellation and final rename share the intended narrow mutex; old valid databases survive failed validation/replacement; staging ownership is local; manager Drop does not join slow I/O. Proxy direct/DNS/default-port/credential restrictions, stable logs, immutable locale integration and new HWND/font/RefCell lifetimes match their stated boundaries. Production-source reachability remains unverified.
+
+Static review only: no build/tests/network/native/UI/service/Shell operation; Spec results were not read and the pending final gate was not inferred.

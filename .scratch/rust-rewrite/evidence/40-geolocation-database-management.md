@@ -1,6 +1,6 @@
 # 40：归属地数据库管理验证记录
 
-状态：首轮冻结门禁完成，两轴发现的三项具体问题正在窄修闭合；本文不表示正式闭票，新冻结门禁另记。
+状态：首轮两轴三项具体问题的窄修、新冻结门禁及两轴窄复核完成；作者验收完成，正式合流复核前不表示 Progress resolved。
 
 ## 范围与实际数据来源
 
@@ -54,9 +54,18 @@
 
 ## 最终冻结及审查
 
-- 冻结源码：`5440fe626247c73ddfcd1a7e70045c765c689632`；其 runtime 包含40及46固定候选1420。之后合入正式46/root `9e65885` 仅文档，src/tests/examples/Cargo.toml/Cargo.lock/build.rs 与冻结源码逐对象相等。
+- 首轮冻结源码：`5440fe626247c73ddfcd1a7e70045c765c689632`；其 runtime 包含40及46固定候选1420。随后合入正式46/root `9e65885` 仅文档，当时 src/tests/examples/Cargo.toml/Cargo.lock/build.rs 与该冻结源码逐对象相等；其后发生了下述有独立发现依据的窄修。
 - `cargo fmt --all -- --check`：PASS，`ticket40-final-fmt-5440fe6.log`。
 - `cargo clippy --all-targets -- -D warnings`：PASS，`ticket40-final-clippy-v4.log`。该 gate 运行于 `efddef4`，与冻结源码上述 runtime/test/build 路径逐对象相等；前面的局部 lint 失败已修复，未在失败源码上启动完整套件。
 - `cargo test --all-targets -- --test-threads=1`：PASS，**80目标 /292通过 /0失败 /7既有忽略**；`ticket40-final-all-targets-5440fe6.log`，exit0。全套仅运行一次；未显式运行既有 ignored CPU负载、当前桌面或本地样本人工验收项。
 - 源码对象清单：外部 `ticket40-testedsource-5440fe6.txt`。所有构建保持 jobs2、自有外部 target；未创建当前桌面窗口或真实来源流量。
-- 首轮独立 Spec / Standards 报告分别为外部 `ticket40-spec-review.md`、`ticket40-standards-review.md`：共享发现安装通知跨settings epoch丢失；Spec另报初始化失败前缀漏本地化，Standards另报固定SOCKS无界握手。原5440审查/gate保留，不伪写零发现。上述三项窄修及新固定源码门禁/独立closure待收尾。本票 Progress 暂为 in-progress，六 AC 暂不勾选；正式闭票由独立合并复核完成后决定。
+- 首轮独立 Spec / Standards 报告分别为外部 `ticket40-spec-review.md`、`ticket40-standards-review.md`：共享发现安装通知跨settings epoch丢失；Spec另报初始化失败前缀漏本地化，Standards另报固定SOCKS无界握手。原5440审查/gate保留，不伪写零发现。首轮阶段保持 Progress in-progress、六AC未勾选；其后三项窄修、新固定源码门禁及独立closure见下，正式resolved由独立合并复核决定。
+
+### 独立发现后的最终固定源码
+
+- 窄修冻结 `c15ce9f0d8d39ca93601d2a16dfbdcd028805da9`，基于已合正式46/root `9e65885`。原review报告及5440门禁不覆盖此后窄修，现分别保留。
+- `cargo fmt --all -- --check` PASS（`ticket40-final-fmt-c15ce9f.log`）；`cargo clippy --all-targets -- -D warnings` PASS（`ticket40-review-fixes-clippy-v2.log`），与冻结源码对象相同。
+- 针对已证实的缓存切换/核心握手/TLS变化，再跑一次有理由的 `cargo test --all-targets -- --test-threads=1`：**80目标 /297通过 /0失败 /7既有忽略**，exit0（`ticket40-final-all-targets-c15ce9f.log`）。未重跑忽略负载/当前桌面/真实来源下载。
+- 固定对象清单 `ticket40-testedsource-c15ce9f.txt`，外部研究与实际受控 red/green/API边界 `ticket40-socks-bounded-transport-notes.md`。原初始化中文前缀已改为目录模板，纯Catalog测试确认英文且provider花括号保持原文；管理窗中英文私有进程均通过。
+- 两原独立轴对 `5440fe6..c15ce9f` 的窄复核均 PASS，原各两项 P2 已关闭，delta 无新增具体 finding；均为独立静态复核，没有冒称运行作者 gate。原报告与closure逐字收录为 [Spec原审](40-spec-review.md)、[Standards原审](40-standards-review.md)、[Spec closure](40-spec-closure.md)、[Standards closure](40-standards-closure.md)。首轮三项发现及实际red/green不删除，最终297项门禁由作者独立执行。
+- 2026-10-24 作者收尾只含本证据、原审查报告副本及票据AC标记；runtime/test/build对象维持 `c15ce9f`。六AC按已完成的受控验证和两轴闭环勾选，Progress仍留 in-progress 交唯一merger正式复核。真实九来源可达性仍未验证，未据此增设票外网络门槛。
