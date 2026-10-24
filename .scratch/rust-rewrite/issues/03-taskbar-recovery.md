@@ -12,9 +12,11 @@
 
 **Progress:** in-progress
 
-**执行状态：** 2026-10-23 真实125%尝试在 `d066c5e5` 任务栏发生借用panic / cannot-unwind；未取得双窗口120 DPI稳定基线、PNG或完整120→144通过，用户已恢复150并完成清理核对。重入修复候选 `1216818c` 经私有真实回调red→green、238/0/3及两轴0发现，最终 `f00240b` 已合入；当前等待新包真实复测，未宣称所有故障原因已解决。旧三次、d066真实失败及私有诊断停滞记录保留；Progress、通知区宽度等未完成验收不变，不得标为resolved。
+**执行状态：** 2026-10-23 d066真实借用panic的修复 `1216818c` 已审查合入；随后121实测三进程exit0、observer180秒smoke通过，但其只覆盖144→120且早于返回144结束。详情原HWND完成120→144并通过原生最小尺寸 / 字体 / 排序滚动 / 保存重建，仍缺成对像素及完整双窗口gate。单次capture为协调器DateTime参数精度丢失而拒，非产品身份缺陷。用户恢复150后owned0 / 数据Run未变，宿主与buttons右边界共同+36，仅当前宿主边界恢复相等，不称绝对旧基线一致。等待参数修正后新协调，旧失败材料保留；Progress及通知区宽度等未完成验收不变。
 
 ## Comments
+
+- 2026-10-23 修复后部分实测：121包details原HWND659268完成120→144并在返回144后观察34586ms；180秒observer正常通过但结束时仍120，故不是完整pair。capture唯一拒绝为协调器出生时间DateTime隐式argv丢小数，实际EXE / birth / hash未变；没有重试或成对capture像素，observer自带PNG未独立视读。三个原handle exit0，实际144 / owned0 / Run与原版native数据不变；同root / parent / buttons，parent和buttons.right均2157→2193，detach=Ok(Restored)，不猜原因或声称绝对旧边界恢复。28 raw size/hash已核，见 [121实测限定](../evidence/03-11-dpi-1216818c-partial.md)。当前仅原生部分通过，视觉 / 完整pair / 通知区条件继续保留，03 / 11 / 13和23 / 48不变。
 
 - 2026-10-23 修复合流：`f00240b59b4832c82dfc86c3a9d68825846b08df` 已ff-only合入，生产 / 测试等于审查及测试候选 `1216818c`；TaskbarCreated仍记录并清托盘标志，恢复交给既有250ms timer。私有真实SetWindowPos→同步通知red→green同时验证托盘恢复、唯一visible / 无重叠、normal exit及空间恢复；65 suites 238/0/3、两轴各0、10 raw hashes已核，合入后fmt / diff check通过，未重跑suite或实机。第二次production-hook私有红例在诊断转储阶段停滞的原记录保留。新121源码包已由根构建，尚待核包 / 协调实际复测；不把私有等待上限当真实5秒或DPI通过，见 [修复证据](../evidence/03-dpi-reentrancy.md)。03 / 11 / 13 / 37及23 / 48不变。
 
