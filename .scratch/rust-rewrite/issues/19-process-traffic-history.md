@@ -35,3 +35,5 @@
 
 2026-10-24 退出收尾窄修复：独立补充复核发现，历史关闭标记原来需要等待 controller 消费 Quit，未完成的服务管理回调可能使退出后的历史 join 等待该回调。现由退出 handle 直接关闭共享历史输入并入队关闭标记，所有 producer 的入账和关闭使用同一短锁；已接纳区间先排空，关闭后不再入账，历史收尾不等待无关管理回调。自有私有管道/阻塞 backend 回归在释放管理回调之前断言退出收尾及已接纳 4096 字节可重读，再验证退出后的 8192 字节未入账；失败时也在 finally 路径释放回调并清理。`12-shutdown-red.log` 记录修复前真实超时，`12-shutdown-green.log`、`13-shutdown-related.log` 和 `14-recorder-after-shutdown.log` 记录修复及定向回归。此测试不运行真实 UAC/SCM，不声称原管理分支保留旧采集 lease；正式验收状态保持不变。
 
+2026-10-24 代码候选收束：995 退出修复经原两位独立审查者分别 closure PASS / 0 new findings，原 Spec PASS、补充 P2 和修复链保留。根代理在 `9950341bc2b1126034341c4fc895bee4bb597825` 完成唯一最终 gate：fmt、strict all-target Clippy 和 locked/offline 串行 all-target tests 均 exit 0，81 个外层 harness，308 passed / 0 failed / 7 existing ignored。此 308 是 995 的全 target 结果，不替换或误标原 d103 候选的 69 个针对性测试。简短证据、精确外部日志及未实测范围见 [19 代码候选证据](../evidence/19-process-history.md)。本次仅收束文档，不勾六项最终 AC、不闭 19/10、不改 Blocked by，31/48 保持不变。
+
