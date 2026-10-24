@@ -18,6 +18,9 @@ use crate::login_window::{
 use crate::network_details_window::{NetworkDetailsWindow, OPEN_NETWORK_DETAILS};
 use crate::notification_window::{NotificationWindow, OPEN_NOTIFICATIONS};
 use crate::process_details_window::{OPEN_PROCESS_DETAILS, ProcessDetailsWindow};
+use crate::process_import_window::{
+    CANCEL_PROCESS_IMPORT, OPEN_PROCESS_IMPORT, PREVIEW_PROCESS_IMPORT, ProcessImportWindow,
+};
 use crate::process_ranking_window::{
     OPEN_PROCESS_RANKING, OPEN_RANKING_OPTIONS, ProcessRankingWindow,
 };
@@ -158,6 +161,7 @@ struct WindowState {
     floating_activation_pending: Cell<bool>,
     notifications: RefCell<Option<NotificationWindow>>,
     history_import: RefCell<Option<HistoryImportWindow>>,
+    process_import: RefCell<Option<ProcessImportWindow>>,
     host_settings_import: RefCell<Option<HostSettingsWindow>>,
     host_settings_store: HostSettingsStore,
     display_settings: RefCell<DisplaySettings>,
@@ -466,7 +470,7 @@ impl WindowState {
                 .map_or_else(ToString::to_string, |()| format!("enabled={enabled}")),
         });
     }
-    fn refresh_process_details(&self) {
+    fn refresh_process_details(&self, timed: bool) {
         let handle = self.process_monitor.handle();
         self.record_process_history_events();
         let view = handle.snapshot();
@@ -476,11 +480,38 @@ impl WindowState {
                 .replace_activity(view.retained_activity());
         }
         if let Some(window) = self.process_details.borrow().as_ref() {
-            window.refresh();
+            if !timed {
+                window.refresh();
+            }
         }
     }
     fn record_process_history_events(&self) {
         let handle = self.process_monitor.handle();
+        if let Some(result) = handle.take_history_import_result() {
+            if let Some(window) = self.process_import.borrow().as_ref() {
+                let summary = result.as_ref().map_or_else(
+                    |error| localization::format("历史导入失败：{0}", &[error]),
+                    Clone::clone,
+                );
+                window.append_result(&summary);
+                window.finish_operation();
+            }
+            self.record_event(Event {
+                level: if result.is_ok() {
+                    Level::Info
+                } else {
+                    Level::Error
+                },
+                module: "process_import",
+                operation: "history_import",
+                result: if result.is_ok() { "saved" } else { "failed" },
+                windows_error: None,
+                details: result.as_ref().map_or_else(
+                    String::as_str,
+                    |_| "Confirmed process history snapshot saved; native observations retained",
+                ),
+            });
+        }
         for diagnostic in handle.history_diagnostics() {
             self.record_event(Event {
                 level: if diagnostic.result == "failed" {
@@ -555,6 +586,122 @@ impl WindowState {
         let geo_window = self.geo_database_window.borrow().clone();
         if let Some(window) = geo_window {
             window.refresh();
+        }
+    }
+    fn import_process_data(&self, _hwnd: HWND) {
+        let owner = self.process_import.borrow();
+        let Some(window) = owner.as_ref() else {
+            return;
+        };
+        let dpi = self
+            .process_details
+            .borrow()
+            .as_ref()
+            .map_or(96, ProcessDetailsWindow::dpi);
+        if let Err(error) = window.begin_preview(&self.data_root, dpi) {
+            window.set_result(&error.to_string());
+            self.record_event(Event {
+                level: Level::Error,
+                module: "process_import",
+                operation: "preview_or_apply",
+                result: "failed",
+                windows_error: error.raw_os_error(),
+                details: &error.to_string(),
+            });
+        }
+    }
+    fn poll_process_import(&self, hwnd: HWND) {
+        use traffic_monitor_rs::process_import::ImportReply;
+        if self.ending.get() {
+            return;
+        }
+        let owner = self.process_import.borrow();
+        let Some(window) = owner.as_ref() else {
+            return;
+        };
+        let result = (|| -> std::io::Result<()> {
+            match window.poll()? {
+                Some(ImportReply::Prepared(prepared)) => {
+                    let errors = [
+                        prepared.import.settings.as_ref().err(),
+                        prepared.import.history.as_ref().err(),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>();
+                    if !errors.is_empty() {
+                        self.record_event(Event {
+                            level: Level::Warning,
+                            module: "process_import",
+                            operation: "prepare",
+                            result: "source_errors",
+                            windows_error: None,
+                            details: &errors.join("; "),
+                        });
+                    }
+                    window.confirm_prepared(*prepared)?;
+                }
+                Some(ImportReply::Committed(result)) => {
+                    let mut summary = result.summary;
+                    if let Some(settings) = result.ranking {
+                        self.process_ranking_preferences.replace(settings);
+                    }
+                    if let Some(settings) = result.details {
+                        if let Some(details) = self.process_details.borrow().as_ref() {
+                            if let Err(error) = details.apply_settings(&settings) {
+                                summary.push_str(&localization::format(
+                                    "\n详情运行时应用失败：{0}",
+                                    &[&error.to_string()],
+                                ));
+                            }
+                        }
+                    }
+                    self.refresh_memory(hwnd);
+                    self.reconcile_taskbar(hwnd);
+                    match result.history {
+                        Ok(history) => {
+                            self.process_monitor.handle().import_history(history);
+                            summary.push_str(localization::text(
+                                "\n历史：已排队独立持久化，完成后报告结果。",
+                            ));
+                        }
+                        Err(error) => {
+                            window.finish_operation();
+                            summary.push_str(&localization::format(
+                                "\n历史未导入：{0}",
+                                &[&error.to_string()],
+                            ));
+                        }
+                    }
+                    window.set_result(&summary);
+                    self.record_event(Event{level:Level::Info,module:"process_import",operation:"confirmed_import",result:"settings_processed",windows_error:None,details:"Confirmed settings worker returned per-file outcomes; history result follows independently"});
+                }
+                Some(ImportReply::Failed(error)) => {
+                    window.set_result(&error);
+                    self.record_event(Event {
+                        level: Level::Error,
+                        module: "process_import",
+                        operation: "prepare",
+                        result: "failed",
+                        windows_error: None,
+                        details: &error,
+                    });
+                }
+                None => {}
+            }
+            Ok(())
+        })();
+        if let Err(error) = result {
+            window.set_result(&error.to_string());
+            self.record_event(Event {
+                level: Level::Error,
+                module: "process_import",
+                operation: "worker_prepare_or_apply",
+                result: "failed",
+                windows_error: error.raw_os_error(),
+                details: &error.to_string(),
+            });
         }
     }
     fn floating_command(&self, hwnd: HWND, command: u16) {
@@ -2068,6 +2215,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             (OPEN_HISTORY, "历史流量"),
             (OPEN_NOTIFICATIONS, "流量与内存提醒"),
             (OPEN_HISTORY_IMPORT, "导入原版历史流量…"),
+            (OPEN_PROCESS_IMPORT, "导入进程监控设置与历史…"),
             (OPEN_HOST_SETTINGS_IMPORT, "导入原版配置…"),
             (OPEN_PROCESS_RANKING, "进程 Top 5 排行"),
             (OPEN_RANKING_OPTIONS, "进程排行与透明区域选项…"),
@@ -2133,6 +2281,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         floating_activation_pending: Cell::new(floating_activation_pending),
         notifications: RefCell::new(None),
         history_import: RefCell::new(None),
+        process_import: RefCell::new(None),
         host_settings_import: RefCell::new(None),
         host_settings_store,
         display_settings: RefCell::new(display_settings),
@@ -2317,6 +2466,9 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     state
         .history_import
         .replace(Some(HistoryImportWindow::create(window.0)?));
+    state
+        .process_import
+        .replace(Some(ProcessImportWindow::create(window.0)?));
     state
         .host_settings_import
         .replace(Some(HostSettingsWindow::create(window.0)?));
@@ -2554,6 +2706,11 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
                 .borrow()
                 .as_ref()
                 .is_some_and(|window| window.navigate(&message))
+            && !state
+                .process_import
+                .borrow()
+                .as_ref()
+                .is_some_and(|window| window.navigate(&message))
         {
             // SAFETY: GetMessageW supplied a valid message for this thread.
             unsafe {
@@ -2772,7 +2929,8 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 }
             }
             WM_TIMER if wp.0 == SAMPLE_TIMER => {
-                state.refresh_process_details();
+                state.poll_process_import(hwnd);
+                state.refresh_process_details(true);
                 for update in state.process_monitor.events() {
                     state.record_event(Event {
                         level: if update.windows_error.is_some() {
@@ -3006,6 +3164,17 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                             window.show();
                         }
                     }
+                    OPEN_PROCESS_IMPORT => {
+                        if let Some(window) = state.process_import.borrow().as_ref() {
+                            window.show();
+                        }
+                    }
+                    PREVIEW_PROCESS_IMPORT => state.import_process_data(hwnd),
+                    CANCEL_PROCESS_IMPORT => {
+                        if let Some(window) = state.process_import.borrow().as_ref() {
+                            window.cancel_preview();
+                        }
+                    }
                     OPEN_HOST_SETTINGS_IMPORT => {
                         if let Some(window) = state.host_settings_import.borrow().as_ref() {
                             window.show();
@@ -3054,7 +3223,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                         }
                     }
                     OPEN_PROCESS_DETAILS => {
-                        state.refresh_process_details();
+                        state.refresh_process_details(false);
                         if let Some(window) = state.process_details.borrow().as_ref() {
                             window.show();
                         }

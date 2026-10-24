@@ -1,0 +1,316 @@
+//! Explicit source directory and frozen preview; all operations remain in the desktop user context.
+#![allow(unsafe_code, reason = "UI-thread-owned native import controls")]
+#![deny(unsafe_op_in_unsafe_fn)]
+use std::{
+    cell::{Cell, RefCell},
+    path::{Path, PathBuf},
+};
+use traffic_monitor_rs::{
+    localization as l10n,
+    process_import::{ImportReply, PreparedImport, ProcessImportWorker, SettingsPolicy},
+};
+use windows::{
+    Win32::{
+        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+        Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
+        UI::WindowsAndMessaging::{
+            BM_GETCHECK, BS_AUTOCHECKBOX, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW,
+            DestroyWindow, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GW_OWNER,
+            GetDlgItem, GetWindow, GetWindowTextLengthW, GetWindowTextW, HMENU, IDYES,
+            IsDialogMessageW, MB_ICONQUESTION, MB_YESNO, MSG, MessageBoxW, PostMessageW,
+            RegisterClassW, SW_HIDE, SW_RESTORE, SendMessageW, SetForegroundWindow, SetWindowTextW,
+            ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WNDCLASSW, WS_BORDER,
+            WS_CAPTION, WS_CHILD, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP,
+            WS_VISIBLE, WS_VSCROLL,
+        },
+    },
+    core::{PCWSTR, w},
+};
+pub const OPEN_PROCESS_IMPORT: u16 = 42800;
+pub const PREVIEW_PROCESS_IMPORT: u16 = 42801;
+pub const CANCEL_PROCESS_IMPORT: u16 = 42802;
+const SOURCE: i32 = 3900;
+const RESULT: i32 = 3901;
+const REPLACE: i32 = 3902;
+pub struct ProcessImportWindow {
+    hwnd: HWND,
+    result: std::cell::RefCell<String>,
+    worker: RefCell<Option<ProcessImportWorker>>,
+    busy: Cell<bool>,
+    committing: Cell<bool>,
+}
+impl ProcessImportWindow {
+    pub fn create(parent: HWND) -> windows::core::Result<Self> {
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(procedure),
+            lpszClassName: w!("TrafficMonitorRs.ProcessImport.v1"),
+            hbrBackground: HBRUSH((COLOR_WINDOW.0 + 1) as usize as *mut _),
+            ..Default::default()
+        };
+        // SAFETY: static class strings/callback and synchronously copied control text; parent owns children.
+        unsafe {
+            RegisterClassW(&raw const class);
+            let hwnd = CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                class.lpszClassName,
+                PCWSTR(wide(l10n::text("ProcessNetMonitor — 导入设置与历史")).as_ptr()),
+                WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+                CW_USEDEFAULT,
+                CW_USEDEFAULT,
+                840,
+                650,
+                Some(parent),
+                None,
+                None,
+                None,
+            )?;
+            let window = Self {
+                hwnd,
+                result: std::cell::RefCell::new(String::new()),
+                worker: RefCell::new(None),
+                busy: Cell::new(false),
+                committing: Cell::new(false),
+            };
+            window.control(w!("STATIC"),"显式输入旧插件或备份目录（内含 settings.json / history.dat）。先预览再确认；文件分别报告，原文件保持不变。导入无需采集服务或管理员授权。",0,16,16,790,50,WINDOW_STYLE::default())?;
+            window.control(
+                w!("EDIT"),
+                "",
+                SOURCE,
+                16,
+                75,
+                790,
+                28,
+                WS_BORDER | WS_TABSTOP | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
+            )?;
+            window.control(
+                w!("BUTTON"),
+                "明确覆盖已存在的新版设置（预览列出本次影响）",
+                REPLACE,
+                16,
+                114,
+                790,
+                28,
+                WS_TABSTOP | WINDOW_STYLE(BS_AUTOCHECKBOX as u32),
+            )?;
+            window.control(
+                w!("BUTTON"),
+                "预览并确认导入",
+                i32::from(PREVIEW_PROCESS_IMPORT),
+                16,
+                152,
+                200,
+                32,
+                WS_TABSTOP,
+            )?;
+            window.control(w!("EDIT"),"仅保留一个旧历史快照。重新导入替换此前旧快照，新版已采集数据始终保留，重叠日期相加。v1/v2日期按预览固定参考钟估算。",RESULT,16,201,790,390,WS_BORDER|WS_TABSTOP|WS_VSCROLL|WINDOW_STYLE((ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL) as u32))?;
+            Ok(window)
+        }
+    }
+    #[allow(clippy::too_many_arguments, reason = "one native layout declaration")]
+    unsafe fn control(
+        &self,
+        class: PCWSTR,
+        text: &str,
+        id: i32,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        style: WINDOW_STYLE,
+    ) -> windows::core::Result<()> {
+        let translated = l10n::lookup(text);
+        let text = wide(&translated.text);
+        // SAFETY: buffers are copied synchronously; this live UI window owns every child.
+        unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                class,
+                PCWSTR(text.as_ptr()),
+                WS_CHILD | WS_VISIBLE | style,
+                x,
+                y,
+                width,
+                height,
+                Some(self.hwnd),
+                Some(HMENU(
+                    usize::try_from(id).expect("fixed positive id") as *mut _
+                )),
+                None,
+                None,
+            )?;
+        }
+        Ok(())
+    }
+    pub fn begin_preview(&self, root: &Path, destination_dpi: u32) -> std::io::Result<()> {
+        if self.busy.get() {
+            return Err(std::io::Error::other(l10n::text("导入操作仍在进行。")));
+        }
+        // SAFETY: source and checkbox belong to this live UI-thread window; text buffers span each call.
+        let (path, policy) = unsafe {
+            let source = GetDlgItem(Some(self.hwnd), SOURCE).map_err(std::io::Error::other)?;
+            let mut text = vec![0; usize::try_from(GetWindowTextLengthW(source)).unwrap_or(0) + 1];
+            let count = GetWindowTextW(source, &mut text);
+            let path = PathBuf::from(
+                String::from_utf16(&text[..usize::try_from(count).unwrap_or(0)])
+                    .map_err(std::io::Error::other)?,
+            );
+            let replace = GetDlgItem(Some(self.hwnd), REPLACE).map_err(std::io::Error::other)?;
+            (
+                path,
+                if SendMessageW(replace, BM_GETCHECK, None, None).0 == 1 {
+                    SettingsPolicy::ReplaceNative
+                } else {
+                    SettingsPolicy::PreserveNative
+                },
+            )
+        };
+        if path.as_os_str().is_empty() {
+            return Err(std::io::Error::other(l10n::text(
+                "请选择实际旧插件数据目录。",
+            )));
+        }
+        let mut worker = self.worker.borrow_mut();
+        if worker.is_none() {
+            *worker = Some(ProcessImportWorker::start()?);
+        }
+        worker.as_ref().expect("worker started").prepare(
+            path,
+            root.to_path_buf(),
+            destination_dpi,
+            policy,
+        )?;
+        self.busy.set(true);
+        self.committing.set(false);
+        self.set_result(l10n::text("正在后台读取并验证来源；准备完成后确认。"));
+        Ok(())
+    }
+    pub fn poll(&self) -> std::io::Result<Option<ImportReply>> {
+        let result = self
+            .worker
+            .borrow()
+            .as_ref()
+            .map_or(Ok(None), ProcessImportWorker::poll);
+        let reply = match result {
+            Ok(reply) => reply,
+            Err(error) => {
+                self.finish_operation();
+                self.worker.borrow_mut().take();
+                return Err(error);
+            }
+        };
+        if matches!(reply, Some(ImportReply::Failed(_))) {
+            self.finish_operation();
+        }
+        Ok(reply)
+    }
+    pub fn finish_operation(&self) {
+        self.busy.set(false);
+        self.committing.set(false);
+    }
+    pub fn confirm_prepared(&self, prepared: PreparedImport) -> std::io::Result<()> {
+        if !self.busy.get() {
+            return Ok(());
+        }
+        self.set_result(&prepared.summary);
+        if prepared.import.settings.is_err() && prepared.import.history.is_err() {
+            self.busy.set(false);
+            return Ok(());
+        }
+        let text = wide(&confirmation_text(&prepared.summary));
+        // SAFETY: owned strings and UI-thread window survive the synchronous modal confirmation.
+        let confirmed = unsafe {
+            MessageBoxW(
+                Some(self.hwnd),
+                PCWSTR(text.as_ptr()),
+                PCWSTR(wide(l10n::text("确认来源与合并/覆盖规则")).as_ptr()),
+                MB_YESNO | MB_ICONQUESTION,
+            ) == IDYES
+        };
+        if confirmed && self.busy.get() {
+            self.worker
+                .borrow()
+                .as_ref()
+                .ok_or_else(|| std::io::Error::other("import worker closed"))?
+                .confirm(prepared)?;
+            self.committing.set(true);
+            self.set_result(l10n::text("正在后台保存已确认的设置；历史随后独立持久化。"));
+        } else {
+            self.busy.set(false);
+            self.set_result(l10n::text("已取消；尚未提交导入。"));
+        }
+        Ok(())
+    }
+    pub fn cancel_preview(&self) {
+        if !self.committing.get() {
+            self.busy.set(false);
+            self.worker.borrow_mut().take();
+            self.set_result(l10n::text("已取消；尚未提交导入。"));
+        }
+    }
+    pub fn append_result(&self, result: &str) {
+        let text = format!("{}\n\n{result}", self.result.borrow());
+        self.set_result(&text);
+    }
+    pub fn set_result(&self, result: &str) {
+        self.result.replace(result.to_owned());
+        let text = wide(result); // SAFETY: synchronous copy into an owned live control.
+        unsafe {
+            if let Ok(control) = GetDlgItem(Some(self.hwnd), RESULT) {
+                let _ = SetWindowTextW(control, PCWSTR(text.as_ptr()));
+            }
+        }
+    }
+    pub fn show(&self) {
+        // SAFETY: this UI thread owns the live window.
+        unsafe {
+            let _ = ShowWindow(self.hwnd, SW_RESTORE);
+            let _ = SetForegroundWindow(self.hwnd);
+        }
+    }
+    pub fn navigate(&self, message: &MSG) -> bool {
+        // SAFETY: window and message belong to the same UI thread.
+        unsafe { IsDialogMessageW(self.hwnd, message).as_bool() }
+    }
+}
+impl Drop for ProcessImportWindow {
+    fn drop(&mut self) {
+        self.worker.get_mut().take();
+        // SAFETY: only the owner destroys this window once on its UI thread.
+        unsafe {
+            let _ = DestroyWindow(self.hwnd);
+        }
+    }
+}
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(Some(0)).collect()
+}
+pub fn confirmation_text(summary: &str) -> String {
+    l10n::format(
+        "{0}\n\n确认导入以上已识别的快照？失败文件不会阻止另一类数据。",
+        &[summary],
+    )
+}
+unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    // SAFETY: Win32 dispatcher supplies handles and message arguments; no borrowed state crosses dispatch.
+    unsafe {
+        if message == WM_CLOSE {
+            if let Ok(parent) = GetWindow(hwnd, GW_OWNER) {
+                let _ = PostMessageW(
+                    Some(parent),
+                    WM_COMMAND,
+                    WPARAM(usize::from(CANCEL_PROCESS_IMPORT)),
+                    LPARAM(0),
+                );
+            }
+            let _ = ShowWindow(hwnd, SW_HIDE);
+            return LRESULT(0);
+        }
+        if message == WM_COMMAND && (wp.0 & 0xffff) == usize::from(PREVIEW_PROCESS_IMPORT) {
+            if let Ok(parent) = GetWindow(hwnd, GW_OWNER) {
+                let _ = PostMessageW(Some(parent), WM_COMMAND, wp, lp);
+            }
+            return LRESULT(0);
+        }
+        DefWindowProcW(hwnd, message, wp, lp)
+    }
+}

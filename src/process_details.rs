@@ -42,6 +42,21 @@ pub struct ProcessDetailsSettings {
     pub height: i32,
     pub sort: ProcessSort,
     pub descending: bool,
+    #[serde(default = "default_refresh_ms")]
+    pub refresh_ms: u32,
+    #[serde(default = "default_history_sort")]
+    pub history_sort: ProcessSort,
+    #[serde(default = "default_descending")]
+    pub history_descending: bool,
+}
+const fn default_refresh_ms() -> u32 {
+    250
+}
+const fn default_history_sort() -> ProcessSort {
+    ProcessSort::DownloadTotal
+}
+const fn default_descending() -> bool {
+    true
 }
 impl Default for ProcessDetailsSettings {
     fn default() -> Self {
@@ -51,6 +66,9 @@ impl Default for ProcessDetailsSettings {
             height: 620,
             sort: ProcessSort::Download,
             descending: true,
+            refresh_ms: default_refresh_ms(),
+            history_sort: default_history_sort(),
+            history_descending: true,
         }
     }
 }
@@ -67,6 +85,7 @@ impl ProcessDetailsSettings {
         if value.version != 1
             || !(640..=4000).contains(&value.width)
             || !(360..=2400).contains(&value.height)
+            || !(100..=2000).contains(&value.refresh_ms)
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,

@@ -62,6 +62,17 @@ pub struct ProcessMonitorHandle {
     history: Option<ProcessHistoryHandle>,
 }
 impl ProcessMonitorHandle {
+    pub fn import_history(&self, import: crate::process_import::ProcessHistoryImport) {
+        if let Some(history) = &self.history {
+            history.import(import);
+        }
+    }
+    #[must_use]
+    pub fn take_history_import_result(&self) -> Option<Result<String, String>> {
+        self.history
+            .as_ref()
+            .and_then(ProcessHistoryHandle::take_import_result)
+    }
     #[must_use]
     pub fn history_snapshot(&self) -> Option<Arc<ProcessHistoryView>> {
         self.history.as_ref().map(ProcessHistoryHandle::snapshot)
@@ -889,6 +900,70 @@ mod tests {
             "expected shared controller state, got {}",
             handle.snapshot().text
         );
+    }
+    #[test]
+    fn process_import_stays_available_after_injected_first_service_authorization_refusal() {
+        let root = std::env::temp_dir().join(format!(
+            "tm-import-refused-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let mut bytes = Vec::new();
+        for number in [0x504e_4d48_u32, 4, 0] {
+            bytes.extend(number.to_le_bytes());
+        }
+        std::fs::write(root.join("history.dat"), bytes).unwrap();
+        std::fs::write(root.join("settings.json"), br#"{"popup_enabled":false}"#).unwrap();
+        let controller = ProcessMonitorController::spawn_with_history(
+            format!(r"\\.\pipe\tm-import-refused-{}", std::process::id()),
+            || Ok(ServiceState::Missing),
+            |_| Err(std::io::Error::from_raw_os_error(1223)),
+            |_| panic!("fixture must never manage an actual service"),
+            Some(root.clone()),
+        )
+        .unwrap();
+        let handle = controller.handle();
+        handle.manage(ServiceAction::Install);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while handle.snapshot().operation != "manage_failed" && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(handle.snapshot().windows_error, Some(1223));
+        let import = crate::process_import::ProcessImport::read(
+            &root,
+            crate::process_import::LegacyClock {
+                wall_unix_ms: 1_792_800_000_000,
+                uptime_ms: 90_000,
+            },
+        );
+        import
+            .settings
+            .unwrap()
+            .commit(&root, crate::process_import::SettingsPolicy::PreserveNative)
+            .unwrap();
+        handle.import_history(import.history.unwrap());
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let result = loop {
+            if let Some(result) = handle.take_history_import_result() {
+                break result;
+            }
+            assert!(Instant::now() < deadline, "import worker result");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert!(result.is_ok(), "{result:?}");
+        controller.finish_history().unwrap();
+        assert!(
+            !crate::process_ranking::ProcessRankingSettings::load(&root)
+                .unwrap()
+                .popup_enabled
+        );
+        assert!(root.join(crate::process_history::HISTORY_FILE).is_file());
+        drop(controller);
+        std::fs::remove_dir_all(root).unwrap();
     }
     #[test]
     fn desktop_lease_survives_view_close_refresh_and_cancelled_management() {

@@ -2,7 +2,7 @@
 
 2026-10-13，用户认可 48 张任务的粒度和阻塞关系。本索引仅导航；每张任务的交付行为、阻塞链接和验收条件分别保存在独立文件中。
 
-**当前执行状态：已恢复实施，31 / 48 resolved。** 2026-10-23 用户再次要求“go on”，从下述暂停点继续；集成分支为 `codex/rust-rewrite`。本轮依原六AC完成11 /13 /37、39 /46，2026-10-24再完成38 /40正式合流及14的run03闭票；之前held及23 /26 /27 /28 /29 /30-of-48均为过程历史。当前证据与剩余前沿见下方最终记录；不把人工试用或缺失的实机验证标完成，新启动子代理仍使用GPT-6.1 Sol。
+**当前执行状态：已恢复实施，31 / 49 resolved（原48张主线31 /48，另有49号基准补漏）。** 2026-10-23 用户再次要求“go on”，从下述暂停点继续；集成分支为 `codex/rust-rewrite`。本轮依原六AC完成11 /13 /37、39 /46，2026-10-24再完成38 /40正式合流及14的run03闭票；之前held及23 /26 /27 /28 /29 /30-of-48均为过程历史。当前证据与剩余前沿见下方最终记录；不把人工试用或缺失的实机验证标完成，新启动子代理仍使用GPT-6.1 Sol。
 
 `Status` 保留分流标签；各票的 `Progress` 记录 `pending`、`in-progress` 或 `resolved`，完成证据写在票内 `Answer`。勾选全部验收并记录证据后才可置为 `resolved`，仅代码编写完成不能解除阻塞。
 
@@ -91,6 +91,8 @@
 
 41代码final `bcb4cd129bb52c4688471709dccb0e113152a763` 随后从clean05eb250 ff-only合入；1,067个tracked非Markdown对象等于双审cf7f3a3，两轴PASS0、冻结manifest /EXE /PDB /patch身份已核。root唯一全gate的fmt /strict Clippy /tests均0，merger发现stdout /stderr交错使旧summary漏计network_details5项，原summary不覆盖，另存correction；独立重汇为 **81 harness /321 passed /0failed /7ignored**，raw SHA1F31BC41…E795AB5不变。ff后仅fmt /Git核对，无新build /suite /native /UAC，见[41代码合流复核](evidence/41-merger-review.md)。41仍in-progress /六AC未勾 /Blocked by10不变，实际外部ETW共存未执行，31/48不增；20在独立树实施、功能未合，42未在本次认领。后续构建按用户偏好回E盘，旧C产物未删除搬移。
 
+20代码final `839de1495346129596c039c075302f97027bd01c` 已从clean c189708 ff-only合入；1,075个tracked非Markdown对象与受审 /受测9fbbc94完全相同，Spec定时器 /本地化两P2及Standards后台I/O判断P2均有独立closure，必要验证补充PASS0。root在精确839的唯一完整fmt /strict all-target Clippy /tests均exit0，merger独立按FIFO重汇stdout /stderr交错原log为 **84 outer harness /336 passed /0failed /7ignored**，announced343一致、raw SHA6EB2CB0C…3F35556。原ERROR_BUSY清理失败 /条件probe未复现 /单次必要补齐及本次独立全gate分别保留，不宣称已查明或修复cleanup根因；9测试EXE仅当次mutable cache指纹，不冒称冻结交付。ff后只fmt /Git /hash核对，未重suite /build /native /UI /SCM /用户资料导入，见[20代码合流复核](evidence/20-merger-review.md)。20仍in-progress /六AC未勾 /Blocked by12、19不变；19 /10实际TUN及31/48不变，32 /42独立claim和TUN工具未在本次合流，不新增前沿。
+
 2026-10-24后续14 run02已结束：用户新配合后仅实际安装 /卸载两次UAC，0 fault；活动JSONL的ReadLines共享模式错误使协调前置停止。GUI /observer正常exit0，SCM1060 /5记录PID gone /旧文件和Run不变；14仍未完、30/48不变。见[失败及清理](evidence/14-run02-live-read-failure.md)。原R2补充双审PASS作为历史保留，活动文件边界另记新P2；先修正外部snapshot adapter再独立双审，不回填产品失败或恢复通过。
 
 该snapshot adapter随后已完成自有Windows writer红绿及独立Spec /Standards各0发现，见同记录末节。只修外部验证读取，未改产品 /R2健康标准；本轮清理后没有再安装或注入故障，下一批次仍需新的用户时段。
@@ -111,7 +113,7 @@
 
 先阅读任务正文及其阻塞任务。只有阻塞任务的验收已经完成，才进入可执行前沿；编号顺序保证阻塞项在前，但不要求顺序执行所有无关任务。
 
-依赖图的起点为 [01：普通权限桌面程序](issues/01-desktop-basic-monitor.md)，各票执行进度以正文 `Progress` 和验证记录为准。47 张任务标为 `ready-for-agent`；[23：连续 7 天日常试用](issues/23-seven-day-daily-trial.md)标为 `ready-for-human`。
+依赖图的起点为 [01：普通权限桌面程序](issues/01-desktop-basic-monitor.md)，各票执行进度以正文 `Progress` 和验证记录为准。48 张任务标为 `ready-for-agent`；[23：连续 7 天日常试用](issues/23-seven-day-daily-trial.md)标为 `ready-for-human`。
 
 ## 实施与测试边界
 
@@ -169,8 +171,13 @@
 | [46：界面语言切换](issues/46-interface-localization.md) | 11、24 | ready-for-agent |
 | [47：版本检查与帮助入口](issues/47-version-check-and-help.md) | 01 | ready-for-agent |
 | [48：最终兼容验收](issues/48-final-compatibility-acceptance.md) | 23、26、27、28、29、30、31、32、36、37、38、40、43、44、45、46、47 | ready-for-agent |
+| [49：补齐总网速与今日流量显示](issues/49-total-speed-today-traffic.md) | 05、17、26、32 | ready-for-agent |
 
 ## 交付检查点
+
+同日33按先行编码例外认领到独立工作树，先核classic宿主代码及真实差异；05已闭、03代码已审，03正式未完条件保持。当前环境不是Windows10原生任务栏，不把StartAllBack或私有fixture当Win10实机通过，不新加系统版本门控或强行改已可复用代码。31/49不变，34仍pending。
+
+2026-10-24核对固定Lite基准时发现总网速 /今日流量缺少实际显示绑定。依48原AC8单列49补漏：05原验收只覆盖当时已有指标，32继续原外观职责，保留两项颜色不能当作功能已经实现。49等待32已审代码，当前pending；原48张票的状态 /Blocked by /AC不改。总任务数增至49，已完成仍31；此前31/48为原主线及当时历史，最终48仍须核准此缺口补齐。
 
 同日32按先行编码例外认领到独立工作树：05已闭，03父代码及恢复 /DPI修正已审但正式通知区宽度验收仍待，故仅先实现外观与图形。本票原六AC /Blocked by不改，31/48不变；20与42继续各自独立实现，当前不启动新的系统显示或桌面输入验收。
 

@@ -11,6 +11,7 @@ mod login_window;
 mod network_details_window;
 mod notification_window;
 mod process_details_window;
+mod process_import_window;
 mod process_ranking_window;
 mod service_panel;
 mod settings_controls;
