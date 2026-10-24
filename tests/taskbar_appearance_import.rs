@@ -153,6 +153,42 @@ fn frequency_color_comes_after_total_speed_in_the_fixed_lite_set_order() {
 }
 
 #[test]
+fn short_color_lists_fill_each_missing_slot_with_the_lite_context_default() {
+    let fixture = Fixture::new();
+    let source = fixture.0.join("short-colors.ini");
+    fs::write(&source, "[task_bar]\nspecify_each_item_color=true\ntask_bar_text_color=255\n[taskbar_default_style]\ndefault1_specify_each_item_color=true\ndefault1_text_color=11,12\ndefault2_specify_each_item_color=true\ndefault2_text_color=21,22,23\ndefault3_specify_each_item_color=true\ndefault3_text_color=31\ndefault4_specify_each_item_color=true\ndefault4_text_color=41\n").unwrap();
+    let data = UserData::open_at(fixture.0.join("user")).unwrap();
+    HostSettingsStore::new(&data)
+        .commit(
+            &HostSettingsImport::read(&source).unwrap(),
+            ReimportPolicy::PreserveChanges,
+        )
+        .unwrap();
+    let saved = AppearanceStore::new(data.root()).load().unwrap();
+    // Lite SettingsHelper uses the first integer of this setting's default string,
+    // independently for missing label and value slots, not the previous native color.
+    assert_eq!(
+        saved.colors.for_item(MonitorItem::Upload),
+        [255, 16_777_215]
+    );
+    assert_eq!(
+        saved.colors.for_item(MonitorItem::CpuFrequency),
+        [16_777_215; 2]
+    );
+    for (index, upload, download, missing) in [
+        (0, [11, 12], [16_777_215; 2], 16_777_215),
+        (1, [21, 22], [23, 4_574_711], 4_574_711),
+        (2, [31, 31_957], [31_957; 2], 31_957),
+        (3, [41, 0], [0; 2], 0),
+    ] {
+        let preset = &saved.presets[index];
+        assert_eq!(preset.for_item(MonitorItem::Upload), upload);
+        assert_eq!(preset.for_item(MonitorItem::Download), download);
+        assert_eq!(preset.for_item(MonitorItem::CpuFrequency), [missing; 2]);
+    }
+}
+
+#[test]
 #[allow(
     clippy::too_many_lines,
     reason = "one old-receipt workflow verifies inherited-unit protection, native changes and explicit replacement"

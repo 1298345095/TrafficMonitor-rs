@@ -3,12 +3,129 @@
     reason = "GDI rendering fixture uses only its own memory bitmap"
 )]
 use traffic_monitor_rs::{
-    display_settings::{DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit},
+    display_settings::{DisplayContent, DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit},
     monitor::{BaseSnapshot, MemoryReading, NetworkSelection, Reading},
+    process_monitor::{CaptureState, ProcessIdentity, ProcessSnapshot, ProcessTraffic},
+    process_ranking::ProcessRanking,
     taskbar::draw_preview,
     taskbar_appearance::{Appearance, GraphHistory, ThemeState},
 };
 use windows::Win32::{Foundation::RECT, Graphics::Gdi::*};
+
+fn process_content(items: Vec<MonitorItem>, name: &str, appearance: &Appearance) -> DisplayContent {
+    let display =
+        DisplaySettings::new(items, NetworkUnit::Kibibytes, MemoryUnit::Percent, 1000).unwrap();
+    let snapshot = ProcessSnapshot {
+        session_id: 32,
+        sequence: 1,
+        interval_ns: 1_000_000_000,
+        state: CaptureState::Available,
+        processes: vec![ProcessTraffic {
+            identity: ProcessIdentity {
+                pid: 42,
+                started_at_100ns: Some(100),
+                name: name.into(),
+            },
+            upload_bytes: 1024,
+            download_bytes: 0,
+        }],
+        ..ProcessSnapshot::idle()
+    };
+    let mut ranking = ProcessRanking::default();
+    ranking.observe(Some(&snapshot));
+    appearance.content(
+        display.content_with_processes(None, &ranking, true),
+        None,
+        1,
+        ThemeState::default(),
+    )
+}
+
+fn colored_pixels(
+    content: &DisplayContent,
+    color: u32,
+    rows: std::ops::Range<i32>,
+) -> Vec<(i32, i32)> {
+    // SAFETY: this fixture owns its memory DC/bitmap and restores the selection before deletion.
+    unsafe {
+        let dc = CreateCompatibleDC(None);
+        let bitmap = CreateBitmap(1200, 80, 1, 32, None);
+        assert!(!dc.is_invalid() && !bitmap.is_invalid());
+        let old = SelectObject(dc, bitmap.into());
+        draw_preview(
+            dc,
+            RECT {
+                left: 0,
+                top: 0,
+                right: 1200,
+                bottom: 80,
+            },
+            96,
+            content,
+            &GraphHistory::default(),
+        )
+        .unwrap();
+        let mut pixels = Vec::new();
+        for y in rows {
+            for x in 0..1200 {
+                if GetPixel(dc, x, y).0 == color {
+                    pixels.push((x, y));
+                }
+            }
+        }
+        SelectObject(dc, old);
+        assert!(DeleteObject(bitmap.into()).as_bool());
+        assert!(DeleteDC(dc).as_bool());
+        pixels
+    }
+}
+
+#[test]
+fn left_aligned_process_rate_has_a_separate_nonoverlapping_native_rectangle() {
+    let mut appearance = Appearance::default();
+    appearance.layout.horizontal = true;
+    appearance.layout.right_align = false;
+    appearance.colors.background = 0xff_ff_ff;
+    appearance.colors.per_item = true;
+    appearance.colors.items[MonitorItem::ProcessUpload as usize] = [0x00_00_ff, 0xff_00_00];
+    let content = process_content(
+        vec![MonitorItem::ProcessUpload],
+        "a-long-process-name.exe",
+        &appearance,
+    );
+    let labels = colored_pixels(&content, 0x00_00_ff, 0..80);
+    let values = colored_pixels(&content, 0xff_00_00, 0..80);
+    assert!(!labels.is_empty() && !values.is_empty());
+    assert!(
+        labels.iter().map(|p| p.0).max().unwrap() < values.iter().map(|p| p.0).min().unwrap(),
+        "process name and left-aligned rate overlap"
+    );
+}
+
+#[test]
+fn mixed_column_keeps_cpu_value_pixels_when_process_name_exceeds_reserved_width() {
+    let mut appearance = Appearance::default();
+    appearance.colors.background = 0xff_ff_ff;
+    appearance.colors.per_item = true;
+    appearance.colors.items[MonitorItem::Cpu as usize] = [0x00_00_ff, 0xff_00_00];
+    let short = process_content(
+        vec![MonitorItem::Cpu, MonitorItem::ProcessUpload],
+        "short.exe",
+        &appearance,
+    );
+    let long = process_content(
+        vec![MonitorItem::Cpu, MonitorItem::ProcessUpload],
+        &"very-long-runtime-process-name-".repeat(20),
+        &appearance,
+    );
+    let before = colored_pixels(&short, 0xff_00_00, 0..40);
+    let after = colored_pixels(&long, 0xff_00_00, 0..40);
+    assert!(!before.is_empty(), "fixture CPU value must be visible");
+    assert_eq!(
+        after, before,
+        "process label displaced the independently measured CPU value"
+    );
+}
 #[test]
 fn native_frame_paints_graph_before_text_and_does_not_turn_missing_metrics_into_zero() {
     let display = DisplaySettings::new(

@@ -179,11 +179,12 @@ pub(super) fn draw(
                     .iter()
                     .enumerate()
                     .filter(|(other, _)| {
-                        if horizontal {
-                            *other == index
-                        } else {
-                            *other / 2 == column
-                        }
+                        content.process_parts(*other).is_none()
+                            && if horizontal {
+                                *other == index
+                            } else {
+                                *other / 2 == column
+                            }
                     })
                     .filter_map(|(_, item)| text_size(dc, &item.label).ok())
                     .map(|size| size.cx)
@@ -269,7 +270,8 @@ fn draw_value(
         value_bounds.top = label_bounds.bottom;
     } else if ellipsis {
         let width = text_size(dc, value).map_or(0, |size| size.cx);
-        label_bounds.right = (area.right - width - scale(4, dpi)).max(area.left);
+        value_bounds.left = (area.right - width).max(area.left);
+        label_bounds.right = (value_bounds.left - scale(4, dpi)).max(area.left);
     } else {
         label_bounds.right = (area.left + label_width).min(area.right);
         value_bounds.left = label_bounds.right;

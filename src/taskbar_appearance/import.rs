@@ -83,7 +83,7 @@ fn map_current_colors(
         mapped(keys, "task_bar", "specify_each_item_color");
     }
     if let Some(raw) = import.get("task_bar", "task_bar_text_color") {
-        if apply_colors(raw, &mut candidate.colors) {
+        if apply_colors(raw, &mut candidate.colors, 0xff_ff_ff) {
             mapped(keys, "task_bar", "task_bar_text_color");
         }
     }
@@ -171,7 +171,8 @@ fn map_presets(
         let prefix = format!("default{}_", index + 1);
         let text_key = format!("{prefix}text_color");
         if let Some(raw) = import.get("taskbar_default_style", &text_key) {
-            if apply_colors(raw, preset) {
+            let fallback = [0xff_ff_ff, 4_574_711, 31_957, 0][index];
+            if apply_colors(raw, preset, fallback) {
                 mapped(keys, "taskbar_default_style", &text_key);
             }
         }
@@ -260,7 +261,7 @@ fn boolean(value: &str) -> Option<bool> {
 fn color(value: &str) -> Option<u32> {
     value.parse().ok().filter(|value| *value <= 0xff_ff_ff)
 }
-fn apply_colors(raw: &str, target: &mut Colors) -> bool {
+fn apply_colors(raw: &str, target: &mut Colors, fallback: u32) -> bool {
     let Some(values) = raw
         .split(',')
         .map(str::trim)
@@ -282,12 +283,12 @@ fn apply_colors(raw: &str, target: &mut Colors) -> bool {
         (5, MonitorItem::Disk),
         (7, MonitorItem::CpuFrequency),
     ] {
-        if let Some(label) = values.get(index * 2) {
-            target.items[item_index(item)][0] = *label;
-        }
-        if let Some(value) = values.get(index * 2 + 1) {
-            target.items[item_index(item)][1] = *value;
-        }
+        // Lite fills each missing slot from the first integer in this setting's
+        // default string, including when the imported list ends between a pair.
+        target.items[item_index(item)] = [
+            values.get(index * 2).copied().unwrap_or(fallback),
+            values.get(index * 2 + 1).copied().unwrap_or(fallback),
+        ];
     }
     true
 }
