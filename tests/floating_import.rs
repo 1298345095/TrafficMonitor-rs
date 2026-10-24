@@ -6,6 +6,42 @@ use traffic_monitor_rs::{
 };
 
 #[test]
+fn preferences_import_save_failure_keeps_the_actual_windows_error_in_public_outcome() {
+    let root =
+        std::env::temp_dir().join(format!("tm-floating-import-error-{}", std::process::id()));
+    let data = UserData::open_at(&root).unwrap();
+    let source = root.join("source.ini");
+    std::fs::write(
+        &source,
+        b"[config]\ntransparency=60\nalow_out_of_border=true\n",
+    )
+    .unwrap();
+    let native = FloatingSettingsStore::new(&root);
+    let blocker = native
+        .path()
+        .with_extension(format!("{}.tmp", std::process::id()));
+    std::fs::write(&blocker, b"blocked native save").unwrap();
+    let expected = std::fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(&blocker)
+        .unwrap_err()
+        .raw_os_error();
+    assert!(expected.is_some());
+    let report = HostSettingsStore::new(&data)
+        .commit(
+            &HostSettingsImport::read(&source).unwrap(),
+            ReimportPolicy::PreserveChanges,
+        )
+        .unwrap();
+    assert!(report.has_failures && !report.floating_applied);
+    assert_eq!(report.windows_error, expected);
+    assert!(report.summary.contains("floating-settings.json"));
+    assert!(!native.path().exists());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn retained_opacity_and_bounds_activate_over_pre50_native_file_and_protect_explicit_choices() {
     let root =
         std::env::temp_dir().join(format!("tm-floating-new-retained-{}", std::process::id()));

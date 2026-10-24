@@ -1784,7 +1784,7 @@ impl HostSettingsStore {
         match self.apply_floating_preferences(import, &mut entries) {
             Ok(applied) => floating_applied |= applied,
             Err(error) => {
-                floating_error = error.raw_os_error().or(floating_error);
+                floating_error = windows_error(&error).or(floating_error);
                 for entry in &mut entries {
                     if entry.effective()
                         && entry.section == "config"
