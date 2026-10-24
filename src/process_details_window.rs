@@ -651,7 +651,11 @@ impl ProcessDetailsWindow {
             let _ = SetForegroundWindow(self.hwnd);
         }
     }
-    pub fn refresh(&self) {
+    #[allow(
+        dead_code,
+        reason = "desktop timer paces view refresh; explicit fixture/user refresh remains immediate"
+    )]
+    pub fn tick(&self) {
         let now = std::time::Instant::now();
         if self.state.last_refresh.get().is_some_and(|last| {
             now.duration_since(last)
@@ -661,7 +665,10 @@ impl ProcessDetailsWindow {
         }) {
             return;
         }
-        self.state.last_refresh.set(Some(now));
+        self.refresh();
+    }
+    pub fn refresh(&self) {
+        self.state.last_refresh.set(Some(std::time::Instant::now()));
         let Ok(_dpi_context) = DpiContext::enter() else {
             return;
         };

@@ -462,7 +462,7 @@ impl WindowState {
                 .map_or_else(ToString::to_string, |()| format!("enabled={enabled}")),
         });
     }
-    fn refresh_process_details(&self) {
+    fn refresh_process_details(&self, timed: bool) {
         let handle = self.process_monitor.handle();
         self.record_process_history_events();
         let view = handle.snapshot();
@@ -472,7 +472,11 @@ impl WindowState {
                 .replace_activity(view.retained_activity());
         }
         if let Some(window) = self.process_details.borrow().as_ref() {
-            window.refresh();
+            if timed {
+                window.tick();
+            } else {
+                window.refresh();
+            }
         }
     }
     fn record_process_history_events(&self) {
@@ -2769,7 +2773,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 }
             }
             WM_TIMER if wp.0 == SAMPLE_TIMER => {
-                state.refresh_process_details();
+                state.refresh_process_details(true);
                 for update in state.process_monitor.events() {
                     state.record_event(Event {
                         level: if update.windows_error.is_some() {
@@ -3042,7 +3046,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                         }
                     }
                     OPEN_PROCESS_DETAILS => {
-                        state.refresh_process_details();
+                        state.refresh_process_details(false);
                         if let Some(window) = state.process_details.borrow().as_ref() {
                             window.show();
                         }
