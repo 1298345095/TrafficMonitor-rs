@@ -239,6 +239,7 @@ struct State {
     action_feedback: RefCell<String>,
     action_dirty: Cell<bool>,
     action_status: Cell<HWND>,
+    last_refresh: Cell<Option<std::time::Instant>>,
 }
 pub struct ProcessDetailsWindow {
     hwnd: HWND,
@@ -379,6 +380,7 @@ impl ProcessDetailsWindow {
         }
         let state = Box::new(State {
             history_range: Cell::new(None),
+            last_refresh: Cell::new(None),
             model,
             monitor,
             settings: RefCell::new(settings.clone()),
@@ -650,12 +652,56 @@ impl ProcessDetailsWindow {
         }
     }
     pub fn refresh(&self) {
+        let now = std::time::Instant::now();
+        if self.state.last_refresh.get().is_some_and(|last| {
+            now.duration_since(last)
+                < std::time::Duration::from_millis(u64::from(
+                    self.state.settings.borrow().refresh_ms,
+                ))
+        }) {
+            return;
+        }
+        self.state.last_refresh.set(Some(now));
         let Ok(_dpi_context) = DpiContext::enter() else {
             return;
         };
         if self.state.visible.get() {
             self.state.render(self.hwnd);
         }
+    }
+    #[allow(
+        dead_code,
+        reason = "desktop import uses the actual destination window DPI; standalone view fixtures may omit imports"
+    )]
+    pub fn dpi(&self) -> u32 {
+        // SAFETY: this UI thread owns the live destination HWND.
+        unsafe { GetDpiForWindow(self.hwnd).max(96) }
+    }
+    #[allow(
+        dead_code,
+        reason = "desktop applies confirmed import preferences; standalone view fixtures may omit imports"
+    )]
+    pub fn reload_settings(&self) -> std::io::Result<()> {
+        let settings = ProcessDetailsSettings::load(&self.state.root)?;
+        let _dpi_context = DpiContext::enter().map_err(std::io::Error::other)?;
+        self.state.settings.replace(settings.clone());
+        self.state.last_refresh.set(None);
+        // SAFETY: this UI thread owns the live window; dimensions are validated outer DIPs.
+        unsafe {
+            let dpi = i32::try_from(GetDpiForWindow(self.hwnd).max(96)).unwrap_or(96);
+            SetWindowPos(
+                self.hwnd,
+                None,
+                0,
+                0,
+                settings.width * dpi / 96,
+                settings.height * dpi / 96,
+                SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOZORDER,
+            )
+            .map_err(std::io::Error::other)?;
+        }
+        self.state.render(self.hwnd);
+        Ok(())
     }
     pub fn handle_message(&self, message: &MSG) -> bool {
         let Ok(_dpi_context) = DpiContext::enter() else {
@@ -802,11 +848,14 @@ impl State {
         let rows = if let Some(range) = historical {
             if history.as_ref().is_none_or(|view| {
                 view.range != range
-                    || view.sort != settings.sort
-                    || view.descending != settings.descending
+                    || view.sort != settings.history_sort
+                    || view.descending != settings.history_descending
             }) {
-                self.monitor
-                    .query_history(range, settings.sort, settings.descending);
+                self.monitor.query_history(
+                    range,
+                    settings.history_sort,
+                    settings.history_descending,
+                );
                 Vec::new()
             } else {
                 history
@@ -1356,6 +1405,11 @@ impl State {
     }
     fn sort_indicator(&self) {
         let settings = self.settings.borrow().clone();
+        let (sort, descending) = if self.history_range.get().is_some() {
+            (settings.history_sort, settings.history_descending)
+        } else {
+            (settings.sort, settings.descending)
+        };
         // SAFETY: synchronous header messages and initialized stack item buffers.
         unsafe {
             let header = HWND(SendMessageW(self.list.get(), LVM_GETHEADER, None, None).0 as *mut _);
@@ -1371,8 +1425,8 @@ impl State {
                     Some(LPARAM((&raw mut item) as isize)),
                 );
                 item.fmt.0 &= !(HDF_SORTUP.0 | HDF_SORTDOWN.0);
-                if ProcessSort::ALL.get(index) == Some(&settings.sort) {
-                    item.fmt.0 |= if settings.descending {
+                if ProcessSort::ALL.get(index) == Some(&sort) {
+                    item.fmt.0 |= if descending {
                         HDF_SORTDOWN.0
                     } else {
                         HDF_SORTUP.0
@@ -1883,8 +1937,15 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                                 .copied()
                             {
                                 let mut settings = state.settings.borrow_mut();
-                                settings.descending = settings.sort == sort && !settings.descending;
-                                settings.sort = sort;
+                                if state.history_range.get().is_some() {
+                                    settings.history_descending = settings.history_sort == sort
+                                        && !settings.history_descending;
+                                    settings.history_sort = sort;
+                                } else {
+                                    settings.descending =
+                                        settings.sort == sort && !settings.descending;
+                                    settings.sort = sort;
+                                }
                                 drop(settings);
                                 state.save(hwnd);
                                 state.render(hwnd);

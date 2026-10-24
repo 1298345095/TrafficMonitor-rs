@@ -139,9 +139,9 @@ fn midnight_ticks(date: LocalDate) -> io::Result<u64> {
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
-struct Totals {
-    upload: u64,
-    download: u64,
+pub(crate) struct Totals {
+    pub(crate) upload: u64,
+    pub(crate) download: u64,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Stored {
@@ -150,6 +150,8 @@ struct Stored {
     date_semantics: String,
     days: BTreeMap<String, BTreeMap<String, Totals>>,
     sessions: BTreeMap<u64, u64>,
+    #[serde(default)]
+    imported: Option<crate::process_import::ProcessHistoryImport>,
 }
 impl Default for Stored {
     fn default() -> Self {
@@ -159,6 +161,7 @@ impl Default for Stored {
             date_semantics: "interval-end-local-date".into(),
             days: BTreeMap::new(),
             sessions: BTreeMap::new(),
+            imported: None,
         }
     }
 }
@@ -168,6 +171,18 @@ pub struct ProcessHistory {
     dirty: bool,
 }
 impl ProcessHistory {
+    /// Replaces the single legacy contribution and its exact source receipt together.
+    /// Native observations and session deduplication are never replaced.
+    /// # Errors
+    /// A failed write retains the pending snapshot for retry; the previous file is preserved.
+    pub fn import(
+        &mut self,
+        import: &crate::process_import::ProcessHistoryImport,
+    ) -> io::Result<()> {
+        self.data.imported = Some(import.clone());
+        self.dirty = true;
+        self.save()
+    }
     /// # Errors
     /// Invalid or unreadable existing history is retained and reported with its path.
     pub fn open(root: &Path) -> io::Result<Self> {
@@ -186,6 +201,12 @@ impl ProcessHistory {
                 .days
                 .keys()
                 .any(|date| LocalDate::parse(date).is_none())
+            || data.imported.as_ref().is_some_and(|import| {
+                import
+                    .days
+                    .keys()
+                    .any(|date| LocalDate::parse(date).is_none())
+            })
         {
             return Err(at_path(
                 &path,
@@ -293,7 +314,17 @@ impl ProcessHistory {
         }
         .max(1);
         let mut totals: BTreeMap<String, (u128, u128)> = BTreeMap::new();
-        for (_, day) in self.data.days.range(start.to_string()..=end.to_string()) {
+        for (_, day) in self
+            .data
+            .days
+            .range(start.to_string()..=end.to_string())
+            .chain(
+                self.data
+                    .imported
+                    .iter()
+                    .flat_map(|import| import.days.range(start.to_string()..=end.to_string())),
+            )
+        {
             for (name, value) in day {
                 let total = totals.entry(name.clone()).or_default();
                 total.0 += u128::from(value.upload);

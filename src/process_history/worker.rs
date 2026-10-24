@@ -14,6 +14,7 @@ use std::{
 enum Command {
     Observe(Box<ProcessSnapshot>),
     Query(HistoryRange, ProcessSort, bool),
+    Import(Box<crate::process_import::ProcessHistoryImport>),
     Shutdown,
 }
 #[derive(Clone, Debug)]
@@ -40,6 +41,7 @@ pub struct ProcessHistoryHandle {
     view: Arc<Mutex<Arc<ProcessHistoryView>>>,
     diagnostics: Arc<Mutex<VecDeque<HistoryDiagnostic>>>,
     thread: Arc<Mutex<Option<std::thread::JoinHandle<()>>>>,
+    import_results: Arc<Mutex<VecDeque<Result<String, String>>>>,
 }
 impl ProcessHistoryHandle {
     /// Only the desktop binds its explicit current-user directory. No service path is resolved.
@@ -59,14 +61,17 @@ impl ProcessHistoryHandle {
         let output = Arc::clone(&view);
         let diagnostics = Arc::new(Mutex::new(VecDeque::new()));
         let events = Arc::clone(&diagnostics);
+        let import_results = Arc::new(Mutex::new(VecDeque::new()));
+        let results = Arc::clone(&import_results);
         let thread = std::thread::Builder::new()
             .name("process-history".into())
-            .spawn(move || run(&root, &receiver, &output, &events))?;
+            .spawn(move || run(&root, &receiver, &output, &events, &results))?;
         Ok(Self {
             commands: Arc::new(Mutex::new(Some(commands))),
             view,
             diagnostics,
             thread: Arc::new(Mutex::new(Some(thread))),
+            import_results,
         })
     }
     #[must_use]
@@ -80,6 +85,16 @@ impl ProcessHistoryHandle {
     }
     pub fn query(&self, range: HistoryRange, sort: ProcessSort, descending: bool) {
         self.send(Command::Query(range, sort, descending));
+    }
+    pub fn import(&self, import: crate::process_import::ProcessHistoryImport) {
+        self.send(Command::Import(Box::new(import)));
+    }
+    #[must_use]
+    pub fn take_import_result(&self) -> Option<Result<String, String>> {
+        self.import_results
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .pop_front()
     }
     /// Drains load/failure/recovery events independently of view coalescing.
     #[must_use]
@@ -133,11 +148,16 @@ impl ProcessHistoryHandle {
         Ok(())
     }
 }
+#[allow(
+    clippy::too_many_lines,
+    reason = "one serial worker orders observations, imports, persistence and view publication"
+)]
 fn run(
     root: &std::path::Path,
     receiver: &mpsc::Receiver<Command>,
     output: &Mutex<Arc<ProcessHistoryView>>,
     diagnostics: &Mutex<VecDeque<HistoryDiagnostic>>,
+    import_results: &Mutex<VecDeque<Result<String, String>>>,
 ) {
     let mut recorder = ProcessHistory::open(root);
     let mut query = (HistoryRange::Today, ProcessSort::Download, true);
@@ -165,6 +185,27 @@ fn run(
             Some(Ok(Command::Query(range, sort, descending))) => {
                 query = (range, sort, descending);
                 recorder.as_mut().map_or(Ok(()), ProcessHistory::save)
+            }
+            Some(Ok(Command::Import(import))) => {
+                let result = match &mut recorder {
+                    Ok(recorder) => recorder.import(&import),
+                    Err(error) => Err(std::io::Error::other(error.to_string())),
+                };
+                import_results
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push_back(
+                        result
+                            .as_ref()
+                            .map(|()| {
+                                format!(
+                                    "{}\nImported snapshot saved; native observations retained.",
+                                    import.summary()
+                                )
+                            })
+                            .map_err(ToString::to_string),
+                    );
+                result
             }
             Some(Ok(Command::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected)) => {
                 shutdown = true;
