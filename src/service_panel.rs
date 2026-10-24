@@ -7,6 +7,7 @@
 
 use std::cell::Cell;
 use traffic_monitor_rs::{
+    localization as l10n,
     process_details::format_process_start,
     process_monitor::{CaptureState, ProcessMonitorHandle, ProcessSnapshot},
     service::{ServiceAction, ServiceLocation},
@@ -73,7 +74,7 @@ pub fn show(owner: HWND, monitor: ProcessMonitorHandle) -> windows::core::Result
         let result = CreateWindowExW(
             WINDOW_EX_STYLE::default(),
             w!("TrafficMonitorRs.Service.v1"),
-            w!("可选进程采集服务"),
+            PCWSTR(wide(l10n::text("可选进程采集服务")).as_ptr()),
             WS_OVERLAPPEDWINDOW,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
@@ -97,19 +98,24 @@ pub fn show(owner: HWND, monitor: ProcessMonitorHandle) -> windows::core::Result
 }
 fn traffic_text(snapshot: &ProcessSnapshot) -> String {
     if snapshot.state != CaptureState::Available {
-        return match snapshot.state {
+        return l10n::text(match snapshot.state {
             CaptureState::Idle => "采集空闲",
             CaptureState::Starting => "采样准备中",
             CaptureState::Available => "可用",
             CaptureState::Interrupted => "采样中断；速率不可用",
             CaptureState::Failed => "采集失败；速率不可用",
-        }
+        })
         .into();
     }
-    let mut text = format!(
-        "采样时间（Unix ms）：{}；实际区间：{:.3} 秒\r\n进程 / PID / 创建时间       上传 B/s       下载 B/s\r\n",
-        snapshot.sampled_at_unix_ms,
-        std::time::Duration::from_nanos(snapshot.interval_ns).as_secs_f64()
+    let mut text = l10n::format(
+        "采样时间（Unix ms）：{0}；实际区间：{1} 秒\r\n进程 / PID / 创建时间       上传 B/s       下载 B/s\r\n",
+        &[
+            &snapshot.sampled_at_unix_ms.to_string(),
+            &format!(
+                "{:.3}",
+                std::time::Duration::from_nanos(snapshot.interval_ns).as_secs_f64()
+            ),
+        ],
     );
     for row in &snapshot.processes {
         use std::fmt::Write as _;
@@ -126,9 +132,9 @@ fn traffic_text(snapshot: &ProcessSnapshot) -> String {
         );
     }
     if snapshot.processes.is_empty() {
-        text.push_str("本区间未观察到 TCP/UDP 数据。\r\n");
+        text.push_str(l10n::text("本区间未观察到 TCP/UDP 数据。\r\n"));
     }
-    text.push_str("统计 ETW TCP/UDP Send/Recv 的 size（IPv4/IPv6）；不叠加重传/Copy 事件。服务只保留当前区间。具体字节口径以受控实测为准。");
+    text.push_str(l10n::text("统计 ETW TCP/UDP Send/Recv 的 size（IPv4/IPv6）；不叠加重传/Copy 事件。服务只保留当前区间。具体字节口径以受控实测为准。"));
     text
 }
 
@@ -150,19 +156,59 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
         let panel = &*pointer;
         match message {
             WM_CREATE => {
-                let location = ServiceLocation::resolve().map_or_else(|error| error.to_string(), |value| format!("服务程序：{}\r\n机器日志：{}\\logs\r\n此服务仅为进程监控使用；Lite 基础功能不依赖它。", value.executable.display(), value.diagnostics.display()));
+                let location = ServiceLocation::resolve().map_or_else(|error| error.to_string(), |value| l10n::format("服务程序：{0}\r\n机器日志：{1}\\logs\r\n此服务仅为进程监控使用；Lite 基础功能不依赖它。", &[&value.executable.display().to_string(), &value.diagnostics.display().to_string()]));
                 let controls = [
-                    ("STATIC", "连接中…", STATUS, 20, 20, 700, 60),
+                    ("STATIC", l10n::text("连接中…"), STATUS, 20, 20, 700, 60),
                     ("STATIC", location.as_str(), 1401, 20, 90, 700, 90),
-                    ("BUTTON", "安装（管理员）", 1402, 20, 200, 150, 32),
-                    ("BUTTON", "启动服务", 1403, 180, 200, 120, 32),
-                    ("BUTTON", "停止服务", 1404, 310, 200, 120, 32),
-                    ("BUTTON", "卸载（管理员）", 1405, 440, 200, 130, 32),
-                    ("BUTTON", "更新（管理员）", 2300, 580, 200, 140, 32),
-                    ("BUTTON", "请求采集", 1406, 20, 250, 150, 32),
-                    ("BUTTON", "释放采集请求", 1407, 180, 250, 150, 32),
-                    ("BUTTON", "打开服务日志", 1408, 340, 250, 150, 32),
-                    ("BUTTON", "刷新 / 连接", 1409, 500, 250, 150, 32),
+                    (
+                        "BUTTON",
+                        l10n::text("安装（管理员）"),
+                        1402,
+                        20,
+                        200,
+                        150,
+                        32,
+                    ),
+                    ("BUTTON", l10n::text("启动服务"), 1403, 180, 200, 120, 32),
+                    ("BUTTON", l10n::text("停止服务"), 1404, 310, 200, 120, 32),
+                    (
+                        "BUTTON",
+                        l10n::text("卸载（管理员）"),
+                        1405,
+                        440,
+                        200,
+                        130,
+                        32,
+                    ),
+                    (
+                        "BUTTON",
+                        l10n::text("更新（管理员）"),
+                        2300,
+                        580,
+                        200,
+                        140,
+                        32,
+                    ),
+                    ("BUTTON", l10n::text("请求采集"), 1406, 20, 250, 150, 32),
+                    (
+                        "BUTTON",
+                        l10n::text("释放采集请求"),
+                        1407,
+                        180,
+                        250,
+                        150,
+                        32,
+                    ),
+                    (
+                        "BUTTON",
+                        l10n::text("打开服务日志"),
+                        1408,
+                        340,
+                        250,
+                        150,
+                        32,
+                    ),
+                    ("BUTTON", l10n::text("刷新 / 连接"), 1409, 500, 250, 150, 32),
                 ];
                 for (class, title, id, x, y, width, height) in controls {
                     let class = wide(class);
@@ -189,7 +235,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                 if CreateWindowExW(
                     WINDOW_EX_STYLE::default(),
                     w!("EDIT"),
-                    w!("TCP/UDP 采集未启用。"),
+                    PCWSTR(wide(l10n::text("TCP/UDP 采集未启用。")).as_ptr()),
                     WS_CHILD
                         | WS_VISIBLE
                         | WS_VSCROLL
@@ -219,11 +265,10 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                     if let Ok(label) = GetDlgItem(Some(hwnd), 1400) {
                         let _ = SetWindowTextW(label, PCWSTR(text.as_ptr()));
                     }
-                    let traffic =
-                        wide(&update.tcp.as_deref().map_or_else(
-                            || "数据不可用；等待启用和有效采样。".into(),
-                            traffic_text,
-                        ));
+                    let traffic = wide(&update.tcp.as_deref().map_or_else(
+                        || l10n::text("数据不可用；等待启用和有效采样。").into(),
+                        traffic_text,
+                    ));
                     if let Ok(label) = GetDlgItem(Some(hwnd), 2100) {
                         let _ = SetWindowTextW(label, PCWSTR(traffic.as_ptr()));
                     }

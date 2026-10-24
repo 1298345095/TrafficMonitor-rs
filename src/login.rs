@@ -52,7 +52,9 @@ impl LoginSettings {
             Ok(bytes) => {
                 let value: serde_json::Value = serde_json::from_slice(&bytes)?;
                 if value["version"].as_u64() != Some(1) {
-                    return Err(io::Error::other("不支持的登录设置版本；原文件保留。"));
+                    return Err(io::Error::other(crate::localization::text(
+                        "不支持的登录设置版本；原文件保留。",
+                    )));
                 }
                 serde_json::from_value(value).map_err(io::Error::other)
             }
@@ -98,8 +100,8 @@ pub enum LoginRegistrationStatus {
 }
 impl LoginRegistrationStatus {
     #[must_use]
-    pub const fn description(&self) -> &'static str {
-        match self {
+    pub fn description(&self) -> &'static str {
+        crate::localization::text(match self {
             Self::Enabled => "实际登录启动项与当前程序匹配。",
             Self::Disabled => "实际登录启动项已关闭。",
             Self::PendingEnable => {
@@ -108,7 +110,7 @@ impl LoginRegistrationStatus {
             Self::PendingDisable => {
                 "已保存关闭登录自启的选择，但实际启动项仍存在；请在登录设置按“应用并保存”移除。"
             }
-        }
+        })
     }
 }
 struct RegistryKey(HKEY);
@@ -158,11 +160,13 @@ impl LoginStartup {
     /// # Errors
     /// Reports invalid paths, including embedded quote/NUL characters.
     pub fn executable_command(executable: &Path) -> io::Result<String> {
-        let text = executable
-            .to_str()
-            .ok_or_else(|| io::Error::other("启动路径不是有效 Unicode。"))?;
+        let text = executable.to_str().ok_or_else(|| {
+            io::Error::other(crate::localization::text("启动路径不是有效 Unicode。"))
+        })?;
         if !executable.is_absolute() || text.contains(['\0', '"']) {
-            return Err(io::Error::other("登录启动要求不含引号的完整程序路径。"));
+            return Err(io::Error::other(crate::localization::text(
+                "登录启动要求不含引号的完整程序路径。",
+            )));
         }
         Ok(format!("\"{text}\" --login-startup"))
     }
@@ -224,7 +228,9 @@ impl LoginStartup {
         }
         registry_result(status)?;
         if kind != REG_SZ || bytes % 2 != 0 {
-            return Err(io::Error::other("登录启动项不是 REG_SZ。"));
+            return Err(io::Error::other(crate::localization::text(
+                "登录启动项不是 REG_SZ。",
+            )));
         }
         buffer.truncate(usize::try_from(bytes / 2).map_err(io::Error::other)?);
         if buffer.last() == Some(&0) {
@@ -239,7 +245,9 @@ impl LoginStartup {
     /// Registry failures leave the saved settings untouched.
     pub fn set_command(&self, command: Option<&str>) -> io::Result<()> {
         if command.is_some_and(|value| value.contains('\0')) {
-            return Err(io::Error::other("启动命令包含 NUL。"));
+            return Err(io::Error::other(crate::localization::text(
+                "启动命令包含 NUL。",
+            )));
         }
         let Some(key) = self.open(true)? else {
             return Ok(());

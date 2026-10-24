@@ -1,0 +1,17 @@
+TrafficMonitor Rust Help
+
+This application displays basic network and system resource monitoring. Closing the main window leaves it running in the notification area. Double-click its icon or use its menu to reopen the window. Choose Exit from that menu to stop the application. Basic monitoring runs without administrator privileges and does not require the collection service.
+
+Help and version shows the current Rust version and build ID. Include that ID and the current run log shown in the main window when reporting a problem. User data is stored separately under LocalAppData/TrafficMonitor-rs for the current user.
+
+Language
+Use the single Language selection for all builtin interface text. Save for next start applies the selection when the application is next started. The current process keeps its startup language. Chinese and English are provided; unavailable languages or entries fall back to Chinese. User labels, process names, paths and original system/provider data keep their original text.
+
+Version checks
+Check at startup is enabled by default. A saved change takes effect at the next start; disabling it still allows a manual check. Save settings saves the release source and startup choice. Check now uses the saved source. Monitoring continues while a check is pending; you can close this window or exit the application.
+
+No Rust project release server has been confirmed, so the source is blank by default. An empty source explicitly reports Source not configured and does not request release information for the original TrafficMonitor. Enter a source only when the project maintainer provides it. Clear the source and save to stop checks to that address.
+
+The source must return a UTF-8 JSON release manifest with project set to TrafficMonitor-rs and a semantic version in version. Example format: {"project":"TrafficMonitor-rs","version":"0.2.0"}. This example does not claim that version or a server exists. A project mismatch, unavailable version, invalid response or network failure is reported as Unable to check. Version comparison ignores build metadata and follows semantic-version prerelease ordering.
+
+Checks only read a small version manifest. They do not download, install or replace the application. Release addresses must be confirmed by the project maintainer; do not use the original application's update address as this project's source.

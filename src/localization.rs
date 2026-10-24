@@ -369,6 +369,12 @@ fn active_catalog() -> &'static Catalog {
 pub fn text(source: &'static str) -> &'static str {
     active_catalog().resolve(source).0
 }
+/// Resolves retained application-owned status phrases without interpreting braces in raw errors.
+/// User values, paths and labels must remain outside this translation boundary.
+#[must_use]
+pub fn lookup(source: &str) -> LocalizedText<'_> {
+    active_catalog().lookup(source)
+}
 #[must_use]
 pub fn format(source: &str, arguments: &[&str]) -> String {
     active_catalog().format(source, arguments).text.into_owned()

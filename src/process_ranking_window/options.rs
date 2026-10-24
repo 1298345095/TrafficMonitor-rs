@@ -10,6 +10,7 @@ use super::{
     WM_NCCREATE, WM_NCDESTROY, WM_SETFONT, WNDCLASSW, WPARAM, WS_CHILD, WS_EX_TOOLWINDOW,
     WS_TABSTOP, WS_VISIBLE, scale, w,
 };
+use traffic_monitor_rs::localization as l10n;
 use windows::Win32::UI::WindowsAndMessaging::{
     CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBS_DROPDOWNLIST, ES_NUMBER, GetWindowTextW,
     SW_RESTORE, SetForegroundWindow, WS_CAPTION, WS_OVERLAPPED, WS_SYSMENU,
@@ -117,7 +118,13 @@ impl RankingOptionsWindow {
             CreateWindowExW(
                 WS_EX_TOOLWINDOW,
                 CLASS,
-                w!("TrafficMonitor Rust — 进程排行选项"),
+                PCWSTR(
+                    l10n::text("TrafficMonitor Rust — 进程排行选项")
+                        .encode_utf16()
+                        .chain(Some(0))
+                        .collect::<Vec<_>>()
+                        .as_ptr(),
+                ),
                 WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
@@ -132,6 +139,11 @@ impl RankingOptionsWindow {
         let window = Self { hwnd, state };
         for (id, class, title, _, style) in CONTROLS {
             let class: Vec<_> = class.encode_utf16().chain(Some(0)).collect();
+            let title = if title.is_empty() {
+                title
+            } else {
+                l10n::text(title)
+            };
             let title: Vec<_> = title.encode_utf16().chain(Some(0)).collect();
             // SAFETY: class/text copied synchronously; each ID is local to this owned window.
             unsafe {
@@ -152,7 +164,11 @@ impl RankingOptionsWindow {
             }
         }
         let theme = unsafe { GetDlgItem(Some(hwnd), i32::from(THEME))? };
-        for title in [w!("跟随系统"), w!("深色"), w!("浅色")] {
+        for title in ["跟随系统", "深色", "浅色"] {
+            let title = l10n::text(title)
+                .encode_utf16()
+                .chain(Some(0))
+                .collect::<Vec<_>>();
             unsafe {
                 SendMessageW(
                     theme,
@@ -296,7 +312,7 @@ impl OptionsState {
             String::from_utf16_lossy(&width[..usize::try_from(count).unwrap_or(0)])
                 .trim()
                 .parse()
-                .map_err(|_| std::io::Error::other("透明区域宽度必须为 0–500。"))?;
+                .map_err(|_| std::io::Error::other(l10n::text("透明区域宽度必须为 0–500。")))?;
         unsafe {
             candidate.popup_enabled = SendMessageW(control(POPUP)?, BM_GETCHECK, None, None).0 == 1;
             candidate.transparent_area =
@@ -364,8 +380,8 @@ unsafe extern "system" fn options_proc(
         match message {
             WM_COMMAND if wp.0 & 0xffff == usize::from(APPLY) => {
                 let status = state.save(hwnd).map_or_else(
-                    |error| format!("未应用：{error}"),
-                    |()| "已保存并应用。宽度 0 表示不占用任务栏空间。".into(),
+                    |error| l10n::format("未应用：{0}", &[&error.to_string()]),
+                    |()| l10n::text("已保存并应用。宽度 0 表示不占用任务栏空间。").into(),
                 );
                 let status: Vec<_> = status.encode_utf16().chain(Some(0)).collect();
                 if let Ok(control) = unsafe { GetDlgItem(Some(hwnd), i32::from(STATUS)) } {

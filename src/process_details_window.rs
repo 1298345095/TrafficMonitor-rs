@@ -1603,7 +1603,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                                             .connection_geo
                                             .borrow()
                                             .get(index)
-                                            .map(|result| result.text(GeoLanguage::Chinese))
+                                            .map(|result| result.text(geo_language()))
                                     })
                                     .unwrap_or_default(),
                                 _ => String::new(),

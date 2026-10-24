@@ -215,8 +215,17 @@ fn retained_language_activates_without_reopening_the_source_and_preserves_native
 }
 
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "isolated locale child verifies presentation and original data together"
+)]
 fn shared_monitor_content_uses_startup_language_in_isolated_processes() {
     use traffic_monitor_rs::{display_settings::DisplaySettings, localization};
+    use traffic_monitor_rs::{
+        process_actions::{Action, ActionOutcome, ActionRequest, ActionResult, ActionTarget},
+        process_monitor::ProcessIdentity,
+        process_signatures::SignatureResult,
+    };
     let Ok(language) = std::env::var("TM_LANGUAGE_CONTENT_CHILD") else {
         for language in ["en-US", "zh-CN"] {
             let output = std::process::Command::new(std::env::current_exe().unwrap())
@@ -290,6 +299,10 @@ fn shared_monitor_content_uses_startup_language_in_isolated_processes() {
     };
     let text = skin.text(&content_model, &override_settings);
     assert_eq!(text[0].label, "上传: ");
+    assert_eq!(
+        localization::lookup("native {not-a-template}").text,
+        "native {not-a-template}"
+    );
     if language == "en-US" {
         assert!(content.starts_with("Upload Sampling"), "{content}");
         assert!(
@@ -297,6 +310,62 @@ fn shared_monitor_content_uses_startup_language_in_isolated_processes() {
             "{content}"
         );
         assert!(!content.contains("采样") && !content.contains("内存"));
+        let signature = SignatureResult::Verified {
+            publisher: "用户发布者".into(),
+            microsoft: false,
+            catalog: false,
+        }
+        .text();
+        assert!(
+            signature.starts_with("Third-party") && signature.contains("用户发布者"),
+            "{signature}"
+        );
+        let outcome = ActionOutcome::Failed {
+            operation: "RawOperation42".into(),
+            windows_error: Some(5),
+            message: "原生错误 {payload}".into(),
+        };
+        assert_eq!(outcome.result(), "denied");
+        let result = ActionResult {
+            request: ActionRequest {
+                action: Action::Properties,
+                target: ActionTarget {
+                    identity: ProcessIdentity {
+                        pid: 4242,
+                        started_at_100ns: None,
+                        name: "用户进程.exe".into(),
+                    },
+                    path: Some(std::path::PathBuf::from("C:/用户/程序.exe")),
+                    path_error: None,
+                },
+            },
+            outcome,
+        }
+        .text();
+        assert!(
+            result.contains("Properties")
+                && result.contains("File:")
+                && result.contains("RawOperation42")
+                && result.contains("原生错误 {payload}")
+                && result.contains("用户进程.exe")
+                && result.contains("用户/程序.exe"),
+            "{result}"
+        );
+        let source = fixture.0.join("display-source.ini");
+        fs::write(
+            &source,
+            "\u{feff}[general]\nlanguage=en-US|English|翻译者\n[skin]\nup_string=上传: \n",
+        )
+        .unwrap();
+        let imported =
+            traffic_monitor_rs::host_settings::HostSettingsImport::read(&source).unwrap();
+        let report = imported.report();
+        assert!(
+            report.starts_with("Source:") && report.contains("[skin] up_string = 上传:"),
+            "{report}"
+        );
+        assert!(report.contains("Not applied:"), "{report}");
+        assert!(fs::read_to_string(&source).unwrap().contains("翻译者"));
     } else {
         assert!(
             content.starts_with("上传 采样中") && content.contains("内存 不可用"),

@@ -1,0 +1,14 @@
+About TrafficMonitor-rs
+
+This is an independent Rust rewrite of TrafficMonitor for Windows 10/11 x64. Its desktop interface uses native Win32 controls. Basic monitoring runs with ordinary user permissions. A separate Rust collection service supplies process monitoring that requires privileges. The implemented features and acceptance records describe the actual delivery status.
+
+Local project source: the TrafficMonitor-rs source repository.
+Project specification: .scratch/rust-rewrite/spec.md
+Domain terminology: GLOSSARY.md
+Architecture decisions: docs/adr/
+This page: docs/project.en.txt, embedded in this build.
+Help: docs/help.en.txt, embedded in this build.
+
+The repository has no confirmed remote project address or Rust release source configured. This entry provides the embedded project description and does not guess a GitHub address. The original TrafficMonitor is a feature reference; its versions and release packages are not updates for this Rust project.
+
+The current application version and build ID appear at the top of the window. Use the same build ID for logs and problem reports. This page is available offline.

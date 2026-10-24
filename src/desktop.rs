@@ -182,8 +182,7 @@ struct WindowState {
 impl WindowState {
     fn open_language(&self, hwnd: HWND) {
         let existing = self.language_window.borrow_mut().take();
-        let result =
-            existing.map_or_else(|| LanguageWindow::create(hwnd, self.data_root.clone()), Ok);
+        let result = existing.map_or_else(|| LanguageWindow::create(hwnd, &self.data_root), Ok);
         match result {
             Ok(window) => {
                 window.show();
@@ -234,17 +233,20 @@ impl WindowState {
         // Validate preferences before replacing live native resources.
         if let Some(font) = &settings.font {
             if !(1..=200).contains(&font.points) || font.style > 15 || font.name.is_empty() {
-                return Err("字体大小须为 1–200，样式为 0–15，名称不能为空".into());
+                return Err(
+                    localization::text("字体大小须为 1–200，样式为 0–15，名称不能为空").into(),
+                );
             }
         }
         if let Some(view) = self.floating.borrow().as_ref() {
-            view.set_skin(model, settings.clone())
-                .map_err(|e| format!("无法载入背景或应用皮肤：{e}"))?;
+            view.set_skin(model, settings.clone()).map_err(|e| {
+                localization::format("无法载入背景或应用皮肤：{0}", &[&e.to_string()])
+            })?;
         }
         if save {
-            self.skin_store
-                .save(&settings)
-                .map_err(|e| format!("外观已应用，但未能保存：{e}"))?;
+            self.skin_store.save(&settings).map_err(|e| {
+                localization::format("外观已应用，但未能保存：{0}", &[&e.to_string()])
+            })?;
         }
         self.skin_settings.replace(settings);
         if let Some(view) = self.floating.borrow().as_ref() {
@@ -252,9 +254,13 @@ impl WindowState {
                 .map_err(|e| e.to_string())?;
         }
         if let Some(window) = self.skin_window.borrow().as_ref() {
-            window.result(&format!(
-                "已应用{}。{warnings}",
-                if save { "并保存" } else { "" }
+            window.result(&localization::format(
+                if save {
+                    "已应用并保存。{0}"
+                } else {
+                    "已应用。{0}"
+                },
+                &[&warnings],
             ));
         }
         Ok(())
@@ -267,11 +273,10 @@ impl WindowState {
             return;
         }
         let candidate = match command {
-            APPLY_SKIN => self
-                .skin_window
-                .borrow()
-                .as_ref()
-                .map_or_else(|| Err("皮肤设置窗口不可用".into()), SkinWindow::candidate),
+            APPLY_SKIN => self.skin_window.borrow().as_ref().map_or_else(
+                || Err(localization::text("皮肤设置窗口不可用").into()),
+                SkinWindow::candidate,
+            ),
             LARGE_SKIN => {
                 let mut settings = self.skin_settings.borrow().clone();
                 settings.large = !settings.large;
@@ -283,8 +288,9 @@ impl WindowState {
         if let Err(error) = candidate.and_then(|settings| self.apply_skin(settings, true)) {
             self.failure("skin_apply", &error);
             if let Some(window) = self.skin_window.borrow().as_ref() {
-                window.result(&format!(
-                    "皮肤未能应用：{error}\r\n仍可修改路径或恢复默认外观。"
+                window.result(&localization::format(
+                    "皮肤未能应用：{0}\r\n仍可修改路径或恢复默认外观。",
+                    &[&error],
                 ));
                 window.show(&self.skin_settings.borrow());
             }
@@ -348,13 +354,21 @@ impl WindowState {
                 let actual = std::env::current_exe()
                     .and_then(|executable| LoginStartup::default().status(candidate, &executable))
                     .map_or_else(
-                        |error| format!("无法确认实际登录注册状态：{error}"),
+                        |error| {
+                            localization::format(
+                                "无法确认实际登录注册状态：{0}",
+                                &[&error.to_string()],
+                            )
+                        },
                         |status| status.description().to_owned(),
                     );
-                window.status(&format!("已保存。{actual} 进程监控服务状态和失败原因可在服务面板查看；未安装时需显式安装。关闭详情窗口仍继续采集；退出或注销后停止。"));
+                window.status(&localization::format("已保存。{0} 进程监控服务状态和失败原因可在服务面板查看；未安装时需显式安装。关闭详情窗口仍继续采集；退出或注销后停止。", &[&actual]));
             }
             Err(ref error) => {
-                window.status(&format!("保存失败，原文件保留，未更改采集选择：{error}"));
+                window.status(&localization::format(
+                    "保存失败，原文件保留，未更改采集选择：{0}",
+                    &[&error.to_string()],
+                ));
             }
         }
         self.record_event(Event {
@@ -395,22 +409,31 @@ impl WindowState {
             }
             if let Some(window) = self.login_window.borrow().as_ref() {
                 window.set_settings(candidate);
-                window.status("已保存进程监控选择。登录自启注册保持上次明确设置的结果。");
+                window.status(localization::text(
+                    "已保存进程监控选择。登录自启注册保持上次明确设置的结果。",
+                ));
             }
         } else if let Err(ref error) = result {
             if !enabled {
                 self.login_settings.set(candidate);
                 if let Some(window) = self.login_window.borrow().as_ref() {
                     window.set_settings(candidate);
-                    window.status(&format!(
-                        "当前采集已停止，但未能保存关闭选择；下次启动仍可能使用原选择：{error}"
+                    window.status(&localization::format(
+                        "当前采集已停止，但未能保存关闭选择；下次启动仍可能使用原选择：{0}",
+                        &[&error.to_string()],
                     ));
                 }
             }
             show_error(&if enabled {
-                format!("无法保存进程监控选择，未启用当前采集：{error}")
+                localization::format(
+                    "无法保存进程监控选择，未启用当前采集：{0}",
+                    &[&error.to_string()],
+                )
             } else {
-                format!("当前采集已停止，但未能保存关闭选择；下次启动仍可能使用原选择：{error}")
+                localization::format(
+                    "当前采集已停止，但未能保存关闭选择；下次启动仍可能使用原选择：{0}",
+                    &[&error.to_string()],
+                )
             });
         }
         self.record_event(Event {
@@ -474,7 +497,10 @@ impl WindowState {
         };
         if let Err(error) = result {
             self.failure("floating_settings", &error);
-            show_error(&format!("悬浮窗设置未能保存或应用：{error}"));
+            show_error(&localization::format(
+                "悬浮窗设置未能保存或应用：{0}",
+                &[&error],
+            ));
         } else {
             self.floating_activation_pending.set(false);
         }
@@ -658,7 +684,10 @@ impl WindowState {
                 .borrow()
                 .as_ref()
                 .expect("settings controls created")
-                .status(&format!("未应用、未保存。\r\n{error}"));
+                .status(&localization::format(
+                    "未应用、未保存。\r\n{0}",
+                    &[&error.to_string()],
+                ));
             self.record_event(Event {
                 level: Level::Error,
                 module: "settings",
@@ -677,7 +706,10 @@ impl WindowState {
                 .borrow()
                 .as_ref()
                 .expect("settings controls created")
-                .status(&format!("设置已保存，但采样间隔未生效：{error}"));
+                .status(&localization::format(
+                    "设置已保存，但采样间隔未生效：{0}",
+                    &[&error],
+                ));
             self.record_event(Event {
                 level: Level::Error,
                 module: "settings",
@@ -702,9 +734,9 @@ impl WindowState {
             .borrow()
             .as_ref()
             .expect("settings controls created")
-            .status(&format!(
-                "已应用并保存。\r\n{}",
-                self.settings_store.path().display()
+            .status(&localization::format(
+                "已应用并保存。\r\n{0}",
+                &[&self.settings_store.path().display().to_string()],
             ));
         self.record_event(Event {
             level: Level::Info,
@@ -743,13 +775,13 @@ impl WindowState {
                 self.login_settings.set(settings);
                 if let Some(window)=self.login_window.borrow().as_ref(){
                     window.set_settings(settings);
-                    let actual=LoginStartup::default().status(settings,&executable).map_or_else(|error|format!("实际注册状态读取失败：{error}"),|status|status.description().to_owned());
-                    window.status(&format!("已应用导入的登录选择。{actual}"));
+                    let actual=LoginStartup::default().status(settings,&executable).map_or_else(|error|localization::format("实际注册状态读取失败：{0}", &[&error.to_string()]),|status|status.description().to_owned());
+                    window.status(&localization::format("已应用导入的登录选择。{0}", &[&actual]));
                 }
             }
             if imported.skins_applied {
                 match self.skin_store.load().map_err(|e|e.to_string()).and_then(|settings|self.apply_skin(settings,false)) {
-                    Ok(())=>{},Err(error)=>{imported.has_failures=true;let _=write!(imported.summary,"\r\n皮肤设置已保存，资源尚未应用：{error}。可从皮肤设置选择现有资源目录。");}
+                    Ok(())=>{},Err(error)=>{imported.has_failures=true;imported.summary.push_str(&localization::format("\r\n皮肤设置已保存，资源尚未应用：{0}。可从皮肤设置选择现有资源目录。", &[&error]));}
                 }
             }
             if imported.floating_applied {
@@ -759,20 +791,20 @@ impl WindowState {
                             if let Err(error)=view.apply(settings) {
                                 imported.has_failures=true;
                                 imported.windows_error=imported.windows_error.or(Some(error.code().0));
-                                let _=write!(imported.summary,"\r\n悬浮窗设置已保存，但当前窗口应用失败：{error}");
+                                imported.summary.push_str(&localization::format("\r\n悬浮窗设置已保存，但当前窗口应用失败：{0}", &[&error.to_string()]));
                             } else {
                                 self.floating_activation_pending.set(false);
                             }
                         }
                         if let Err(error)=self.apply_floating_taskbar_visibility(hwnd) {
                             imported.has_failures=true;
-                            let _=write!(imported.summary,"\r\n悬浮窗设置已保存，但任务栏显示状态未能完全应用：{error}");
+                            imported.summary.push_str(&localization::format("\r\n悬浮窗设置已保存，但任务栏显示状态未能完全应用：{0}", &[&error]));
                         }
                     }
                     Err(error)=> {
                         imported.has_failures=true;
                         imported.windows_error=imported.windows_error.or_else(||error.raw_os_error());
-                        let _=write!(imported.summary,"\r\n悬浮窗设置已保存，但当前读取失败：{error}");
+                        imported.summary.push_str(&localization::format("\r\n悬浮窗设置已保存，但当前读取失败：{0}", &[&error.to_string()]));
                     }
                 }
             }
@@ -782,13 +814,13 @@ impl WindowState {
                     .set_refresh_interval(settings.refresh_interval())
                 {
                     imported.has_failures=true;
-                    let _ = write!(imported.summary, "\r\n显示设置已保存，但采样间隔未生效：{error}");
+                    imported.summary.push_str(&localization::format("\r\n显示设置已保存，但采样间隔未生效：{0}", &[&error]));
                 }
                 self.monitor.select_disk(settings.disk_device().map(str::to_owned));
                 self.display_settings.replace(settings.clone());
                 if let Some(controls) = self.settings_controls.borrow().as_ref() {
                     controls.set_settings(&settings);
-                    controls.status("已应用导入的显示设置并保存。");
+                    controls.status(localization::text("已应用导入的显示设置并保存。"));
                 }
                 self.refresh_memory(hwnd);
                 self.reconcile_taskbar(hwnd);
@@ -798,7 +830,7 @@ impl WindowState {
                     if let Err(error) = notifications.reload() {
                         imported.has_failures=true;
                         imported.windows_error = imported.windows_error.or_else(|| error.raw_os_error());
-                        let _ = write!(imported.summary, "\r\n提醒设置已保存，但本次读取失败：{error}");
+                        imported.summary.push_str(&localization::format("\r\n提醒设置已保存，但本次读取失败：{0}", &[&error.to_string()]));
                     }
                 }
             }
@@ -807,7 +839,7 @@ impl WindowState {
                     if let Err(error) = help.reload() {
                         imported.has_failures=true;
                         imported.windows_error = imported.windows_error.or_else(|| error.raw_os_error());
-                        let _ = write!(imported.summary, "\r\n更新设置已保存，但本次读取失败：{error}");
+                        imported.summary.push_str(&localization::format("\r\n更新设置已保存，但本次读取失败：{0}", &[&error.to_string()]));
                     }
                 }
             }
@@ -833,9 +865,12 @@ impl WindowState {
                     details: &imported.summary,
                 });
             }
-            Ok(None) => window.set_result("已取消；没有提交这个配置快照。"),
+            Ok(None) => window.set_result(localization::text("已取消；没有提交这个配置快照。")),
             Err(error) => {
-                let message = format!("配置导入失败；原版文件保持不变。{error}");
+                let message = localization::format(
+                    "配置导入失败；原版文件保持不变。{0}",
+                    &[&error.to_string()],
+                );
                 window.set_result(&message);
                 self.record_event(Event {
                     level: Level::Error,
@@ -852,7 +887,9 @@ impl WindowState {
         if let Some(result) = self.monitor.take_import_result() {
             if let Some(window) = self.history_import.borrow().as_ref() {
                 window.set_result(&result.map_or_else(
-                    |error| format!("导入失败；此前导入与新版累计已保留。{error}"),
+                    |error| {
+                        localization::format("导入失败；此前导入与新版累计已保留。{0}", &[&error])
+                    },
                     |result| result.summary,
                 ));
             }
@@ -1155,7 +1192,10 @@ impl WindowState {
                     None,
                 )
             };
-            let message = wide(&format!("无法保存详细调试设置：{error}"));
+            let message = wide(&localization::format(
+                "无法保存详细调试设置：{0}",
+                &[&error.to_string()],
+            ));
             // SAFETY: no state borrow crosses the modal message box.
             unsafe {
                 MessageBoxW(
@@ -1203,7 +1243,9 @@ impl WindowState {
             details: &directory.to_string_lossy(),
         });
         if failed {
-            show_error("无法打开日志目录。可以复制“本次日志”路径定位文件。");
+            show_error(localization::text(
+                "无法打开日志目录。可以复制“本次日志”路径定位文件。",
+            ));
         }
     }
 
@@ -1214,11 +1256,14 @@ impl WindowState {
             .parent()
             .expect("log has a directory")
             .join("crashes");
-        let message = wide(&format!(
-            "本次运行：{}\r\n构建：{BUILD_ID}\r\n本次日志：{}\r\n异常材料：{}\r\n\r\n最多保留 16 次事件及对应转储。每个 event.txt 记录转储路径和结果，以最后一条 dump_status 为准。\r\nwritten：已写入；failed：失败；incomplete：未完成。\r\nRust panic 包含来源；原生异常包含故障线程上下文。强制终止、fail-fast、严重损坏不保证捕获。",
-            log.run_id(),
-            log.path().display(),
-            directory.display()
+        let message = wide(&localization::format(
+            "本次运行：{0}\r\n构建：{1}\r\n本次日志：{2}\r\n异常材料：{3}\r\n\r\n最多保留 16 次事件及对应转储。每个 event.txt 记录转储路径和结果，以最后一条 dump_status 为准。\r\nwritten：已写入；failed：失败；incomplete：未完成。\r\nRust panic 包含来源；原生异常包含故障线程上下文。强制终止、fail-fast、严重损坏不保证捕获。",
+            &[
+                log.run_id(),
+                BUILD_ID,
+                &log.path().display().to_string(),
+                &directory.display().to_string(),
+            ],
         ));
         drop(log);
         // SAFETY: owned UTF-16 message lives across the synchronous dialog; no state borrow crosses it.
@@ -1268,13 +1313,15 @@ impl WindowState {
             snapshot.network_text(),
             snapshot.cpu_text(),
             snapshot.selection_text(),
-            format!(
-                "采样目标：{} 毫秒；本次间隔：{}；1 KiB = 1024 字节",
-                self.display_settings.borrow().refresh_ms(),
-                snapshot.interval.map_or_else(
-                    || "等待下一次采样".into(),
-                    |d| format!("{:.2} 秒", d.as_secs_f64())
-                )
+            localization::format(
+                "采样目标：{0} 毫秒；本次间隔：{1}；1 KiB = 1024 字节",
+                &[
+                    &self.display_settings.borrow().refresh_ms().to_string(),
+                    &snapshot.interval.map_or_else(
+                        || localization::text("等待下一次采样").into(),
+                        |d| localization::format("{0} 秒", &[&format!("{:.2}", d.as_secs_f64())]),
+                    ),
+                ],
             ),
         ];
         let selection_unchanged = self
@@ -1293,17 +1340,25 @@ impl WindowState {
         let mut items = vec![
             (
                 NetworkSelection::Automatic,
-                "自动选择（优先 IPv4 外网路由）".into(),
+                localization::text("自动选择（优先 IPv4 外网路由）").into(),
             ),
             (
                 NetworkSelection::All,
-                "全部连接（不含回环，可含虚拟网卡）".into(),
+                localization::text("全部连接（不含回环，可含虚拟网卡）").into(),
             ),
         ];
         items.extend(snapshot.interfaces.iter().map(|i| {
             (
                 NetworkSelection::Interface(i.id),
-                format!("{}{}", i.name, if i.connected { "" } else { "（未连接）" }),
+                format!(
+                    "{}{}",
+                    i.name,
+                    if i.connected {
+                        ""
+                    } else {
+                        localization::text("（未连接）")
+                    }
+                ),
             )
         }));
         if let NetworkSelection::Interface(id) = snapshot.selection {
@@ -1311,7 +1366,10 @@ impl WindowState {
                 .iter()
                 .any(|(selection, _)| *selection == snapshot.selection)
             {
-                items.push((snapshot.selection, format!("已移除连接 ({id})")));
+                items.push((
+                    snapshot.selection,
+                    localization::format("已移除连接 ({0})", &[&id.to_string()]),
+                ));
             }
         }
         if *self.connection_items.borrow() != items {
@@ -1412,14 +1470,14 @@ impl WindowState {
         };
         let tip = wide(&format!(
             "TrafficMonitor Rust\n{}\n{}\n{}",
-            self.snapshot
-                .borrow()
-                .as_ref()
-                .map_or_else(|| "网速：采样中…".into(), BaseSnapshot::network_text),
-            self.snapshot
-                .borrow()
-                .as_ref()
-                .map_or_else(|| "CPU：采样中…".into(), BaseSnapshot::cpu_text),
+            self.snapshot.borrow().as_ref().map_or_else(
+                || localization::text("网速：采样中…").into(),
+                BaseSnapshot::network_text
+            ),
+            self.snapshot.borrow().as_ref().map_or_else(
+                || localization::text("CPU：采样中…").into(),
+                BaseSnapshot::cpu_text
+            ),
             self.memory_reading.get().display_text(),
         ));
         for (destination, source) in data.szTip.iter_mut().take(127).zip(tip) {
@@ -1566,7 +1624,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     localization::initialize(session)?;
     let process_promotion = HostSettingsStore::new(data).promote_retained_process_display();
     let process_promotion_status = match process_promotion {
-        Ok(true) => "已应用先前导入保留的进程任务栏选择。".to_owned(),
+        Ok(true) => localization::text("已应用先前导入保留的进程任务栏选择。").to_owned(),
         Ok(false) => String::new(),
         Err(error) => {
             let _ = run_log.borrow_mut().record(Event {
@@ -1577,7 +1635,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
                 windows_error: error.raw_os_error(),
                 details: &error.to_string(),
             });
-            format!("保留的进程任务栏选择未能应用：{error}")
+            localization::format("保留的进程任务栏选择未能应用：{0}", &[&error.to_string()])
         }
     };
     // Resolve the older process-selection receipt before annotating its shared plugin-ID entry.
@@ -1616,13 +1674,13 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         })?;
     }
     let (login_settings,mut login_status) = match LoginSettings::load(data.root()) {
-        Ok(settings)=>(settings,"设置已读取。仅按“应用并保存”更改当前用户登录启动项；移动程序后请重新保存。进程监控服务未安装时基础监控仍可使用。".to_owned()),
-        Err(error)=>{run_log.borrow_mut().record(Event {level:Level::Error,module:"login",operation:"load_settings",result:"failed",windows_error:error.raw_os_error(),details:&error.to_string()})?;(LoginSettings::default(),format!("读取失败，进程监控保持关闭，原文件保留：{error}"))}
+        Ok(settings)=>(settings,localization::text("设置已读取。仅按“应用并保存”更改当前用户登录启动项；移动程序后请重新保存。进程监控服务未安装时基础监控仍可使用。").to_owned()),
+        Err(error)=>{run_log.borrow_mut().record(Event {level:Level::Error,module:"login",operation:"load_settings",result:"failed",windows_error:error.raw_os_error(),details:&error.to_string()})?;(LoginSettings::default(),localization::format("读取失败，进程监控保持关闭，原文件保留：{0}", &[&error.to_string()]))}
     };
     let registration = std::env::current_exe()
         .and_then(|executable| LoginStartup::default().status(login_settings, &executable));
     let actual = registration.as_ref().map_or_else(
-        |error| format!("实际登录注册状态不可用：{error}"),
+        |error| localization::format("实际登录注册状态不可用：{0}", &[&error.to_string()]),
         |status| status.description().to_owned(),
     );
     if let Err(ref error) = registration {
@@ -1657,7 +1715,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             .err()
             .and_then(traffic_monitor_rs::host_settings::windows_error),
         details: &promotion.as_ref().err().map_or_else(
-            || "仅应用保留值；新版修改按导入凭据保护".into(),
+            || localization::text("仅应用保留值；新版修改按导入凭据保护").into(),
             ToString::to_string,
         ),
     })?;
@@ -1666,12 +1724,15 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     let skin_initial_error = host_settings_store
         .promote_retained_skins()
         .err()
-        .map(|e| format!("保留的皮肤配置未能激活：{e}"));
+        .map(|e| localization::format("保留的皮肤配置未能激活：{0}", &[&e.to_string()]));
     let (skin_settings, skin_initial_error) = match skin_store.load() {
         Ok(settings) => (settings, skin_initial_error),
         Err(e) => (
             SkinSettings::default(),
-            Some(format!("皮肤设置无法读取：{e}")),
+            Some(localization::format(
+                "皮肤设置无法读取：{0}",
+                &[&e.to_string()],
+            )),
         ),
     };
     let floating_activation_pending = match host_settings_store.promote_retained_floating() {
@@ -1730,9 +1791,9 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             (
                 loaded.settings,
                 if loaded.used_defaults {
-                    "首次运行：使用默认设置。".into()
+                    localization::text("首次运行：使用默认设置。").into()
                 } else {
-                    "已恢复保存的显示设置。".into()
+                    localization::text("已恢复保存的显示设置。").into()
                 },
             )
         }
@@ -1747,7 +1808,10 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             })?;
             (
                 DisplaySettings::default(),
-                format!("读取失败，当前使用默认值；原文件保留。\r\n{error}"),
+                localization::format(
+                    "读取失败，当前使用默认值；原文件保留。\r\n{0}",
+                    &[&error.to_string()],
+                ),
             )
         }
     };
@@ -1957,8 +2021,9 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         state.failure("skin_restore", &error);
         if let Some(view) = state.skin_window.borrow().as_ref() {
             view.show(&state.skin_settings.borrow());
-            view.result(&format!(
-                "{error}\r\n使用默认外观继续运行；可重新选择皮肤目录。"
+            view.result(&localization::format(
+                "{0}\r\n使用默认外观继续运行；可重新选择皮肤目录。",
+                &[&error],
             ));
         }
     }
@@ -1970,7 +2035,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     {
         TaskbarDisplay::attach(window.0, state.display_content())
     } else {
-        Err("用户已隐藏任务栏监控".into())
+        Err(localization::text("用户已隐藏任务栏监控").into())
     } {
         Ok(taskbar) => {
             state
@@ -1979,7 +2044,9 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             state.taskbar.replace(Some(taskbar));
         }
         Err(error) => {
-            state.taskbar_result.replace(format!("未附着：{error}"));
+            state
+                .taskbar_result
+                .replace(localization::format("未附着：{0}", &[&error]));
         }
     }
     state.record_event(Event {
@@ -2050,12 +2117,15 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     }
     if let Some(import_window) = state.host_settings_import.borrow().as_ref() {
         match state.host_settings_store.retained() {
-            Ok(Some(snapshot)) => import_window.set_result(&format!(
-                "上次导入记录（独立快照，不会自动同步）：\r\n{}",
-                snapshot.report()
+            Ok(Some(snapshot)) => import_window.set_result(&localization::format(
+                "上次导入记录（独立快照，不会自动同步）：\r\n{0}",
+                &[&snapshot.report()],
             )),
             Ok(None) => {}
-            Err(error) => import_window.set_result(&format!("无法读取上次配置导入记录：{error}")),
+            Err(error) => import_window.set_result(&localization::format(
+                "无法读取上次配置导入记录：{0}",
+                &[&error.to_string()],
+            )),
         }
     }
     state.record_event(Event {
@@ -2078,19 +2148,24 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     if unsafe { SetTimer(Some(window.0), RANKING_TIMER, 100, None) } == 0 {
         return Err(windows::core::Error::from_thread().into());
     }
-    let details = wide(&format!(
-        "诊断设置（详细调试默认关闭）\r\n数据目录：{}\r\n本次日志：{}\r\n每个日志最多 1 MiB，共保留 8 个文件。\r\n{}\r\n任务栏：{}",
-        data.root().display(),
-        run_log.borrow().path().display(),
-        run_log.borrow().previous_unfinished_run().map_or_else(
-            || "关闭窗口后仍在运行；从任务栏或托盘可打开或退出。".to_owned(),
-            |run| format!("上次未记录正常退出（运行 {run}）；原因未确定。")
-        ),
-        if state.taskbar.borrow().is_some() {
-            "已附着".to_owned()
-        } else {
-            state.taskbar_result.borrow().clone()
-        }
+    let details = wide(&localization::format(
+        "诊断设置（详细调试默认关闭）\r\n数据目录：{0}\r\n本次日志：{1}\r\n每个日志最多 1 MiB，共保留 8 个文件。\r\n{2}\r\n任务栏：{3}",
+        &[
+            &data.root().display().to_string(),
+            &run_log.borrow().path().display().to_string(),
+            &run_log.borrow().previous_unfinished_run().map_or_else(
+                || {
+                    localization::text("关闭窗口后仍在运行；从任务栏或托盘可打开或退出。")
+                        .to_owned()
+                },
+                |run| localization::format("上次未记录正常退出（运行 {0}）；原因未确定。", &[run]),
+            ),
+            &if state.taskbar.borrow().is_some() {
+                localization::text("已附着").to_owned()
+            } else {
+                state.taskbar_result.borrow().clone()
+            },
+        ],
     ));
     // SAFETY: child creation uses a live parent and copies the UTF-16 text synchronously.
     unsafe {
@@ -2111,7 +2186,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         let checkbox = CreateWindowExW(
             WINDOW_EX_STYLE::default(),
             w!("BUTTON"),
-            w!("详细调试日志"),
+            PCWSTR(wide(localization::text("详细调试日志")).as_ptr()),
             WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_AUTOCHECKBOX as u32),
             20,
             390,
@@ -2132,7 +2207,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         CreateWindowExW(
             WINDOW_EX_STYLE::default(),
             w!("BUTTON"),
-            w!("打开日志目录"),
+            PCWSTR(wide(localization::text("打开日志目录")).as_ptr()),
             WS_CHILD | WS_VISIBLE,
             240,
             390,
@@ -2146,7 +2221,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         CreateWindowExW(
             WINDOW_EX_STYLE::default(),
             w!("BUTTON"),
-            w!("运行与崩溃材料"),
+            PCWSTR(wide(localization::text("运行与崩溃材料")).as_ptr()),
             WS_CHILD | WS_VISIBLE,
             440,
             390,
@@ -2157,7 +2232,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             Some(instance),
             None,
         )?;
-        let build = wide(&format!("构建：{BUILD_ID}"));
+        let build = wide(&localization::format("构建：{0}", &[BUILD_ID]));
         CreateWindowExW(
             WINDOW_EX_STYLE::default(),
             w!("STATIC"),
@@ -2289,7 +2364,7 @@ fn create_metric_controls(hwnd: HWND, state: &WindowState) -> windows::core::Res
             *label = CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
                 if index == 2 { w!("EDIT") } else { w!("STATIC") },
-                w!("采样中…"),
+                PCWSTR(wide(localization::text("采样中…")).as_ptr()),
                 WS_CHILD
                     | WS_VISIBLE
                     | if index == 2 {
@@ -2411,7 +2486,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     CreateWindowExW(
                         WINDOW_EX_STYLE::default(),
                         w!("STATIC"),
-                        w!("内存：采样中…"),
+                        PCWSTR(wide(localization::text("内存：采样中…")).as_ptr()),
                         WS_CHILD | WS_VISIBLE,
                         20,
                         20,
@@ -2677,14 +2752,17 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                             match window.confirmed_snapshot() {
                                 Ok(Some(import)) => {
                                     state.monitor.import_history(import);
-                                    window.set_result(
+                                    window.set_result(localization::text(
                                         "正在导入；完成后显示持久化结果。后台原生采样继续。",
-                                    );
+                                    ));
                                 }
-                                Ok(None) => window.set_result("已取消；尚未提交导入。"),
+                                Ok(None) => {
+                                    window.set_result(localization::text("已取消；尚未提交导入。"));
+                                }
                                 Err(error) => {
-                                    window.set_result(&format!(
-                                        "读取来源失败；没有提交导入。{error}"
+                                    window.set_result(&localization::format(
+                                        "读取来源失败；没有提交导入。{0}",
+                                        &[&error.to_string()],
                                     ));
                                     state.record_event(Event {
                                         level: Level::Error,
@@ -2704,7 +2782,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                         if let Err(error) =
                             crate::service_panel::show(hwnd, state.process_monitor.handle())
                         {
-                            show_error(&format!("无法打开服务设置：{error}"));
+                            show_error(&localization::format(
+                                "无法打开服务设置：{0}",
+                                &[&error.to_string()],
+                            ));
                         }
                     }
                     OPEN_PROCESS_DETAILS => {

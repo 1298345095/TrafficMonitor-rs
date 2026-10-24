@@ -3,6 +3,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 use std::{io, path::PathBuf};
 use traffic_monitor_rs::host_settings::{HostSettingsImport, HostSettingsStore, ReimportPolicy};
+use traffic_monitor_rs::localization as l10n;
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, WPARAM},
@@ -46,7 +47,7 @@ impl HostSettingsWindow {
             let hwnd = CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
                 class.lpszClassName,
-                w!("TrafficMonitor Rust — 导入原版配置"),
+                PCWSTR(wide(l10n::text("TrafficMonitor Rust — 导入原版配置")).as_ptr()),
                 WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
@@ -58,7 +59,7 @@ impl HostSettingsWindow {
                 None,
             )?;
             let window = Self { hwnd };
-            window.control(w!("STATIC"),"选择原版 config.ini。默认路径为非便携版候选；便携版或备份可直接输入完整路径。\n先核对来源和设置变化，再确认一次性导入；原文件保持不变。",0,(16,16,770,48),WINDOW_STYLE::default())?;
+            window.control(w!("STATIC"),l10n::text("选择原版 config.ini。默认路径为非便携版候选；便携版或备份可直接输入完整路径。\n先核对来源和设置变化，再确认一次性导入；原文件保持不变。"),0,(16,16,770,48),WINDOW_STYLE::default())?;
             let source = std::env::var_os("APPDATA").map_or_else(
                 || PathBuf::from("config.ini"),
                 |root| PathBuf::from(root).join("TrafficMonitor/config.ini"),
@@ -72,19 +73,19 @@ impl HostSettingsWindow {
             )?;
             window.control(
                 w!("BUTTON"),
-                "再次导入时，覆盖上次导入后在新版修改的设置组",
+                l10n::text("再次导入时，覆盖上次导入后在新版修改的设置组"),
                 REPLACE,
                 (16, 116, 770, 28),
                 WS_TABSTOP | WINDOW_STYLE(BS_AUTOCHECKBOX as u32),
             )?;
             window.control(
                 w!("BUTTON"),
-                "预览并确认导入",
+                l10n::text("预览并确认导入"),
                 i32::from(PREVIEW_HOST_SETTINGS_IMPORT),
                 (16, 158, 190, 32),
                 WS_TABSTOP,
             )?;
-            window.control(w!("EDIT"),"尚未导入。首次导入会在确认后应用可用值；再次导入默认保留新版修改。\r\n暂未支持的设置及原始内容保存在新版独立目录，显示未生效状态。\r\n不持续同步原版；历史流量请使用历史导入入口。",RESULT,(16,206,770,344),WS_BORDER|WS_TABSTOP|WS_VSCROLL|WINDOW_STYLE((ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL) as u32))?;
+            window.control(w!("EDIT"),l10n::text("尚未导入。首次导入会在确认后应用可用值；再次导入默认保留新版修改。\r\n暂未支持的设置及原始内容保存在新版独立目录，显示未生效状态。\r\n不持续同步原版；历史流量请使用历史导入入口。"),RESULT,(16,206,770,344),WS_BORDER|WS_TABSTOP|WS_VSCROLL|WINDOW_STYLE((ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL) as u32))?;
             Ok(window)
         }
     }
@@ -146,13 +147,14 @@ impl HostSettingsWindow {
             let import = HostSettingsImport::read(&source)?;
             let preview = store.preview(&import, policy)?;
             self.set_result(&preview);
-            let text = wide(&format!(
-                "{preview}\r\n\r\n确认将这个配置快照导入新版独立存储？"
+            let text = wide(&l10n::format(
+                "{0}\r\n\r\n确认将这个配置快照导入新版独立存储？",
+                &[&preview],
             ));
             if MessageBoxW(
                 Some(self.hwnd),
                 PCWSTR(text.as_ptr()),
-                w!("确认原版配置来源与覆盖规则"),
+                PCWSTR(wide(l10n::text("确认原版配置来源与覆盖规则")).as_ptr()),
                 MB_YESNO | MB_ICONQUESTION,
             ) == IDYES
             {

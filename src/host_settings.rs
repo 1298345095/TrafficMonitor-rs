@@ -2,7 +2,7 @@
 use crate::{
     display_settings::{DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit, SettingsStore},
     floating::{FloatingSettings, FloatingSettingsStore},
-    localization::{LanguageSettings, LanguageStore},
+    localization::{self as l10n, LanguageSettings, LanguageStore},
     login::{LoginSettings, LoginStartup},
     notifications::{NotificationSettings, TrafficUnit},
     process_ranking::ProcessRankingSettings,
@@ -21,13 +21,37 @@ fn ranking_options_value(settings: &ProcessRankingSettings) -> Value {
     json!({"transparent_area":settings.transparent_area,"taskbar_tooltip_enabled":settings.taskbar_tooltip_enabled,"floating_tooltip_enabled":settings.floating_tooltip_enabled})
 }
 fn ranking_options_description(settings: &ProcessRankingSettings) -> String {
-    let choice = |enabled| if enabled { "开" } else { "关" };
-    format!(
-        "透明区域：{}，任务栏原生提示：{}，主悬浮窗原生提示：{}",
-        choice(settings.transparent_area),
-        choice(settings.taskbar_tooltip_enabled),
-        choice(settings.floating_tooltip_enabled)
+    let choice = |enabled| l10n::text(if enabled { "开" } else { "关" });
+    l10n::format(
+        "透明区域：{0}，任务栏原生提示：{1}，主悬浮窗原生提示：{2}",
+        &[
+            choice(settings.transparent_area),
+            choice(settings.taskbar_tooltip_enabled),
+            choice(settings.floating_tooltip_enabled),
+        ],
     )
+}
+
+// Persist canonical import state unchanged. Only this presentation boundary resolves builtin text;
+// source section/key/value and arbitrary provider error payloads remain verbatim.
+fn status_text(status: &str) -> String {
+    let resolved = l10n::lookup(status);
+    if l10n::is_chinese() || resolved.fallback.is_none() {
+        return resolved.text.into_owned();
+    }
+    for (prefix, english) in [
+        ("失败：", "Failed: "),
+        ("未生效：", "Not applied: "),
+        ("已应用并保存：", "Applied and saved: "),
+        ("已应用：", "Applied: "),
+        ("已保存选择：", "Choice saved: "),
+        ("部分应用：", "Partly applied: "),
+    ] {
+        if let Some(detail) = status.strip_prefix(prefix) {
+            return format!("{english}{}", l10n::lookup(detail).text);
+        }
+    }
+    resolved.text.into_owned()
 }
 
 #[derive(Clone, Debug)]
@@ -150,11 +174,13 @@ impl HostSettingsImport {
 
     #[must_use]
     pub fn summary(&self) -> String {
-        format!(
-            "来源：{}\r\n编码：{}；{} 个设置。\r\n一次性导入；原版文件保持不变。历史流量使用独立的历史导入入口。",
-            self.source.display(),
-            self.encoding,
-            self.entries.len()
+        l10n::format(
+            "来源：{0}\r\n编码：{1}；{2} 个设置。\r\n一次性导入；原版文件保持不变。历史流量使用独立的历史导入入口。",
+            &[
+                &self.source.display().to_string(),
+                &self.encoding,
+                &self.entries.len().to_string(),
+            ],
         )
     }
     #[must_use]
@@ -164,7 +190,13 @@ impl HostSettingsImport {
             self.summary(),
             self.entries
                 .iter()
-                .map(|e| format!("[{}] {} = {} — {}", e.section, e.key, e.value, e.status))
+                .map(|e| format!(
+                    "[{}] {} = {} — {}",
+                    e.section,
+                    e.key,
+                    e.value,
+                    status_text(&e.status)
+                ))
                 .collect::<Vec<_>>()
                 .join("\r\n")
         )
@@ -927,9 +959,9 @@ impl HostSettingsStore {
         let mut lines = vec![
             import.summary(),
             if prior.is_some() {
-                "再次导入：默认保留自上次导入后修改的设置组。".into()
+                l10n::text("再次导入：默认保留自上次导入后修改的设置组。").into()
             } else {
-                "首次导入：确认后将替换下面列出的新版设置；未列出的设置保留。".into()
+                l10n::text("首次导入：确认后将替换下面列出的新版设置；未列出的设置保留。").into()
             },
         ];
         for (name, key, current, before, after, keys) in groups {
@@ -950,9 +982,15 @@ impl HostSettingsStore {
                     .filter(|v| !v.is_null())
                     != Some(&current);
             lines.push(if preserve {
-                format!("{name}：保留新版修改；当前 {before}；来源建议 {after}")
+                l10n::format(
+                    "{0}：保留新版修改；当前 {1}；来源建议 {2}",
+                    &[l10n::text(name), &before, &after],
+                )
             } else {
-                format!("{name}：当前 {before} → 确认后 {after}")
+                l10n::format(
+                    "{0}：当前 {1} → 确认后 {2}",
+                    &[l10n::text(name), &before, &after],
+                )
             });
             for entry in &mut entries {
                 if entry.effective() && keys.contains(&(entry.section.as_str(), entry.key.as_str()))
@@ -967,12 +1005,15 @@ impl HostSettingsStore {
             }
         }
         if policy == ReimportPolicy::ReplaceChanges {
-            lines.push("已选择覆盖：再次导入将替换上述新版修改。".into());
+            lines.push(l10n::text("已选择覆盖：再次导入将替换上述新版修改。").into());
         }
         lines.extend(entries.iter().map(|entry| {
             format!(
                 "[{}] {} = {} — {}",
-                entry.section, entry.key, entry.value, entry.status
+                entry.section,
+                entry.key,
+                entry.value,
+                status_text(&entry.status)
             )
         }));
         Ok(lines.join("\r\n"))
@@ -1423,20 +1464,30 @@ impl HostSettingsStore {
             ranking_options_applied,
             skins_applied,
             floating_applied,
-            summary: format!(
-                "{}导入完成{}。\r\n{}\r\n{}",
-                if prior.is_some() { "再次" } else { "" },
-                if has_failures {
-                    "（有失败项）"
-                } else {
-                    ""
-                },
-                import.summary(),
-                entries
-                    .iter()
-                    .map(|e| format!("[{}] {} = {} — {}", e.section, e.key, e.value, e.status))
-                    .collect::<Vec<_>>()
-                    .join("\r\n")
+            summary: l10n::format(
+                "{0}\r\n{1}\r\n{2}",
+                &[
+                    l10n::text(match (prior.is_some(), has_failures) {
+                        (false, false) => "导入完成。",
+                        (false, true) => "导入完成（有失败项）。",
+                        (true, false) => "再次导入完成。",
+                        (true, true) => "再次导入完成（有失败项）。",
+                    }),
+                    &import.summary(),
+                    &entries
+                        .iter()
+                        .map(|e| {
+                            format!(
+                                "[{}] {} = {} — {}",
+                                e.section,
+                                e.key,
+                                e.value,
+                                status_text(&e.status)
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\r\n"),
+                ],
             ),
             display: (!preserve && !mapped.is_empty()).then_some(candidate),
             notifications_applied,
@@ -1695,42 +1746,50 @@ fn floating_value(value: &FloatingSettings) -> Value {
 }
 
 fn floating_description(value: &FloatingSettings) -> String {
-    format!(
-        "显示 {}；置顶 {}；锁定 {}；鼠标穿透 {}；全屏隐藏 {}；任务栏 {}；位置 {:?}",
-        value.visible,
-        value.always_on_top,
-        value.locked,
-        value.click_through,
-        value.hide_fullscreen,
-        value.taskbar_visible,
-        value.position
+    l10n::format(
+        "显示 {0}；置顶 {1}；锁定 {2}；鼠标穿透 {3}；全屏隐藏 {4}；任务栏 {5}；位置 {6}",
+        &[
+            &value.visible.to_string(),
+            &value.always_on_top.to_string(),
+            &value.locked.to_string(),
+            &value.click_through.to_string(),
+            &value.hide_fullscreen.to_string(),
+            &value.taskbar_visible.to_string(),
+            &format!("{:?}", value.position),
+        ],
     )
 }
 
 fn display_description(value: &DisplaySettings) -> String {
-    format!(
-        "{}；{}；{}；{} 毫秒；GPU：{}；磁盘：{}",
-        value
-            .items()
-            .iter()
-            .map(|item| item.label())
-            .collect::<Vec<_>>()
-            .join("、"),
-        value.network_unit().label(),
-        value.memory_unit().label(),
-        value.refresh_ms(),
-        value.gpu_device().unwrap_or("自动：全部硬件 GPU"),
-        value.disk_device().unwrap_or("_Total")
+    l10n::format(
+        "{0}；{1}；{2}；{3} 毫秒；GPU：{4}；磁盘：{5}",
+        &[
+            &value
+                .items()
+                .iter()
+                .map(|item| item.label())
+                .collect::<Vec<_>>()
+                .join("、"),
+            value.network_unit().label(),
+            value.memory_unit().label(),
+            &value.refresh_ms().to_string(),
+            value
+                .gpu_device()
+                .unwrap_or_else(|| l10n::text("自动：全部硬件 GPU")),
+            value.disk_device().unwrap_or("_Total"),
+        ],
     )
 }
 fn notification_description(value: &NotificationSettings) -> String {
-    format!(
-        "流量提醒 {} / {} {}；内存提醒 {} / {}%",
-        value.traffic_tip_enable,
-        value.traffic_tip_value,
-        value.traffic_tip_unit.label(),
-        value.memory_usage_tip_enable,
-        value.memory_tip_value
+    l10n::format(
+        "流量提醒 {0} / {1} {2}；内存提醒 {3} / {4}%",
+        &[
+            &value.traffic_tip_enable.to_string(),
+            &value.traffic_tip_value.to_string(),
+            value.traffic_tip_unit.label(),
+            &value.memory_usage_tip_enable.to_string(),
+            &value.memory_tip_value.to_string(),
+        ],
     )
 }
 

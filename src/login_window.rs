@@ -55,7 +55,7 @@ impl LoginWindow {
             CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
                 class.lpszClassName,
-                w!("登录与进程采集设置"),
+                PCWSTR(wide(l10n::text("登录与进程采集设置")).as_ptr()),
                 WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,

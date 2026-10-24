@@ -49,7 +49,7 @@ impl SkinWindow {
             let hwnd = CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
                 class.lpszClassName,
-                w!("TrafficMonitor Rust — 皮肤"),
+                PCWSTR(wide(l10n::text("TrafficMonitor Rust — 皮肤")).as_ptr()),
                 WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,

@@ -36,10 +36,10 @@ impl UpdateSettings {
         Ok(Self {
             check_at_startup: value["check_at_startup"]
                 .as_bool()
-                .ok_or_else(|| io::Error::other("缺少启动检查设置"))?,
+                .ok_or_else(|| io::Error::other(crate::localization::text("缺少启动检查设置")))?,
             source: value["source"]
                 .as_str()
-                .ok_or_else(|| io::Error::other("缺少发布来源设置"))?
+                .ok_or_else(|| io::Error::other(crate::localization::text("缺少发布来源设置")))?
                 .into(),
         })
     }
@@ -92,7 +92,7 @@ impl UpdateCheck {
             Ok(result) => Some(result),
             Err(TryRecvError::Empty) => None,
             Err(TryRecvError::Disconnected) => Some(UpdateStatus::Unavailable {
-                reason: "版本检查线程已结束，未返回结果".into(),
+                reason: crate::localization::text("版本检查线程已结束，未返回结果").into(),
             }),
         }
     }
@@ -148,9 +148,11 @@ fn fetch_release(source: &str, current: &str) -> Result<UpdateStatus, String> {
     let release: serde_json::Value =
         serde_json::from_str(&body).map_err(|error| error.to_string())?;
     if release["project"] != "TrafficMonitor-rs" {
-        return Err("发布来源不是 TrafficMonitor-rs 项目".into());
+        return Err(crate::localization::text("发布来源不是 TrafficMonitor-rs 项目").into());
     }
-    let version = release["version"].as_str().ok_or("来源没有可用发布版本")?;
+    let version = release["version"]
+        .as_str()
+        .ok_or(crate::localization::text("来源没有可用发布版本"))?;
     let latest = semver::Version::parse(version).map_err(|error| error.to_string())?;
     let current = semver::Version::parse(current).map_err(|error| error.to_string())?;
     Ok(if latest.cmp_precedence(&current).is_gt() {

@@ -8,6 +8,12 @@
     reason = "desktop command/navigation are exercised by production, not this fixture"
 )]
 mod language_window;
+#[path = "../src/process_details_window.rs"]
+#[allow(
+    dead_code,
+    reason = "fixture inspects English production controls without invoking actions"
+)]
+mod process_details_window;
 #[path = "../src/settings_controls.rs"]
 #[allow(
     dead_code,
@@ -23,8 +29,10 @@ use std::{
 use traffic_monitor_rs::localization::{self, LanguageSession, LanguageSettings, LanguageStore};
 use windows::{
     Win32::{
-        Foundation::{HWND, LPARAM, RECT, WPARAM},
-        Graphics::Gdi::ClientToScreen,
+        Foundation::{HWND, LPARAM, RECT, SIZE, WPARAM},
+        Graphics::Gdi::{
+            ClientToScreen, GetDC, GetTextExtentPoint32W, HGDIOBJ, ReleaseDC, SelectObject,
+        },
         System::{StationsAndDesktops::*, Threading::GetCurrentThreadId},
         UI::WindowsAndMessaging::*,
     },
@@ -50,6 +58,10 @@ unsafe extern "system" fn collect_child_text(hwnd: HWND, parameter: LPARAM) -> w
 }
 
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one child-owned native lifecycle verifies English controls and restart persistence"
+)]
 fn native_language_choice_is_saved_for_a_new_process_and_english_controls_fit() {
     let Ok(phase) = std::env::var("TM_LANGUAGE_WINDOW_CHILD") else {
         let root = std::env::temp_dir().join(format!(
@@ -106,6 +118,10 @@ fn native_language_choice_is_saved_for_a_new_process_and_english_controls_fit() 
         )
         .unwrap();
         SetThreadDesktop(desktop).unwrap();
+        let prior_dpi = windows::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(
+            windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+        );
+        assert!(!prior_dpi.is_invalid());
         let parent = CreateWindowExW(
             WINDOW_EX_STYLE::default(),
             w!("STATIC"),
@@ -121,7 +137,7 @@ fn native_language_choice_is_saved_for_a_new_process_and_english_controls_fit() 
             None,
         )
         .unwrap();
-        let window = language_window::LanguageWindow::create(parent, root).unwrap();
+        let window = language_window::LanguageWindow::create(parent, &root).unwrap();
         window.show();
         let hwnd = FindWindowW(w!("TrafficMonitorRs.Language.v1"), None).unwrap();
         if phase == "english-save" {
@@ -149,18 +165,105 @@ fn native_language_choice_is_saved_for_a_new_process_and_english_controls_fit() 
                     .any(|c| ('\u{3400}'..='\u{9fff}').contains(&c))),
                 "untranslated built-in main settings: {captions:?}"
             );
+            let controller = traffic_monitor_rs::process_monitor::ProcessMonitorController::start();
+            let model = std::rc::Rc::new(std::cell::RefCell::new(
+                traffic_monitor_rs::process_details::ProcessDetailsModel::default(),
+            ));
+            let details = process_details_window::ProcessDetailsWindow::create(
+                parent,
+                root.clone(),
+                model,
+                controller.handle(),
+            )
+            .unwrap();
+            let details_hwnd = details.hwnd();
+            details.show();
+            assert_eq!(
+                text(details_hwnd),
+                "TrafficMonitor Rust — Live process details"
+            );
+            let mut detail_captions = Vec::<String>::new();
+            let _ = EnumChildWindows(
+                Some(details_hwnd),
+                Some(collect_child_text),
+                LPARAM((&raw mut detail_captions) as isize),
+            );
+            assert!(
+                detail_captions.iter().all(|caption| !caption
+                    .chars()
+                    .any(|c| ('\u{3400}'..='\u{9fff}').contains(&c))),
+                "untranslated detail controls: {detail_captions:?}"
+            );
+            assert!(
+                text(GetDlgItem(Some(details_hwnd), 2807).unwrap())
+                    .contains("Right-click a specific member")
+            );
+            for id in [2802, 2803, 2804, 2808] {
+                let control = GetDlgItem(Some(details_hwnd), id).unwrap();
+                let caption = text(control).encode_utf16().collect::<Vec<_>>();
+                let dc = GetDC(Some(control));
+                let font = HGDIOBJ(SendMessageW(control, WM_GETFONT, None, None).0 as *mut _);
+                let previous = SelectObject(dc, font);
+                let mut extent = SIZE::default();
+                GetTextExtentPoint32W(dc, &caption, &raw mut extent)
+                    .ok()
+                    .unwrap();
+                let _ = SelectObject(dc, previous);
+                let _ = ReleaseDC(Some(control), dc);
+                let mut bounds = RECT::default();
+                GetClientRect(control, &raw mut bounds).unwrap();
+                let padding = if id == 2808 { 24 } else { 12 };
+                assert!(
+                    extent.cx + padding <= bounds.right,
+                    "English button {id} clipped: text={extent:?} client={bounds:?}"
+                );
+            }
+            for (id, count) in [(2800, 10), (2806, 5)] {
+                let list = GetDlgItem(Some(details_hwnd), id).unwrap();
+                for index in 0..count {
+                    let mut buffer = [0_u16; 256];
+                    let mut column = windows::Win32::UI::Controls::LVCOLUMNW {
+                        mask: windows::Win32::UI::Controls::LVCF_TEXT,
+                        pszText: windows::core::PWSTR(buffer.as_mut_ptr()),
+                        cchTextMax: 256,
+                        ..Default::default()
+                    };
+                    assert_ne!(
+                        SendMessageW(
+                            list,
+                            windows::Win32::UI::Controls::LVM_GETCOLUMNW,
+                            Some(WPARAM(index)),
+                            Some(LPARAM((&raw mut column) as isize))
+                        )
+                        .0,
+                        0
+                    );
+                    let caption = String::from_utf16_lossy(
+                        &buffer[..buffer.iter().position(|c| *c == 0).unwrap()],
+                    );
+                    assert!(
+                        !caption.is_empty()
+                            && !caption
+                                .chars()
+                                .any(|c| ('\u{3400}'..='\u{9fff}').contains(&c)),
+                        "untranslated header: {caption}"
+                    );
+                }
+            }
+            drop(details);
+            drop(controller);
             assert_eq!(text(hwnd), "Language");
             assert_eq!(
                 text(GetDlgItem(Some(hwnd), 2901).unwrap()),
                 "Save for next start"
             );
             let mut client = RECT::default();
-            GetClientRect(hwnd, &mut client).unwrap();
+            GetClientRect(hwnd, &raw mut client).unwrap();
             let mut origin = windows::Win32::Foundation::POINT::default();
-            ClientToScreen(hwnd, &mut origin).ok().unwrap();
+            ClientToScreen(hwnd, &raw mut origin).ok().unwrap();
             for id in [2900, 2901, 2902, 2903, 2904] {
                 let mut bounds = RECT::default();
-                GetWindowRect(GetDlgItem(Some(hwnd), id).unwrap(), &mut bounds).unwrap();
+                GetWindowRect(GetDlgItem(Some(hwnd), id).unwrap(), &raw mut bounds).unwrap();
                 assert!(
                     bounds.left >= origin.x
                         && bounds.top >= origin.y
@@ -188,6 +291,7 @@ fn native_language_choice_is_saved_for_a_new_process_and_english_controls_fit() 
         }
         drop(window);
         DestroyWindow(parent).unwrap();
+        let _ = windows::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(prior_dpi);
         SetThreadDesktop(original).unwrap();
         CloseDesktop(desktop).unwrap();
     }

@@ -218,15 +218,18 @@ impl DisplaySettings {
         refresh_ms: u32,
     ) -> Result<Self, String> {
         if items.is_empty() {
-            return Err("请至少选择一个监控项。".into());
+            return Err(text("请至少选择一个监控项。").into());
         }
         for (index, item) in items.iter().enumerate() {
             if items[..index].contains(item) {
-                return Err(format!("监控项“{}”重复；每项只能显示一次。", item.label()));
+                return Err(crate::localization::format(
+                    "监控项“{0}”重复；每项只能显示一次。",
+                    &[item.label()],
+                ));
             }
         }
         if !(250..=3000).contains(&refresh_ms) {
-            return Err("刷新间隔必须为 250–3000 毫秒的整数。".into());
+            return Err(text("刷新间隔必须为 250–3000 毫秒的整数。").into());
         }
         Ok(Self {
             items,
@@ -519,40 +522,40 @@ impl SettingsStore {
     fn decode(bytes: &[u8]) -> Result<DisplaySettings, String> {
         let value: Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
         if value["version"].as_u64() != Some(1) {
-            return Err("不支持的显示设置版本。".into());
+            return Err(text("不支持的显示设置版本。").into());
         }
         let items = value["items"]
             .as_array()
-            .ok_or("缺少监控项列表。")?
+            .ok_or(text("缺少监控项列表。"))?
             .iter()
             .map(|value| {
                 MonitorItem::ALL
                     .into_iter()
                     .find(|item| Some(item.key()) == value.as_str())
-                    .ok_or_else(|| "无法识别监控项。".to_owned())
+                    .ok_or_else(|| text("无法识别监控项。").to_owned())
             })
             .collect::<Result<Vec<_>, _>>()?;
         let network = NetworkUnit::ALL
             .into_iter()
             .find(|unit| Some(unit.key()) == value["network_unit"].as_str())
-            .ok_or("无法识别网速单位。")?;
+            .ok_or(text("无法识别网速单位。"))?;
         let memory = MemoryUnit::ALL
             .into_iter()
             .find(|unit| Some(unit.key()) == value["memory_unit"].as_str())
-            .ok_or("无法识别内存单位。")?;
+            .ok_or(text("无法识别内存单位。"))?;
         let refresh = value["refresh_ms"]
             .as_u64()
             .and_then(|value| u32::try_from(value).ok())
-            .ok_or("刷新间隔必须为整数。")?;
+            .ok_or(text("刷新间隔必须为整数。"))?;
         let gpu_device = match &value["gpu_device"] {
             Value::Null => None,
             Value::String(id) if !id.is_empty() => Some(id.clone()),
-            _ => return Err("无法识别 GPU 设备选择。".into()),
+            _ => return Err(text("无法识别 GPU 设备选择。").into()),
         };
         let disk_device = match &value["disk_device"] {
             Value::Null => None,
             Value::String(id) if !id.is_empty() => Some(id.clone()),
-            _ => return Err("无法识别磁盘设备选择。".into()),
+            _ => return Err(text("无法识别磁盘设备选择。").into()),
         };
         DisplaySettings::new(items, network, memory, refresh)
             .map(|s| s.with_gpu_device(gpu_device).with_disk_device(disk_device))

@@ -4,13 +4,21 @@
     reason = "audited UI-thread language settings and owned controls"
 )]
 #![deny(unsafe_op_in_unsafe_fn)]
-use std::{cell::Cell, path::PathBuf};
+use std::{cell::Cell, path::Path};
 use traffic_monitor_rs::localization::{self, LanguageSettings, LanguageStore};
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, WPARAM},
         Graphics::Gdi::{COLOR_WINDOW, DEFAULT_GUI_FONT, GetStockObject, HBRUSH},
-        UI::WindowsAndMessaging::*,
+        UI::WindowsAndMessaging::{
+            CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBS_DROPDOWNLIST, CREATESTRUCTW,
+            CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow, ES_MULTILINE,
+            ES_READONLY, GWLP_USERDATA, GetWindowLongPtrW, HMENU, IsDialogMessageW, IsWindow, MSG,
+            RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SendMessageW, SetWindowLongPtrW,
+            SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
+            WM_NCCREATE, WM_NCDESTROY, WM_SETFONT, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD,
+            WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+        },
     },
     core::{PCWSTR, w},
 };
@@ -31,8 +39,12 @@ pub struct LanguageWindow {
     state: Box<State>,
 }
 impl LanguageWindow {
-    pub fn create(parent: HWND, root: PathBuf) -> windows::core::Result<Self> {
-        let store = LanguageStore::new(&root);
+    #[allow(
+        clippy::too_many_lines,
+        reason = "keep owned control creation adjacent to HWND/state lifetime proof"
+    )]
+    pub fn create(parent: HWND, root: &Path) -> windows::core::Result<Self> {
+        let store = LanguageStore::new(root);
         let (settings, status) = match store.load() {
             Ok(settings) => (
                 settings,
@@ -149,7 +161,7 @@ impl LanguageWindow {
         window.state.info.set(child(
             hwnd,
             "STATIC",
-            &window.state.info_text(&settings),
+            &State::info_text(&settings),
             2904,
             [20, 170, 700, 90],
             0,
@@ -186,7 +198,7 @@ impl Drop for LanguageWindow {
     }
 }
 impl State {
-    fn info_text(&self, pending: &LanguageSettings) -> String {
+    fn info_text(pending: &LanguageSettings) -> String {
         localization::format(
             "当前界面：{0}\r\n已保存选择：{1}\r\n提供简体中文与英文；其它语言或缺失译文使用中文回退。",
             &[localization::active_language(), pending.requested()],
@@ -202,7 +214,7 @@ impl State {
         let message = match settings {
             Some(settings) => match self.store.save(&settings) {
                 Ok(()) => {
-                    let info = self.info_text(&settings);
+                    let info = Self::info_text(&settings);
                     set_text(self.info.get(), &info);
                     localization::text("已保存；语言将在下次启动生效，当前界面保持不变。")
                         .to_owned()

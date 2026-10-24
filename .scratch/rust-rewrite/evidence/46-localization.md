@@ -45,3 +45,33 @@
 - Small semantic-call batches passed offline `cargo check` (`ticket46-model-check1..2.log`, `ticket46-ui-check3..8.log` under the external notes directory); source transformations are no longer used for formatter calls.
 - Extended isolated English/CN child-content fixture: absent INI builtin label becomes Upload in English, explicit INI Chinese label and explicit Chinese overrides stay unchanged. Red `ticket46-label-red.log` observed Chinese default under English; green `ticket46-label-green-fixed.log` passed. First green fixture wrote UTF-8 without its legacy-reader BOM (`ticket46-label-green.log`), corrected only the fixture encoding. No current UI, monitor worker, service write, or native action was run.
 - This is an implementation checkpoint, not final ticket closure; remaining history/import/ranking/controller and long-text coverage will be verified before final gate.
+
+## Final implementation coverage candidate
+
+The runtime now absorbs reviewed root `a1d1548d50e867cd1da1aa3f24a39600682d10f5`, including 38 actions and 39 offline geolocation. The immutable startup catalog supplies simplified Chinese and English. The shipped English resource currently has 1,029 distinct source entries (all translated values contain no Han characters); this count includes retained baseline vocabulary and is not a claim of 18 translated languages. The other baseline language tags are unsupported and explicitly fall back to Chinese; requested tags/legacy aliases remain saved. System is the deployment default and reads the user UI language once, without changing Windows settings.
+
+| Existing surface | Actual translation seam / retained boundary |
+| --- | --- |
+| Main window and taskbar/tray menu | `desktop.rs` startup, metric sampling/selection text, command labels, save/import/diagnostic feedback; command IDs and operation/result tokens unchanged |
+| Taskbar and default floating monitor | Shared `DisplaySettings` labels/content/width hints use the startup catalog; custom content stays data |
+| Language and display settings | One modeless language selector, explicit next-start status, initial main display controls and validation; no current-session locale mutation |
+| Login / service | Login registration descriptions, service panel buttons/table context and controller human status; actual Win32 error payloads and machine service states remain raw |
+| Skin settings and legacy skin text | Builtin controls/title and missing-label defaults translated; INI/XML specified values, font family names and explicit native overrides preserved without string-equality guessing |
+| Process details / connections | Title, enable/stop/detail/geo buttons, both native table header sets, row/connection context, lifetime/exited state and action feedback |
+| Offline signatures and process actions | Human classification/permission/outcome/confirmation text; publisher/process/path/provider message and operation/result keys remain verbatim |
+| Offline geography | UI uses immutable active locale to choose the reviewed `GeoLanguage` formatter for both result column and full selected endpoint pane; structured database facts stay raw. Stable diagnostic log text remains unchanged |
+| Ranking / transparent area / native tooltip | Owned captions, labels, empty and sampling states, options and validation; process names and icons stay raw |
+| Network details / public IP | Builtin interface field labels, selection, state, totals, query feedback and source context; adapter names/descriptions/addresses and provider location data stay raw |
+| History | View/group/unit/week choices, headers, paging, ranges, summaries, unknown states and validation; date/traffic data retain original meaning |
+| Original configuration/history import | Preview/confirmation/report context uses active language. Canonical stored status prefixes remain unchanged for native-choice-first/reimport rules; section/key/value and original aliases stay raw. Ticket20 remains pending |
+| Alerts / help / version | Alert options/messages and update states; embedded English help/project documents alongside Chinese. Source/provider data and version/build IDs remain raw |
+
+Catalog fallback remains an explicit `FallbackReason` for unavailable language, missing/empty entry, bad JSON or invalid placeholder set. Chinese source text is returned rather than blank text; arguments are inserted verbatim. Retained status presentation uses lookup without treating braces inside original errors as templates. The supported English core flows are translated; fallback remains a recovery contract, not an assertion that every original diagnostic payload has an English translation.
+
+### Integrated verification before the final all-target gate
+
+- Small complete-call batches `ticket46-ui-check9..22.log` / `ticket46-import-check19.log` / `ticket46-model-check14.log` passed. No product/observer framework or translation dependency was added.
+- `ticket46-integrated-language-fixed.log`: all 9 public locale/store/import/fallback/data-preservation tests plus actual native locale-window test passed. English/CN use separate child processes and independent user data; the parent test process never initializes a shared English global.
+- The native child creates its own invisible desktop and never switches the input desktop. Actual production main settings and process-details controls contain translated builtin captions, both native column sets are English, and GDI text extent + control padding fits each process-details button. The long action hint is present in the readonly multiline control. Saving Chinese leaves current English unchanged; a fresh child restores Chinese.
+- Native fixture preparation logs are retained: `ticket46-native-details1.log` first omitted the production `show` lifecycle (refresh correctly remained inactive); `ticket46-native-details1-fixed.log` initially mixed thread-virtualized client coordinates and physical font extents. Only the fixture was corrected to use its own per-monitor DPI context. `ticket46-native-details1-dpifixed.log` passed, then integrated verification passed. No product DPI behavior or current desktop scale was changed.
+- Strict all-target Clippy passed in `ticket46-clippy6.log`; earlier logs retain ordinary clone/borrow/import/raw-pointer lint corrections. Full all-target tests and independent review are still pending at this candidate checkpoint.

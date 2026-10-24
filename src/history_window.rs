@@ -14,6 +14,7 @@ use traffic_monitor_rs::{
     history_browser::{
         BrowserQuery, BrowserResult, BrowserSettings, Grouping, HistoryBrowser, SortColumn, Unit,
     },
+    localization as l10n,
     monitor::HistorySnapshot,
 };
 use windows::{
@@ -175,9 +176,12 @@ impl HistoryWindow {
                         BrowserSettings::default(),
                         Some(BrowserDiagnostic {
                             windows_error: error.raw_os_error(),
-                            message: format!(
-                                "读取历史视图设置失败（{}）：{error}",
-                                root.join("history-view.json").display()
+                            message: l10n::format(
+                                "读取历史视图设置失败（{0}）：{1}",
+                                &[
+                                    &root.join("history-view.json").display().to_string(),
+                                    &error.to_string(),
+                                ],
                             ),
                         }),
                     ),
@@ -192,7 +196,7 @@ impl HistoryWindow {
             query_error: RefCell::new(None),
             rows: RefCell::new(Arc::new(Vec::new())),
             result: RefCell::new(None),
-            status: RefCell::new("历史加载中…".into()),
+            status: RefCell::new(l10n::text("历史加载中…").into()),
             page: Cell::new(0),
             generation: Cell::new(0),
             sender,
@@ -203,7 +207,7 @@ impl HistoryWindow {
             CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
                 class.lpszClassName,
-                w!("TrafficMonitor Rust — 历史流量"),
+                PCWSTR(wide(l10n::text("TrafficMonitor Rust — 历史流量")).as_ptr()),
                 WS_OVERLAPPEDWINDOW,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
@@ -229,7 +233,7 @@ impl HistoryWindow {
         child(
             hwnd,
             "STATIC",
-            "本地日期；有效采样归入区间结束日。旧记录缺少方向时显示“未知”。",
+            l10n::text("本地日期；有效采样归入区间结束日。旧记录缺少方向时显示“未知”。"),
             1910,
             [16, 10, 900, 24],
             0,
@@ -261,7 +265,7 @@ impl HistoryWindow {
                 CBS_DROPDOWNLIST as u32 | WS_VSCROLL.0,
             )?;
             for item in items {
-                let item = wide(item); /* SAFETY: combo copies the live string synchronously. */
+                let item = wide(l10n::text(item)); /* SAFETY: combo copies the live string synchronously. */
                 unsafe {
                     SendMessageW(
                         control,
@@ -277,7 +281,7 @@ impl HistoryWindow {
         set_combo(hwnd, GROUP, settings.grouping as usize);
         set_combo(hwnd, UNIT, settings.unit as usize);
         set_combo(hwnd, WEEK_START, usize::from(!settings.sunday_first));
-        child(hwnd, "STATIC", "从", 1911, [16, 83, 24, 24], 0)?;
+        child(hwnd, "STATIC", l10n::text("从"), 1911, [16, 83, 40, 24], 0)?;
         child(
             hwnd,
             "EDIT",
@@ -286,7 +290,7 @@ impl HistoryWindow {
             [42, 80, 132, 28],
             WS_BORDER.0 | ES_AUTOHSCROLL as u32,
         )?;
-        child(hwnd, "STATIC", "至", 1912, [182, 83, 24, 24], 0)?;
+        child(hwnd, "STATIC", l10n::text("至"), 1912, [182, 83, 24, 24], 0)?;
         child(
             hwnd,
             "EDIT",
@@ -295,12 +299,26 @@ impl HistoryWindow {
             [208, 80, 132, 28],
             WS_BORDER.0 | ES_AUTOHSCROLL as u32,
         )?;
-        child(hwnd, "BUTTON", "查询范围", APPLY, [354, 80, 112, 28], 0)?;
-        child(hwnd, "BUTTON", "全部日期", ALL, [478, 80, 112, 28], 0)?;
+        child(
+            hwnd,
+            "BUTTON",
+            l10n::text("查询范围"),
+            APPLY,
+            [354, 80, 112, 28],
+            0,
+        )?;
+        child(
+            hwnd,
+            "BUTTON",
+            l10n::text("全部日期"),
+            ALL,
+            [478, 80, 112, 28],
+            0,
+        )?;
         child(
             hwnd,
             "STATIC",
-            "点击列标题排序；范围包含首尾。周按所选首日，在每年 1 月 1 日重新编号。",
+            l10n::text("点击列标题排序；范围包含首尾。周按所选首日，在每年 1 月 1 日重新编号。"),
             1913,
             [16, 116, 900, 22],
             0,
@@ -331,7 +349,7 @@ impl HistoryWindow {
         .iter()
         .enumerate()
         {
-            let mut text = wide(text);
+            let mut text = wide(l10n::text(text));
             let column = LVCOLUMNW {
                 mask: LVCF_TEXT | LVCF_WIDTH,
                 cx: *width,
@@ -352,14 +370,28 @@ impl HistoryWindow {
                 return Err(windows::core::Error::from_thread());
             }
         }
-        child(hwnd, "BUTTON", "上一页", PREVIOUS, [16, 476, 95, 28], 0)?;
-        child(hwnd, "BUTTON", "下一页", NEXT, [121, 476, 95, 28], 0)?;
+        child(
+            hwnd,
+            "BUTTON",
+            l10n::text("上一页"),
+            PREVIOUS,
+            [16, 476, 95, 28],
+            0,
+        )?;
+        child(
+            hwnd,
+            "BUTTON",
+            l10n::text("下一页"),
+            NEXT,
+            [121, 476, 95, 28],
+            0,
+        )?;
         child(hwnd, "STATIC", "", PAGE, [232, 480, 640, 24], 0)?;
         child(hwnd, "STATIC", "", SUMMARY, [16, 514, 900, 35], 0)?;
         child(
             hwnd,
             "EDIT",
-            "历史加载中…",
+            l10n::text("历史加载中…"),
             STATUS,
             [16, 552, 900, 52],
             ES_READONLY as u32 | ES_MULTILINE as u32 | ES_AUTOVSCROLL as u32 | WS_VSCROLL.0,
@@ -430,14 +462,14 @@ impl State {
         };
         let Some((start, end)) = range else {
             self.query_error.replace(Some(
-                "日期格式须为 YYYY-MM-DD，且必须是有效本地日期。".into(),
+                l10n::text("日期格式须为 YYYY-MM-DD，且必须是有效本地日期。").into(),
             ));
             self.render_status();
             return;
         };
         if !settings.calendar && start > end {
             self.query_error
-                .replace(Some("起始日期晚于结束日期。".into()));
+                .replace(Some(l10n::text("起始日期晚于结束日期。").into()));
             self.render_status();
             return;
         }
@@ -459,11 +491,11 @@ impl State {
             })
             .is_err()
         {
-            self.report("历史查询线程不可用".into());
+            self.report(l10n::text("历史查询线程不可用").into());
         } else {
             set_text(
                 control(self.hwnd.get(), STATUS),
-                "正在查询历史…监控继续运行。",
+                l10n::text("正在查询历史…监控继续运行。"),
             );
         }
     }
@@ -480,7 +512,7 @@ impl State {
                     self.render();
                     self.render_status();
                 }
-                Err(error) => self.report(format!("历史查询失败：{error}")),
+                Err(error) => self.report(l10n::format("历史查询失败：{0}", &[&error])),
             }
         }
     }
@@ -568,9 +600,12 @@ impl State {
                     self.settings_error.borrow_mut().take();
                 }
                 Err(error) => self.report_with_code(
-                    format!(
-                        "保存历史视图设置失败（{}）：{error}",
-                        root.join("history-view.json").display()
+                    l10n::format(
+                        "保存历史视图设置失败（{0}）：{1}",
+                        &[
+                            &root.join("history-view.json").display().to_string(),
+                            &error.to_string(),
+                        ],
                     ),
                     error.raw_os_error(),
                 ),
@@ -623,17 +658,17 @@ impl State {
                 let cells = [
                     row.label.clone(),
                     if row.traffic.recorded_days == 0 {
-                        "无记录".into()
+                        l10n::text("无记录").into()
                     } else {
                         settings.unit.format(row.traffic.upload_bytes)
                     },
                     if row.traffic.recorded_days == 0 {
-                        "无记录".into()
+                        l10n::text("无记录").into()
                     } else {
                         settings.unit.format(row.traffic.download_bytes)
                     },
                     if row.traffic.recorded_days == 0 {
-                        "无记录".into()
+                        l10n::text("无记录").into()
                     } else {
                         settings.unit.format(Some(row.traffic.total_bytes))
                     },
@@ -665,21 +700,25 @@ impl State {
         let pages = result.rows.len().div_ceil(PAGE_SIZE).max(1);
         set_text(
             control(hwnd, PAGE),
-            &format!(
-                "第 {} / {pages} 页；{} 项；每页最多 {PAGE_SIZE} 项",
-                self.page.get() + 1,
-                result.rows.len()
+            &l10n::format(
+                "第 {0} / {1} 页；{2} 项；每页最多 {3} 项",
+                &[
+                    &(self.page.get() + 1).to_string(),
+                    &pages.to_string(),
+                    &result.rows.len().to_string(),
+                    &PAGE_SIZE.to_string(),
+                ],
             ),
         );
         set_text(
             control(hwnd, SUMMARY),
             &format!(
                 "{}：{}",
-                if settings.calendar {
+                l10n::text(if settings.calendar {
                     "本月"
                 } else {
                     "所选范围"
-                },
+                }),
                 result.summary.text(settings.unit)
             ),
         );
@@ -695,15 +734,17 @@ impl State {
             &format!(
                 "{selected}\r\n{}",
                 row.map_or_else(
-                    || "无记录".into(),
+                    || l10n::text("无记录").into(),
                     |row| if row.traffic.recorded_days == 0 {
-                        "无记录".into()
+                        l10n::text("无记录").into()
                     } else {
-                        format!(
-                            "上传 {}\r\n下载 {}\r\n合计 {}",
-                            unit.format(row.traffic.upload_bytes),
-                            unit.format(row.traffic.download_bytes),
-                            unit.format(Some(row.traffic.total_bytes))
+                        l10n::format(
+                            "上传 {0}\r\n下载 {1}\r\n合计 {2}",
+                            &[
+                                &unit.format(row.traffic.upload_bytes),
+                                &unit.format(row.traffic.download_bytes),
+                                &unit.format(Some(row.traffic.total_bytes)),
+                            ],
                         )
                     }
                 )

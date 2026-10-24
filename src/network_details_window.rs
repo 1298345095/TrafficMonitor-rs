@@ -286,9 +286,9 @@ impl State {
                         Err(error) => {
                             self.report(SamplingError::from(l10n::format(
                                 "公网 IP 查询失败：{0}",
-                                &[&error.to_string()],
+                                &[&error],
                             )));
-                            l10n::format("读取失败：{0}", &[&error.to_string()])
+                            l10n::format("读取失败：{0}", &[&error])
                         }
                     })
                     .collect();

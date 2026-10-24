@@ -160,7 +160,7 @@ fn utf16(text: &[u16]) -> String {
     String::from_utf16_lossy(&text[..text.iter().position(|c| *c == 0).unwrap_or(text.len())])
 }
 fn status_text(status: i32) -> &'static str {
-    match status {
+    crate::localization::text(match status {
         1 => "已连接 / 运行中",
         2 => "未连接",
         3 => "测试中",
@@ -169,7 +169,7 @@ fn status_text(status: i32) -> &'static str {
         6 => "接口不存在",
         7 => "下层连接断开",
         _ => "未知接口状态",
-    }
+    })
 }
 fn win32_error(operation: &str, code: u32) -> SamplingError {
     SamplingError {

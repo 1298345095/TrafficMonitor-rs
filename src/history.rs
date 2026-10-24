@@ -380,7 +380,10 @@ impl HistoryRecorder {
         {
             return Ok(LegacyImportResult {
                 changed: false,
-                summary: format!("已导入相同数据；未重复累计。{}", import.summary()),
+                summary: crate::localization::format(
+                    "已导入相同数据；未重复累计。{0}",
+                    &[&import.summary()],
+                ),
             });
         }
         merged_days(&self.days, Some(import)).map_err(|error| at_path(&self.path, error))?;
@@ -394,9 +397,9 @@ impl HistoryRecorder {
         }
         Ok(LegacyImportResult {
             changed: true,
-            summary: format!(
-                "导入成功；已替换先前原版快照，新版累计已保留。{}",
-                import.summary()
+            summary: crate::localization::format(
+                "导入成功；已替换先前原版快照，新版累计已保留。{0}",
+                &[&import.summary()],
             ),
         })
     }

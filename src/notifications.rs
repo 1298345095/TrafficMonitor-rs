@@ -54,7 +54,7 @@ impl NotificationSettings {
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "流量阈值须为 1–32767，内存阈值须为 1–100%",
+                crate::localization::text("流量阈值须为 1–32767，内存阈值须为 1–100%"),
             ));
         }
         Ok(())
@@ -72,7 +72,12 @@ impl NotificationSettings {
             Err(e) => return Err(e),
         };
         let v: serde_json::Value = serde_json::from_slice(&bytes)?;
-        let invalid = || io::Error::new(io::ErrorKind::InvalidData, "提醒设置格式或版本无效");
+        let invalid = || {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                crate::localization::text("提醒设置格式或版本无效"),
+            )
+        };
         if v["version"] != 1 {
             return Err(invalid());
         }

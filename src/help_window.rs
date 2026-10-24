@@ -42,6 +42,14 @@ const AUTOMATIC: u16 = 1101;
 const STATUS: u16 = 1102;
 const CONTENT: u16 = 1103;
 
+fn help_document() -> &'static str {
+    if l10n::is_chinese() {
+        include_str!("../docs/help.txt")
+    } else {
+        include_str!("../docs/help.en.txt")
+    }
+}
+
 struct State {
     root: PathBuf,
     settings: RefCell<UpdateSettings>,
@@ -159,7 +167,7 @@ impl HelpWindow {
         state.content.set(child(
             self.hwnd,
             "EDIT",
-            &document(include_str!("../docs/help.txt")),
+            &document(help_document()),
             CONTENT,
             [20, 115, 710, 270],
             (ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL) as u32 | WS_VSCROLL.0 | WS_BORDER.0,
@@ -293,13 +301,14 @@ impl State {
 
     fn command(&self, command: u16) {
         match command {
-            HELP => set_text(
-                self.content.get(),
-                &document(include_str!("../docs/help.txt")),
-            ),
+            HELP => set_text(self.content.get(), &document(help_document())),
             PROJECT => set_text(
                 self.content.get(),
-                &document(include_str!("../docs/project.txt")),
+                &document(if l10n::is_chinese() {
+                    include_str!("../docs/project.txt")
+                } else {
+                    include_str!("../docs/project.en.txt")
+                }),
             ),
             SAVE => {
                 let mut text = vec![0_u16; 4096];

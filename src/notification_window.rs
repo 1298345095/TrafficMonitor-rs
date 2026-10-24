@@ -75,7 +75,7 @@ impl NotificationWindow {
         };
         let status = event.error.as_ref().map_or_else(
             || l10n::text("提醒设置已读取。").into(),
-            |e| l10n::format("读取失败，提醒已关闭，原文件保留：{0}", &[&e.to_string()]),
+            |e| l10n::format("读取失败，提醒已关闭，原文件保留：{0}", &[e]),
         );
         let state = Box::new(State {
             root,
