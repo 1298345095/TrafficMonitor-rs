@@ -19,11 +19,44 @@ pub const MAX_REQUEST_BYTES: usize = 4096;
 pub const WINDOW_SECONDS: u64 = 45;
 #[derive(Debug, Serialize, Deserialize)]
 pub enum FixtureCommand {
+    Boundary,
     Arm(FixtureConfig),
     Read,
     Stop,
 }
 pub type FixtureReply = Result<Option<FixtureReceipt>, String>;
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct FixtureBoundary {
+    pub requested: bool,
+    pub selection: NetworkSelection,
+    pub fenced: bool,
+    pub state: CaptureState,
+    pub session_id: u64,
+    pub sequence: u64,
+    pub interval_ns: u64,
+    pub source_mode: Option<super::CaptureMode>,
+    pub consumer_thread_id: Option<u32>,
+    pub heartbeat_age_ms: Option<u64>,
+    pub native_source_ready: bool,
+}
+impl FixtureBoundary {
+    #[must_use]
+    pub fn ready(&self) -> bool {
+        self.requested
+            && !self.fenced
+            && self.state == CaptureState::Available
+            && self.interval_ns > 0
+            && self.native_source_ready
+            && self.source_mode.is_some_and(|mode| {
+                matches!(
+                    mode,
+                    super::CaptureMode::Owned | super::CaptureMode::AttachedReadOnly
+                )
+            })
+            && self.consumer_thread_id.is_some_and(|tid| tid != 0)
+            && self.heartbeat_age_ms.is_some_and(|age| age < 10000)
+    }
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct FixtureTarget {
@@ -137,6 +170,7 @@ pub struct FixtureFlow {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct FixtureBucket {
+    pub lease_fenced: bool,
     pub consumer_thread_id: Option<u32>,
     pub source_mode: super::CaptureMode,
     pub topology: Option<NetworkTopology>,
@@ -206,6 +240,19 @@ impl FixtureHandle {
         {
             if window.receipt.stop_reason.is_none() {
                 window.receipt.stop_reason = Some(reason.into());
+            }
+        }
+    }
+    pub(crate) fn invalidate(&self, reason: &str) {
+        if let Some(window) = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_mut()
+        {
+            if window.receipt.stop_reason.is_none() {
+                window.receipt.stop_reason = Some(reason.into());
+                window.receipt.omitted_at_least = window.receipt.omitted_at_least.saturating_add(1);
             }
         }
     }
@@ -362,7 +409,13 @@ impl FixtureHandle {
         clippy::too_many_lines,
         reason = "one fixture-only projection retains the original stored classification while removing all unrelated rows before serialization"
     )]
-    pub(crate) fn seal(&self, snapshot: &ProcessSnapshot, topology: Option<&NetworkTopology>) {
+    pub(crate) fn seal(
+        &self,
+        snapshot: &ProcessSnapshot,
+        topology: Option<&NetworkTopology>,
+        owner_view: &ProcessSnapshot,
+        lease_fenced: bool,
+    ) {
         let mut slot = self
             .0
             .lock()
@@ -417,10 +470,6 @@ impl FixtureHandle {
                 )
             })
         });
-        let service_projection = topology.map_or_else(
-            || snapshot.clone(),
-            |table| super::select_snapshot(snapshot.clone(), receipt.config.selection, table),
-        );
         let selected = topology.map_or_else(
             || filtered.clone(),
             |topology| {
@@ -455,6 +504,9 @@ impl FixtureHandle {
                 }
             }
         }
+        if lease_fenced {
+            flows.clear();
+        }
         let projected_topology = topology.map(|table| {
             let mut table = table.clone();
             table.interfaces.retain(|interface| {
@@ -478,6 +530,7 @@ impl FixtureHandle {
             table
         });
         receipt.buckets.push(FixtureBucket {
+            lease_fenced,
             consumer_thread_id: snapshot.consumer_thread_id,
             source_mode: source.mode,
             topology_omitted_interfaces: topology
@@ -491,10 +544,14 @@ impl FixtureHandle {
             session_id: snapshot.session_id,
             sequence: snapshot.sequence,
             interval_ns: snapshot.interval_ns,
-            selected_interval_ns: selected.interval_ns,
-            state: service_projection.state,
-            fixture_state: selected.state,
-            service_unattributed_events: service_projection.unattributed_events,
+            selected_interval_ns: owner_view.interval_ns,
+            state: owner_view.state,
+            fixture_state: if lease_fenced {
+                owner_view.state
+            } else {
+                selected.state
+            },
+            service_unattributed_events: owner_view.unattributed_events,
             events_lost: snapshot.events_lost,
             buffers_lost: snapshot.buffers_lost,
             flows,
@@ -588,7 +645,7 @@ mod tests {
             record(),
         );
         let snapshot = super::super::TcpSampler::new(7).sample(Duration::from_secs(1), 1000);
-        handle.seal(&snapshot, None);
+        handle.seal(&snapshot, None, &snapshot, false);
         assert!(
             handle.receipt().unwrap().buckets.is_empty(),
             "non-ETW/candidate frames must not certify native source provenance"
@@ -783,7 +840,7 @@ mod tests {
                 },
             ],
         };
-        handle.seal(&snapshot, Some(&topology));
+        handle.seal(&snapshot, Some(&topology), &snapshot, false);
         handle.stop("Stopped");
         let receipt = handle.receipt().unwrap();
         assert!(receipt.complete);
@@ -811,7 +868,7 @@ mod tests {
             },
             event,
         );
-        active.seal(&lost, Some(&topology));
+        active.seal(&lost, Some(&topology), &lost, false);
         active.stop("Stopped");
         assert!(!active.receipt().unwrap().complete);
     }

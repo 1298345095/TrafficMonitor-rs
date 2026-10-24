@@ -11,7 +11,7 @@ pub use installation::{
 pub use runtime::dispatch;
 
 use crate::process_monitor::fixture_provenance::{
-    FixtureCommand, FixtureConfig, FixtureHandle, FixtureReply, MAX_REQUEST_BYTES,
+    FixtureBoundary, FixtureCommand, FixtureConfig, FixtureHandle, FixtureReply, MAX_REQUEST_BYTES,
 };
 use crate::{
     monitor::NetworkSelection,
@@ -114,6 +114,50 @@ struct Connection {
     selection: NetworkSelection,
     after_sequence: Option<(u64, u64)>,
 }
+impl Connection {
+    // Both ordinary replies and fixture evidence use this exact lease/selection boundary.
+    fn projection(
+        &self,
+        raw: &ProcessSnapshot,
+        topology: Option<&NetworkTopology>,
+        diagnostics: bool,
+    ) -> (ProcessSnapshot, bool) {
+        let mut snapshot = if self.requested {
+            raw.clone()
+        } else {
+            ProcessSnapshot::idle()
+        };
+        let mut fenced = false;
+        if self.requested {
+            if let Some(topology) = topology {
+                snapshot = if diagnostics {
+                    select_snapshot_with_diagnostics(snapshot, self.selection, topology)
+                } else {
+                    select_snapshot(snapshot, self.selection, topology)
+                };
+            }
+            if snapshot.state != CaptureState::Failed
+                && self.after_sequence.is_some_and(|(session, sequence)| {
+                    snapshot.session_id == session && snapshot.sequence <= sequence
+                })
+            {
+                fenced = true;
+                snapshot.state = CaptureState::Starting;
+                snapshot.error = None;
+                snapshot.processes.clear();
+                snapshot.flows.clear();
+                snapshot.connections = None;
+                snapshot.attribution_diagnostics = None;
+                snapshot.interval_ns = 0;
+            }
+            snapshot.selection = self.selection;
+        }
+        if snapshot.state != CaptureState::Available {
+            snapshot.connections = None;
+        }
+        (snapshot, fenced)
+    }
+}
 
 /// A bounded, local-only pipe endpoint. Collection requests belong to connections,
 /// so a desktop exit releases its request even if no final message can be sent.
@@ -187,10 +231,38 @@ impl PipeServer {
     /// Publishes the most recent bounded service-side interval; no history is kept.
     pub fn publish_snapshot(&mut self, snapshot: ProcessSnapshot) {
         self.snapshot = snapshot;
-        self.fixture.seal(&self.snapshot, self.topology.as_ref());
+        self.seal_fixture();
     }
     pub(crate) fn fixture_provenance(&self) -> FixtureHandle {
         self.fixture.clone()
+    }
+    fn seal_fixture(&self) {
+        if let Some(owner) = self.fixture_owner {
+            let (view, fenced) =
+                self.connections[owner].projection(&self.snapshot, self.topology.as_ref(), false);
+            self.fixture
+                .seal(&self.snapshot, self.topology.as_ref(), &view, fenced);
+        }
+    }
+    fn fixture_boundary(&self, index: usize) -> FixtureBoundary {
+        let connection = &self.connections[index];
+        let (view, fenced) = connection.projection(&self.snapshot, self.topology.as_ref(), false);
+        FixtureBoundary {
+            requested: connection.requested,
+            selection: view.selection,
+            fenced,
+            state: view.state,
+            session_id: view.session_id,
+            sequence: view.sequence,
+            interval_ns: view.interval_ns,
+            source_mode: view.capture_source.as_ref().map(|source| source.mode),
+            consumer_thread_id: view.consumer_thread_id,
+            heartbeat_age_ms: view.consumer_heartbeat_age_ms,
+            native_source_ready: view
+                .capture_source
+                .as_ref()
+                .is_some_and(|source| source.configured_network && source.heartbeat_verified),
+        }
     }
 
     /// Publishes native traffic with its current adapter table. A changed table discards
@@ -227,7 +299,7 @@ impl PipeServer {
             }
         }
         self.snapshot = snapshot;
-        self.fixture.seal(&self.snapshot, self.topology.as_ref());
+        self.seal_fixture();
     }
     pub(crate) fn attribution_status(&self) -> (CaptureState, Option<CaptureError>) {
         if let Some(topology) = &self.topology {
@@ -324,43 +396,8 @@ impl PipeServer {
             };
             connection.peer_pid = peer_pid;
             if request[4] == 3 {
-                let mut snapshot = if connection.requested {
-                    self.snapshot.clone()
-                } else {
-                    ProcessSnapshot::idle()
-                };
-                if connection.requested {
-                    if let Some(topology) = &self.topology {
-                        snapshot = if request[5] == 1 {
-                            select_snapshot_with_diagnostics(
-                                snapshot,
-                                connection.selection,
-                                topology,
-                            )
-                        } else {
-                            select_snapshot(snapshot, connection.selection, topology)
-                        };
-                    }
-                    if snapshot.state != CaptureState::Failed
-                        && connection
-                            .after_sequence
-                            .is_some_and(|(session, sequence)| {
-                                snapshot.session_id == session && snapshot.sequence <= sequence
-                            })
-                    {
-                        snapshot.state = CaptureState::Starting;
-                        snapshot.error = None;
-                        snapshot.processes.clear();
-                        snapshot.flows.clear();
-                        snapshot.connections = None;
-                        snapshot.attribution_diagnostics = None;
-                        snapshot.interval_ns = 0;
-                    }
-                    snapshot.selection = connection.selection;
-                }
-                if snapshot.state != CaptureState::Available {
-                    snapshot.connections = None;
-                }
+                let (mut snapshot, _) =
+                    connection.projection(&self.snapshot, self.topology.as_ref(), request[5] == 1);
                 if let Some(mut connections) = snapshot.connections.take() {
                     // Reserve actual serialized traffic bytes, including escaped names/diagnostics.
                     // Dropping connection rows never changes traffic or claims a complete count.
@@ -416,6 +453,9 @@ impl PipeServer {
                         _ => NetworkSelection::All,
                     };
                     if selection != connection.selection || request[6] == 1 {
+                        if self.fixture_owner == Some(index) {
+                            self.fixture.invalidate("OwnerSelectionChanged");
+                        }
                         connection.selection = selection;
                         connection.after_sequence = Some((
                             self.snapshot.session_id,
@@ -450,15 +490,23 @@ impl PipeServer {
             disconnect(&mut self.connections[index]);
             return;
         }
+        let command = serde_json::from_slice::<FixtureCommand>(&bytes[4..]);
+        if matches!(&command, Ok(FixtureCommand::Boundary)) {
+            if let Ok(bytes) = serde_json::to_vec(&self.fixture_boundary(index)) {
+                let _ = write_message(self.connections[index].pipe.0, &bytes);
+            }
+            return;
+        }
         let reply: FixtureReply = (|| {
-            let command: FixtureCommand = serde_json::from_slice(&bytes[4..])
-                .map_err(|_| "invalid fixture command".to_owned())?;
+            let command = command.map_err(|_| "invalid fixture command".to_owned())?;
             match command {
+                FixtureCommand::Boundary => return Err("invalid fixture command".into()),
                 FixtureCommand::Arm(config) => {
                     if !self.connections[index].requested
                         || self.connections[index].fixture_used
                         || self.fixture_owner.is_some()
                         || config.selection != self.connections[index].selection
+                        || !self.fixture_boundary(index).ready()
                     {
                         return Err("fixture arm requires unused matching requested lease".into());
                     }
@@ -566,6 +614,19 @@ pub struct PipeClient {
     pipe: Handle,
 }
 impl PipeClient {
+    /// Requests only this lease's scalar source/fence readiness; never global flows.
+    /// # Errors
+    /// Returns a pipe framing error without changing collection demand or arming a recorder.
+    pub fn request_fixture_boundary(&mut self) -> io::Result<()> {
+        self.send_fixture(&FixtureCommand::Boundary)
+    }
+    /// # Errors
+    /// Returns disconnected/invalid scalar replies.
+    pub fn receive_fixture_boundary(&mut self) -> io::Result<Option<FixtureBoundary>> {
+        read_message(self.pipe.0)?
+            .map(|bytes| serde_json::from_slice(&bytes).map_err(io::Error::other))
+            .transpose()
+    }
     /// # Errors
     /// Returns framing errors. Arm is explicit, bounded and does not acquire a lease.
     pub fn arm_fixture(&mut self, config: FixtureConfig) -> io::Result<()> {
@@ -813,4 +874,250 @@ fn write_message(pipe: HANDLE, frame: &[u8]) -> io::Result<()> {
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod fixture_fence_tests {
+    use super::*;
+    use crate::process_monitor::{
+        CaptureMode, CaptureSource, Direction, NetworkEventBytes, NetworkInterface,
+        ProcessIdentity, Protocol, TcpSampler,
+        fixture_provenance::{
+            Accounting, FixtureTarget, NumericProperty, SourceRecord, fixture_process_birth,
+        },
+    };
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+    fn poll_reply(server: &mut PipeServer, client: &mut PipeClient) -> FixtureReply {
+        let end = Instant::now() + Duration::from_secs(2);
+        loop {
+            server.poll().unwrap();
+            if let Some(reply) = client.receive_fixture().unwrap() {
+                return reply;
+            }
+            assert!(Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    fn status(server: &mut PipeServer, client: &mut PipeClient) {
+        let end = Instant::now() + Duration::from_secs(2);
+        loop {
+            server.poll().unwrap();
+            if client.receive().unwrap().is_some() {
+                return;
+            }
+            assert!(Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    fn boundary(server: &mut PipeServer, client: &mut PipeClient) -> FixtureBoundary {
+        client.request_fixture_boundary().unwrap();
+        let end = Instant::now() + Duration::from_secs(2);
+        loop {
+            server.poll().unwrap();
+            if let Some(boundary) = client.receive_fixture_boundary().unwrap() {
+                return boundary;
+            }
+            assert!(Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    fn snapshot(sequence: u64, identity: ProcessIdentity) -> ProcessSnapshot {
+        let mut sampler = TcpSampler::new(70);
+        sampler.record_network(
+            identity,
+            NetworkEventBytes {
+                pid: std::process::id(),
+                bytes: 4096,
+                direction: Direction::Upload,
+                protocol: Protocol::Tcp,
+                source: "192.0.2.1:5000".parse().unwrap(),
+                destination: "203.0.113.2:443".parse().unwrap(),
+            },
+        );
+        let mut snapshot = sampler.sample(Duration::from_secs(1), 1000);
+        snapshot.sequence = sequence;
+        snapshot.consumer_thread_id = Some(93);
+        snapshot.consumer_heartbeat_age_ms = Some(0);
+        snapshot.capture_source = Some(CaptureSource {
+            mode: CaptureMode::Owned,
+            session_name: String::new(),
+            session_guid: String::new(),
+            owner: None,
+            configured_network: true,
+            network_schemas: Vec::new(),
+            heartbeat_verified: true,
+            unavailable: None,
+        });
+        snapshot
+    }
+    #[test]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one real private pipe holds the owner, source record and selection crossing in the same lifetime"
+    )]
+    fn owner_selection_crossing_is_starting_in_both_the_reply_and_fixture_bucket() {
+        let pid = std::process::id();
+        let birth = fixture_process_birth(pid).unwrap();
+        let identity = ProcessIdentity {
+            pid,
+            started_at_100ns: Some(birth),
+            name: String::new(),
+        };
+        let table = NetworkTopology {
+            automatic_interface: Some(7),
+            interfaces: vec![NetworkInterface {
+                id: 7,
+                connected: true,
+                loopback: false,
+                tunnel: true,
+                addresses: vec![("192.0.2.1".parse().unwrap(), 24)],
+            }],
+        };
+        let name = format!(r"\\.\pipe\TrafficMonitor-fixture-fence-{pid}");
+        let mut server = PipeServer::bind(&name).unwrap();
+        server.publish_network_snapshot(snapshot(0, identity.clone()), Ok(table.clone()));
+        let mut client = PipeClient::connect(&name, pid).unwrap();
+        client.request_collection(true).unwrap();
+        status(&mut server, &mut client);
+        server.publish_network_snapshot(snapshot(1, identity.clone()), Ok(table.clone()));
+        client
+            .arm_fixture(FixtureConfig {
+                run_token: "0123456789abcdef0123456789abcdef".into(),
+                selection: NetworkSelection::Automatic,
+                targets: vec![FixtureTarget {
+                    pid,
+                    birth_filetime: birth,
+                    protocol: Protocol::Tcp,
+                    local: "192.0.2.1:5000".parse().unwrap(),
+                    remote: "203.0.113.2:443".parse().unwrap(),
+                    mapping_receipt_sha256: None,
+                }],
+            })
+            .unwrap();
+        poll_reply(&mut server, &mut client).unwrap();
+        let time = i64::try_from(
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+                / 100
+                + 116_444_736_000_000_000,
+        )
+        .unwrap();
+        server.fixture.record(
+            &identity,
+            SourceRecord {
+                consumer_thread_id: 93,
+                session_id: 70,
+                sequence: 2,
+                provider: "9a280ac0-c8e0-11d1-84e2-00c04fb998a2".into(),
+                opcode: 10,
+                version: 2,
+                native_filetime_100ns: time,
+                payload_pid: pid,
+                birth_filetime: birth,
+                size: 4096,
+                protocol: Protocol::Tcp,
+                source: "192.0.2.1:5000".parse().unwrap(),
+                destination: "203.0.113.2:443".parse().unwrap(),
+                connid: NumericProperty {
+                    value: None,
+                    width_bytes: None,
+                    windows_error: Some(1168),
+                },
+                seqnum: NumericProperty {
+                    value: None,
+                    width_bytes: None,
+                    windows_error: Some(1168),
+                },
+                accounting: Accounting::SentToSampler,
+            },
+        );
+        client.select_network(NetworkSelection::All).unwrap();
+        status(&mut server, &mut client);
+        server.publish_network_snapshot(snapshot(2, identity), Ok(table));
+        client.request_snapshot().unwrap();
+        let end = Instant::now() + Duration::from_secs(2);
+        let ordinary = loop {
+            server.poll().unwrap();
+            if let Some(snapshot) = client.receive_snapshot().unwrap() {
+                break snapshot;
+            }
+            assert!(Instant::now() < end);
+        };
+        assert_eq!(ordinary.state, CaptureState::Starting);
+        assert!(ordinary.flows.is_empty());
+        client.stop_fixture().unwrap();
+        let receipt = poll_reply(&mut server, &mut client).unwrap().unwrap();
+        assert_eq!(receipt.buckets[0].state, CaptureState::Starting);
+        assert!(receipt.buckets[0].flows.is_empty());
+        assert_eq!(receipt.buckets[0].selected_interval_ns, 0);
+        assert_eq!(
+            receipt.stop_reason.as_deref(),
+            Some("OwnerSelectionChanged")
+        );
+        assert!(!receipt.complete);
+    }
+    #[test]
+    fn arm_requires_the_selected_fresh_published_etw_boundary() {
+        let pid = std::process::id();
+        let birth = fixture_process_birth(pid).unwrap();
+        let identity = ProcessIdentity {
+            pid,
+            started_at_100ns: Some(birth),
+            name: String::new(),
+        };
+        let table = NetworkTopology {
+            automatic_interface: Some(7),
+            interfaces: vec![NetworkInterface {
+                id: 7,
+                connected: true,
+                loopback: false,
+                tunnel: true,
+                addresses: vec![("192.0.2.1".parse().unwrap(), 24)],
+            }],
+        };
+        let name = format!(r"\\.\pipe\TrafficMonitor-fixture-ready-{pid}");
+        let mut server = PipeServer::bind(&name).unwrap();
+        server.publish_network_snapshot(snapshot(10, identity.clone()), Ok(table.clone()));
+        let mut client = PipeClient::connect(&name, pid).unwrap();
+        client.request_collection(true).unwrap();
+        status(&mut server, &mut client);
+        client.select_network(NetworkSelection::All).unwrap();
+        status(&mut server, &mut client);
+        let config = FixtureConfig {
+            run_token: "0123456789abcdef0123456789abcdef".into(),
+            selection: NetworkSelection::All,
+            targets: vec![FixtureTarget {
+                pid,
+                birth_filetime: birth,
+                protocol: Protocol::Tcp,
+                local: "192.0.2.1:5000".parse().unwrap(),
+                remote: "203.0.113.2:443".parse().unwrap(),
+                mapping_receipt_sha256: None,
+            }],
+        };
+        assert!(!boundary(&mut server, &mut client).ready());
+        client.arm_fixture(config.clone()).unwrap();
+        assert!(poll_reply(&mut server, &mut client).is_err());
+        server.publish_network_snapshot(snapshot(11, identity.clone()), Ok(table.clone()));
+        assert!(!boundary(&mut server, &mut client).ready());
+        let mut non_etw = snapshot(12, identity.clone());
+        non_etw.capture_source = None;
+        server.publish_network_snapshot(non_etw, Ok(table.clone()));
+        let unavailable = boundary(&mut server, &mut client);
+        assert_eq!(unavailable.state, CaptureState::Available);
+        assert!(
+            !unavailable.ready(),
+            "Available without a published ETW source is insufficient"
+        );
+        client.arm_fixture(config.clone()).unwrap();
+        assert!(poll_reply(&mut server, &mut client).is_err());
+        server.publish_network_snapshot(snapshot(13, identity), Ok(table));
+        let fresh = boundary(&mut server, &mut client);
+        assert!(fresh.ready());
+        assert!(!fresh.fenced);
+        client.arm_fixture(config).unwrap();
+        assert!(poll_reply(&mut server, &mut client).is_ok());
+    }
 }

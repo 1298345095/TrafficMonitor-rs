@@ -43,6 +43,36 @@ fn explicit_private_pipe_window_is_one_shot_and_release_stops_capture() -> io::R
     let mut server = PipeServer::bind(&name)?;
     let mut client = PipeClient::connect(&name, pid)?;
     lease(&mut server, &mut client, true);
+    let mut ready = traffic_monitor_rs::process_monitor::ProcessSnapshot::idle();
+    ready.session_id = 7;
+    ready.sequence = 2;
+    ready.interval_ns = 1_000_000_000;
+    ready.state = traffic_monitor_rs::process_monitor::CaptureState::Available;
+    ready.consumer_thread_id = Some(93);
+    ready.consumer_heartbeat_age_ms = Some(0);
+    ready.capture_source = Some(traffic_monitor_rs::process_monitor::CaptureSource {
+        mode: traffic_monitor_rs::process_monitor::CaptureMode::Owned,
+        session_name: String::new(),
+        session_guid: String::new(),
+        owner: None,
+        configured_network: true,
+        network_schemas: Vec::new(),
+        heartbeat_verified: true,
+        unavailable: None,
+    });
+    server.publish_network_snapshot(
+        ready,
+        Ok(traffic_monitor_rs::process_monitor::NetworkTopology {
+            automatic_interface: Some(7),
+            interfaces: vec![traffic_monitor_rs::process_monitor::NetworkInterface {
+                id: 7,
+                connected: true,
+                loopback: false,
+                tunnel: true,
+                addresses: vec![("192.0.2.1".parse().unwrap(), 24)],
+            }],
+        }),
+    );
     let config = FixtureConfig {
         run_token: "0123456789abcdef0123456789abcdef".into(),
         selection: NetworkSelection::Automatic,

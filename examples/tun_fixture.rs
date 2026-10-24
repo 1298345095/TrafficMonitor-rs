@@ -21,6 +21,17 @@ const MAGIC: &[u8; 8] = b"TMTUN001";
 fn token_valid(token: &str) -> bool {
     token.len() == 32 && token.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
+fn read_mappings(mut reader: impl Read) -> io::Result<Vec<FixtureTarget>> {
+    let mut bytes = Vec::new();
+    reader.by_ref().take(4097).read_to_end(&mut bytes)?;
+    if bytes.len() > 4096 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "mapping receipt input exceeds 4KiB",
+        ));
+    }
+    serde_json::from_slice(&bytes).map_err(io::Error::other)
+}
 fn write_payload(
     writer: &mut impl Write,
     token: &str,
@@ -222,6 +233,39 @@ fn fixture_reply(pipe: &mut PipeClient) -> io::Result<FixtureReceipt> {
         std::thread::sleep(Duration::from_millis(10));
     }
 }
+fn selected_etw_boundary(
+    pipe: &mut PipeClient,
+    deadline: Instant,
+    last: &mut Option<traffic_monitor_rs::process_monitor::fixture_provenance::FixtureBoundary>,
+) -> io::Result<traffic_monitor_rs::process_monitor::fixture_provenance::FixtureBoundary> {
+    loop {
+        if Instant::now() + Duration::from_secs(9) >= deadline {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "selected ETW fixture boundary unavailable before deadline",
+            ));
+        }
+        pipe.request_fixture_boundary()?;
+        let reply_deadline = (Instant::now() + Duration::from_secs(3)).min(deadline);
+        let boundary = loop {
+            if let Some(boundary) = pipe.receive_fixture_boundary()? {
+                break boundary;
+            }
+            if Instant::now() >= reply_deadline {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "fixture boundary response",
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        *last = Some(boundary.clone());
+        if boundary.ready() {
+            return Ok(boundary);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
 #[allow(
     clippy::too_many_lines,
     reason = "one bounded fixture keeps the live socket, evidence window, response and unconditional lease release in one scope"
@@ -236,9 +280,28 @@ fn client(
 ) -> io::Result<serde_json::Value> {
     let mut pipe = PipeClient::connect(PIPE_NAME, service_pid)?;
     let requests = lease(&mut pipe, true)?;
+    let mut last_boundary = None;
+    let mut phase = "select_network";
+    let mut workload_started = false;
     let outcome = (|| {
-        // One fixed settling period, before connecting the remote peer; never a retry loop.
-        std::thread::sleep(Duration::from_secs(3));
+        pipe.select_network(selection)?;
+        let response_deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            if pipe.receive()?.is_some() {
+                break;
+            }
+            if Instant::now() >= response_deadline {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "fixture selection response",
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // Observe the actual selected lease boundary before one Arm and one workload.
+        phase = "selected_etw_boundary";
+        let selected_boundary = selected_etw_boundary(&mut pipe, deadline, &mut last_boundary)?;
+        phase = "connect_peer";
         let stream = TcpStream::connect_timeout(&address, Duration::from_secs(3))?;
         let mut stream = TransferSocket {
             socket: stream,
@@ -264,22 +327,11 @@ fn client(
             std::process::id(),
             fixture_process_birth(std::process::id())?,
         )?;
-        pipe.select_network(selection)?;
-        let response_deadline = Instant::now() + Duration::from_secs(3);
-        loop {
-            if pipe.receive()?.is_some() {
-                break;
-            }
-            if Instant::now() >= response_deadline {
-                return Err(io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    "fixture selection response",
-                ));
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        phase = "arm_fixture";
         pipe.arm_fixture(config)?;
         fixture_reply(&mut pipe)?;
+        phase = "transfer";
+        workload_started = true;
         stream.write_all(MAGIC)?;
         stream.write_all(token.as_bytes())?;
         stream.write_all(&u32::try_from(UPLOAD).unwrap_or(0).to_le_bytes())?;
@@ -315,12 +367,13 @@ fn client(
             ));
         }
         std::thread::sleep(Duration::from_secs(6));
+        phase = "source_receipt";
         pipe.stop_fixture()?;
         let source = fixture_reply(&mut pipe)?;
         Ok(
             serde_json::json!({"role":"client","transport_passed":true,"source_complete":source.complete,"capture_verified":false,"tun_verified":false,
             "local":local,"remote":remote,"run_token":token,"requests_at_start":requests,"upload_payload_bytes":UPLOAD,"download_payload_bytes":DOWNLOAD,
-            "upload_wire_bytes":48+UPLOAD+(UPLOAD/CHUNK)*7,"download_wire_bytes":DOWNLOAD+(DOWNLOAD/CHUNK)*7+size+4,"peer":peer,"source":source}),
+            "upload_wire_bytes":48+UPLOAD+(UPLOAD/CHUNK)*7,"download_wire_bytes":DOWNLOAD+(DOWNLOAD/CHUNK)*7+size+4,"peer":peer,"source":source,"selected_boundary":selected_boundary}),
         )
     })();
     // Even failures close the window and release this exact connection; no retry or alternate workload.
@@ -334,7 +387,7 @@ fn client(
         Ok(report) => report,
         Err(error) => {
             serde_json::json!({"role":"client","transport_passed":false,"capture_verified":false,"tun_verified":false,
-        "run_token":token,"source":failure_source,"error_kind":format!("{:?}",error.kind()),"windows_error":error.raw_os_error()})
+        "run_token":token,"source":failure_source,"error_kind":format!("{:?}",error.kind()),"windows_error":error.raw_os_error(),"failed_operation":phase,"last_boundary":last_boundary,"workload_started":workload_started})
         }
     };
     match released {
@@ -372,11 +425,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ),
             };
             let mappings = if args.len() == 8 {
-                let bytes = std::fs::read(&args[7])?;
-                if bytes.len() > 4096 {
-                    return Err("mapping receipt input exceeds 4KiB".into());
-                }
-                serde_json::from_slice(&bytes)?
+                read_mappings(std::fs::File::open(&args[7])?)?
             } else {
                 Vec::new()
             };
@@ -418,6 +467,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn mapping_input_stops_reading_at_the_advertised_limit_before_json_parsing() {
+        struct Counted {
+            cursor: io::Cursor<Vec<u8>>,
+            consumed: usize,
+        }
+        impl Read for Counted {
+            fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+                let count = self.cursor.read(buffer)?;
+                self.consumed += count;
+                Ok(count)
+            }
+        }
+        let mut reader = Counted {
+            cursor: io::Cursor::new(vec![b' '; 5000]),
+            consumed: 0,
+        };
+        assert!(read_mappings(&mut reader).is_err());
+        assert_eq!(
+            reader.consumed, 4097,
+            "4KiB acceptance limit must bound actual file reads, including one overflow probe byte"
+        );
+        assert!(read_mappings(&b"[]"[..]).unwrap().is_empty());
+    }
     #[test]
     fn bounded_transfer_uses_run_and_chunk_lineage_and_checks_exact_bytes() {
         let token = "0123456789abcdef0123456789abcdef";
