@@ -10,9 +10,9 @@
 
 **依据：** [已确认规格](../spec.md)、[领域术语](../../../GLOSSARY.md)及规格引用的现行 ADR。ADR 0004 已被 ADR 0007 替代。
 
-**Progress:** pending
+**Progress:** in-progress
 
-**执行状态：** 2026-10-15 用户已授权按 implement-spec 开始实施；本票等待其阻塞任务完成后进入执行前沿。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
+**执行状态：** 2026-10-24 按用户扩展的开工例外认领：12已resolved；19代码已合入cad6bf7，独立Spec /Standards及退出P2窄closure通过，精确995源码全目标308/0/7。本票可基于已审父代码先实施，正式闭票仍等待19及本票原验收；10实际TUN、19/20原Blocked by均保留，31/48不变。旧格式 /设置只读基准依据见外部 `E:/RIIR/TrafficMonitor-rs-notes/ticket20-legacy-import-source-map.md`，未读取或导入用户实际插件数据。
 
 ## 验收条件
 
