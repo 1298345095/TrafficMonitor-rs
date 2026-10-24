@@ -39,3 +39,9 @@ readiness R2主体SHA `B27ED7FBB616FE117143A5EE287C2CB20BBF321264BD737D07CBF856C
 | consumer-readiness-standards-closure.md | 1583 | 6e9959714ce537a7f3307aed0ddd0d0789dd60044451c89724766e7a6a041762 |
 
 本次仅docs。Status / Blocked by不变，10 /14均in-progress；总数30 /48来自其他已闭票。组合源码门禁见[40合流复核](40-merger-review.md)，不将其或纯数据helper测试当作本票真实TUN / 故障接受证据。
+
+## 下一轮14最小复验准备
+
+外部 `ticket14-next-faults-r2-addendum.md` 已冻结（6375 bytes，SHA256 `9E5F3A984B6C2245CAD8E438E1B0BF26AE6CFE829C380ADE659B7CAC6EECBBB9`），独立 `ticket14-next-faults-r2-spec-review.md` 与 `ticket14-next-faults-r2-standards-review.md` 均 PASS /0 findings。仅复用原 f457 包及已审R2纯数据函数，跳过已通过协议测试；正常路径仍为安装、SuspendConsumer、ExitProcess、卸载四次独立UAC。计时从每个observer启动前持续保留，使用保守Now上界 / At=Now及固定300000ms deadline；只在两次故障之间正常更换observer，重建双请求和20秒健康窗。SYSTEM birth的metadata前置与提权injector最终native pin分开。
+
+本补充及双审仅准备，尚无本轮新的用户时段 / UAC授权；没有安装、故障、GUI、网络或新的测试运行，也没有关闭14。实际运行前须重新协调。
