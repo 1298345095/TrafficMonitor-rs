@@ -20,10 +20,6 @@ use windows::{
 };
 
 #[test]
-#[allow(
-    clippy::too_many_lines,
-    reason = "one child owns desktop, DPI context and production window lifetime"
-)]
 fn details_created_by_unaware_controller_owns_pmv2_children_and_restores_caller() {
     assert_eq!(process_details_window::OPEN_PROCESS_DETAILS, 41700);
     if std::env::var_os("TM_DETAILS_DPI_CHILD").is_none() {
@@ -46,6 +42,27 @@ fn details_created_by_unaware_controller_owns_pmv2_children_and_restores_caller(
         eprint!("{}", String::from_utf8_lossy(&result.stderr));
         return;
     }
+    // The fixture caller stays on its original desktop. A dedicated GUI thread owns the private
+    // desktop until it exits; Windows may retain COM/input helper message windows after HWND drop.
+    // SAFETY: read only this fixture thread's current desktop, without switching the input desktop.
+    let caller_desktop = unsafe { GetThreadDesktop(GetCurrentThreadId()).unwrap() };
+    let private_desktop = std::thread::spawn(run_private_dpi_fixture).join().unwrap();
+    // SAFETY: the owning GUI thread has ended normally. This exact owned handle is no longer
+    // assigned to any fixture GUI thread; CloseDesktop remains a checked teardown assertion.
+    unsafe {
+        assert_eq!(
+            GetThreadDesktop(GetCurrentThreadId()).unwrap(),
+            caller_desktop
+        );
+        CloseDesktop(HDESK(private_desktop as *mut _)).unwrap();
+    }
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "one GUI thread owns desktop, DPI context and production window lifetime"
+)]
+fn run_private_dpi_fixture() -> usize {
     let root = std::env::temp_dir().join(format!("tm-details-dpi-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     ProcessDetailsSettings {
@@ -57,8 +74,7 @@ fn details_created_by_unaware_controller_owns_pmv2_children_and_restores_caller(
     .unwrap();
     let controller = ProcessMonitorController::start();
     // SAFETY: fresh child uses a private non-input desktop, never changes OS DPI or input desktop.
-    unsafe {
-        let previous_desktop = GetThreadDesktop(GetCurrentThreadId()).unwrap();
+    let private_desktop = unsafe {
         let name: Vec<_> = format!("TrafficMonitor.Details.Dpi.{}", std::process::id())
             .encode_utf16()
             .chain(Some(0))
@@ -209,11 +225,11 @@ fn details_created_by_unaware_controller_owns_pmv2_children_and_restores_caller(
         drop(restored);
         DestroyWindow(parent).unwrap();
         SetThreadDpiAwarenessContext(previous);
-        SetThreadDesktop(previous_desktop).unwrap();
-        CloseDesktop(desktop).unwrap();
-    }
+        desktop.0 as usize
+    };
     drop(controller);
     std::fs::remove_dir_all(root).unwrap();
+    private_desktop
 }
 
 unsafe fn verify_physical_layout(hwnd: HWND, dpi: i32) {

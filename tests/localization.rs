@@ -326,6 +326,30 @@ fn shared_monitor_content_uses_startup_language_in_isolated_processes() {
             message: "原生错误 {payload}".into(),
         };
         assert_eq!(outcome.result(), "denied");
+        // Exercise the production early-return file-action path without opening Shell or a target.
+        for path in [None, Some(std::path::PathBuf::from("relative.exe"))] {
+            let outcome = traffic_monitor_rs::process_actions::perform(&ActionRequest {
+                action: Action::Properties,
+                target: ActionTarget {
+                    identity: ProcessIdentity {
+                        pid: 4242,
+                        started_at_100ns: None,
+                        name: "fixture.exe".into(),
+                    },
+                    path,
+                    path_error: None,
+                },
+            });
+            let ActionOutcome::PathUnavailable(reason) = outcome else {
+                panic!("expected unavailable path")
+            };
+            assert!(
+                !reason
+                    .chars()
+                    .any(|c| ('\u{3400}'..='\u{9fff}').contains(&c)),
+                "untranslated application reason: {reason}"
+            );
+        }
         let result = ActionResult {
             request: ActionRequest {
                 action: Action::Properties,

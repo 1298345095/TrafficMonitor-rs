@@ -287,16 +287,16 @@ impl HistoryWindow {
             "EDIT",
             "0001-01-01",
             START,
-            [42, 80, 132, 28],
+            [62, 80, 132, 28],
             WS_BORDER.0 | ES_AUTOHSCROLL as u32,
         )?;
-        child(hwnd, "STATIC", l10n::text("至"), 1912, [182, 83, 24, 24], 0)?;
+        child(hwnd, "STATIC", l10n::text("至"), 1912, [204, 83, 24, 24], 0)?;
         child(
             hwnd,
             "EDIT",
             "9999-12-31",
             END,
-            [208, 80, 132, 28],
+            [238, 80, 132, 28],
             WS_BORDER.0 | ES_AUTOHSCROLL as u32,
         )?;
         child(
@@ -304,7 +304,7 @@ impl HistoryWindow {
             "BUTTON",
             l10n::text("查询范围"),
             APPLY,
-            [354, 80, 112, 28],
+            [384, 80, 112, 28],
             0,
         )?;
         child(
@@ -312,7 +312,7 @@ impl HistoryWindow {
             "BUTTON",
             l10n::text("全部日期"),
             ALL,
-            [478, 80, 112, 28],
+            [506, 80, 112, 28],
             0,
         )?;
         child(

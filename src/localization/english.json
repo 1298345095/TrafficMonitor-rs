@@ -1035,6 +1035,9 @@
     "休眠": "Dormant",
     "接口不存在": "Interface absent",
     "下层连接断开": "Lower-layer connection down",
-    "未知接口状态": "Unknown interface state"
+    "未知接口状态": "Unknown interface state",
+    "快照未提供可确认的路径；请等待新快照或重新选择成员。": "The snapshot has no confirmed path. Wait for a new snapshot or select the member again.",
+    "不是有效的绝对文件路径。": "Not a valid absolute file path.",
+    "所选路径不是程序文件。": "The selected path is not a program file."
   }
 }

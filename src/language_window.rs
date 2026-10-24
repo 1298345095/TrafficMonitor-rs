@@ -4,20 +4,24 @@
     reason = "audited UI-thread language settings and owned controls"
 )]
 #![deny(unsafe_op_in_unsafe_fn)]
-use std::{cell::Cell, path::Path};
+use std::{
+    cell::{Cell, RefCell},
+    path::Path,
+};
 use traffic_monitor_rs::localization::{self, LanguageSettings, LanguageStore};
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, WPARAM},
         Graphics::Gdi::{COLOR_WINDOW, DEFAULT_GUI_FONT, GetStockObject, HBRUSH},
         UI::WindowsAndMessaging::{
-            CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBS_DROPDOWNLIST, CREATESTRUCTW,
-            CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow, ES_MULTILINE,
-            ES_READONLY, GWLP_USERDATA, GetWindowLongPtrW, HMENU, IsDialogMessageW, IsWindow, MSG,
-            RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SendMessageW, SetWindowLongPtrW,
-            SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
-            WM_NCCREATE, WM_NCDESTROY, WM_SETFONT, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD,
-            WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+            CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, CBS_DROPDOWNLIST,
+            CREATESTRUCTW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow,
+            ES_MULTILINE, ES_READONLY, GWLP_USERDATA, GetWindowLongPtrW, HMENU, IsDialogMessageW,
+            IsWindow, MSG, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SendMessageW,
+            SetWindowLongPtrW, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE,
+            WM_COMMAND, WM_NCCREATE, WM_NCDESTROY, WM_SETFONT, WNDCLASSW, WS_BORDER, WS_CAPTION,
+            WS_CHILD, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+            WS_VSCROLL,
         },
     },
     core::{PCWSTR, w},
@@ -29,7 +33,7 @@ const SAVE: i32 = 2901;
 const STATUS: i32 = 2902;
 struct State {
     store: LanguageStore,
-    choices: Vec<LanguageSettings>,
+    choices: RefCell<Vec<LanguageSettings>>,
     combo: Cell<HWND>,
     status: Cell<HWND>,
     info: Cell<HWND>,
@@ -55,21 +59,9 @@ impl LanguageWindow {
                 localization::format("读取语言设置失败，原文件保留：{0}", &[&error.to_string()]),
             ),
         };
-        let mut choices = vec![
-            LanguageSettings::default(),
-            LanguageSettings::for_language("zh-CN").expect("built-in tag"),
-            LanguageSettings::for_language("en-US").expect("built-in tag"),
-        ];
-        let index = choices
-            .iter()
-            .position(|choice| choice.requested() == settings.requested())
-            .unwrap_or_else(|| {
-                choices.push(settings.clone());
-                choices.len() - 1
-            });
         let state = Box::new(State {
             store,
-            choices,
+            choices: RefCell::new(Vec::new()),
             combo: Cell::new(HWND::default()),
             status: Cell::new(HWND::default()),
             info: Cell::new(HWND::default()),
@@ -128,28 +120,6 @@ impl LanguageWindow {
             CBS_DROPDOWNLIST as u32,
         )?;
         window.state.combo.set(combo);
-        for choice in &window.state.choices {
-            let label = match choice.requested() {
-                "system" => localization::text("跟随系统").to_owned(),
-                "zh-CN" => localization::text("简体中文").to_owned(),
-                "en-US" => "English".to_owned(),
-                tag => localization::format("未提供翻译：{0}（中文回退）", &[tag]),
-            };
-            let label = wide(&label);
-            // SAFETY: this owned combo copies each string synchronously; no state borrow crosses it.
-            unsafe {
-                SendMessageW(
-                    combo,
-                    CB_ADDSTRING,
-                    None,
-                    Some(LPARAM(label.as_ptr() as isize)),
-                );
-            }
-        }
-        // SAFETY: index refers to one entry just inserted into this live combo.
-        unsafe {
-            SendMessageW(combo, CB_SETCURSEL, Some(WPARAM(index)), None);
-        }
         child(
             hwnd,
             "BUTTON",
@@ -174,9 +144,11 @@ impl LanguageWindow {
             [20, 270, 700, 60],
             ES_MULTILINE as u32 | ES_READONLY as u32 | WS_BORDER.0 | WS_VSCROLL.0,
         )?);
+        window.state.refresh_choices(&settings);
         Ok(window)
     }
     pub fn show(&self) {
+        self.state.reload_pending();
         // SAFETY: the window is owned by this UI thread; showing does not change active language.
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
@@ -198,6 +170,61 @@ impl Drop for LanguageWindow {
     }
 }
 impl State {
+    fn refresh_choices(&self, pending: &LanguageSettings) {
+        let mut choices = vec![
+            LanguageSettings::default(),
+            LanguageSettings::for_language("zh-CN").expect("built-in tag"),
+            LanguageSettings::for_language("en-US").expect("built-in tag"),
+        ];
+        let index = choices
+            .iter()
+            .position(|choice| choice.requested() == pending.requested())
+            .unwrap_or_else(|| {
+                choices.push(pending.clone());
+                choices.len() - 1
+            });
+        let labels: Vec<_> = choices
+            .iter()
+            .map(|choice| match choice.requested() {
+                "system" => localization::text("跟随系统").to_owned(),
+                "zh-CN" => localization::text("简体中文").to_owned(),
+                "en-US" => "English".to_owned(),
+                tag => localization::format("未提供翻译：{0}（中文回退）", &[tag]),
+            })
+            .collect();
+        self.choices.replace(choices);
+        // SAFETY: the owned combo copies each owned label synchronously. All RefCell borrows have
+        // ended before any message can re-enter this window's callback.
+        unsafe {
+            SendMessageW(self.combo.get(), CB_RESETCONTENT, None, None);
+            for label in labels {
+                let label = wide(&label);
+                SendMessageW(
+                    self.combo.get(),
+                    CB_ADDSTRING,
+                    None,
+                    Some(LPARAM(label.as_ptr() as isize)),
+                );
+            }
+            SendMessageW(self.combo.get(), CB_SETCURSEL, Some(WPARAM(index)), None);
+        }
+    }
+    fn reload_pending(&self) {
+        match self.store.load() {
+            Ok(settings) => {
+                self.refresh_choices(&settings);
+                set_text(self.info.get(), &Self::info_text(&settings));
+                set_text(
+                    self.status.get(),
+                    localization::text("修改后将在下次启动生效；当前界面语言保持不变。"),
+                );
+            }
+            Err(error) => set_text(
+                self.status.get(),
+                &localization::format("读取语言设置失败，原文件保留：{0}", &[&error.to_string()]),
+            ),
+        }
+    }
     fn info_text(pending: &LanguageSettings) -> String {
         localization::format(
             "当前界面：{0}\r\n已保存选择：{1}\r\n提供简体中文与英文；其它语言或缺失译文使用中文回退。",
@@ -209,8 +236,7 @@ impl State {
         let index = unsafe { SendMessageW(self.combo.get(), CB_GETCURSEL, None, None) }.0;
         let settings = usize::try_from(index)
             .ok()
-            .and_then(|index| self.choices.get(index))
-            .cloned();
+            .and_then(|index| self.choices.borrow().get(index).cloned());
         let message = match settings {
             Some(settings) => match self.store.save(&settings) {
                 Ok(()) => {

@@ -2,6 +2,12 @@
     unsafe_code,
     reason = "actual language settings controls on a child-owned invisible desktop"
 )]
+#[path = "../src/history_window.rs"]
+#[allow(
+    dead_code,
+    reason = "fixture checks actual English history date-row geometry only"
+)]
+mod history_window;
 #[path = "../src/language_window.rs"]
 #[allow(
     dead_code,
@@ -252,6 +258,22 @@ fn native_language_choice_is_saved_for_a_new_process_and_english_controls_fit() 
             }
             drop(details);
             drop(controller);
+            let history =
+                history_window::HistoryWindow::create_with_root(parent, root.clone()).unwrap();
+            let history_hwnd = FindWindowW(w!("TrafficMonitorRs.History.v1"), None).unwrap();
+            assert_eq!(text(GetDlgItem(Some(history_hwnd), 1911).unwrap()), "From");
+            let date_controls = [1911, 1903, 1912, 1904, 40800, 40801].map(|id| {
+                let mut rect = RECT::default();
+                GetWindowRect(GetDlgItem(Some(history_hwnd), id).unwrap(), &raw mut rect).unwrap();
+                (id, rect)
+            });
+            for pair in date_controls.windows(2) {
+                assert!(
+                    pair[0].1.right <= pair[1].1.left,
+                    "history date row overlaps: {pair:?}"
+                );
+            }
+            drop(history);
             assert_eq!(text(hwnd), "Language");
             assert_eq!(
                 text(GetDlgItem(Some(hwnd), 2901).unwrap()),
@@ -285,6 +307,46 @@ fn native_language_choice_is_saved_for_a_new_process_and_english_controls_fit() 
                 text(GetDlgItem(Some(hwnd), 2902).unwrap())
                     .contains("Saved; the language will apply on the next start")
             );
+            // A confirmed Host import can change the next-start preference after this window was
+            // created. Reopening must show that pending value, including an unsupported saved tag.
+            let data = traffic_monitor_rs::user_data::UserData::open_at(&root).unwrap();
+            let source = root.join("reopen-language.ini");
+            fs::write(
+                &source,
+                b"[general]\nlanguage=fr-CA|French Canada|Fixture\n",
+            )
+            .unwrap();
+            let import =
+                traffic_monitor_rs::host_settings::HostSettingsImport::read(&source).unwrap();
+            traffic_monitor_rs::host_settings::HostSettingsStore::new(&data)
+                .commit(
+                    &import,
+                    traffic_monitor_rs::host_settings::ReimportPolicy::ReplaceChanges,
+                )
+                .unwrap();
+            SendMessageW(hwnd, WM_CLOSE, None, None);
+            window.show();
+            assert_eq!(store.load().unwrap().requested(), "fr-CA");
+            assert_eq!(
+                SendMessageW(
+                    GetDlgItem(Some(hwnd), 2900).unwrap(),
+                    CB_GETCURSEL,
+                    None,
+                    None
+                )
+                .0,
+                3
+            );
+            assert!(text(GetDlgItem(Some(hwnd), 2904).unwrap()).contains("fr-CA"));
+            assert_eq!(localization::active_language(), "en-US");
+            SendMessageW(
+                GetDlgItem(Some(hwnd), 2900).unwrap(),
+                CB_SETCURSEL,
+                Some(WPARAM(1)),
+                None,
+            );
+            SendMessageW(hwnd, WM_COMMAND, Some(WPARAM(2901)), Some(LPARAM(0)));
+            assert_eq!(store.load().unwrap().requested(), "zh-CN");
         } else {
             assert_eq!(localization::active_language(), "zh-CN");
             assert_eq!(text(hwnd), "界面语言");
