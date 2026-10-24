@@ -30,26 +30,30 @@ impl GeoSettings {
     pub fn save(self, root: &Path) -> io::Result<()> {
         let mut value = read(root)?;
         value["enabled"] = self.enabled.into();
-        let path = root.join("geolocation-settings.json");
-        let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
-        let result = (|| {
-            let mut file = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&temporary)?;
-            file.write_all(&serde_json::to_vec_pretty(&value)?)?;
-            file.sync_all()?;
-            drop(file);
-            fs::rename(&temporary, &path)
-        })();
-        if result.is_err() {
-            let _ = fs::remove_file(temporary);
-        }
-        result
+        write(root, &value)
     }
 }
 
-fn read(root: &Path) -> io::Result<serde_json::Value> {
+pub(super) fn write(root: &Path, value: &serde_json::Value) -> io::Result<()> {
+    let path = root.join("geolocation-settings.json");
+    let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
+    let result = (|| {
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)?;
+        file.write_all(&serde_json::to_vec_pretty(value)?)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&temporary, &path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(temporary);
+    }
+    result
+}
+
+pub(super) fn read(root: &Path) -> io::Result<serde_json::Value> {
     let bytes = match fs::read(root.join("geolocation-settings.json")) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {

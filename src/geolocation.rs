@@ -1,5 +1,6 @@
 //! Offline connection metadata. No network requests or collector work belong here.
 mod settings;
+pub mod update;
 mod worker;
 pub mod xdb;
 pub use settings::GeoSettings;
