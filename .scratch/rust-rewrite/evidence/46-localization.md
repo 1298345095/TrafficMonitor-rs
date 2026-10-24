@@ -1,4 +1,6 @@
-# 46 统一界面语言：作者验收完成，待集成
+# 46 统一界面语言：已集成并完成原六AC
+
+最终状态：专属merger从clean87dd51bb合入 `a2f086e2`，逐核受测142的187输入对象 / 冻结receipt及门禁、两轴closure和原六AC后正式resolved，28 / 48。见[合流复核](46-merger-review.md)。以下作者等待集成 / 当时未完成状态按历史保留，不覆盖原失败或把private验证改称当前系统实测。
 
 从 clean integration `168cd5d9283ec70589ab582adf0613789a8b6536` 在独立 `codex/ticket46-localization` 开工；claim-only `27aeb13a1072bd019af3e2989b3ea21e22b81fb5`。11 / 24 均 resolved，按正常前沿实施。统一选择明确为下次启动生效；不自动重启、注销或更改系统语言。作者验收现已完成，runtime为1420c4a，最终280/0/7、原两轴closure均0；46保留in-progress直到唯一merger正式集成。下文保留分阶段记录及当时未完成状态，最终结论见末节。
 

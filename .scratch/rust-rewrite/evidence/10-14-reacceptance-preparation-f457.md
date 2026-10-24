@@ -49,3 +49,9 @@ watcher仍dot-source外部绝对路径 `E:/RIIR/TrafficMonitor-rs-notes/service-
 此节仅据根协调器明确状态消息，合并者**没有读取敏感runtime raw**。原始材料路径 `E:/RIIR/TrafficMonitor-rs-notes/process-reacceptance-runtime-f45721c-20261024-run01/`，待根实际收尾再追加正式结果；不由部分UDP4结果关闭10 / 14，也不从授权推断后续动作已经发生。
 
 各票AC / Progress、27 / 48不变；本次合并者仅文件hash / Git身份 / 文档收尾，无build / test / native / UI / 安装 / 新包运行。实际批次由根独立协调，后续未返回的结果保持未完成。
+
+### 根后续清理更新（46合流时收到）
+
+前一节TCP6正在运行 / UAC4尚未执行为其当时消息，现根明确该f457批次**已卸载，SCM1060；11个owned PID均消失，legacy4及Run4前后不变**。本次合并者只记该明确清理转述，没有读取敏感runtime raw、查询SCM或重跑任何工具；没有在本次收到完整TCP6 / fault时序 / orphan证明，**不预填fault pass，10 / 14仍in-progress**。
+
+46新源码本轮另行合流完成后总数28 / 48；这不将f457旧批次改标为46运行，也不由清理事实替代10 / 14全部原AC。正式该批次结果仍待根分别整理。
