@@ -60,16 +60,16 @@ use windows::{
                 CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
                 ES_MULTILINE, ES_READONLY, GW_OWNER, GWLP_USERDATA, GetClientRect, GetDlgItem,
                 GetWindow, GetWindowLongPtrW, GetWindowRect, HMENU, IDC_ARROW, IDYES,
-                IsDialogMessageW, IsIconic, IsWindow, IsZoomed, LoadCursorW, MB_DEFBUTTON2,
-                MB_ICONWARNING, MB_YESNO, MF_GRAYED, MF_SEPARATOR, MF_STRING, MINMAXINFO, MSG,
-                MessageBoxW, MoveWindow, PostMessageW, RegisterClassW, SW_HIDE, SW_RESTORE,
-                SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SendMessageW, SetForegroundWindow,
-                SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, TPM_RETURNCMD,
-                TPM_RIGHTBUTTON, TrackPopupMenu, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE,
-                WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY, WM_DPICHANGED, WM_EXITSIZEMOVE,
-                WM_GETMINMAXINFO, WM_NCCREATE, WM_NCDESTROY, WM_NOTIFY, WM_SETFONT, WM_SIZE,
-                WNDCLASSW, WS_BORDER, WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_TABSTOP,
-                WS_VISIBLE, WS_VSCROLL,
+                IsDialogMessageW, IsIconic, IsWindow, IsZoomed, KillTimer, LoadCursorW,
+                MB_DEFBUTTON2, MB_ICONWARNING, MB_YESNO, MF_GRAYED, MF_SEPARATOR, MF_STRING,
+                MINMAXINFO, MSG, MessageBoxW, MoveWindow, PostMessageW, RegisterClassW, SW_HIDE,
+                SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SendMessageW,
+                SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos, SetWindowTextW,
+                ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WINDOW_EX_STYLE,
+                WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY, WM_DPICHANGED,
+                WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_NCCREATE, WM_NCDESTROY, WM_NOTIFY,
+                WM_SETFONT, WM_SIZE, WM_TIMER, WNDCLASSW, WS_BORDER, WS_CHILD, WS_HSCROLL,
+                WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
             },
         },
     },
@@ -87,6 +87,7 @@ const CONNECTION_LIST: i32 = 2806;
 const GEO_TOGGLE: usize = 2808;
 const ACTION_STATUS: i32 = 2807;
 const HISTORY_RANGE: i32 = 2809;
+const REFRESH_TIMER: usize = 2810;
 // Desktop lifecycle commands persist the user's preference before changing the shared lease.
 const ENABLE_COLLECTION: usize = 42102;
 const DISABLE_COLLECTION: usize = 42103;
@@ -239,7 +240,6 @@ struct State {
     action_feedback: RefCell<String>,
     action_dirty: Cell<bool>,
     action_status: Cell<HWND>,
-    last_refresh: Cell<Option<std::time::Instant>>,
 }
 pub struct ProcessDetailsWindow {
     hwnd: HWND,
@@ -380,7 +380,6 @@ impl ProcessDetailsWindow {
         }
         let state = Box::new(State {
             history_range: Cell::new(None),
-            last_refresh: Cell::new(None),
             model,
             monitor,
             settings: RefCell::new(settings.clone()),
@@ -637,6 +636,10 @@ impl ProcessDetailsWindow {
         }
         window.state.apply_dpi(hwnd);
         window.layout();
+        // SAFETY: the live window owns this periodic timer; no callback or borrowed buffer escapes.
+        if unsafe { SetTimer(Some(hwnd), REFRESH_TIMER, settings.refresh_ms, None) } == 0 {
+            return Err(windows::core::Error::from_thread());
+        }
         Ok(window)
     }
     pub fn show(&self) {
@@ -651,24 +654,7 @@ impl ProcessDetailsWindow {
             let _ = SetForegroundWindow(self.hwnd);
         }
     }
-    #[allow(
-        dead_code,
-        reason = "desktop timer paces view refresh; explicit fixture/user refresh remains immediate"
-    )]
-    pub fn tick(&self) {
-        let now = std::time::Instant::now();
-        if self.state.last_refresh.get().is_some_and(|last| {
-            now.duration_since(last)
-                < std::time::Duration::from_millis(u64::from(
-                    self.state.settings.borrow().refresh_ms,
-                ))
-        }) {
-            return;
-        }
-        self.refresh();
-    }
     pub fn refresh(&self) {
-        self.state.last_refresh.set(Some(std::time::Instant::now()));
         let Ok(_dpi_context) = DpiContext::enter() else {
             return;
         };
@@ -690,11 +676,20 @@ impl ProcessDetailsWindow {
     )]
     pub fn reload_settings(&self) -> std::io::Result<()> {
         let settings = ProcessDetailsSettings::load(&self.state.root)?;
+        self.apply_settings(&settings)
+    }
+    #[allow(
+        dead_code,
+        reason = "desktop applies already loaded worker results without filesystem operations on dispatch"
+    )]
+    pub fn apply_settings(&self, settings: &ProcessDetailsSettings) -> std::io::Result<()> {
         let _dpi_context = DpiContext::enter().map_err(std::io::Error::other)?;
         self.state.settings.replace(settings.clone());
-        self.state.last_refresh.set(None);
         // SAFETY: this UI thread owns the live window; dimensions are validated outer DIPs.
         unsafe {
+            if SetTimer(Some(self.hwnd), REFRESH_TIMER, settings.refresh_ms, None) == 0 {
+                return Err(std::io::Error::other(windows::core::Error::from_thread()));
+            }
             let dpi = i32::try_from(GetDpiForWindow(self.hwnd).max(96)).unwrap_or(96);
             SetWindowPos(
                 self.hwnd,
@@ -726,6 +721,7 @@ impl Drop for ProcessDetailsWindow {
         // SAFETY: this wrapper destroys its HWND before its boxed callback state is released.
         unsafe {
             if IsWindow(Some(self.hwnd)).as_bool() {
+                let _ = KillTimer(Some(self.hwnd), REFRESH_TIMER);
                 let _ = DestroyWindow(self.hwnd);
             }
         }
@@ -1675,6 +1671,12 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
         }
         let state = &*pointer;
         match message {
+            WM_TIMER if wp.0 == REFRESH_TIMER => {
+                if state.visible.get() {
+                    state.render(hwnd);
+                }
+                return LRESULT(0);
+            }
             WM_CONTEXTMENU if wp.0 == state.list.get().0 as usize => {
                 let keyboard = lp.0 == -1;
                 let coordinates = lp.0.to_le_bytes();

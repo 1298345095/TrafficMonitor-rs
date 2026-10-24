@@ -113,19 +113,26 @@ impl ProcessHistoryImport {
     }
     #[must_use]
     pub fn summary(&self) -> String {
-        format!(
-            "{}: v{}, {} local dates, bytes; {}",
-            self.source.display(),
-            self.version,
-            self.days.len(),
-            if self.version < 3 {
-                format!(
-                    "ESTIMATED dates: uptime timestamps lack an epoch; fixed preview anchor wall={}ms, uptime={}ms (future uptime becomes anchor wall)",
-                    self.clock.wall_unix_ms, self.clock.uptime_ms
-                )
-            } else {
-                "UTC timestamps converted using current local calendar".into()
-            }
+        use crate::localization as l10n;
+        let dates = if self.version < 3 {
+            l10n::format(
+                "ESTIMATED 日期：uptime 时间戳缺少 epoch；预览固定参考 wall={0}ms，uptime={1}ms（未来 uptime 取参考 wall）",
+                &[
+                    &self.clock.wall_unix_ms.to_string(),
+                    &self.clock.uptime_ms.to_string(),
+                ],
+            )
+        } else {
+            l10n::text("UTC 时间戳按当前本地日历转换").into()
+        };
+        l10n::format(
+            "{0}：v{1}，{2} 个本地日期，字节；{3}",
+            &[
+                &self.source.display().to_string(),
+                &self.version.to_string(),
+                &self.days.len().to_string(),
+                &dates,
+            ],
         )
     }
 }

@@ -2,10 +2,13 @@
 #![allow(unsafe_code, reason = "UI-thread-owned native import controls")]
 #![deny(unsafe_op_in_unsafe_fn)]
 use std::{
-    fmt::Write as _,
+    cell::{Cell, RefCell},
     path::{Path, PathBuf},
 };
-use traffic_monitor_rs::process_import::{LegacyClock, ProcessImport, SettingsPolicy};
+use traffic_monitor_rs::{
+    localization as l10n,
+    process_import::{ImportReply, PreparedImport, ProcessImportWorker, SettingsPolicy},
+};
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, WPARAM},
@@ -25,12 +28,16 @@ use windows::{
 };
 pub const OPEN_PROCESS_IMPORT: u16 = 42800;
 pub const PREVIEW_PROCESS_IMPORT: u16 = 42801;
+pub const CANCEL_PROCESS_IMPORT: u16 = 42802;
 const SOURCE: i32 = 3900;
 const RESULT: i32 = 3901;
 const REPLACE: i32 = 3902;
 pub struct ProcessImportWindow {
     hwnd: HWND,
     result: std::cell::RefCell<String>,
+    worker: RefCell<Option<ProcessImportWorker>>,
+    busy: Cell<bool>,
+    committing: Cell<bool>,
 }
 impl ProcessImportWindow {
     pub fn create(parent: HWND) -> windows::core::Result<Self> {
@@ -46,7 +53,7 @@ impl ProcessImportWindow {
             let hwnd = CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
                 class.lpszClassName,
-                w!("ProcessNetMonitor — 导入设置与历史"),
+                PCWSTR(wide(l10n::text("ProcessNetMonitor — 导入设置与历史")).as_ptr()),
                 WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
@@ -60,6 +67,9 @@ impl ProcessImportWindow {
             let window = Self {
                 hwnd,
                 result: std::cell::RefCell::new(String::new()),
+                worker: RefCell::new(None),
+                busy: Cell::new(false),
+                committing: Cell::new(false),
             };
             window.control(w!("STATIC"),"显式输入旧插件或备份目录（内含 settings.json / history.dat）。先预览再确认；文件分别报告，原文件保持不变。导入无需采集服务或管理员授权。",0,16,16,790,50,WINDOW_STYLE::default())?;
             window.control(
@@ -108,7 +118,8 @@ impl ProcessImportWindow {
         height: i32,
         style: WINDOW_STYLE,
     ) -> windows::core::Result<()> {
-        let text = wide(text);
+        let translated = l10n::lookup(text);
+        let text = wide(&translated.text);
         // SAFETY: buffers are copied synchronously; this live UI window owns every child.
         unsafe {
             CreateWindowExW(
@@ -130,11 +141,10 @@ impl ProcessImportWindow {
         }
         Ok(())
     }
-    pub fn preview(
-        &self,
-        root: &Path,
-        destination_dpi: u32,
-    ) -> std::io::Result<(ProcessImport, SettingsPolicy, String)> {
+    pub fn begin_preview(&self, root: &Path, destination_dpi: u32) -> std::io::Result<()> {
+        if self.busy.get() {
+            return Err(std::io::Error::other(l10n::text("导入操作仍在进行。")));
+        }
         // SAFETY: source and checkbox belong to this live UI-thread window; text buffers span each call.
         let (path, policy) = unsafe {
             let source = GetDlgItem(Some(self.hwnd), SOURCE).map_err(std::io::Error::other)?;
@@ -155,49 +165,87 @@ impl ProcessImportWindow {
             )
         };
         if path.as_os_str().is_empty() {
-            return Err(std::io::Error::other("请选择实际旧插件数据目录。"));
+            return Err(std::io::Error::other(l10n::text(
+                "请选择实际旧插件数据目录。",
+            )));
         }
-        let mut import = ProcessImport::read(&path, LegacyClock::now()?);
-        import.settings = import
-            .settings
-            .map(|settings| settings.with_window_dpi(destination_dpi));
-        let mut summary = import.summary();
-        if let Ok(settings) = &import.settings {
-            let _ =
-                write!(summary,
-                "\n\n{}",
-                settings
-                    .preview(root, policy)
-                    .unwrap_or_else(|error| format!(
-                        "Settings preview failed: {error}; history remains independently importable"
-                    ))
-            );
+        let mut worker = self.worker.borrow_mut();
+        if worker.is_none() {
+            *worker = Some(ProcessImportWorker::start()?);
         }
-        self.set_result(&summary);
-        Ok((import, policy, summary))
+        worker.as_ref().expect("worker started").prepare(
+            path,
+            root.to_path_buf(),
+            destination_dpi,
+            policy,
+        )?;
+        self.busy.set(true);
+        self.committing.set(false);
+        self.set_result(l10n::text("正在后台读取并验证来源；准备完成后确认。"));
+        Ok(())
     }
-    pub fn confirmed_snapshot(
-        &self,
-        root: &Path,
-        destination_dpi: u32,
-    ) -> std::io::Result<Option<(ProcessImport, SettingsPolicy)>> {
-        let (import, policy, summary) = self.preview(root, destination_dpi)?;
-        if import.settings.is_err() && import.history.is_err() {
-            return Ok(None);
+    pub fn poll(&self) -> std::io::Result<Option<ImportReply>> {
+        let result = self
+            .worker
+            .borrow()
+            .as_ref()
+            .map_or(Ok(None), ProcessImportWorker::poll);
+        let reply = match result {
+            Ok(reply) => reply,
+            Err(error) => {
+                self.finish_operation();
+                self.worker.borrow_mut().take();
+                return Err(error);
+            }
+        };
+        if matches!(reply, Some(ImportReply::Failed(_))) {
+            self.finish_operation();
         }
-        let text = wide(&format!(
-            "{summary}\n\n确认导入以上已识别的快照？失败文件不会阻止另一类数据。"
-        ));
+        Ok(reply)
+    }
+    pub fn finish_operation(&self) {
+        self.busy.set(false);
+        self.committing.set(false);
+    }
+    pub fn confirm_prepared(&self, prepared: PreparedImport) -> std::io::Result<()> {
+        if !self.busy.get() {
+            return Ok(());
+        }
+        self.set_result(&prepared.summary);
+        if prepared.import.settings.is_err() && prepared.import.history.is_err() {
+            self.busy.set(false);
+            return Ok(());
+        }
+        let text = wide(&confirmation_text(&prepared.summary));
         // SAFETY: owned strings and UI-thread window survive the synchronous modal confirmation.
         let confirmed = unsafe {
             MessageBoxW(
                 Some(self.hwnd),
                 PCWSTR(text.as_ptr()),
-                w!("确认来源与合并/覆盖规则"),
+                PCWSTR(wide(l10n::text("确认来源与合并/覆盖规则")).as_ptr()),
                 MB_YESNO | MB_ICONQUESTION,
             ) == IDYES
         };
-        Ok(confirmed.then_some((import, policy)))
+        if confirmed && self.busy.get() {
+            self.worker
+                .borrow()
+                .as_ref()
+                .ok_or_else(|| std::io::Error::other("import worker closed"))?
+                .confirm(prepared)?;
+            self.committing.set(true);
+            self.set_result(l10n::text("正在后台保存已确认的设置；历史随后独立持久化。"));
+        } else {
+            self.busy.set(false);
+            self.set_result(l10n::text("已取消；尚未提交导入。"));
+        }
+        Ok(())
+    }
+    pub fn cancel_preview(&self) {
+        if !self.committing.get() {
+            self.busy.set(false);
+            self.worker.borrow_mut().take();
+            self.set_result(l10n::text("已取消；尚未提交导入。"));
+        }
     }
     pub fn append_result(&self, result: &str) {
         let text = format!("{}\n\n{result}", self.result.borrow());
@@ -226,6 +274,7 @@ impl ProcessImportWindow {
 }
 impl Drop for ProcessImportWindow {
     fn drop(&mut self) {
+        self.worker.get_mut().take();
         // SAFETY: only the owner destroys this window once on its UI thread.
         unsafe {
             let _ = DestroyWindow(self.hwnd);
@@ -235,10 +284,24 @@ impl Drop for ProcessImportWindow {
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(Some(0)).collect()
 }
+pub fn confirmation_text(summary: &str) -> String {
+    l10n::format(
+        "{0}\n\n确认导入以上已识别的快照？失败文件不会阻止另一类数据。",
+        &[summary],
+    )
+}
 unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     // SAFETY: Win32 dispatcher supplies handles and message arguments; no borrowed state crosses dispatch.
     unsafe {
         if message == WM_CLOSE {
+            if let Ok(parent) = GetWindow(hwnd, GW_OWNER) {
+                let _ = PostMessageW(
+                    Some(parent),
+                    WM_COMMAND,
+                    WPARAM(usize::from(CANCEL_PROCESS_IMPORT)),
+                    LPARAM(0),
+                );
+            }
             let _ = ShowWindow(hwnd, SW_HIDE);
             return LRESULT(0);
         }

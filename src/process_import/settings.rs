@@ -1,4 +1,5 @@
 use super::{at, invalid, read_source};
+use crate::localization as l10n;
 use crate::{
     process_details::{ProcessDetailsSettings, ProcessSort},
     process_ranking::{ProcessRankingSettings, RankingColorMode},
@@ -64,11 +65,13 @@ impl ProcessSettingsImport {
     }
     #[must_use]
     pub fn summary(&self) -> String {
-        format!(
-            "{}: JSON settings, {} fields ({} source bytes)",
-            self.source.display(),
-            self.values.len(),
-            self.bytes.len()
+        l10n::format(
+            "{0}：JSON 设置，{1} 个字段（{2} 源字节）",
+            &[
+                &self.source.display().to_string(),
+                &self.values.len().to_string(),
+                &self.bytes.len().to_string(),
+            ],
         )
     }
 }
@@ -118,7 +121,8 @@ impl ProcessSettingsImport {
                         .values_mut()
                         .filter(|s| s.contains(file.as_str()))
                     {
-                        *status = format!("not applied: save {file}: {error}");
+                        *status =
+                            l10n::format("未应用：保存 {0}：{1}", &[file, &error.to_string()]);
                     }
                 }
             }
@@ -246,7 +250,10 @@ impl ProcessSettingsImport {
                 _ => None,
             };
             let Some((file, candidate)) = mapped else {
-                statuses.insert(key.clone(),"not applied: feature has no equivalent native setting; original value retained".into());
+                statuses.insert(
+                    key.clone(),
+                    l10n::text("未应用：没有对应的原生设置；原值已保留").into(),
+                );
                 continue;
             };
             let candidate = match candidate {
@@ -254,7 +261,7 @@ impl ProcessSettingsImport {
                 Err(error) => {
                     statuses.insert(
                         key.clone(),
-                        format!("not applied: {error}; original value retained"),
+                        l10n::format("未应用：{0}；原值已保留", &[&error.to_string()]),
                     );
                     continue;
                 }
@@ -273,9 +280,9 @@ impl ProcessSettingsImport {
             if let Some(error) = native_error {
                 statuses.insert(
                     key.clone(),
-                    format!(
-                        "not applied: {}: {error}; existing native file retained",
-                        root.join(file).display()
+                    l10n::format(
+                        "未应用：{0}：{1}；保留现有原生文件",
+                        &[&root.join(file).display().to_string(), &error.to_string()],
                     ),
                 );
                 continue;
@@ -286,7 +293,10 @@ impl ProcessSettingsImport {
                 Err(e) => {
                     statuses.insert(
                         key.clone(),
-                        format!("not applied: {}: {e}", root.join(file).display()),
+                        l10n::format(
+                            "未应用：{0}：{1}",
+                            &[&root.join(file).display().to_string(), &e.to_string()],
+                        ),
                     );
                     continue;
                 }
@@ -295,7 +305,10 @@ impl ProcessSettingsImport {
                 .as_ref()
                 .is_some_and(|current| receipt["baselines"].get(file) != Some(current));
             if matches!(policy, SettingsPolicy::PreserveNative) && changed {
-                statuses.insert(key.clone(),format!("protected: existing native choice in {file}; explicit ReplaceNative confirmation required"));
+                statuses.insert(
+                    key.clone(),
+                    l10n::format("保护：{0} 中已有原生选择；须明确确认覆盖", &[file]),
+                );
                 continue;
             }
             let fields: &[&str] = match key.as_str() {
@@ -331,10 +344,37 @@ impl ProcessSettingsImport {
             if key == "sort_col"
                 && (candidate.get("sort").is_none() || candidate.get("history_sort").is_none())
             {
-                statuses.insert(key.clone(),format!("partially applied: {file}; {} {} not applied: category/connection/unknown column has no native equivalent; original value retained",if candidate.get("sort").is_none(){"real-time sort"}else{""},if candidate.get("history_sort").is_none(){"history sort"}else{""}));
+                statuses.insert(
+                    key.clone(),
+                    l10n::format(
+                        "部分应用：{0}；{1} {2} 未应用：类别/连接/未知列无对应原生项；原值已保留",
+                        &[
+                            file,
+                            if candidate.get("sort").is_none() {
+                                l10n::text("实时排序")
+                            } else {
+                                ""
+                            },
+                            if candidate.get("history_sort").is_none() {
+                                l10n::text("历史排序")
+                            } else {
+                                ""
+                            },
+                        ],
+                    ),
+                );
                 continue;
             }
-            statuses.insert(key.clone(),format!("applied: {file}{}",if key=="refresh_ms"{" (view refresh milliseconds; collector cadence unchanged)"}else if key=="win_w"||key=="win_h"{" (legacy physical pixels converted to outer DIPs using fixed preview destination DPI)"}else if file=="geolocation-settings.json"||file=="language-settings.json"{" (saved for next application start; import performs no network work)"}else{""}));
+            let detail = if key == "refresh_ms" {
+                l10n::text("（视图刷新毫秒；采集节奏不变）")
+            } else if key == "win_w" || key == "win_h" {
+                l10n::text("（旧物理像素按预览固定目标 DPI 转为外窗 DIP）")
+            } else if file == "geolocation-settings.json" || file == "language-settings.json" {
+                l10n::text("（保存待下次启动；导入不发起网络）")
+            } else {
+                ""
+            };
+            statuses.insert(key.clone(), l10n::format("已应用：{0}{1}", &[file, detail]));
         }
         Ok(Plan { writes, statuses })
     }

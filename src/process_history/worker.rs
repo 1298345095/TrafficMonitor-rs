@@ -198,9 +198,9 @@ fn run(
                         result
                             .as_ref()
                             .map(|()| {
-                                format!(
-                                    "{}\nImported snapshot saved; native observations retained.",
-                                    import.summary()
+                                crate::localization::format(
+                                    "{0}\n导入快照已保存；新版采样已保留。",
+                                    &[&import.summary()],
                                 )
                             })
                             .map_err(ToString::to_string),

@@ -6,8 +6,10 @@ use std::{
 };
 mod history;
 mod settings;
+mod worker;
 pub use history::ProcessHistoryImport;
 pub use settings::{ProcessSettingsImport, SettingsPolicy};
+pub use worker::{ImportCommit, ImportReply, PreparedImport, ProcessImportWorker};
 
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct LegacyClock {
@@ -52,14 +54,18 @@ impl ProcessImport {
     }
     #[must_use]
     pub fn summary(&self) -> String {
-        format!(
-            "Settings: {}\nHistory: {}\nOne legacy history snapshot replaces the previous import; native observations are preserved and added. Original files remain unchanged.",
-            self.settings
-                .as_ref()
-                .map_or_else(ToString::to_string, ProcessSettingsImport::summary),
-            self.history
-                .as_ref()
-                .map_or_else(ToString::to_string, ProcessHistoryImport::summary)
+        crate::localization::format(
+            "设置：{0}\n历史：{1}\n旧历史快照替换此前导入，新版采样保留并相加。原文件保持不变。",
+            &[
+                &self
+                    .settings
+                    .as_ref()
+                    .map_or_else(ToString::to_string, ProcessSettingsImport::summary),
+                &self
+                    .history
+                    .as_ref()
+                    .map_or_else(ToString::to_string, ProcessHistoryImport::summary),
+            ],
         )
     }
 }

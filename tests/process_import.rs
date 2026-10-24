@@ -11,9 +11,28 @@ use traffic_monitor_rs::{
 };
 
 fn root() -> PathBuf {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    static LANGUAGE: std::sync::Once = std::sync::Once::new();
+    LANGUAGE.call_once(|| {
+        let root =
+            std::env::temp_dir().join(format!("tm-import-tests-language-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let store = traffic_monitor_rs::localization::LanguageStore::new(&root);
+        store
+            .save(
+                &traffic_monitor_rs::localization::LanguageSettings::for_language("en-US").unwrap(),
+            )
+            .unwrap();
+        traffic_monitor_rs::localization::initialize(
+            traffic_monitor_rs::localization::LanguageSession::start(&store, "en-US").unwrap(),
+        )
+        .unwrap();
+        fs::remove_dir_all(root).unwrap();
+    });
     let p = std::env::temp_dir().join(format!(
-        "tm-import20-{}-{}",
+        "tm-import20-{}-{}-{}",
         std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()

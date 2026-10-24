@@ -8,6 +8,17 @@
     reason = "fixture exercises the production preview without opening a modal confirmation"
 )]
 mod process_import_window;
+use traffic_monitor_rs::process_import::{ImportReply, PreparedImport, SettingsPolicy};
+fn prepared(window: &process_import_window::ProcessImportWindow) -> PreparedImport {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        if let Some(ImportReply::Prepared(prepared)) = window.poll().unwrap() {
+            return *prepared;
+        }
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
 use windows::{
     Win32::{
         System::{
@@ -20,23 +31,30 @@ use windows::{
 };
 
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one private-desktop lifetime checks selected sources and fresh locale controls"
+)]
 fn selected_native_source_previews_each_file_and_preserves_override_choice() {
     if std::env::var_os("TM_IMPORT20_CHILD").is_none() {
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "selected_native_source_previews_each_file_and_preserves_override_choice",
-                "--test-threads=1",
-            ])
-            .env("TM_IMPORT20_CHILD", "1")
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
+        for locale in ["en-US", "zh-CN"] {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "selected_native_source_previews_each_file_and_preserves_override_choice",
+                    "--test-threads=1",
+                ])
+                .env("TM_IMPORT20_CHILD", "1")
+                .env("TM_IMPORT20_LOCALE", locale)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
         return;
     }
     let root = std::env::temp_dir().join(format!("tm-import-window-{}", std::process::id()));
@@ -44,6 +62,16 @@ fn selected_native_source_previews_each_file_and_preserves_override_choice() {
     let target = root.join("native");
     std::fs::create_dir_all(&source).unwrap();
     std::fs::create_dir_all(&target).unwrap();
+    let language = traffic_monitor_rs::localization::LanguageStore::new(&target);
+    let locale = std::env::var("TM_IMPORT20_LOCALE").unwrap();
+    let english = locale == "en-US";
+    language
+        .save(&traffic_monitor_rs::localization::LanguageSettings::for_language(&locale).unwrap())
+        .unwrap();
+    traffic_monitor_rs::localization::initialize(
+        traffic_monitor_rs::localization::LanguageSession::start(&language, "en-US").unwrap(),
+    )
+    .unwrap();
     std::fs::write(
         source.join("settings.json"),
         br#"{"popup_enabled":false,"geo_proxy":"fixture-secret"}"#,
@@ -87,6 +115,21 @@ fn selected_native_source_previews_each_file_and_preserves_override_choice() {
         let window = process_import_window::ProcessImportWindow::create(owner).unwrap();
         let hwnd = FindWindowW(w!("TrafficMonitorRs.ProcessImport.v1"), None).unwrap();
         let source_control = GetDlgItem(Some(hwnd), 3900).unwrap();
+        let button = GetDlgItem(
+            Some(hwnd),
+            i32::from(process_import_window::PREVIEW_PROCESS_IMPORT),
+        )
+        .unwrap();
+        let mut label = [0u16; 128];
+        let count = GetWindowTextW(button, &mut label);
+        assert_eq!(
+            String::from_utf16_lossy(&label[..usize::try_from(count).unwrap()]),
+            if english {
+                "Preview and confirm import"
+            } else {
+                "预览并确认导入"
+            }
+        );
         let path: Vec<_> = source
             .to_str()
             .unwrap()
@@ -94,21 +137,47 @@ fn selected_native_source_previews_each_file_and_preserves_override_choice() {
             .chain(Some(0))
             .collect();
         SetWindowTextW(source_control, PCWSTR(path.as_ptr())).unwrap();
-        let (_, _, summary) = window.preview(&target, 144).unwrap();
-        assert!(summary.contains("protected"));
+        window.begin_preview(&target, 144).unwrap();
+        SendMessageW(hwnd, WM_CLOSE, None, None);
+        window.cancel_preview();
+        assert!(window.poll().unwrap().is_none());
+        assert!(!target.join("process-import-settings.json").exists());
+        window.begin_preview(&target, 144).unwrap();
+        let preview = prepared(&window);
+        let summary = preview.summary;
+        assert!(summary.contains(if english { "protected" } else { "保护" }));
         assert!(summary.contains("history.dat"));
         assert!(summary.contains("short read"));
         assert!(!summary.contains("fixture-secret"));
+        assert!(
+            process_import_window::confirmation_text(&summary).contains(if english {
+                "Confirm import of these recognized snapshots?"
+            } else {
+                "确认导入以上已识别的快照？"
+            })
+        );
+        window.cancel_preview();
         SendMessageW(
             GetDlgItem(Some(hwnd), 3902).unwrap(),
             BM_SETCHECK,
             Some(windows::Win32::Foundation::WPARAM(1)),
             None,
         );
-        let (import, policy, summary) = window.preview(&target, 144).unwrap();
-        assert!(summary.contains("applied: process-ranking-settings.json"));
+        window.begin_preview(&target, 144).unwrap();
+        let preview = prepared(&window);
+        let summary = preview.summary;
+        let import = preview.import;
+        assert!(summary.contains(if english {
+            "applied: process-ranking-settings.json"
+        } else {
+            "已应用：process-ranking-settings.json"
+        }));
         assert!(import.history.is_err());
-        import.settings.unwrap().commit(&target, policy).unwrap();
+        import
+            .settings
+            .unwrap()
+            .commit(&target, SettingsPolicy::ReplaceNative)
+            .unwrap();
         assert!(
             !traffic_monitor_rs::process_ranking::ProcessRankingSettings::load(&target)
                 .unwrap()
