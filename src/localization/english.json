@@ -1217,6 +1217,11 @@
     "必须显式给出采集许可和外部绝对输出路径。": "Explicit collection consent and an external absolute output path are required.",
     "观察结果必须写到源码工作区之外。": "The observation must be written outside the source workspace.",
     "观察结果超过输出字节上限。": "The observation exceeds the output byte cap.",
-    "输出目录不可用。": "The output directory is unavailable."
+    "输出目录不可用。": "The output directory is unavailable.",
+    "今日流量": "Today's traffic",
+    "显示激活记录未保存，且原显示设置无法恢复：{0}": "Display activation receipt could not be saved and the previous display settings could not be restored: {0}",
+    "显示激活记录未保存；原显示设置已恢复，可重试": "Display activation receipt could not be saved; previous display settings were restored. Retry is available.",
+    "外观激活记录未保存，且原外观设置无法恢复：{0}": "Appearance activation receipt could not be saved and the previous appearance settings could not be restored: {0}",
+    "外观激活记录未保存；原外观设置已恢复，可重试": "Appearance activation receipt could not be saved; previous appearance settings were restored. Retry is available."
   }
 }

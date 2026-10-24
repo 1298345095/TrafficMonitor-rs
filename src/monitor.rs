@@ -99,6 +99,19 @@ pub struct NetworkRate {
     pub download_bytes_per_second: f64,
     pub upload_bytes_per_second: f64,
 }
+impl NetworkRate {
+    /// Both directions belong to this one validated base interval; unknown values are never zero.
+    #[must_use]
+    pub fn total_bytes_per_second(self) -> Option<f64> {
+        let total = self.upload_bytes_per_second + self.download_bytes_per_second;
+        (self.upload_bytes_per_second.is_finite()
+            && self.upload_bytes_per_second >= 0.0
+            && self.download_bytes_per_second.is_finite()
+            && self.download_bytes_per_second >= 0.0
+            && total.is_finite())
+        .then_some(total)
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct BaseSnapshot {

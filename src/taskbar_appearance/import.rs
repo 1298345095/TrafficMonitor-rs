@@ -50,6 +50,12 @@ fn map_font_labels(
         (MonitorItem::Gpu, "task_bar", "gpu_string"),
         (MonitorItem::Disk, "task_bar", "hdd_string"),
         (MonitorItem::CpuFrequency, "task_bar", "cpu_freq_string"),
+        (MonitorItem::TotalSpeed, "task_bar", "total_speed_string"),
+        (
+            MonitorItem::TodayTraffic,
+            "task_bar",
+            "today_traffic_string",
+        ),
         (
             MonitorItem::ProcessUpload,
             "plugin_display_str_taskbar_window",
@@ -273,7 +279,7 @@ fn apply_colors(raw: &str, target: &mut Colors, fallback: u32) -> bool {
         return false;
     };
     // Lite's std::set follows DisplayItem ordinals: total speed (slot 6) precedes CPU frequency.
-    // Neither unsupported native slots nor plugin runtime ordinals can be assigned to Rust items.
+    // Plugin runtime ordinals cannot be assigned to Rust items.
     for (index, item) in [
         (0, MonitorItem::Upload),
         (1, MonitorItem::Download),
@@ -281,7 +287,9 @@ fn apply_colors(raw: &str, target: &mut Colors, fallback: u32) -> bool {
         (3, MonitorItem::Memory),
         (4, MonitorItem::Gpu),
         (5, MonitorItem::Disk),
+        (6, MonitorItem::TotalSpeed),
         (7, MonitorItem::CpuFrequency),
+        (8, MonitorItem::TodayTraffic),
     ] {
         // Lite fills each missing slot from the first integer in this setting's
         // default string, including when the imported list ends between a pair.

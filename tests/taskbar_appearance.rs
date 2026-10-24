@@ -139,7 +139,7 @@ fn changing_theme_preset_only_changes_colors_and_keeps_native_choices() {
     appearance.graph_follow_system = false;
     appearance.colors.background = 0x11_22_33;
     appearance.presets[0].background = 0x88_88_88;
-    appearance.presets[0].items = [[0x88_88_88; 2]; 9];
+    appearance.presets[0].items = [[0x88_88_88; 2]; MonitorItem::ALL.len()];
     assert_eq!(
         appearance.resolved_colors(ThemeState {
             light: false,

@@ -344,10 +344,13 @@ impl AppearanceWindow {
         &self,
         display: &DisplaySettings,
         snapshot: Option<&BaseSnapshot>,
+        today_bytes: Option<u64>,
         observation: u64,
         theme: ThemeState,
     ) {
-        self.state.basis.replace(display.content(snapshot));
+        self.state
+            .basis
+            .replace(display.content(snapshot).with_today_traffic(today_bytes));
         self.state.snapshot.replace(snapshot.cloned());
         self.state.observation.set(observation);
         self.state.theme.set(theme);

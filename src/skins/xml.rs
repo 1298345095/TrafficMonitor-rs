@@ -25,6 +25,8 @@ fn binding(key: &str) -> Option<MonitorItem> {
         "gpu" => Some(MonitorItem::Gpu),
         "hdd" => Some(MonitorItem::Disk),
         "cpu_freq" => Some(MonitorItem::CpuFrequency),
+        "total_speed" => Some(MonitorItem::TotalSpeed),
+        "today_traffic" => Some(MonitorItem::TodayTraffic),
         _ => None,
     }
 }

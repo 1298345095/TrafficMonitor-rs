@@ -20,7 +20,7 @@
 - [ ] 今日流量使用既有宿主历史的当前本地自然日累计，包含已有宿主导入与新版独立记录的既定合并规则；加载或读取错误不可伪装为零，真正空日可显示零，跨日自动更新。
 - [ ] 两项可在共享显示设置中选择、保存、重开，并贯通任务栏和主悬浮窗；单位、标签、布局和语言沿既有约定，基础采集与历史累计不因显示或重绘而重复执行。
 - [ ] 旧配置中的显示掩码、标签与逐项颜色按真实 enum /颜色序映射；此前保留值可应用，明确保护原生新选择，不重置其他设置。颜色顺序依据 `E:/RIIR/TrafficMonitor-rs-notes/ticket32-appearance-source-map-color-order-addendum.md`，不混淆 enum、ordinal 与颜色 offset。
-- [ ] INI /XML皮肤中这两项从保留的不可用绑定接到真实指标，保留原布局及用户文字；32的外观和适用图形复用同一有效数据及明确量程，不将累计字节当作 B/s。
+- [ ] XML皮肤中这两项从既有保留的不可用绑定接到真实指标；INI皮肤保留原版四项及原布局，默认原生浮窗可显示新两项；保留用户文字。32的外观和适用图形复用同一有效数据及明确量程，不将累计字节当作 B/s。
 - [ ] 用有效零值、失败状态、网络数据同区间、自然日跨日、保存重开、保留导入保护及旧皮肤样本验证；经独立 Spec /Standards 双审及适当集成检查，未实测的系统环境仍如实列明。
 
 ## 来源与责任边界
@@ -28,3 +28,8 @@
 - 代码取证：`src/display_settings.rs` 的 `MonitorItem::ALL`，`src/skins/xml.rs` 的 `LITE_ORDER` /binding，`src/host_settings.rs` 的 legacy item /mask，以及 `src/desktop.rs::evaluate_notifications` 已有的 `MonitorWorker::history_snapshot` /本地日期 /`DailyTraffic::total_bytes` 路径。
 - 只复用已有基础快照与宿主历史数据；不增加采集服务职责、第三个进程、通用指标供应方接口或原版 DLL ABI。
 - 本票已认领先行编码，尚未验收。原48张票的状态、Blocked by与验收条件均保留；新增任务使总数为49，当前已完成数仍为31。
+- 2026-10-24 固定源码复核纠正早期笼统“INI /XML”描述：`SkinFile.cpp:345–390` 的 INI reader 只读取 up/down/cpu/memory 四项 placement；total_speed /today_traffic 的真实键映射在 XML 路径。AC5据此明确 XML 接既有绑定、INI保持原布局，不删基准功能、不扩造未经授权的 INI 格式。原草案由 Git 历史保留。
+
+## 代码候选（未闭票）
+
+2026-10-24 代码内容f301a82已实现共享显示/旧设置保留激活/32外观图形/XML及本地自然日缓存投影；16组定向105 passed、strict all-target Clippy/fmt通过，等待独立双审与根唯一集成gate。详见 [49候选证据](../evidence/49-total-speed-today-traffic.md)。本记录不勾AC、不改依赖/Progress或31/49计数，不替代实机验收。
