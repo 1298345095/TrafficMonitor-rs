@@ -10,20 +10,22 @@
 
 **依据：** [已确认规格](../spec.md)、[领域术语](../../../GLOSSARY.md)及规格引用的现行 ADR。ADR 0004 已被 ADR 0007 替代。
 
-**Progress:** in-progress
+**Progress:** resolved
 
-**执行状态：** 2026-10-15 用户已授权按 implement-spec 开始实施；本票等待其阻塞任务完成后进入执行前沿。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
+**执行状态：** 2026-10-24 run03真实停滞 /退出恢复及既有真实私有pipe断连证据已按原六AC获独立Spec /Standards PASS0，正式resolved。Status分流标签与Blocked by原链接保留；旧失败、P2及原PASS历史不改写，第三60秒仍只配置，不扩展为当前全部源码实机验收。
 
 ## 验收条件
 
-- [ ] 分别处理服务进程退出、通信断开和采集进度停滞；不能只检查服务仍在运行就判定采集健康。
-- [ ] 退出恢复与卡住恢复具有可验证路径，日常恢复不申请交互式提权。
-- [ ] 故障期间主程序、菜单与基础监控继续响应，相关进程指标显示不可用，旧速率不持续冒充实时数据。
-- [ ] 恢复后重新建立会话及计数基线，不重放旧数据、不产生负速率或重复累计。
-- [ ] 恢复尝试不会阻塞 UI 或形成持续快速重启；记录故障类别、尝试及最终结果。
-- [ ] 通过可控服务退出、采集停滞和断连分别验证，并保留关联桌面/服务记录与恢复耗时。
+- [x] 分别处理服务进程退出、通信断开和采集进度停滞；不能只检查服务仍在运行就判定采集健康。
+- [x] 退出恢复与卡住恢复具有可验证路径，日常恢复不申请交互式提权。
+- [x] 故障期间主程序、菜单与基础监控继续响应，相关进程指标显示不可用，旧速率不持续冒充实时数据。
+- [x] 恢复后重新建立会话及计数基线，不重放旧数据、不产生负速率或重复累计。
+- [x] 恢复尝试不会阻塞 UI 或形成持续快速重启；记录故障类别、尝试及最终结果。
+- [x] 通过可控服务退出、采集停滞和断连分别验证，并保留关联桌面/服务记录与恢复耗时。
 
 ## Comments
+
+以下未完成 /等待描述为各批次当时的历史；本票当前结论见末尾Answer及run03闭票收据。
 
 2026-10-24 run02：新获用户配合时段，实际仅安装 / 卸载两次UAC、故障0次。普通GUI与observer双请求成立，但协调器直接ReadLines活动JSONL被Windows共享模式拒绝（0x80070020），尚未进入正式Ready / 故障调用；按约停止。GUI /observer正常exit0，最终0请求Idle，SCM1060 /固定目录gone /5记录PID gone，legacy4及Run4不变；新版四项设置JSON字节相同，host-traffic.json变化不回滚。原双审PASS的live-file seam漏测另记P2，不改成native heartbeat失败或fault pass。见[本轮失败及清理](../evidence/14-run02-live-read-failure.md)。Progress /原六AC不变，30/48；后续先完成外部snapshot adapter修正双审，再另行协调运行。
 
@@ -56,4 +58,17 @@ ExitProcess 的新 PID 在辅助器 elapsed 335 ms 已 Running，未满足预期
 协调guard曾错误要求所有view都有snapshot；唯一非capture_state的空投影是归属Interrupted区间的tcp_sample，随后恢复Available。有效相邻payload间隔3028ms、保存maxage3207ms不能证明native心跳失败，亦未直接读取空投影帧自己的typed heartbeat。300秒observer只余65.215秒，小于90秒观察余期，故停止故障执行并正常清理；不能将协调错误 / 余时不足改记成产品采集不健康。
 
 清理摘要确认11个记录PID均gone、SCM1060、固定EXE / 目录不存在、legacy4及Run4不变。Rust仅证明采集启用偏好false、Release0及desktop / service正常退出，不声称完整Rust settings字节相同。见[最终批次与原始指针](../evidence/10-14-f457-final-batch.md)。readiness R2纯数据34 case及独立两轴closure0仅为后续准备、RuntimeAuthorized恒false，不提供新运行权。Status / Blocked by、Progress in-progress及本票验收框不变。
+
+## Answer
+
+2026-10-24依原六AC正式resolved；[run03闭票收据](../evidence/14-run03-native-recovery.md#原六ac闭票与独立审查)保存逐项映射、两份独立PASS0报告SHA及93项外部原件inventory身份。
+
+1. 真实Suspend /Exit分别验证进度停滞与服务退出；真实Windows私有pipe生产worker回归验证断连 /清空投影 /有界重连，不以SCM Running推定健康。
+2. 两次pinned exit→replacement birth为2025.8427ms /10019.6473ms；恢复无普通客户端service_start或新增UAC，符合已查询2 /10秒动作。
+3. 同GUI故障窗WM_NULL probe0失败、基础内存持续变化与Unavailable /null投影覆盖非阻塞与旧率清除；菜单命令仅在恢复后回程，未冒称故障期物理点击，独立Spec按原AC判定充分。
+4. 新session /sequence与新健康窗、无重放 /负值聚合及一次消费回归齐备；Exit的311 direct witnesses与精确dead owner /GUID /原生STOP0链证明回收，Suspend absent4201不算reclaim。
+5. 实际两个预期replacement /完整诊断，结合原退避 /稳定预算 /failed-stop客户端回归覆盖有界恢复和尝试结果。
+6. 两实机fault的相关桌面 /服务记录与原生耗时，结合已审计划明确采用的真实私有pipe断连回归，满足三类验证；第三60秒仍只配置。
+
+实际产品为f457 /BuildID `0.1.0-f45721c03ebb-1792819016788`；当前14核心相同及本地化差异范围已经两轴核对，不声称当前全部源码实机。12记录PID gone、SCM1060 /固定目录gone、原handle全部exit0、legacy4 /Run4及四设置JSON相同；host历史变化不回滚。旧33失败、run01 /run02零fault及P2 /原PASS链完整保留。此次仅docs /hash /Git检查，无新运行时操作；31 /48，active03 /10 /15 /27，无新正常pending前沿，19 /41仍blocked10且未认领。Status /Blocked by与其他票不变。
 

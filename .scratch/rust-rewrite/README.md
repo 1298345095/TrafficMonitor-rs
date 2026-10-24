@@ -2,7 +2,7 @@
 
 2026-10-13，用户认可 48 张任务的粒度和阻塞关系。本索引仅导航；每张任务的交付行为、阻塞链接和验收条件分别保存在独立文件中。
 
-**当前执行状态：已恢复实施，30 / 48 resolved。** 2026-10-23 用户再次要求“go on”，从下述暂停点继续；集成分支为 `codex/rust-rewrite`。本轮依原六AC完成11 /13 /37、39 /46，2026-10-24再完成38及40的正式合流；之前held及23 /26 /27 /28 /29-of-48均为过程历史。当前证据与剩余前沿见下方最终记录；不把人工试用或缺失的实机验证标完成，新启动子代理仍使用GPT-6.1 Sol。
+**当前执行状态：已恢复实施，31 / 48 resolved。** 2026-10-23 用户再次要求“go on”，从下述暂停点继续；集成分支为 `codex/rust-rewrite`。本轮依原六AC完成11 /13 /37、39 /46，2026-10-24再完成38 /40正式合流及14的run03闭票；之前held及23 /26 /27 /28 /29 /30-of-48均为过程历史。当前证据与剩余前沿见下方最终记录；不把人工试用或缺失的实机验证标完成，新启动子代理仍使用GPT-6.1 Sol。
 
 `Status` 保留分流标签；各票的 `Progress` 记录 `pending`、`in-progress` 或 `resolved`，完成证据写在票内 `Answer`。勾选全部验收并记录证据后才可置为 `resolved`，仅代码编写完成不能解除阻塞。
 
@@ -64,10 +64,10 @@
 
 ## 本轮最终验收与前沿（截至2026-10-24）
 
-- 独立[原六AC闭票审计](evidence/11-13-37-closure-audit.md)已落盘，专属merger依 **11 → 13 → 37** 完成该阶段26张；随后39 /46 /38 /40按各自原六AC复核完成，当前 **30 / 48 resolved**。Status仍canonical ready-for-agent，原Blocked by不改；03、23及48不自动完成，没有给票文新增current GUI真实ETW、七天或本轮重复全部可见End的门槛。
+- 独立[原六AC闭票审计](evidence/11-13-37-closure-audit.md)已落盘，专属merger依 **11 → 13 → 37** 完成该阶段26张；随后39 /46 /38 /40及[14 run03原六AC](evidence/14-run03-native-recovery.md#原六ac闭票与独立审查)复核完成，当前 **31 / 48 resolved**。Status仍canonical ready-for-agent，原Blocked by不改；03、23及48不自动完成，没有给票文新增current GUI真实ETW、七天或本轮重复全部可见End的门槛。
 - [v2实际DPI及像素](evidence/03-11-dpi-1216818c-v2-final.md)：源码121 / 原详情PID4060 HWND264102和任务栏PID2820 HWND528842完成120→144，capture前双144稳定43.8354475秒；四actual argv保留7位birth，四PNG由根两次独立视读接受。39 raw哈希、923详情观察 / 返回144后134211ms、原handle均exit0 / owned0 / Run及数据未变已核。当前宿主parent/buttons.right2193相等，原绝对基线不全等仍保留，不能泛称exact旧几何恢复。11剩余DPI / 保存重建条件因此补齐；03通知区宽度等本票条件仍未齐。
 - 37最终 `a82ca1e0a814bc79d1d9c6aa0eed3e05dd0ab687` 已ff-only合入，生产 / 测试 / Cargo / examples / build与受测审查 `7c2d4a0` 相同。8 EXE/PDB / 10 blobs / 18 raw / 2报告核对，默认全目标244/0/5、相同源码显式native2/0、两轴0发现，合流fmt / 工作树diff check通过，见[37合流复核](evidence/37-merger-review.md)。脱敏日志17份CRLF工作副本与Git LF的规范化差异已明确，不冒称原始SHA相同。37原AC依private UI / 受控离线native证据完成，不把121真实PNG冒称37新增列的当前桌面系统DPI / 像素；整体48仍待。
-- 48票当前扫描：in-progress为 **03 / 10 / 14 / 15 / 27**；40已吸收正式38和46，审查合流后原六AC完成，30 /48。其余未认领pending暂无依赖全部完成的正常编码前沿，19、22 /23 /48仍按原阻塞 / 人工条件；所有Status / Blocked by不变。10原六AC审计后仅真实TUN同传输provenance待补，其余五项勾选；不另加当前GUI / 网卡切换 / 七天门槛。14本轮零fault、没有新SCM故障时序 / orphan证明，仍未闭；根协调guard错误及余时不足不是已证实native heartbeat故障。
+- 48票当前扫描：in-progress为 **03 / 10 / 15 / 27**；14依run03及独立原六AC审计正式闭票，31 /48。其余未认领pending暂无依赖全部完成的正常编码前沿，19 /41仍blocked10，22 /23 /48仍按原阻塞 /人工条件；所有Status /Blocked by不变，不认领新票、不扩大例外。10原六AC审计后仅真实TUN同传输provenance待补，其余五项勾选；不另加当前GUI /网卡切换 /七天门槛。14旧零fault、guard错误及余时不足仍按历史保留，不改成native heartbeat故障。
 - 46已按原host及已确认规格完成统一语言选择、明确下次启动生效，保留immutable active locale。实际1032 English词条 / 中文fallback、custom labels和16 retained-language导入保护核准，不把原18文件 / 17tag当成全部支持。已吸收38 / 39的实际进程 / 操作 / 归属地文案，原六AC齐备后闭票，详见[46票](issues/46-interface-localization.md)。
 - 38最终 `f1d47d91dc75cb17254b769e7df5317d5eba7c8d` 已ff-only合入，runtime / tests / Cargo / build / examples与受测审查 `794318a9816535313649d27d4f7763ad89ded376` 相同。15源码blobs、29 raw及Git LF身份、2静态EXE/PDB已核；72 suites **252/0/6**、strict Clippy / bins+manual编译及fmt通过，原Spec P2经desktop replace回归及两轴closure关闭。AC1/3/5完成，AC2/4/6等待具体可见Shell文件选择 / 属性 / 普通权限流程，38仍in-progress、不增加26 / 48。旧首轮DPI断言 / 中间Clippy失败及10份Cargo日志EOF空白提示原样保留；仅源码 / MD / JSON范围diff check通过，不称whole-patch无警告。静态manual包未launch，本次没有新suite / build / native / Shell / 进程 / 服务 / CPU动作，见[38合流复核](evidence/38-merger-review.md)及[具体MANUAL](evidence/38-process-actions/MANUAL.md)。
 - 随后首次可见38 run已执行一次并失败于Properties：用户看到“桌面 / 此项目的属性未知”；Locate仅requested/dispatched、无独立Explorer选中确认。ShellExecuteExW BOOL / binding Ok(())产生Dispatched不等于属性已显示，没有观测native HRESULT / S_OK / 数值hInstApp，不猜内部根因。没有取消或结束阶段，0 terminate请求，helper/A/B原handle均Exit0、observer exit0；首次created-before-show visibility race与同实例随后可见分别保留。19组原件/副本hash及15冻结blob已核，见[失败清理摘要](evidence/38-visible-failed-run-01.md) / [脱敏清单](evidence/38-process-actions/visible-failed-run-01-inventory.json)。38仍in-progress，AC2/4/6未通过，26 / 48不变；下一步先离线诊断 / 不可见red seam再新协调。旧“静态未launch”为合流当时历史，本次记证无runtime / 测试 / GUI动作，也不合39代码。
@@ -86,6 +86,8 @@
 该snapshot adapter随后已完成自有Windows writer红绿及独立Spec /Standards各0发现，见同记录末节。只修外部验证读取，未改产品 /R2健康标准；本轮清理后没有再安装或注入故障，下一批次仍需新的用户时段。
 
 2026-10-24收尾：38 /40合并源码的唯一组合门禁为80目标、298 passed /0 failed /7 existing ignored，fmt及strict Clippy通过；完成数30 /48。39 /46 /40实现工作树及38诊断工作树已由应用归档，冻结材料保存在外部notes；当前38修正工作树暂留。14下一轮最小补充已获独立Spec /Standards各0发现，见[准备指针](evidence/10-14-f457-final-batch.md#下一轮14最小复验准备)，未执行或取得新的UAC时段。03 /10 /14 /15 /27及首版 /七天 /最终验收的缺口保持。
+
+同日此后14 run03另获四次UAC配合并已完成：真实Suspend12520→34476 /Exit34476→31840，原生exit→birth为2025.8427 /10019.6473ms；Exit有311 direct orphan witnesses及精确dead owner /GUID的native STOP0完整链，Suspend absent4201不冒称reclaim。postexit NativeHealthy /Ready true、span92689ms；UI跨故障probe0失败，菜单命令仅恢复后回程。两observer无service_start，恢复未新增UAC；第三60秒仅配置。12PIDgone /SCM1060 /固定目录gone /全部原handle0，legacy4 /Run4及四设置JSON相同，host历史变化不回滚。新独立Spec /Standards PASS0、逐项原六AC与冻结93项inventory见[14闭票收据](evidence/14-run03-native-recovery.md)，正式31 /48；前述未执行 /零fault /30张均为当时历史，旧raw /P2 /原PASS保留。实机身份仍f457，当前14核心及本地化差异范围已审，不称全部当前源码实机；本次只docs /hash /Git检查，不重跑suite /build /native /UI /服务 /网络。
 
 - [已确认重写规格](spec.md)是目标和验收依据；实现遵循[领域术语](../../GLOSSARY.md)及规格引用的现行 ADR，ADR 0004 已由 ADR 0007 替代。
 - 全部 Rust、统一原生 Win32 界面加权限采集服务。普通权限 Lite 基础功能不依赖服务安装；完整进程监控才使用可选服务。
