@@ -1991,6 +1991,9 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             Rc::clone(&state.process_details_model),
             state.process_monitor.handle(),
         )?));
+    if let Some(details) = state.process_details.borrow().as_ref() {
+        details.set_log(Rc::clone(&state.run_log));
+    }
     state.history.replace(Some(HistoryWindow::create_with_root(
         window.0,
         data.root().to_path_buf(),

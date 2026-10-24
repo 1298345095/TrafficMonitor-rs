@@ -7,17 +7,21 @@
 use std::fmt::Write as _;
 use std::{
     cell::{Cell, RefCell},
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     mem::size_of,
     path::PathBuf,
     rc::Rc,
 };
 use traffic_monitor_rs::{
+    diagnostics::{Event, Level, RunLog},
     process_details::{
         ProcessDetailsModel, ProcessDetailsRow, ProcessDetailsSettings, ProcessSort,
         format_process_start,
     },
     process_monitor::{ConnectionRow, ProcessIdentity, ProcessMonitorHandle, Protocol},
+    process_signatures::{
+        ProcessSignatureCache, SignatureResult, SignatureTarget, signature_group_text,
+    },
 };
 use windows::{
     Win32::{
@@ -107,12 +111,23 @@ struct State {
     connection_rows: RefCell<Vec<ConnectionRow>>,
     connection_list: Cell<HWND>,
     connection_info: Cell<HWND>,
+    signatures: RefCell<Option<ProcessSignatureCache>>,
+    signature_text: RefCell<Vec<String>>,
+    signature_log: RefCell<Option<Rc<RefCell<RunLog>>>>,
+    signature_logged: RefCell<BTreeMap<SignatureTarget, SignatureResult>>,
 }
 pub struct ProcessDetailsWindow {
     hwnd: HWND,
     state: Box<State>,
 }
 impl ProcessDetailsWindow {
+    #[allow(
+        dead_code,
+        reason = "desktop attaches its run log; standalone window fixtures may omit it"
+    )]
+    pub fn set_log(&self, log: Rc<RefCell<RunLog>>) {
+        self.state.signature_log.replace(Some(log));
+    }
     #[allow(
         clippy::too_many_lines,
         reason = "native control construction and ownership are kept together"
@@ -164,6 +179,10 @@ impl ProcessDetailsWindow {
             connection_rows: RefCell::new(Vec::new()),
             connection_list: Cell::new(HWND::default()),
             connection_info: Cell::new(HWND::default()),
+            signatures: RefCell::new(ProcessSignatureCache::start().ok()),
+            signature_text: RefCell::new(Vec::new()),
+            signature_log: RefCell::new(None),
+            signature_logged: RefCell::new(BTreeMap::new()),
         });
         // SAFETY: state is boxed at a stable address and outlives the HWND until Drop destroys it.
         let hwnd = unsafe {
@@ -269,6 +288,7 @@ impl ProcessDetailsWindow {
                 ("累计下载 B", 125),
                 ("状态", 190),
                 ("连接数（所有网卡）", 150),
+                ("离线签名分类 / 发布者", 320),
             ]
             .into_iter()
             .enumerate()
@@ -464,7 +484,7 @@ impl State {
                     let _ = DeleteObject(old.into());
                 }
             }
-            for (index, width) in [250, 75, 205, 110, 110, 125, 125, 190, 150]
+            for (index, width) in [250, 75, 205, 110, 110, 125, 125, 190, 150, 320]
                 .into_iter()
                 .enumerate()
             {
@@ -491,6 +511,7 @@ impl State {
             self.model
                 .borrow()
                 .rows(settings.sort, settings.descending, &self.expanded.borrow());
+        self.render_signatures(&rows);
         self.rows.replace(rows);
         let snapshot = self.monitor.snapshot();
         let mut text = format!(
@@ -518,6 +539,99 @@ impl State {
         self.sort_indicator();
         self.render_connections();
         self.layout(hwnd);
+    }
+    fn render_signatures(&self, rows: &[ProcessDetailsRow]) {
+        let model = self.model.borrow();
+        let members: Vec<Vec<_>> = rows.iter().map(|row| model.members(row)).collect();
+        let target = |identity: &ProcessIdentity| {
+            model
+                .connection_details(identity)
+                .and_then(|process| process.path.as_ref())
+                .map(|path| SignatureTarget {
+                    identity: identity.clone(),
+                    path: path.into(),
+                })
+        };
+        let targets: Vec<_> = members.iter().flatten().filter_map(target).collect();
+        let mut cache = self.signatures.borrow_mut();
+        if let Some(cache) = cache.as_mut() {
+            cache.refresh(&targets, std::time::Instant::now());
+            self.log_signatures(cache, &targets);
+        }
+        self.signature_text.replace(
+            members
+                .iter()
+                .map(|members| {
+                    let results: Vec<_> = members
+                        .iter()
+                        .map(|identity| {
+                            target(identity)
+                                .and_then(|target| {
+                                    cache.as_ref().map(|cache| cache.result(&target))
+                                })
+                                .unwrap_or_else(|| SignatureResult::Unavailable {
+                                    operation: "进程身份、路径或验证线程不可用".into(),
+                                    status: None,
+                                })
+                        })
+                        .collect();
+                    signature_group_text(&results)
+                })
+                .collect(),
+        );
+    }
+    fn log_signatures(&self, cache: &ProcessSignatureCache, targets: &[SignatureTarget]) {
+        let log = self.signature_log.borrow();
+        let Some(log) = log.as_ref() else {
+            return;
+        };
+        let Ok(mut log) = log.try_borrow_mut() else {
+            return;
+        };
+        let current: BTreeSet<_> = targets.iter().take(512).cloned().collect();
+        let mut logged = self.signature_logged.borrow_mut();
+        logged.retain(|target, _| current.contains(target));
+        for target in current {
+            let signature = cache.result(&target);
+            if matches!(signature, SignatureResult::Pending)
+                || logged.get(&target) == Some(&signature)
+            {
+                continue;
+            }
+            let (category, operation, status, failed) = match &signature {
+                SignatureResult::Verified {
+                    microsoft: true, ..
+                } => ("verified-microsoft", "verify", Some(0), false),
+                SignatureResult::Verified { .. } => ("verified-other", "verify", Some(0), false),
+                SignatureResult::Unsigned => ("unsigned", "verify", None, false),
+                SignatureResult::Invalid { operation, status } => {
+                    ("invalid", operation.as_str(), Some(*status), true)
+                }
+                SignatureResult::Unavailable { operation, status } => {
+                    ("unavailable", operation.as_str(), *status, true)
+                }
+                SignatureResult::Pending => continue,
+            };
+            let details = format!(
+                "pid={} born={:?} {}",
+                target.identity.pid,
+                target.identity.started_at_100ns,
+                signature.text()
+            );
+            if log
+                .record(Event {
+                    level: if failed { Level::Warning } else { Level::Info },
+                    module: "process-signatures",
+                    operation,
+                    result: category,
+                    windows_error: status,
+                    details: &details,
+                })
+                .is_ok()
+            {
+                logged.insert(target, signature);
+            }
+        }
     }
     fn render_connections(&self) {
         let identity = self.connection_identity.borrow();
@@ -906,11 +1020,23 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                                     .ok()
                                     .and_then(|index| state.rows.borrow().get(index).cloned())
                                 {
-                                    let text = cell(
-                                        &row,
-                                        info.item.iSubItem,
-                                        state.expanded.borrow().contains(&row.name.to_lowercase()),
-                                    );
+                                    let text = if info.item.iSubItem == 9 {
+                                        usize::try_from(info.item.iItem)
+                                            .ok()
+                                            .and_then(|index| {
+                                                state.signature_text.borrow().get(index).cloned()
+                                            })
+                                            .unwrap_or_else(|| "待定".into())
+                                    } else {
+                                        cell(
+                                            &row,
+                                            info.item.iSubItem,
+                                            state
+                                                .expanded
+                                                .borrow()
+                                                .contains(&row.name.to_lowercase()),
+                                        )
+                                    };
                                     let text: Vec<_> = text.encode_utf16().collect();
                                     let count = text.len().min(
                                         usize::try_from(info.item.cchTextMax - 1).unwrap_or(0),

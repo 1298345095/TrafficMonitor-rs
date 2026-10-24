@@ -122,6 +122,28 @@ pub struct ProcessDetailsModel {
     state: Arc<ActivityState>,
 }
 impl ProcessDetailsModel {
+    /// Exact retained members for metadata display, including collapsed same-name groups.
+    #[must_use]
+    pub fn members(&self, row: &ProcessDetailsRow) -> Vec<ProcessIdentity> {
+        if let Some(identity) = &row.identity {
+            return vec![identity.clone()];
+        }
+        if !row.group {
+            return Vec::new();
+        }
+        self.state
+            .retained
+            .values()
+            .filter(|member| {
+                member
+                    .identity
+                    .as_ref()
+                    .is_some_and(|identity| identity.started_at_100ns.is_some())
+            })
+            .filter(|member| member.name.to_lowercase() == row.name.to_lowercase())
+            .filter_map(|member| member.identity.clone())
+            .collect()
+    }
     #[must_use]
     pub fn connection_message(&self, identity: &ProcessIdentity) -> String {
         let Some(snapshot) = self.state.connections.as_ref() else {
