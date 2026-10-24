@@ -27,3 +27,5 @@
 
 - 2026-10-17：作者候选 `c2f1c74e5459522705f48fd810e085a2d6edbbfb` 已贯通独立后台四表/同身份目标、共享计数与详情、IPC 实际字节预算和原生展开窗口；全目标 237 passed / 0 failed / 3 existing ignored，fmt/strict Clippy 通过。Spec 0 findings，Standards 唯一 P3 的两行注释修正 `934f8f1` 已窄复核 PASS；随后已合 docs-only integration `2d42ae9`，生产源码与 c2f 完全相同。只读本机 socket / 实际本地 pipe / 不可见私有桌面、原始两轴报告与 red/green 证据见 [13 实施记录](../evidence/13-process-connections.md)。真实服务/ETW与当前桌面端到端未运行，11 人工条件及本票剩余实际交付条件未完成；本票保持 in-progress，不提前勾选整体验收或解除 blocker。本轮合流收尾后暂停，不开启后续新票。
 
+- 2026-10-23：用户再次要求继续，专属合并者已核对不可变源码、两轴报告 / closure、全目标原始日志及 9 个归档实物哈希，从 clean `2d42ae9` fast-forward 合入最终作者提交 `3897b0b`；合入后 fmt / diff check 通过，运行验证复用未变生产源码的 `c2f1c74`，没有重建或新实机操作。见 [13 合流复核](../evidence/13-merger-review.md)。代码合入不代表实际交付验收完成，本票仍为 in-progress，11 的人工条件、阻塞链接和本票未勾验收不变；上一条暂停为历史。
+
