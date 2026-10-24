@@ -273,6 +273,13 @@ fn private_context_actions_require_member_keep_target_and_show_cancel_and_denied
         }
         assert!(text(feedback).contains("PID 40"));
         assert!(text(feedback).contains("权限不足"));
+        SendMessageW(feedback, EM_SETSEL, Some(WPARAM(10)), Some(LPARAM(15)));
+        view.refresh();
+        assert_eq!(
+            SendMessageW(feedback, EM_GETSEL, None, None).0,
+            (15 << 16) | 10,
+            "refresh must preserve the user's selected error text for reading/copying"
+        );
         let before_blank = dialogs.seen.borrow().len();
         let mut bounds = windows::Win32::Foundation::RECT::default();
         GetClientRect(list, &raw mut bounds).unwrap();

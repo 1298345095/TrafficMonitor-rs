@@ -16,13 +16,13 @@ use windows::Win32::{
 };
 
 #[test]
+#[ignore = "child-only inert fixture, explicitly launched by the owning native behavior tests"]
 fn inert_child_fixture() {
-    if std::env::var_os("TM_ACTION_INERT_CHILD").is_some() {
-        println!("TM_ACTION_READY");
-        std::io::stdout().flush().unwrap();
-        let mut line = String::new();
-        std::io::stdin().read_line(&mut line).unwrap();
-    }
+    assert!(std::env::var_os("TM_ACTION_INERT_CHILD").is_some());
+    println!("TM_ACTION_READY");
+    std::io::stdout().flush().unwrap();
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line).unwrap();
 }
 struct OwnedChild(
     Child,
@@ -45,6 +45,7 @@ fn child() -> (OwnedChild, ActionTarget) {
         .args([
             "--exact",
             "inert_child_fixture",
+            "--ignored",
             "--nocapture",
             "--test-threads=1",
         ])

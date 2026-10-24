@@ -196,6 +196,7 @@ struct State {
     actions: RefCell<ActionWorker>,
     action_dialogs: Rc<dyn ActionDialogs>,
     action_feedback: RefCell<String>,
+    action_dirty: Cell<bool>,
     action_status: Cell<HWND>,
 }
 pub struct ProcessDetailsWindow {
@@ -299,6 +300,7 @@ impl ProcessDetailsWindow {
                 "右键具体成员可定位文件、查看属性或结束该进程实例。".into(),
             ),
             action_status: Cell::new(HWND::default()),
+            action_dirty: Cell::new(true),
         });
         // SAFETY: state is boxed at a stable address and outlives the HWND until Drop destroys it.
         let hwnd = unsafe {
@@ -656,12 +658,17 @@ impl State {
             text.push_str(error);
         }
         let text = wide(&text);
-        let action_text = wide(&self.action_feedback.borrow());
+        let action_text = self
+            .action_dirty
+            .replace(false)
+            .then(|| wide(&self.action_feedback.borrow()));
         let count = self.rows.borrow().len();
         // SAFETY: UI thread owns controls; virtual item count refers to the retained row vector.
         unsafe {
             let _ = SetWindowTextW(self.status.get(), PCWSTR(text.as_ptr()));
-            let _ = SetWindowTextW(self.action_status.get(), PCWSTR(action_text.as_ptr()));
+            if let Some(action_text) = action_text {
+                let _ = SetWindowTextW(self.action_status.get(), PCWSTR(action_text.as_ptr()));
+            }
             SendMessageW(
                 self.list.get(),
                 LVM_SETITEMCOUNT,
@@ -686,6 +693,7 @@ impl State {
                 .mark_exited(&result.request.target.identity);
         }
         self.action_feedback.replace(result.text());
+        self.action_dirty.set(true);
         let log = self.signature_log.borrow().clone();
         if let Some(log) = log {
             let (operation, code) = match &result.outcome {
@@ -738,6 +746,7 @@ impl State {
             Ok(target) => target,
             Err(message) => {
                 self.action_feedback.replace(message);
+                self.action_dirty.set(true);
                 self.render(hwnd);
                 return;
             }
@@ -764,10 +773,7 @@ impl State {
             });
             let submitted = self.actions.borrow_mut().submit(request.clone());
             match submitted {
-                Ok(()) => {
-                    self.action_feedback
-                        .replace(format!("PID {}：操作处理中…", request.target.identity.pid));
-                }
+                Ok(()) => {}
                 Err(message) => self.action_result(&ActionResult {
                     request,
                     outcome: ActionOutcome::Failed {

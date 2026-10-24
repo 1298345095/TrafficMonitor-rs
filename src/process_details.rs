@@ -120,21 +120,35 @@ pub struct ProcessDetailsRow {
 #[derive(Clone, Default)]
 pub struct ProcessDetailsModel {
     state: Arc<ActivityState>,
+    // Local confirmed exits never alter the collector-owned cumulative activity Arc.
+    exited: BTreeSet<ProcessKey>,
 }
 impl ProcessDetailsModel {
+    /// Replaces the authoritative retained traffic view while preserving local exit presentation.
+    /// The overlay is bounded by the incoming retained members and never accumulates orphan keys.
+    pub fn replace_activity(&mut self, activity: Self) {
+        self.state = activity.state;
+        self.exited
+            .retain(|key| self.state.retained.contains_key(key));
+    }
+    fn instance_key(identity: &ProcessIdentity) -> Option<ProcessKey> {
+        Some(ProcessKey {
+            pid: identity.pid,
+            born: Some(identity.started_at_100ns?),
+            unresolved_observation: None,
+        })
+    }
     /// Records a confirmed native exit for presentation without changing accepted traffic totals.
     pub fn mark_exited(&mut self, identity: &ProcessIdentity) {
-        if let Some(birth) = identity.started_at_100ns {
-            Arc::make_mut(&mut self.state)
-                .exited
-                .insert((identity.pid, birth));
+        if let Some(key) =
+            Self::instance_key(identity).filter(|key| self.state.retained.contains_key(key))
+        {
+            self.exited.insert(key);
         }
     }
     #[must_use]
     pub fn is_exited(&self, identity: &ProcessIdentity) -> bool {
-        identity
-            .started_at_100ns
-            .is_some_and(|birth| self.state.exited.contains(&(identity.pid, birth)))
+        Self::instance_key(identity).is_some_and(|key| self.exited.contains(&key))
     }
     /// Exact retained members for metadata display, including collapsed same-name groups.
     #[must_use]
@@ -236,7 +250,7 @@ impl ProcessDetailsModel {
         descending: bool,
         expanded: &BTreeSet<String>,
     ) -> Vec<ProcessDetailsRow> {
-        self.state.rows(sort, descending, expanded)
+        self.state.rows(sort, descending, expanded, &self.exited)
     }
 }
 #[derive(Clone, Default)]
@@ -244,7 +258,6 @@ struct ActivityState {
     retained: BTreeMap<ProcessKey, ProcessDetailsRow>,
     latest: Option<(u64, u64)>,
     connections: Option<ConnectionSnapshot>,
-    exited: BTreeSet<(u32, u64)>,
 }
 impl ActivityState {
     fn update(&mut self, snapshot: Option<&ProcessSnapshot>) {
@@ -337,11 +350,8 @@ impl ActivityState {
             row.active = false;
         }
     }
-    fn apply_exit(&self, key: &ProcessKey, row: &mut ProcessDetailsRow) {
-        if key
-            .born
-            .is_some_and(|birth| self.exited.contains(&(key.pid, birth)))
-        {
+    fn apply_exit(exited: &BTreeSet<ProcessKey>, key: &ProcessKey, row: &mut ProcessDetailsRow) {
+        if exited.contains(key) {
             row.upload_rate = Some(0.0);
             row.download_rate = Some(0.0);
             row.active = false;
@@ -354,6 +364,7 @@ impl ActivityState {
         sort: ProcessSort,
         descending: bool,
         expanded: &BTreeSet<String>,
+        exited: &BTreeSet<ProcessKey>,
     ) -> Vec<ProcessDetailsRow> {
         let mut groups: BTreeMap<String, Vec<ProcessDetailsRow>> = BTreeMap::new();
         for (key, row) in &self.retained {
@@ -373,7 +384,7 @@ impl ActivityState {
                         })
                         .map(|process| process.rows.len())
                 });
-            self.apply_exit(key, &mut row);
+            Self::apply_exit(exited, key, &mut row);
             let group = key.unresolved_observation.map_or_else(
                 || row.name.to_lowercase(),
                 |stamp| {

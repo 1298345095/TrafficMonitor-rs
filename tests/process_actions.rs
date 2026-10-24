@@ -213,6 +213,62 @@ fn confirmed_exit_keeps_final_interval_once_and_does_not_mark_reused_pid_or_grou
 }
 
 #[test]
+fn desktop_activity_replacement_keeps_confirmed_exit_without_changing_collector_history() {
+    use std::{cell::RefCell, rc::Rc};
+    let mut snapshot = snapshot();
+    let mut authoritative = ProcessDetailsModel::default();
+    authoritative.update(Some(&snapshot));
+    let displayed = Rc::new(RefCell::new(authoritative.clone()));
+    let ended = snapshot.processes[0].identity.clone();
+    displayed.borrow_mut().mark_exited(&ended);
+    snapshot.sequence = 2;
+    snapshot.processes[0].upload_bytes = 5;
+    snapshot.processes[0].download_bytes = 3;
+    authoritative.update(Some(&snapshot));
+    authoritative.update(Some(&snapshot));
+    // Same public replacement seam used by desktop::State::refresh_process_details.
+    displayed
+        .borrow_mut()
+        .replace_activity(authoritative.clone());
+    assert!(displayed.borrow().is_exited(&ended));
+    assert!(
+        !authoritative.is_exited(&ended),
+        "native UI outcome must not rewrite collector state"
+    );
+    let expanded = BTreeSet::from(["same.exe".into()]);
+    let rows = displayed.borrow().rows(ProcessSort::Pid, false, &expanded);
+    let ended_row = rows
+        .iter()
+        .find(|row| row.identity.as_ref() == Some(&ended))
+        .unwrap();
+    assert_eq!(
+        (
+            ended_row.upload_total,
+            ended_row.download_total,
+            ended_row.upload_rate
+        ),
+        (18, 10, Some(0.0))
+    );
+    assert!(displayed.borrow().connection_details(&ended).is_none());
+    snapshot.sequence = 3;
+    snapshot.processes[0].identity.started_at_100ns = Some(400);
+    let replacement = snapshot.processes[0].identity.clone();
+    authoritative.update(Some(&snapshot));
+    displayed
+        .borrow_mut()
+        .replace_activity(authoritative.clone());
+    assert!(displayed.borrow().is_exited(&ended));
+    assert!(!displayed.borrow().is_exited(&replacement));
+    displayed
+        .borrow_mut()
+        .replace_activity(ProcessDetailsModel::default());
+    assert!(
+        !displayed.borrow().is_exited(&ended),
+        "overlay cannot retain an identity absent from authoritative activity"
+    );
+}
+
+#[test]
 fn group_requires_explicit_member_and_frozen_member_keeps_its_instance_and_file() {
     let mut snapshot = snapshot();
     let mut model = ProcessDetailsModel::default();
