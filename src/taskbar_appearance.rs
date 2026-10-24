@@ -47,9 +47,9 @@ impl Default for Colors {
         Self {
             items: [[0, 0]; 9],
             per_item: false,
-            background: 0xffffff,
-            transparent: 0xff00ff,
-            graph: 0xa5a5a5,
+            background: 0xff_ff_ff,
+            transparent: 0xff_00_ff,
+            graph: 0xa5_a5_a5,
         }
     }
 }
@@ -166,6 +166,10 @@ impl Appearance {
             .unwrap_or_else(|| format!("{} ", item.label()))
     }
     #[must_use]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one projection derives taskbar text and graph validity from the same concrete snapshot"
+    )]
     pub fn content(
         &self,
         mut content: DisplayContent,
@@ -311,7 +315,7 @@ impl Appearance {
                         .iter()
                         .flatten()
                         .chain([&palette.background, &palette.transparent, &palette.graph])
-                        .any(|color| *color > 0xffffff)
+                        .any(|color| *color > 0xff_ff_ff)
                 })
         {
             return Err(io::Error::new(
@@ -327,28 +331,29 @@ fn default_presets() -> [Colors; 4] {
     std::array::from_fn(|index| {
         let light = index >= 2;
         let mut colors = Colors {
-            items: [[if light { 0 } else { 0xffffff }; 2]; 9],
+            items: [[if light { 0 } else { 0xff_ff_ff }; 2]; 9],
             per_item: index == 1 || index == 2,
-            background: if light { 0xd3d2d2 } else { 0 },
-            transparent: if light { 0xd3d2d2 } else { 0 },
-            graph: if light { 0xa5a5a5 } else { 0x5a5a5a },
+            background: if light { 0xd3_d2_d2 } else { 0 },
+            transparent: if light { 0xd3_d2_d2 } else { 0 },
+            graph: if light { 0xa5_a5_a5 } else { 0x5a_5a_5a },
         };
         if colors.per_item {
             let labels = if light {
                 [
-                    31957, 2533120, 13857281, 14354551, 31957, 1145775, 4328380, 31957, 2533120,
+                    31957, 2_533_120, 13_857_281, 14_354_551, 31957, 1_145_775, 4_328_380, 31957,
+                    2_533_120,
                 ]
             } else {
                 [
-                    4574711, 5107653, 16632499, 16494036, 4574711, 14601983, 16760992, 4574711,
-                    5107653,
+                    4_574_711, 5_107_653, 16_632_499, 16_494_036, 4_574_711, 14_601_983,
+                    16_760_992, 4_574_711, 5_107_653,
                 ]
             };
             for (i, label) in labels.into_iter().enumerate() {
                 colors.items[i][0] = label;
             }
             if !light {
-                colors.items[6][1] = 10221779;
+                colors.items[6][1] = 10_221_779;
             }
         }
         colors
@@ -368,7 +373,7 @@ fn accent_graph(color: u32, lightness: f64) -> u32 {
     let max = rgb.into_iter().fold(0.0, f64::max);
     let min = rgb.into_iter().fold(1.0, f64::min);
     let delta = max - min;
-    let old_light = (max + min) / 2.0;
+    let old_light = max.midpoint(min);
     let saturation = if delta == 0.0 {
         0.0
     } else {
@@ -410,6 +415,10 @@ impl SpeedUnit {
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent user formatting checkboxes can be combined"
+)]
 pub struct FormatSettings {
     pub speed: Option<SpeedUnit>,
     pub short: bool,
@@ -537,6 +546,10 @@ impl FormatSettings {
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent graph visibility, style and range choices"
+)]
 pub struct GraphSettings {
     pub utilization: bool,
     pub network: bool,
@@ -566,7 +579,7 @@ impl Default for ThemeState {
     fn default() -> Self {
         Self {
             light: true,
-            accent: 0xd77800,
+            accent: 0xd7_78_00,
         }
     }
 }
@@ -582,7 +595,7 @@ impl ThemeState {
             core::w,
         };
         let mut light = 1_u32;
-        let mut accent = 0xff0078d7_u32;
+        let mut accent = 0xff_00_78_d7_u32;
         let mut bytes = 4_u32;
         // SAFETY: both outputs are initialized DWORDs, with exact buffer sizes and static key names.
         unsafe {

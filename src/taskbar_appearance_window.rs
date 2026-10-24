@@ -22,13 +22,29 @@ use traffic_monitor_rs::{
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
-        Graphics::Gdi::*,
+        Graphics::Gdi::{
+            BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, COLOR_WINDOW, CreateFontW,
+            DEFAULT_CHARSET, DeleteObject, EndPaint, HBRUSH, HFONT, InvalidateRect,
+            OUT_DEFAULT_PRECIS, PAINTSTRUCT,
+        },
         UI::{
             HiDpi::{
                 DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
                 SetThreadDpiAwarenessContext,
             },
-            WindowsAndMessaging::*,
+            WindowsAndMessaging::{
+                BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CB_ADDSTRING, CB_GETCURSEL,
+                CB_SETCURSEL, CBS_DROPDOWNLIST, CREATESTRUCTW, CW_USEDEFAULT, CreateWindowExW,
+                DefWindowProcW, DestroyWindow, ES_AUTOHSCROLL, ES_MULTILINE, ES_READONLY,
+                GWLP_USERDATA, GetDlgItem, GetWindowLongPtrW, GetWindowTextW, HMENU,
+                IsDialogMessageW, IsWindow, IsWindowVisible, MINMAXINFO, MSG, MoveWindow,
+                PostMessageW, RegisterClassW, SW_HIDE, SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE,
+                SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
+                SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
+                WM_DPICHANGED, WM_GETMINMAXINFO, WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WM_SETFONT,
+                WM_SIZE, WNDCLASSW, WS_BORDER, WS_CHILD, WS_OVERLAPPEDWINDOW, WS_TABSTOP,
+                WS_VISIBLE, WS_VSCROLL,
+            },
         },
     },
     core::{PCWSTR, w},
@@ -562,7 +578,7 @@ impl State {
         }
         Ok(control)
     }
-    fn text(&self, hwnd: HWND, id: i32) -> String {
+    fn text(hwnd: HWND, id: i32) -> String {
         let mut text = [0_u16; 2048];
         // SAFETY: GetWindowText writes only within the initialized buffer for this owned edit.
         let count = unsafe {
@@ -570,7 +586,7 @@ impl State {
         };
         String::from_utf16_lossy(&text[..usize::try_from(count).unwrap_or(0)])
     }
-    fn write(&self, hwnd: HWND, id: i32, text: &str) {
+    fn write(hwnd: HWND, id: i32, text: &str) {
         // SAFETY: owned controls copy text synchronously; no model borrow crosses dispatch.
         unsafe {
             if let Ok(control) = GetDlgItem(Some(hwnd), id) {
@@ -578,14 +594,14 @@ impl State {
             }
         }
     }
-    fn checked(&self, hwnd: HWND, id: i32) -> bool {
+    fn checked(hwnd: HWND, id: i32) -> bool {
         // SAFETY: the UI-owned checkbox returns a scalar check state.
         unsafe {
             GetDlgItem(Some(hwnd), id)
                 .is_ok_and(|control| SendMessageW(control, BM_GETCHECK, None, None).0 == 1)
         }
     }
-    fn set_check(&self, hwnd: HWND, id: i32, value: bool) {
+    fn set_check(hwnd: HWND, id: i32, value: bool) {
         // SAFETY: only a scalar check state is sent to the owned checkbox.
         unsafe {
             if let Ok(control) = GetDlgItem(Some(hwnd), id) {
@@ -593,7 +609,7 @@ impl State {
             }
         }
     }
-    fn selected(&self, hwnd: HWND, id: i32) -> usize {
+    fn selected(hwnd: HWND, id: i32) -> usize {
         // SAFETY: this UI-owned combo returns only a scalar selection index.
         unsafe {
             GetDlgItem(Some(hwnd), id).map_or(0, |control| {
@@ -601,7 +617,7 @@ impl State {
             })
         }
     }
-    fn select(&self, hwnd: HWND, id: i32, index: usize) {
+    fn select(hwnd: HWND, id: i32, index: usize) {
         // SAFETY: this scalar selection targets the UI-owned combo.
         unsafe {
             if let Ok(control) = GetDlgItem(Some(hwnd), id) {
@@ -609,8 +625,8 @@ impl State {
             }
         }
     }
-    fn status(&self, hwnd: HWND, text: &str) {
-        self.write(hwnd, STATUS, text);
+    fn status(hwnd: HWND, text: &str) {
+        Self::write(hwnd, STATUS, text);
     }
     fn preview(&self) -> DisplayContent {
         self.draft.borrow().content(
@@ -624,8 +640,8 @@ impl State {
         let value = self.draft.borrow().clone();
         let index = self.selected.get();
         let item = MonitorItem::ALL[index];
-        self.set_check(hwnd, 32011, value.items[index].label.is_some());
-        self.write(
+        Self::set_check(hwnd, 32011, value.items[index].label.is_some());
+        Self::write(
             hwnd,
             32012,
             value.items[index]
@@ -633,8 +649,8 @@ impl State {
                 .as_deref()
                 .unwrap_or(&value.label(item)),
         );
-        self.write(hwnd, 32013, &rgb(value.colors.items[index][0]));
-        self.write(hwnd, 32014, &rgb(value.colors.items[index][1]));
+        Self::write(hwnd, 32013, &rgb(value.colors.items[index][0]));
+        Self::write(hwnd, 32014, &rgb(value.colors.items[index][1]));
     }
     #[allow(
         clippy::too_many_lines,
@@ -643,15 +659,15 @@ impl State {
     fn write_all(&self, hwnd: HWND) {
         self.updating.set(true);
         let value = self.draft.borrow().clone();
-        self.write(hwnd, 32000, &value.font.face);
-        self.write(hwnd, 32001, &value.font.points.to_string());
+        Self::write(hwnd, 32000, &value.font.face);
+        Self::write(hwnd, 32001, &value.font.points.to_string());
         for (bit, id) in [32002, 32003, 32004, 32005].into_iter().enumerate() {
-            self.set_check(hwnd, id, value.font.style & (1 << bit) != 0);
+            Self::set_check(hwnd, id, value.font.style & (1 << bit) != 0);
         }
-        self.select(hwnd, 32010, self.selected.get());
-        self.select(hwnd, 32020, usize::from(value.selected_preset));
-        self.select(hwnd, 32025, usize::from(value.dark_preset));
-        self.select(hwnd, 32026, usize::from(value.light_preset));
+        Self::select(hwnd, 32010, self.selected.get());
+        Self::select(hwnd, 32020, usize::from(value.selected_preset));
+        Self::select(hwnd, 32025, usize::from(value.dark_preset));
+        Self::select(hwnd, 32026, usize::from(value.light_preset));
         for (id, enabled) in [
             (32023, value.colors.per_item),
             (32024, value.follow_system),
@@ -668,16 +684,16 @@ impl State {
             (32062, value.graph.scrolling),
             (32063, value.graph.dashed_box),
         ] {
-            self.set_check(hwnd, id, enabled);
+            Self::set_check(hwnd, id, enabled);
         }
         for (id, color) in [
             (32029, value.colors.background),
             (32030, value.colors.transparent),
             (32031, value.colors.graph),
         ] {
-            self.write(hwnd, id, &rgb(color));
+            Self::write(hwnd, id, &rgb(color));
         }
-        self.select(
+        Self::select(
             hwnd,
             32040,
             value
@@ -686,7 +702,7 @@ impl State {
                 .and_then(|unit| SpeedUnit::ALL.iter().position(|choice| *choice == unit))
                 .map_or(0, |index| index + 1),
         );
-        self.select(
+        Self::select(
             hwnd,
             32041,
             match value.format.memory {
@@ -704,67 +720,66 @@ impl State {
             (32056, i32::from(value.layout.offset_top)),
             (32064, i32::from(value.graph.network_max)),
         ] {
-            self.write(hwnd, id, &number.to_string());
+            Self::write(hwnd, id, &number.to_string());
         }
-        self.select(hwnd, 32065, usize::from(value.graph.network_mib));
+        Self::select(hwnd, 32065, usize::from(value.graph.network_mib));
         self.write_item(hwnd);
         self.updating.set(false);
     }
     fn read(&self, hwnd: HWND) -> Result<Appearance, String> {
         let mut value = self.draft.borrow().clone();
         let invalid = || l10n::text("请检查字号、颜色、间距和量程范围。").to_owned();
-        value.font.face = self.text(hwnd, 32000);
-        value.font.points = self.text(hwnd, 32001).parse().map_err(|_| invalid())?;
+        value.font.face = Self::text(hwnd, 32000);
+        value.font.points = Self::text(hwnd, 32001).parse().map_err(|_| invalid())?;
         value.font.style = 0;
         for (bit, id) in [32002, 32003, 32004, 32005].into_iter().enumerate() {
-            if self.checked(hwnd, id) {
+            if Self::checked(hwnd, id) {
                 value.font.style |= 1 << bit;
             }
         }
         let item = self.selected.get();
-        value.items[item].label = self.checked(hwnd, 32011).then(|| self.text(hwnd, 32012));
+        value.items[item].label = Self::checked(hwnd, 32011).then(|| Self::text(hwnd, 32012));
         value.colors.items[item] = [
-            parse_rgb(&self.text(hwnd, 32013)).ok_or_else(invalid)?,
-            parse_rgb(&self.text(hwnd, 32014)).ok_or_else(invalid)?,
+            parse_rgb(&Self::text(hwnd, 32013)).ok_or_else(invalid)?,
+            parse_rgb(&Self::text(hwnd, 32014)).ok_or_else(invalid)?,
         ];
-        value.colors.background = parse_rgb(&self.text(hwnd, 32029)).ok_or_else(invalid)?;
-        value.colors.transparent = parse_rgb(&self.text(hwnd, 32030)).ok_or_else(invalid)?;
-        value.colors.graph = parse_rgb(&self.text(hwnd, 32031)).ok_or_else(invalid)?;
-        value.colors.per_item = self.checked(hwnd, 32023);
-        value.follow_system = self.checked(hwnd, 32024);
-        value.auto_save_preset = self.checked(hwnd, 32027);
-        value.graph_follow_system = self.checked(hwnd, 32028);
-        value.selected_preset = u8::try_from(self.selected(hwnd, 32020)).map_err(|_| invalid())?;
-        value.dark_preset = u8::try_from(self.selected(hwnd, 32025)).map_err(|_| invalid())?;
-        value.light_preset = u8::try_from(self.selected(hwnd, 32026)).map_err(|_| invalid())?;
-        value.format.speed = self
-            .selected(hwnd, 32040)
+        value.colors.background = parse_rgb(&Self::text(hwnd, 32029)).ok_or_else(invalid)?;
+        value.colors.transparent = parse_rgb(&Self::text(hwnd, 32030)).ok_or_else(invalid)?;
+        value.colors.graph = parse_rgb(&Self::text(hwnd, 32031)).ok_or_else(invalid)?;
+        value.colors.per_item = Self::checked(hwnd, 32023);
+        value.follow_system = Self::checked(hwnd, 32024);
+        value.auto_save_preset = Self::checked(hwnd, 32027);
+        value.graph_follow_system = Self::checked(hwnd, 32028);
+        value.selected_preset = u8::try_from(Self::selected(hwnd, 32020)).map_err(|_| invalid())?;
+        value.dark_preset = u8::try_from(Self::selected(hwnd, 32025)).map_err(|_| invalid())?;
+        value.light_preset = u8::try_from(Self::selected(hwnd, 32026)).map_err(|_| invalid())?;
+        value.format.speed = Self::selected(hwnd, 32040)
             .checked_sub(1)
             .and_then(|index| SpeedUnit::ALL.get(index))
             .copied();
-        value.format.memory = match self.selected(hwnd, 32041) {
+        value.format.memory = match Self::selected(hwnd, 32041) {
             1 => MemoryFormat::Percent,
             2 => MemoryFormat::Used,
             3 => MemoryFormat::Available,
             _ => MemoryFormat::Inherit,
         };
-        value.format.short = self.checked(hwnd, 32042);
-        value.format.hide_unit = self.checked(hwnd, 32043);
-        value.format.hide_percent = self.checked(hwnd, 32044);
-        value.format.space = self.checked(hwnd, 32045);
-        value.layout.horizontal = self.checked(hwnd, 32050);
-        value.layout.right_align = self.checked(hwnd, 32051);
-        value.layout.digits = self.text(hwnd, 32052).parse().map_err(|_| invalid())?;
-        value.layout.item_space = self.text(hwnd, 32053).parse().map_err(|_| invalid())?;
-        value.layout.vertical_margin = self.text(hwnd, 32054).parse().map_err(|_| invalid())?;
-        value.layout.offset_left = self.text(hwnd, 32055).parse().map_err(|_| invalid())?;
-        value.layout.offset_top = self.text(hwnd, 32056).parse().map_err(|_| invalid())?;
-        value.graph.utilization = self.checked(hwnd, 32060);
-        value.graph.network = self.checked(hwnd, 32061);
-        value.graph.scrolling = self.checked(hwnd, 32062);
-        value.graph.dashed_box = self.checked(hwnd, 32063);
-        value.graph.network_max = self.text(hwnd, 32064).parse().map_err(|_| invalid())?;
-        value.graph.network_mib = self.selected(hwnd, 32065) == 1;
+        value.format.short = Self::checked(hwnd, 32042);
+        value.format.hide_unit = Self::checked(hwnd, 32043);
+        value.format.hide_percent = Self::checked(hwnd, 32044);
+        value.format.space = Self::checked(hwnd, 32045);
+        value.layout.horizontal = Self::checked(hwnd, 32050);
+        value.layout.right_align = Self::checked(hwnd, 32051);
+        value.layout.digits = Self::text(hwnd, 32052).parse().map_err(|_| invalid())?;
+        value.layout.item_space = Self::text(hwnd, 32053).parse().map_err(|_| invalid())?;
+        value.layout.vertical_margin = Self::text(hwnd, 32054).parse().map_err(|_| invalid())?;
+        value.layout.offset_left = Self::text(hwnd, 32055).parse().map_err(|_| invalid())?;
+        value.layout.offset_top = Self::text(hwnd, 32056).parse().map_err(|_| invalid())?;
+        value.graph.utilization = Self::checked(hwnd, 32060);
+        value.graph.network = Self::checked(hwnd, 32061);
+        value.graph.scrolling = Self::checked(hwnd, 32062);
+        value.graph.dashed_box = Self::checked(hwnd, 32063);
+        value.graph.network_max = Self::text(hwnd, 32064).parse().map_err(|_| invalid())?;
+        value.graph.network_mib = Self::selected(hwnd, 32065) == 1;
         value.validate().map_err(|error| error.to_string())?;
         Ok(value)
     }
@@ -788,7 +803,7 @@ impl State {
             let mut value = self.read(hwnd)?;
             if id == ITEM {
                 self.draft.replace(value);
-                self.selected.set(self.selected(hwnd, 32010).min(8));
+                self.selected.set(Self::selected(hwnd, 32010).min(8));
                 self.updating.set(true);
                 self.write_item(hwnd);
                 self.updating.set(false);
@@ -830,7 +845,7 @@ impl State {
                             LPARAM(0),
                         );
                     }
-                    self.status(hwnd, l10n::text("任务栏外观已应用并保存。"));
+                    Self::status(hwnd, l10n::text("任务栏外观已应用并保存。"));
                 }
                 self.draft.replace(value);
                 if id == PRESET_APPLY || id == PRESET_SAVE {
@@ -848,7 +863,7 @@ impl State {
             Ok(())
         })();
         if let Err(error) = result {
-            self.status(hwnd, &error);
+            Self::status(hwnd, &error);
             if matches!(id, APPLY | PRESET_APPLY | PRESET_SAVE) {
                 let log = self.log.borrow().clone();
                 if let Some(log) = log {

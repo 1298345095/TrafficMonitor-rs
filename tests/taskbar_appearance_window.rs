@@ -46,7 +46,7 @@ fn native_appearance_applies_and_reopens_without_resetting_other_preferences() {
     let root = std::env::temp_dir().join(format!("tm-appearance-window-{}", std::process::id()));
     fs::create_dir_all(&root).unwrap();
     let model = Rc::new(RefCell::new(Appearance::default()));
-    model.borrow_mut().colors.items[0] = [0x112233, 0x334455];
+    model.borrow_mut().colors.items[0] = [0x11_22_33, 0x33_44_55];
     // SAFETY: private desktop and all HWNDs are owned by this disposable child process.
     unsafe {
         let name: Vec<_> = format!("TrafficMonitor.Appearance.Test.{}", std::process::id())
@@ -97,7 +97,7 @@ fn native_appearance_applies_and_reopens_without_resetting_other_preferences() {
             ("Consolas", 14)
         );
         assert_eq!(AppearanceStore::new(&root).load().unwrap(), *model.borrow());
-        assert_eq!(model.borrow().colors.items[0], [0x112233, 0x334455]);
+        assert_eq!(model.borrow().colors.items[0], [0x11_22_33, 0x33_44_55]);
         SetWindowTextW(GetDlgItem(Some(hwnd), 32001).unwrap(), w!("4")).unwrap();
         SendMessageW(hwnd, WM_COMMAND, Some(WPARAM(32090)), Some(LPARAM(0)));
         assert_eq!(model.borrow().font.points, 14);

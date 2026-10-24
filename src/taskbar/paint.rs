@@ -10,7 +10,12 @@ use crate::{
 };
 use windows::Win32::{
     Foundation::{COLORREF, RECT, SIZE},
-    Graphics::Gdi::*,
+    Graphics::Gdi::{
+        CreatePen, CreateSolidBrush, DRAW_TEXT_FORMAT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT,
+        DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW, FillRect,
+        GetTextExtentPoint32W, HDC, HFONT, LineTo, MoveToEx, PS_DASH, PS_SOLID, SelectObject,
+        SetBkMode, SetPixelV, SetTextColor, TRANSPARENT,
+    },
 };
 
 pub(super) fn measure(
@@ -86,6 +91,10 @@ fn scale(value: i32, dpi: u32) -> i32 {
     value * i32::try_from(dpi).unwrap_or(96) / 96
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "one frame keeps GDI font selection, background, ordered graphs/text and restoration together"
+)]
 pub(super) fn draw(
     dc: HDC,
     client: RECT,
@@ -274,7 +283,11 @@ fn draw_value(
         label,
         label_bounds,
         if split {
-            DT_CENTER
+            if ellipsis {
+                DT_CENTER | DT_END_ELLIPSIS
+            } else {
+                DT_CENTER
+            }
         } else if ellipsis {
             DT_LEFT | DT_END_ELLIPSIS
         } else {

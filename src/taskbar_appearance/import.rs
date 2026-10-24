@@ -258,7 +258,7 @@ fn boolean(value: &str) -> Option<bool> {
     }
 }
 fn color(value: &str) -> Option<u32> {
-    value.parse().ok().filter(|value| *value <= 0xffffff)
+    value.parse().ok().filter(|value| *value <= 0xff_ff_ff)
 }
 fn apply_colors(raw: &str, target: &mut Colors) -> bool {
     let Some(values) = raw

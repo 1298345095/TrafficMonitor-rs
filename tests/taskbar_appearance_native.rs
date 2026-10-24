@@ -19,16 +19,16 @@ fn native_frame_paints_graph_before_text_and_does_not_turn_missing_metrics_into_
     )
     .unwrap();
     let mut appearance = Appearance::default();
-    appearance.colors.background = 0xffffff;
-    appearance.colors.graph = 0x0000ff;
+    appearance.colors.background = 0xff_ff_ff;
+    appearance.colors.graph = 0x00_00_ff;
     appearance.graph.utilization = true;
     let mut snapshot = BaseSnapshot {
         interface_session_traffic: vec![],
         measured_traffic: None,
         network: Reading::Sampling,
         cpu_percent: Reading::Available(50.0),
-        gpu: Default::default(),
-        disk: Default::default(),
+        gpu: traffic_monitor_rs::monitor::GpuSnapshot::default(),
+        disk: traffic_monitor_rs::monitor::DiskSnapshot::default(),
         cpu_frequency_ghz: Reading::Sampling,
         memory: MemoryReading::Unavailable { error_code: 0 },
         interfaces: vec![],
@@ -55,7 +55,7 @@ fn native_frame_paints_graph_before_text_and_does_not_turn_missing_metrics_into_
             ThemeState::default(),
         );
         draw_preview(dc, bounds, 96, &first, &GraphHistory::default()).unwrap();
-        assert_eq!(GetPixel(dc, 4, 4).0, 0x0000ff);
+        assert_eq!(GetPixel(dc, 4, 4).0, 0x00_00_ff);
         snapshot.cpu_percent = Reading::Unavailable("fixture gap".into());
         let gap = appearance.content(
             display.content(Some(&snapshot)),
@@ -64,7 +64,7 @@ fn native_frame_paints_graph_before_text_and_does_not_turn_missing_metrics_into_
             ThemeState::default(),
         );
         draw_preview(dc, bounds, 96, &gap, &GraphHistory::default()).unwrap();
-        assert_eq!(GetPixel(dc, 4, 4).0, 0xffffff);
+        assert_eq!(GetPixel(dc, 4, 4).0, 0xff_ff_ff);
         assert_eq!(gap.taskbar_frame().unwrap().value(MonitorItem::Cpu), None);
         SelectObject(dc, previous);
         assert!(DeleteObject(bitmap.into()).as_bool());

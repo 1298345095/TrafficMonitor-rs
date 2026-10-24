@@ -29,7 +29,7 @@ fn appearance_round_trip_keeps_font_labels_and_individual_color_pairs() {
     appearance.font.style = 3;
     appearance.item_mut(MonitorItem::Upload).label = Some("a long custom upload: ".into());
     appearance.colors.per_item = true;
-    appearance.colors.items[0] = [0x0000ff, 0xff0000];
+    appearance.colors.items[0] = [0x00_00_ff, 0xff_00_00];
     store.save(&appearance).unwrap();
     let restored = store.load().unwrap();
     assert_eq!(restored, appearance);
@@ -40,7 +40,7 @@ fn appearance_round_trip_keeps_font_labels_and_individual_color_pairs() {
     );
     assert_eq!(
         restored.colors.for_item(MonitorItem::Upload),
-        [0x0000ff, 0xff0000]
+        [0x00_00_ff, 0xff_00_00]
     );
     fs::remove_dir_all(root).unwrap();
 }
@@ -60,8 +60,8 @@ fn graph_and_text_share_raw_snapshot_and_bit_layout_does_not_change_graph_scale(
             download_bytes_per_second: 4096.0,
         }),
         cpu_percent: Reading::Available(25.0),
-        gpu: Default::default(),
-        disk: Default::default(),
+        gpu: traffic_monitor_rs::monitor::GpuSnapshot::default(),
+        disk: traffic_monitor_rs::monitor::DiskSnapshot::default(),
         cpu_frequency_ghz: Reading::Sampling,
         memory: MemoryReading::Unavailable { error_code: 0 },
         interfaces: vec![],
@@ -124,22 +124,22 @@ fn changing_theme_preset_only_changes_colors_and_keeps_native_choices() {
                 accent: 0
             })
             .background,
-        0xd3d2d2
+        0xd3_d2_d2
     );
     appearance.graph_follow_system = true;
     assert_eq!(
         appearance
             .resolved_colors(ThemeState {
                 light: true,
-                accent: 0x0000ff
+                accent: 0x00_00_ff
             })
             .graph,
-        0x6666ff
+        0x66_66_ff
     );
     appearance.graph_follow_system = false;
-    appearance.colors.background = 0x112233;
-    appearance.presets[0].background = 0x888888;
-    appearance.presets[0].items = [[0x888888; 2]; 9];
+    appearance.colors.background = 0x11_22_33;
+    appearance.presets[0].background = 0x88_88_88;
+    appearance.presets[0].items = [[0x88_88_88; 2]; 9];
     assert_eq!(
         appearance.resolved_colors(ThemeState {
             light: false,
@@ -188,4 +188,84 @@ fn english_appearance_text_uses_the_shared_catalog_and_keeps_user_labels_raw() {
     let mut appearance = Appearance::default();
     appearance.item_mut(MonitorItem::Cpu).label = Some("my 原始 label ".into());
     assert_eq!(appearance.label(MonitorItem::Cpu), "my 原始 label ");
+}
+
+#[test]
+fn inherited_native_units_keep_their_basis_when_taskbar_layout_flags_change() {
+    use traffic_monitor_rs::{
+        display_settings::{DisplaySettings, MemoryUnit, NetworkUnit},
+        monitor::{BaseSnapshot, MemoryReading, NetworkRate, NetworkSelection, Reading},
+        taskbar_appearance::{MemoryFormat, ThemeState},
+    };
+    let snapshot = BaseSnapshot {
+        interface_session_traffic: vec![],
+        measured_traffic: None,
+        network: Reading::Available(NetworkRate {
+            upload_bytes_per_second: 2048.0,
+            download_bytes_per_second: 0.0,
+        }),
+        cpu_percent: Reading::Sampling,
+        gpu: traffic_monitor_rs::monitor::GpuSnapshot::default(),
+        disk: traffic_monitor_rs::monitor::DiskSnapshot::default(),
+        cpu_frequency_ghz: Reading::Sampling,
+        memory: MemoryReading::Available {
+            used_bytes: 8 * 1_073_741_824,
+            total_bytes: 32 * 1_073_741_824,
+        },
+        interfaces: vec![],
+        selection: NetworkSelection::Automatic,
+        effective_interfaces: vec![],
+        interval: None,
+    };
+    let settings = DisplaySettings::new(
+        vec![MonitorItem::Upload, MonitorItem::Memory],
+        NetworkUnit::AutomaticBits,
+        MemoryUnit::Percent,
+        1000,
+    )
+    .unwrap();
+    let mut appearance = Appearance::default();
+    appearance.format.short = true;
+    appearance.format.space = false;
+    appearance.format.memory = MemoryFormat::Available;
+    appearance.graph.utilization = true;
+    let content = appearance.content(
+        settings.content(Some(&snapshot)),
+        Some(&snapshot),
+        1,
+        ThemeState::default(),
+    );
+    assert_eq!(content.items()[0].value, "16kbit/s");
+    assert_eq!(
+        settings.content(Some(&snapshot)).items()[0].value,
+        "16.4 kbit/s"
+    );
+    assert_eq!(content.items()[1].value, "24.00GB");
+    assert_eq!(
+        content.taskbar_frame().unwrap().value(MonitorItem::Memory),
+        Some(2500)
+    );
+}
+
+#[test]
+fn malformed_native_appearance_is_reported_and_never_silently_replaced() {
+    let root = root();
+    let store = AppearanceStore::new(&root);
+    let mut document = serde_json::to_value(Appearance::default()).unwrap();
+    document["layout"]["offset_left"] = serde_json::json!(-128);
+    let bytes = serde_json::to_vec(&document).unwrap();
+    fs::write(store.path(), &bytes).unwrap();
+    assert!(
+        store
+            .load()
+            .unwrap_err()
+            .to_string()
+            .contains("taskbar-appearance.json")
+    );
+    assert_eq!(fs::read(store.path()).unwrap(), bytes);
+    let mut invalid = Appearance::default();
+    invalid.font.points = 4;
+    assert!(store.save(&invalid).is_err());
+    assert_eq!(fs::read(store.path()).unwrap(), bytes);
+    fs::remove_dir_all(root).unwrap();
 }
