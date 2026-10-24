@@ -238,12 +238,20 @@ impl SettingsControls {
             (760, 645 + extra_height, 180, 32),
             WS_TABSTOP,
         )?;
+        control(
+            parent,
+            w!("BUTTON"),
+            l10n::text("任务栏外观与图形…"),
+            42700,
+            (680, 690 + extra_height, 390, 30),
+            WS_TABSTOP,
+        )?;
         let status = control(
             parent,
             w!("EDIT"),
             status,
             1507,
-            (680, 690 + extra_height, 390, 100),
+            (680, 730 + extra_height, 390, 100),
             WS_TABSTOP
                 | WS_VSCROLL
                 | WINDOW_STYLE((ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL) as u32),

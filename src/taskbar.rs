@@ -3,18 +3,18 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 use crate::display_settings::{DisplayContent, MonitorItem};
+use crate::taskbar_appearance::{GraphHistory, TaskbarFont};
+mod paint;
 mod ranking_area;
 use std::cell::{Cell, RefCell};
-const DISPLAY_COLUMNS: usize = MonitorItem::ALL.len().div_ceil(2);
+const DISPLAY_COLUMNS: usize = MonitorItem::ALL.len();
 use windows::{
     Win32::{
-        Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM},
+        Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::Gdi::{
             BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET,
-            DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DeleteObject,
-            DrawTextW, EndPaint, FillRect, GetDC, GetStockObject, GetTextExtentPoint32W, HBRUSH,
-            HFONT, InvalidateRect, OUT_DEFAULT_PRECIS, PAINTSTRUCT, ReleaseDC, ScreenToClient,
-            SelectObject, SetBkMode, SetTextColor, TRANSPARENT, WHITE_BRUSH,
+            DeleteObject, EndPaint, FillRect, GetDC, GetStockObject, HBRUSH, HFONT, InvalidateRect,
+            OUT_DEFAULT_PRECIS, PAINTSTRUCT, ReleaseDC, ScreenToClient, SelectObject,
         },
         System::LibraryLoader::GetModuleHandleW,
         UI::{
@@ -26,8 +26,9 @@ use windows::{
                 CREATESTRUCTW, CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DestroyWindow,
                 FindWindowExW, FindWindowW, GW_CHILD, GW_HWNDNEXT, GWLP_USERDATA, GetClientRect,
                 GetParent, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
-                GetWindowThreadProcessId, IsChild, IsWindow, IsWindowVisible, LWA_ALPHA,
-                PostMessageW, RegisterClassW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER,
+                GetWindowThreadProcessId, IsChild, IsWindow, IsWindowVisible,
+                LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, LWA_COLORKEY, PostMessageW,
+                RegisterClassW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER,
                 SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, SetWindowTextW,
                 ShowWindow, WM_APP, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NCCREATE,
                 WM_NCDESTROY, WM_PAINT, WNDCLASSW, WS_CHILD, WS_EX_LAYERED, WS_EX_NOACTIVATE,
@@ -109,7 +110,9 @@ impl Drop for DpiContext {
 struct ViewState {
     controller: HWND,
     font: Font,
+    font_spec: TaskbarFont,
     content: RefCell<DisplayContent>,
+    graphs: RefCell<GraphHistory>,
     column_widths: Cell<[i32; DISPLAY_COLUMNS]>,
 }
 
@@ -204,31 +207,10 @@ impl TaskbarDisplay {
         }
         // SAFETY: DPI query reads a live discovered window. GDI creates a separately owned font.
         let dpi = unsafe { GetDpiForWindow(parent) };
-        let height = i32::try_from(dpi / 8).map_err(|e| failure("font DPI", e))?;
-        let font = Font(unsafe {
-            CreateFontW(
-                -height.max(1),
-                0,
-                0,
-                0,
-                400,
-                0,
-                0,
-                0,
-                DEFAULT_CHARSET,
-                OUT_DEFAULT_PRECIS,
-                CLIP_DEFAULT_PRECIS,
-                CLEARTYPE_QUALITY,
-                0,
-                w!("Segoe UI"),
-            )
-        });
-        if font.0.is_invalid() {
-            return Err(failure(
-                "create taskbar font",
-                windows::core::Error::from_thread(),
-            ));
-        }
+        let font_spec = content
+            .taskbar_frame()
+            .map_or_else(TaskbarFont::default, |frame| frame.appearance.font.clone());
+        let font = create_font(dpi, &font_spec)?;
         let column_widths = measure(parent, font.0, dpi, &content)?;
         let visible_width: i32 = column_widths.iter().sum();
         let area_width =
@@ -258,10 +240,16 @@ impl TaskbarDisplay {
             }
         }
         let text = wide(&content.text());
+        let mut graphs = GraphHistory::default();
+        if let Some(frame) = content.taskbar_frame() {
+            graphs.observe(frame);
+        }
         let state = Box::new(ViewState {
             controller,
             font,
+            font_spec,
             content: RefCell::new(content),
+            graphs: RefCell::new(graphs),
             column_widths: Cell::new(column_widths),
         });
         let view_rect = RECT {
@@ -298,7 +286,8 @@ impl TaskbarDisplay {
         }))?;
         // SAFETY: our child has its own opaque redirected surface; this prevents the shell's
         // composited taskbar background from interpreting GDI text pixels as transparent.
-        unsafe { SetLayeredWindowAttributes(window, COLORREF(0), 255, LWA_ALPHA) }
+        let (key, flags) = opacity(&display.state.content.borrow());
+        unsafe { SetLayeredWindowAttributes(window, key, 255, flags) }
             .map_err(|e| failure("set taskbar opacity", e))?;
         set_rect(buttons, parent, reserved_buttons)?;
         // SAFETY: showing our own child does not activate or reposition Explorer.
@@ -320,12 +309,18 @@ impl TaskbarDisplay {
     /// Returns an error when the owned child is gone or Win32 cannot update its content.
     pub fn update(&self, content: DisplayContent) -> Result<(), String> {
         let text = wide(&content.text());
+        let (key, flags) = opacity(&content);
+        if let Some(frame) = content.taskbar_frame() {
+            self.state.graphs.borrow_mut().observe(frame);
+        }
         self.state.content.replace(content);
         if !self.owns_window() {
             return Err("taskbar child no longer exists".into());
         }
         // SAFETY: only this owner's child is updated; the text buffer lasts through the call.
         unsafe {
+            SetLayeredWindowAttributes(self.window, key, 255, flags)
+                .map_err(|error| failure("apply taskbar colors", error))?;
             SetWindowTextW(self.window, PCWSTR(text.as_ptr()))
                 .map_err(|e| failure("update taskbar text", e))?;
             InvalidateRect(Some(self.window), None, false)
@@ -418,6 +413,9 @@ impl TaskbarDisplay {
             self.cleanup()?;
             let content = self.state.content.borrow().clone();
             let next = Self::attach(self.state.controller, content)?;
+            next.state
+                .graphs
+                .replace(self.state.graphs.borrow().clone());
             *self = next;
             return Ok(ReconcileOutcome::Recovered);
         }
@@ -431,10 +429,16 @@ impl TaskbarDisplay {
         let current_buttons = rect(self.buttons)?;
         // SAFETY: the host identity was checked above; only DPI metadata is read.
         let dpi = unsafe { GetDpiForWindow(self.parent) };
-        let font = if dpi == self.dpi {
+        let font_spec = self
+            .state
+            .content
+            .borrow()
+            .taskbar_frame()
+            .map_or_else(TaskbarFont::default, |frame| frame.appearance.font.clone());
+        let font = if dpi == self.dpi && font_spec == self.state.font_spec {
             None
         } else {
-            Some(create_font(dpi)?)
+            Some(create_font(dpi, &font_spec)?)
         };
         let column_widths = measure(
             self.parent,
@@ -490,7 +494,8 @@ impl TaskbarDisplay {
             let text = wide(&self.state.content.borrow().text());
             self.window = create_child(self.parent, view, &self.state, &text)?;
             // SAFETY: this newly owned child needs the same opaque redirected surface as attach.
-            unsafe { SetLayeredWindowAttributes(self.window, COLORREF(0), 255, LWA_ALPHA) }
+            let (key, flags) = opacity(&self.state.content.borrow());
+            unsafe { SetLayeredWindowAttributes(self.window, key, 255, flags) }
                 .map_err(|e| failure("set recovered taskbar opacity", e))?;
         }
         if parent_rect == self.parent_rect
@@ -498,6 +503,7 @@ impl TaskbarDisplay {
             && current_buttons == reserved
             && rect(self.window)? == view
             && dpi == self.dpi
+            && font.is_none()
             // SAFETY: the owned child identity and host generation were checked above.
             && unsafe { IsWindowVisible(self.window).as_bool() }
         {
@@ -506,6 +512,7 @@ impl TaskbarDisplay {
         // Recheck competing native children on environment changes, before reserving any space.
         if let Some(font) = font {
             self.state.font = font;
+            self.state.font_spec = font_spec;
         }
         self.original_buttons = baseline;
         self.parent_rect = parent_rect;
@@ -596,6 +603,16 @@ impl Drop for TaskbarDisplay {
 fn failure(operation: &str, error: impl std::fmt::Display) -> String {
     format!("{operation}: {error}")
 }
+fn opacity(content: &DisplayContent) -> (COLORREF, LAYERED_WINDOW_ATTRIBUTES_FLAGS) {
+    content
+        .taskbar_frame()
+        .map_or((COLORREF(0), LWA_ALPHA), |frame| {
+            (
+                COLORREF(frame.appearance.resolved_colors(frame.theme).transparent),
+                LWA_ALPHA | LWA_COLORKEY,
+            )
+        })
+}
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(Some(0)).collect()
 }
@@ -683,25 +700,25 @@ fn ensure_exclusive(
     }
     Ok(())
 }
-fn create_font(dpi: u32) -> Result<Font, String> {
-    let height = i32::try_from(dpi / 8).map_err(|e| failure("font DPI", e))?;
+fn create_font(dpi: u32, description: &TaskbarFont) -> Result<Font, String> {
+    let face = wide(&description.face);
     // SAFETY: GDI returns an independently owned font; it is never selected across this call.
     let font = Font(unsafe {
         CreateFontW(
-            -height.max(1),
+            description.height(dpi),
             0,
             0,
             0,
-            400,
-            0,
-            0,
-            0,
+            if description.style & 1 != 0 { 700 } else { 400 },
+            u32::from(description.style & 2 != 0),
+            u32::from(description.style & 4 != 0),
+            u32::from(description.style & 8 != 0),
             DEFAULT_CHARSET,
             OUT_DEFAULT_PRECIS,
             CLIP_DEFAULT_PRECIS,
             CLEARTYPE_QUALITY,
             0,
-            w!("Segoe UI"),
+            PCWSTR(face.as_ptr()),
         )
     });
     if font.0.is_invalid() {
@@ -725,48 +742,35 @@ fn measure(
             return Err("get taskbar measurement DC failed".into());
         }
         let previous = SelectObject(dc, font.into());
-        let mut columns = [0; DISPLAY_COLUMNS];
-        let mut success = true;
-        for (index, (text, hint)) in content
-            .lines()
-            .iter()
-            .zip(content.width_hints())
-            .enumerate()
-        {
-            // Process names never control reserved width. The numeric field is measured
-            // independently so even a rate wider than its usual hint remains complete.
-            let numeric = content
-                .process_parts(index)
-                .map(|(_, rate)| format!("{rate}    "));
-            let texts = if let Some(numeric) = numeric.as_ref() {
-                [hint, numeric]
-            } else {
-                [text, hint]
-            };
-            for text in texts {
-                let mut size = SIZE::default();
-                success &= GetTextExtentPoint32W(
-                    dc,
-                    &text.encode_utf16().collect::<Vec<_>>(),
-                    &raw mut size,
-                )
-                .as_bool();
-                columns[index / 2] = columns[index / 2].max(size.cx);
-            }
-        }
+        let columns = paint::measure(dc, dpi, content);
         SelectObject(dc, previous);
         ReleaseDC(Some(parent), dc);
-        if !success {
-            return Err("measure taskbar content failed".into());
-        }
-        let padding = i32::try_from(dpi / 6).map_err(|e| failure("text padding", e))?;
-        for column in &mut columns {
-            if *column > 0 {
-                *column += padding;
-            }
-        }
-        Ok(columns)
+        columns
     }
+}
+
+/// Renders the same taskbar frame into a native settings preview DC without sampling or attachment.
+/// # Errors
+/// Reports native font allocation or measurement failure.
+pub fn draw_preview(
+    dc: windows::Win32::Graphics::Gdi::HDC,
+    bounds: RECT,
+    dpi: u32,
+    content: &DisplayContent,
+    history: &GraphHistory,
+) -> Result<(), String> {
+    let description = content
+        .taskbar_frame()
+        .map_or_else(TaskbarFont::default, |frame| frame.appearance.font.clone());
+    let font = create_font(dpi, &description)?;
+    // SAFETY: caller owns this drawing DC; the previous selection is restored before font drop.
+    let columns = unsafe {
+        let previous = SelectObject(dc, font.0.into());
+        let measured = paint::measure(dc, dpi, content);
+        SelectObject(dc, previous);
+        measured?
+    };
+    paint::draw(dc, bounds, font.0, dpi, columns, content, history)
 }
 
 #[allow(
@@ -801,9 +805,25 @@ unsafe extern "system" fn view_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                     let mut left = 0;
                     for (column, width) in widths.into_iter().enumerate() {
                         if x >= left && x < left + width {
-                            let rows = if content.lines().len() > 1 { 2 } else { 1 };
+                            let horizontal = content
+                                .taskbar_frame()
+                                .is_some_and(|frame| frame.appearance.layout.horizontal);
+                            let rows = if content.lines().len() > 1 && !horizontal {
+                                2
+                            } else {
+                                1
+                            };
                             let row = usize::from(rows == 2 && y >= client.bottom / 2);
-                            let direction = match content.item(column * 2 + row) {
+                            let index = if horizontal {
+                                column
+                            } else if content.taskbar_frame().is_some()
+                                && column * 2 + 1 == content.items().len()
+                            {
+                                column * 2
+                            } else {
+                                column * 2 + row
+                            };
+                            let direction = match content.item(index) {
                                 Some(MonitorItem::ProcessUpload) => Some(0),
                                 Some(MonitorItem::ProcessDownload) => Some(1),
                                 _ => None,
@@ -845,60 +865,16 @@ unsafe extern "system" fn view_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                     let dc = BeginPaint(hwnd, &raw mut paint);
                     let mut client = RECT::default();
                     let _ = GetClientRect(hwnd, &raw mut client);
-                    // Keep a matched, readable pair even when the taskbar's theme overrides system
-                    // text colors independently of the stock system-color brushes.
-                    FillRect(dc, &raw const client, HBRUSH(GetStockObject(WHITE_BRUSH).0));
-                    SetBkMode(dc, TRANSPARENT);
-                    SetTextColor(dc, COLORREF(0));
-                    let previous = SelectObject(dc, state.font.0.into());
                     let content = state.content.borrow();
-                    let columns = state.column_widths.get();
-                    let rows = if content.lines().len() > 1 { 2 } else { 1 };
-                    for (index, text) in content.lines().iter().enumerate() {
-                        let column = index / 2;
-                        let row = i32::try_from(index % 2).expect("two rows");
-                        let height = (client.bottom - client.top) / rows;
-                        let left = client.left + columns[..column].iter().sum::<i32>();
-                        let mut bounds = RECT {
-                            left,
-                            right: left + columns[column],
-                            top: client.top + row * height,
-                            bottom: client.top + (row + 1) * height,
-                        };
-                        if let Some((name, rate)) = content.process_parts(index) {
-                            let mut size = SIZE::default();
-                            let _ = GetTextExtentPoint32W(
-                                dc,
-                                &rate.encode_utf16().collect::<Vec<_>>(),
-                                &raw mut size,
-                            );
-                            let padding = (client.bottom.max(1) / 8).max(4);
-                            bounds.left += padding;
-                            bounds.right -= padding;
-                            let mut name_bounds = bounds;
-                            name_bounds.right = (bounds.right - size.cx - padding).max(bounds.left);
-                            DrawTextW(
-                                dc,
-                                &mut name.encode_utf16().collect::<Vec<_>>(),
-                                &raw mut name_bounds,
-                                DT_LEFT | DT_END_ELLIPSIS | DT_VCENTER | DT_SINGLELINE,
-                            );
-                            DrawTextW(
-                                dc,
-                                &mut rate.encode_utf16().collect::<Vec<_>>(),
-                                &raw mut bounds,
-                                DT_RIGHT | DT_VCENTER | DT_SINGLELINE,
-                            );
-                        } else {
-                            DrawTextW(
-                                dc,
-                                &mut text.encode_utf16().collect::<Vec<_>>(),
-                                &raw mut bounds,
-                                DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-                            );
-                        }
-                    }
-                    SelectObject(dc, previous);
+                    let _ = paint::draw(
+                        dc,
+                        client,
+                        state.font.0,
+                        GetDpiForWindow(hwnd),
+                        state.column_widths.get(),
+                        &content,
+                        &state.graphs.borrow(),
+                    );
                     let _ = EndPaint(hwnd, &raw const paint);
                 }
                 return LRESULT(0);
