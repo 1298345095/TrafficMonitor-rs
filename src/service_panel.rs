@@ -148,38 +148,6 @@ fn interval_traffic_text(snapshot: &ProcessSnapshot) -> String {
     text
 }
 
-#[cfg(test)]
-mod capture_status_tests {
-    use super::*;
-    #[test]
-    fn scrollable_traffic_text_keeps_foreign_capability_reason_readable_without_rates() {
-        use traffic_monitor_rs::process_monitor::{AttachmentReason, CaptureMode, CaptureSource};
-        let mut snapshot = ProcessSnapshot::idle();
-        snapshot.state = CaptureState::Interrupted;
-        snapshot.capture_source = Some(CaptureSource {
-            mode: CaptureMode::AttachedReadOnly,
-            session_name: "controlled foreign".into(),
-            session_guid: "fixture".into(),
-            owner: None,
-            configured_network: true,
-            network_schemas: Vec::new(),
-            heartbeat_verified: false,
-            unavailable: Some(AttachmentReason::HeartbeatUnverified),
-        });
-        let text = traffic_text(Some(&snapshot), "status");
-        assert!(text.contains("只读附加"));
-        assert!(text.contains("未验证同路径心跳"));
-        assert!(text.contains("占用者未知"));
-        assert!(!text.contains("0 B/s"));
-        let status = snapshot.capture_source.as_ref().unwrap().description();
-        let unavailable = traffic_text(None, &status);
-        assert_eq!(
-            unavailable, status,
-            "unavailable source information survives when the controller withholds raw rates"
-        );
-    }
-}
-
 #[allow(
     clippy::too_many_lines,
     reason = "native control creation and dispatch kept together"
@@ -366,5 +334,37 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
             _ => {}
         }
         DefWindowProcW(hwnd, message, wp, lp)
+    }
+}
+
+#[cfg(test)]
+mod capture_status_tests {
+    use super::*;
+    #[test]
+    fn scrollable_traffic_text_keeps_foreign_capability_reason_readable_without_rates() {
+        use traffic_monitor_rs::process_monitor::{AttachmentReason, CaptureMode, CaptureSource};
+        let mut snapshot = ProcessSnapshot::idle();
+        snapshot.state = CaptureState::Interrupted;
+        snapshot.capture_source = Some(CaptureSource {
+            mode: CaptureMode::AttachedReadOnly,
+            session_name: "controlled foreign".into(),
+            session_guid: "fixture".into(),
+            owner: None,
+            configured_network: true,
+            network_schemas: Vec::new(),
+            heartbeat_verified: false,
+            unavailable: Some(AttachmentReason::HeartbeatUnverified),
+        });
+        let text = traffic_text(Some(&snapshot), "status");
+        assert!(text.contains("只读附加"));
+        assert!(text.contains("未验证同路径心跳"));
+        assert!(text.contains("占用者未知"));
+        assert!(!text.contains("0 B/s"));
+        let status = snapshot.capture_source.as_ref().unwrap().description();
+        let unavailable = traffic_text(None, &status);
+        assert_eq!(
+            unavailable, status,
+            "unavailable source information survives when the controller withholds raw rates"
+        );
     }
 }
