@@ -10,6 +10,9 @@ pub use installation::{
 };
 pub use runtime::dispatch;
 
+use crate::process_monitor::fixture_provenance::{
+    FixtureCommand, FixtureConfig, FixtureHandle, FixtureReply, MAX_REQUEST_BYTES,
+};
 use crate::{
     monitor::NetworkSelection,
     process_monitor::{
@@ -103,6 +106,7 @@ pub struct CollectionStatus {
 }
 
 struct Connection {
+    fixture_used: bool,
     pipe: Handle,
     connected: bool,
     requested: bool,
@@ -114,6 +118,8 @@ struct Connection {
 /// A bounded, local-only pipe endpoint. Collection requests belong to connections,
 /// so a desktop exit releases its request even if no final message can be sent.
 pub struct PipeServer {
+    fixture: FixtureHandle,
+    fixture_owner: Option<usize>,
     connections: Vec<Connection>,
     snapshot: ProcessSnapshot,
     topology: Option<NetworkTopology>,
@@ -160,6 +166,7 @@ impl PipeServer {
                 return Err(win(windows::core::Error::from_thread()));
             }
             connections.push(Connection {
+                fixture_used: false,
                 pipe: Handle(pipe),
                 connected: false,
                 requested: false,
@@ -169,6 +176,8 @@ impl PipeServer {
             });
         }
         Ok(Self {
+            fixture: FixtureHandle::default(),
+            fixture_owner: None,
             connections,
             snapshot: ProcessSnapshot::idle(),
             topology: None,
@@ -178,6 +187,10 @@ impl PipeServer {
     /// Publishes the most recent bounded service-side interval; no history is kept.
     pub fn publish_snapshot(&mut self, snapshot: ProcessSnapshot) {
         self.snapshot = snapshot;
+        self.fixture.seal(&self.snapshot, self.topology.as_ref());
+    }
+    pub(crate) fn fixture_provenance(&self) -> FixtureHandle {
+        self.fixture.clone()
     }
 
     /// Publishes native traffic with its current adapter table. A changed table discards
@@ -214,6 +227,7 @@ impl PipeServer {
             }
         }
         self.snapshot = snapshot;
+        self.fixture.seal(&self.snapshot, self.topology.as_ref());
     }
     pub(crate) fn attribution_status(&self) -> (CaptureState, Option<CaptureError>) {
         if let Some(topology) = &self.topology {
@@ -253,6 +267,7 @@ impl PipeServer {
         reason = "one bounded pass owns the connection authentication, lease and reply lifetime"
     )]
     pub fn poll(&mut self) -> io::Result<()> {
+        self.fixture.tick();
         for index in 0..self.connections.len() {
             let connection = &mut self.connections[index];
             if !connection.connected {
@@ -270,9 +285,20 @@ impl PipeServer {
                     Err(error) => return Err(win(error)),
                 }
             }
-            let request = match read_frame(connection.pipe.0) {
+            let bytes = match read_message(connection.pipe.0) {
                 Ok(None) => continue,
-                Ok(Some(frame))
+                Ok(Some(bytes)) => bytes,
+                _ => {
+                    disconnect(connection);
+                    continue;
+                }
+            };
+            if bytes.starts_with(b"TMF1") {
+                self.poll_fixture(index, &bytes);
+                continue;
+            }
+            let request = match <[u8; FRAME]>::try_from(bytes) {
+                Ok(frame)
                     if frame[..4] == *b"TMR1"
                         && ((matches!(frame[4], 0..=3)
                             && frame[5..].iter().all(|byte| *byte == 0))
@@ -408,7 +434,71 @@ impl PipeServer {
                 disconnect(&mut self.connections[index]);
             }
         }
+        if let Some(index) = self.fixture_owner {
+            if !self.connections[index].connected {
+                self.fixture.clear();
+                self.fixture_owner = None;
+            } else if !self.connections[index].requested {
+                self.fixture.stop("Released");
+            }
+        }
         Ok(())
+    }
+    fn poll_fixture(&mut self, index: usize, bytes: &[u8]) {
+        let peer = interactive_peer(self.connections[index].pipe.0);
+        if bytes.len() > MAX_REQUEST_BYTES || peer.is_none() {
+            disconnect(&mut self.connections[index]);
+            return;
+        }
+        let reply: FixtureReply = (|| {
+            let command: FixtureCommand = serde_json::from_slice(&bytes[4..])
+                .map_err(|_| "invalid fixture command".to_owned())?;
+            match command {
+                FixtureCommand::Arm(config) => {
+                    if !self.connections[index].requested
+                        || self.connections[index].fixture_used
+                        || self.fixture_owner.is_some()
+                        || config.selection != self.connections[index].selection
+                    {
+                        return Err("fixture arm requires unused matching requested lease".into());
+                    }
+                    let pid = peer.unwrap_or(0);
+                    let birth =
+                        crate::process_monitor::fixture_provenance::fixture_process_birth(pid)
+                            .map_err(|_| "fixture caller lifetime unavailable".to_owned())?;
+                    config
+                        .validate(pid, birth)
+                        .map_err(|_| "invalid exact fixture scope".to_owned())?;
+                    for target in &config.targets {
+                        if crate::process_monitor::fixture_provenance::fixture_process_birth(
+                            target.pid,
+                        )
+                        .ok()
+                            != Some(target.birth_filetime)
+                        {
+                            return Err("fixture target lifetime mismatch".into());
+                        }
+                    }
+                    self.fixture
+                        .arm(config, pid, birth)
+                        .map_err(|_| "fixture window already used".to_owned())?;
+                    self.fixture_owner = Some(index);
+                    self.connections[index].fixture_used = true;
+                }
+                FixtureCommand::Read | FixtureCommand::Stop => {
+                    if self.fixture_owner != Some(index) {
+                        return Err("no fixture window owned by this connection".into());
+                    }
+                    if matches!(command, FixtureCommand::Stop) {
+                        self.fixture.stop("Stopped");
+                    }
+                }
+            }
+            Ok(self.fixture.receipt())
+        })();
+        if let Ok(bytes) = serde_json::to_vec(&reply) {
+            let _ = write_message(self.connections[index].pipe.0, &bytes);
+        }
     }
 
     pub(crate) fn requesting_processes(&self) -> Vec<u32> {
@@ -434,6 +524,7 @@ fn disconnect(connection: &mut Connection) {
     connection.requested = false;
     connection.selection = NetworkSelection::Automatic;
     connection.after_sequence = None;
+    connection.fixture_used = false;
 }
 
 fn interactive_peer(pipe: HANDLE) -> Option<u32> {
@@ -475,6 +566,39 @@ pub struct PipeClient {
     pipe: Handle,
 }
 impl PipeClient {
+    /// # Errors
+    /// Returns framing errors. Arm is explicit, bounded and does not acquire a lease.
+    pub fn arm_fixture(&mut self, config: FixtureConfig) -> io::Result<()> {
+        self.send_fixture(&FixtureCommand::Arm(config))
+    }
+    /// # Errors
+    /// Returns pipe errors; the reply contains only the already-armed fixture projection.
+    pub fn read_fixture(&mut self) -> io::Result<()> {
+        self.send_fixture(&FixtureCommand::Read)
+    }
+    /// # Errors
+    /// Returns pipe errors; stop is permanent for this window, never a lease change.
+    pub fn stop_fixture(&mut self) -> io::Result<()> {
+        self.send_fixture(&FixtureCommand::Stop)
+    }
+    fn send_fixture(&self, command: &FixtureCommand) -> io::Result<()> {
+        let mut bytes = b"TMF1".to_vec();
+        bytes.extend(serde_json::to_vec(command).map_err(io::Error::other)?);
+        if bytes.len() > MAX_REQUEST_BYTES {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "fixture request exceeds cap",
+            ));
+        }
+        write_message(self.pipe.0, &bytes)
+    }
+    /// # Errors
+    /// Returns invalid/oversized replies, without interpreting ordinary global snapshots.
+    pub fn receive_fixture(&mut self) -> io::Result<Option<FixtureReply>> {
+        read_message(self.pipe.0)?
+            .map(|bytes| serde_json::from_slice(&bytes).map_err(io::Error::other))
+            .transpose()
+    }
     /// Connects only to a server with the expected OS-reported process identity.
     /// # Errors
     /// Returns missing/busy/access errors or `PermissionDenied` for an unexpected server.

@@ -201,7 +201,8 @@ fn run() {
                     &location.diagnostics.join("collector-session.json"),
                     log,
                 ) {
-                    Ok(value) => {
+                    Ok(mut value) => {
+                        value.set_fixture_provenance(pipe.fixture_provenance());
                         collector = Some(value);
                         connections = Some(ConnectionMonitor::start(session_id));
                         let mut snapshot = ProcessSnapshot::idle();

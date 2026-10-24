@@ -3,6 +3,7 @@ mod attribution;
 pub(crate) mod connections;
 mod controller;
 mod etw;
+pub mod fixture_provenance;
 mod heartbeat;
 pub(crate) use attribution::select_snapshot_with_diagnostics;
 pub use attribution::{
