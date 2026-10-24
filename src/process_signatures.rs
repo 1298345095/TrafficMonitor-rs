@@ -1,5 +1,6 @@
 //! Offline file-signature observations, associated with exact process lifetimes.
 //! The UI only exchanges owned messages; file I/O and trust checks stay on one worker.
+use crate::localization as l10n;
 use crate::process_monitor::ProcessIdentity;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -33,32 +34,38 @@ impl SignatureResult {
     #[must_use]
     pub fn text(&self) -> String {
         match self {
-            Self::Pending => "待定".into(),
+            Self::Pending => l10n::text("待定").into(),
             Self::Verified {
                 publisher,
                 microsoft,
                 ..
-            } => format!(
-                "{}：{publisher}",
-                if *microsoft {
-                    "系统程序（离线签名）"
-                } else {
-                    "第三方程序（离线签名）"
-                }
+            } => l10n::format(
+                "{0}：{1}",
+                &[
+                    l10n::text(if *microsoft {
+                        "系统程序（离线签名）"
+                    } else {
+                        "第三方程序（离线签名）"
+                    }),
+                    publisher,
+                ],
             ),
-            Self::Unsigned => "未签名".into(),
-            Self::Invalid { operation, status } => {
-                format!(
-                    "签名无效：{operation} (0x{:08X})",
-                    u32::from_ne_bytes(status.to_ne_bytes())
-                )
-            }
-            Self::Unavailable { operation, status } => format!(
-                "无法验证：{operation}{}",
-                status.map_or_else(String::new, |code| format!(
-                    " (0x{:08X})",
-                    u32::from_ne_bytes(code.to_ne_bytes())
-                ))
+            Self::Unsigned => l10n::text("未签名").into(),
+            Self::Invalid { operation, status } => l10n::format(
+                "签名无效：{0} (0x{1})",
+                &[
+                    operation,
+                    &format!("{:08X}", u32::from_ne_bytes(status.to_ne_bytes())),
+                ],
+            ),
+            Self::Unavailable { operation, status } => l10n::format(
+                "无法验证：{0}{1}",
+                &[
+                    operation,
+                    &status.map_or_else(String::new, |code| {
+                        format!(" (0x{:08X})", u32::from_ne_bytes(code.to_ne_bytes()))
+                    }),
+                ],
             ),
         }
     }
@@ -68,7 +75,7 @@ impl SignatureResult {
 #[must_use]
 pub fn signature_group_text(results: &[SignatureResult]) -> String {
     let Some(first) = results.first() else {
-        return "无法验证：进程或路径不可用".into();
+        return l10n::text("无法验证：进程或路径不可用").into();
     };
     if results.iter().all(|result| result == first) {
         return first.text();
@@ -79,9 +86,9 @@ pub fn signature_group_text(results: &[SignatureResult]) -> String {
             SignatureResult::Pending | SignatureResult::Unavailable { .. }
         )
     }) {
-        "待定 / 无法验证（未全确认）".into()
+        l10n::text("待定 / 无法验证（未全确认）").into()
     } else {
-        "混合签名分类（展开查看）".into()
+        l10n::text("混合签名分类（展开查看）").into()
     }
 }
 

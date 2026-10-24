@@ -38,3 +38,10 @@
 38将提供Action label/outcome/native选择和结束确认文本，机器operation/result不翻；39提供结构化Region/GeoResult和纯GeoLanguage formatter。46等二者审查合root后吸收实际字符串，不互合未审查功能提交。所有Win32文字调用先取owned文本、释放RefCell；不为重启生效加入跨窗口即时刷新。
 
 计划继续主界面 / 任务栏与统一语言入口tracer，继而覆盖其它已实现自有窗口、动态状态、内置默认label、37/38/39显示。用户 / 皮肤明示文字、路径、进程名、publisher、原始provider/Win32消息和机器标识保持原数据。20旧PNM导入仍pending，不引入第二语言设置或偷偷读取其文件。
+
+### Builtin UI and preserved label checkpoint
+
+- Connected startup-language catalog to owned desktop menu (unchanged command IDs/order), base monitor text, process action/signature presentations, notifications/update results, help/network/alert controls, process-details buttons and both column sets. Geolocation presentation selects the immutable active startup language; native identifiers and provider data remain raw.
+- Small semantic-call batches passed offline `cargo check` (`ticket46-model-check1..2.log`, `ticket46-ui-check3..8.log` under the external notes directory); source transformations are no longer used for formatter calls.
+- Extended isolated English/CN child-content fixture: absent INI builtin label becomes Upload in English, explicit INI Chinese label and explicit Chinese overrides stay unchanged. Red `ticket46-label-red.log` observed Chinese default under English; green `ticket46-label-green-fixed.log` passed. First green fixture wrote UTF-8 without its legacy-reader BOM (`ticket46-label-green.log`), corrected only the fixture encoding. No current UI, monitor worker, service write, or native action was run.
+- This is an implementation checkpoint, not final ticket closure; remaining history/import/ranking/controller and long-text coverage will be verified before final gate.

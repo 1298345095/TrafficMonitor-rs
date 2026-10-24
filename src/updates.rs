@@ -110,10 +110,10 @@ impl UpdateStatus {
     #[must_use]
     pub fn display_text(&self) -> String {
         match self {
-            Self::SourceUnconfigured => "来源尚未配置：本项目尚无已确认的 Rust 发布地址。请只填写本项目维护者提供的发布清单地址。".into(),
-            Self::Latest => "当前已是最新版本（相对于已配置来源）。".into(),
-            Self::NewVersion { version } => format!("有新版本：{version}。请通过已确认的项目发布渠道获取；本程序不会自动下载或安装。"),
-            Self::Unavailable { reason } => format!("无法检查：{reason}。基础监控继续运行，可稍后重试。"),
+            Self::SourceUnconfigured => crate::localization::text("来源尚未配置：本项目尚无已确认的 Rust 发布地址。请只填写本项目维护者提供的发布清单地址。").into(),
+            Self::Latest => crate::localization::text("当前已是最新版本（相对于已配置来源）。").into(),
+            Self::NewVersion { version } => crate::localization::format("有新版本：{0}。请通过已确认的项目发布渠道获取；本程序不会自动下载或安装。", &[version]),
+            Self::Unavailable { reason } => crate::localization::format("无法检查：{0}。基础监控继续运行，可稍后重试。", &[reason]),
         }
     }
 }

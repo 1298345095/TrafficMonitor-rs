@@ -1798,96 +1798,41 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     };
     // SAFETY: menu construction is synchronous and occurs on its owning UI thread.
     let popup = PopupMenu(unsafe { CreatePopupMenu()? });
-    // SAFETY: popup is valid and both string constants outlive the call.
+    // SAFETY: popup is valid and each owned translated UTF-16 buffer survives AppendMenuW.
     unsafe {
-        AppendMenuW(
-            popup.0,
-            MF_STRING,
-            usize::from(OPEN_COMMAND),
-            w!("打开主界面"),
-        )?;
-        AppendMenuW(popup.0, MF_STRING, usize::from(EXIT_COMMAND), w!("退出"))?;
-        let language_label = wide(localization::text("界面语言…"));
-        AppendMenuW(
-            popup.0,
-            MF_STRING,
-            usize::from(OPEN_LANGUAGE),
-            PCWSTR(language_label.as_ptr()),
-        )?;
         for (command, label) in [
-            (SHOW_FLOATING, w!("显示主悬浮窗")),
-            (RECOVER_FLOATING, w!("恢复悬浮窗（取消锁定与穿透）")),
-            (TOPMOST_FLOATING, w!("悬浮窗置顶")),
-            (LOCK_FLOATING, w!("锁定悬浮窗位置")),
-            (MOUSE_THROUGH_FLOATING, w!("悬浮窗鼠标穿透")),
-            (FULLSCREEN_FLOATING, w!("全屏时隐藏悬浮窗")),
-            (SHOW_TASKBAR, w!("显示任务栏监控")),
-            (CHOOSE_SKIN, w!("皮肤设置…")),
-            (LARGE_SKIN, w!("切换皮肤大小布局")),
+            (OPEN_COMMAND, "打开主界面"),
+            (EXIT_COMMAND, "退出"),
+            (OPEN_LANGUAGE, "界面语言…"),
+            (SHOW_FLOATING, "显示主悬浮窗"),
+            (RECOVER_FLOATING, "恢复悬浮窗（取消锁定与穿透）"),
+            (TOPMOST_FLOATING, "悬浮窗置顶"),
+            (LOCK_FLOATING, "锁定悬浮窗位置"),
+            (MOUSE_THROUGH_FLOATING, "悬浮窗鼠标穿透"),
+            (FULLSCREEN_FLOATING, "全屏时隐藏悬浮窗"),
+            (SHOW_TASKBAR, "显示任务栏监控"),
+            (CHOOSE_SKIN, "皮肤设置…"),
+            (LARGE_SKIN, "切换皮肤大小布局"),
+            (OPEN_LOGIN_SETTINGS, "登录与进程采集设置…"),
+            (crate::service_panel::OPEN, "可选采集服务…"),
+            (OPEN_HELP, "帮助与版本"),
+            (OPEN_PROCESS_DETAILS, "实时进程详情"),
+            (OPEN_NETWORK_DETAILS, "网络详细信息"),
+            (OPEN_HISTORY, "历史流量"),
+            (OPEN_NOTIFICATIONS, "流量与内存提醒"),
+            (OPEN_HISTORY_IMPORT, "导入原版历史流量…"),
+            (OPEN_HOST_SETTINGS_IMPORT, "导入原版配置…"),
+            (OPEN_PROCESS_RANKING, "进程 Top 5 排行"),
+            (OPEN_RANKING_OPTIONS, "进程排行与透明区域选项…"),
         ] {
-            AppendMenuW(popup.0, MF_STRING, usize::from(command), label)?;
+            let label = wide(localization::text(label));
+            AppendMenuW(
+                popup.0,
+                MF_STRING,
+                usize::from(command),
+                PCWSTR(label.as_ptr()),
+            )?;
         }
-        AppendMenuW(
-            popup.0,
-            MF_STRING,
-            usize::from(OPEN_LOGIN_SETTINGS),
-            w!("登录与进程采集设置…"),
-        )?;
-        AppendMenuW(
-            popup.0,
-            MF_STRING,
-            usize::from(crate::service_panel::OPEN),
-            w!("可选采集服务…"),
-        )?;
-        AppendMenuW(popup.0, MF_STRING, usize::from(OPEN_HELP), w!("帮助与版本"))?;
-        AppendMenuW(
-            popup.0,
-            MF_STRING,
-            usize::from(OPEN_PROCESS_DETAILS),
-            w!("实时进程详情"),
-        )?;
-        AppendMenuW(
-            popup.0,
-            MF_STRING,
-            usize::from(OPEN_NETWORK_DETAILS),
-            w!("网络详细信息"),
-        )?;
-        AppendMenuW(
-            popup.0,
-            MF_STRING,
-            usize::from(OPEN_HISTORY),
-            w!("历史流量"),
-        )?;
-        AppendMenuW(
-            popup.0,
-            MF_STRING,
-            usize::from(OPEN_NOTIFICATIONS),
-            w!("流量与内存提醒"),
-        )?;
-        AppendMenuW(
-            popup.0,
-            MF_STRING,
-            usize::from(OPEN_HISTORY_IMPORT),
-            w!("导入原版历史流量…"),
-        )?;
-        AppendMenuW(
-            popup.0,
-            MF_STRING,
-            usize::from(OPEN_HOST_SETTINGS_IMPORT),
-            w!("导入原版配置…"),
-        )?;
-        AppendMenuW(
-            popup.0,
-            MF_STRING,
-            usize::from(OPEN_PROCESS_RANKING),
-            w!("进程 Top 5 排行"),
-        )?;
-        AppendMenuW(
-            popup.0,
-            MF_STRING,
-            usize::from(OPEN_RANKING_OPTIONS),
-            w!("进程排行与透明区域选项…"),
-        )?;
     }
     // SAFETY: registration copies the stable message string.
     let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };

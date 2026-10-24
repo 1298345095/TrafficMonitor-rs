@@ -254,6 +254,42 @@ fn shared_monitor_content_uses_startup_language_in_isolated_processes() {
         )
         .unwrap();
     let content = DisplaySettings::default().content(None).text();
+    // The parser knows whether a value was supplied; equal-to-default text remains user data.
+    let skin_root = fixture.0.join("skin");
+    fs::create_dir(&skin_root).unwrap();
+    for name in ["background.bmp", "background_l.bmp"] {
+        fs::copy(
+            std::path::Path::new("tests/fixtures/skins/legacy03").join(name),
+            skin_root.join(name),
+        )
+        .unwrap();
+    }
+    fs::write(
+        skin_root.join("skin.ini"),
+        "\u{feff}[skin]\ndown_string=下载: \n[layout]\n",
+    )
+    .unwrap();
+    let skin = traffic_monitor_rs::skins::LegacySkin::read(&skin_root).unwrap();
+    let expected = if language == "en-US" {
+        "Upload: "
+    } else {
+        "上传: "
+    };
+    assert_eq!(skin.labels[0], expected);
+    // The INI reader trims legacy values; localization must preserve that exact result.
+    assert_eq!(skin.labels[1], "下载:");
+    let content_model = DisplaySettings::default().content_for_items(None, &skin.monitor_items());
+    let override_settings = traffic_monitor_rs::skins::SkinSettings {
+        labels: Some([
+            "上传: ".into(),
+            "下载: ".into(),
+            "CPU: ".into(),
+            "内存: ".into(),
+        ]),
+        ..Default::default()
+    };
+    let text = skin.text(&content_model, &override_settings);
+    assert_eq!(text[0].label, "上传: ");
     if language == "en-US" {
         assert!(content.starts_with("Upload Sampling"), "{content}");
         assert!(

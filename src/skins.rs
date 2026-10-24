@@ -254,7 +254,10 @@ impl LegacySkin {
                             |i| settings.labels.as_ref().unwrap_or(&self.labels)[i].clone(),
                         )
                     },
-                    value: metric.map_or_else(|| "不可用".into(), |v| v.value.clone()),
+                    value: metric.map_or_else(
+                        || crate::localization::text("不可用").into(),
+                        |v| v.value.clone(),
+                    ),
                     color: index.map_or_else(
                         || {
                             self.item_colors
@@ -393,12 +396,12 @@ fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.into())
 }
 fn default_label(key: &str) -> String {
-    match key {
+    crate::localization::text(match key {
         "up" => "上传: ",
         "down" => "下载: ",
         "cpu" => "CPU: ",
         _ => "内存: ",
-    }
+    })
     .into()
 }
 pub(crate) fn font_from(ini: &HostSettingsImport, section: &str) -> io::Result<Option<SkinFont>> {

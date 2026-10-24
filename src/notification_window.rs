@@ -5,6 +5,7 @@ use std::{
     cell::{Cell, RefCell},
     path::PathBuf,
 };
+use traffic_monitor_rs::localization as l10n;
 use traffic_monitor_rs::{
     history::LocalDate,
     monitor::MemoryReading,
@@ -73,8 +74,8 @@ impl NotificationWindow {
             ),
         };
         let status = event.error.as_ref().map_or_else(
-            || "提醒设置已读取。".into(),
-            |e| format!("读取失败，提醒已关闭，原文件保留：{e}"),
+            || l10n::text("提醒设置已读取。").into(),
+            |e| l10n::format("读取失败，提醒已关闭，原文件保留：{0}", &[&e.to_string()]),
         );
         let state = Box::new(State {
             root,
@@ -99,7 +100,7 @@ impl NotificationWindow {
             CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
                 class.lpszClassName,
-                w!("TrafficMonitor Rust — 流量与内存提醒"),
+                PCWSTR(wide(l10n::text("TrafficMonitor Rust — 流量与内存提醒")).as_ptr()),
                 WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
@@ -129,7 +130,7 @@ impl NotificationWindow {
             controls[0] = control(
                 self.hwnd,
                 w!("BUTTON"),
-                "今日流量达到阈值时提醒",
+                l10n::text("今日流量达到阈值时提醒"),
                 checkbox,
                 (20, 20, 310, 28),
                 TRAFFIC_ENABLED,
@@ -169,7 +170,7 @@ impl NotificationWindow {
             controls[3] = control(
                 self.hwnd,
                 w!("BUTTON"),
-                "内存使用率达到阈值时提醒",
+                l10n::text("内存使用率达到阈值时提醒"),
                 checkbox,
                 (20, 65, 310, 28),
                 MEMORY_ENABLED,
@@ -199,7 +200,9 @@ impl NotificationWindow {
             control(
                 self.hwnd,
                 w!("STATIC"),
-                "流量：1–32767；1 MB = 1024² 字节，1 GB = 1024³ 字节。\r\n内存：1–100%。持续超限仅提醒一次；真实恢复后可再次提醒。\r\n新日期重置流量提醒；重启或修改对应设置后重新判断。",
+                l10n::text(
+                    "流量：1–32767；1 MB = 1024² 字节，1 GB = 1024³ 字节。\r\n内存：1–100%。持续超限仅提醒一次；真实恢复后可再次提醒。\r\n新日期重置流量提醒；重启或修改对应设置后重新判断。",
+                ),
                 WS_CHILD | WS_VISIBLE,
                 (20, 110, 580, 80),
                 0,
@@ -207,7 +210,7 @@ impl NotificationWindow {
             control(
                 self.hwnd,
                 w!("BUTTON"),
-                "保存并应用",
+                l10n::text("保存并应用"),
                 WS_CHILD | WS_VISIBLE | WS_TABSTOP,
                 (20, 200, 150, 30),
                 SAVE,
@@ -247,7 +250,7 @@ impl NotificationWindow {
             for (control, text) in [
                 (controls[1], settings.traffic_tip_value.to_string()),
                 (controls[4], settings.memory_tip_value.to_string()),
-                (controls[5], "已读取并应用导入设置。".into()),
+                (controls[5], l10n::text("已读取并应用导入设置。").into()),
             ] {
                 let text = wide(&text);
                 SetWindowTextW(control, PCWSTR(text.as_ptr())).map_err(std::io::Error::other)?;
@@ -303,7 +306,7 @@ impl State {
             let invalid = || {
                 std::io::Error::new(
                     std::io::ErrorKind::InvalidInput,
-                    "请输入有效阈值：流量 1–32767，内存 1–100%",
+                    l10n::text("请输入有效阈值：流量 1–32767，内存 1–100%"),
                 )
             };
             // SAFETY: messages access live controls on this UI thread and contain no borrowed buffers.
@@ -335,8 +338,8 @@ impl State {
             self.engine.borrow_mut().apply_settings(settings)
         })();
         let text = match &result {
-            Ok(()) => "已保存并应用。关闭的提醒立即停止。".to_owned(),
-            Err(e) => format!("保存失败：{e}"),
+            Ok(()) => l10n::text("已保存并应用。关闭的提醒立即停止。").to_owned(),
+            Err(e) => l10n::format("保存失败：{0}", &[&e.to_string()]),
         };
         let text = wide(&text);
         // SAFETY: live label and synchronous owned UTF-16 buffer.
