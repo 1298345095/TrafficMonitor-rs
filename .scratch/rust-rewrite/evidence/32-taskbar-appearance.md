@@ -29,3 +29,11 @@
 - 命令均 locked/offline，jobs2 /incremental0 /默认dev-test debug2；实际 target 为 `E:/RIIR/TrafficMonitor-rs-notes/build-ticket32-target`。无 all-target 广泛测试套件重复运行；最终集成 gate 由根代理安排。
 
 所有测试为自有temp、私有非输入桌面或GDI内存DC，未导入实际用户配置/流量。未对当前任务栏、Explorer、输入、系统主题/DPI或真实StartAllBack做新操作；未启动服务/UAC/负载探针。私有fixture不是不同真实OS/主题/DPI过渡的视觉验收，AC6及原03实测仍保留。独立Spec/Standards待另人审查，本作者不自报双审通过。
+
+## 独立审查后的窄修候选
+
+原固定候选49830e7的独立Standards为PASS0，独立Spec提出三项P2；原报告 `E:/RIIR/TrafficMonitor-rs-notes/ticket32-{standards,spec}-review.md` 及原73+1日志/manifest原样保留，不以本节改写原结论。
+
+受测修正源码 `2a0a91861b5657923c0315f424581875b02ee16b`：进程名称/速率使用不重叠矩形后再应用数值对齐；公共标签列宽排除运行时进程名称；短导入颜色串分别以当前设置白色、四预设白色/4574711/31957/黑色补齐每个缺失label/value槽，未支持颜色原值仍保留未应用。
+
+三项均有真实行为RED：15-render-align-red、16-render-mixed-red、17-import-short-colors-red；分别观察像素交叠、CPU数值像素丢失、短串缺槽黑色与预期白色不符。15/16各自GREEN以及18-review-fixes-targeted-green通过，后者6 harness /56 passed /0 failed；19-review-fixes-clippy为strict all-target exit0，fmt/diffcheck exit0。详细原始日志/新指纹见外部 `ticket32-appearance/review-fixes.md` 与 `review-fix-manifest.json`。未重跑广泛suite、未操作实际桌面；等待原两轴独立closure与根唯一最终集成gate。本节不闭任何票、不勾原AC。
