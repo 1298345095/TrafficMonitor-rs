@@ -1,0 +1,238 @@
+{
+  "schema": 1,
+  "external_root": "E:/RIIR/TrafficMonitor-rs-notes",
+  "author_final": "f45721c03ebbdf2bc37b77941542f83aac3b9196",
+  "full_gate_source": "9a4474e857c6672892236ee3c952b160ac00ec0d",
+  "final_runtime_source": "ed055a25af5e117940ac883c7b395c4651434c1b",
+  "final_src_tree": "54c810a2837cf76aa4755cc384cdd3e27c100458",
+  "final_tail_tracker_docs_only": true,
+  "full_gate": {
+    "suites": 75,
+    "passed": 270,
+    "failed": 0,
+    "ignored": 7
+  },
+  "p3_narrow": {
+    "backend_passed": 17,
+    "explicit_dual_db_passed": 1,
+    "failed": 0,
+    "changed_runtime_file": "src/geolocation/xdb.rs"
+  },
+  "archive_bytes_sha_and_embedded_build_ids_verified": true,
+  "saved_database_identity_records_equal": true,
+  "databases_reopened_by_merger": false,
+  "raw_file_count": 24,
+  "raw_files": [
+    {
+      "file": "ticket39-merger-handoff.md",
+      "bytes": 5220,
+      "sha256": "a029bf1d0e87081924f47040d5c040e5b466b119c6fa720383b594c4792bac61",
+      "lf_normalized_sha256": "a029bf1d0e87081924f47040d5c040e5b466b119c6fa720383b594c4792bac61"
+    },
+    {
+      "file": "ticket39-9a4474e-artifact-identity.json",
+      "bytes": 1644,
+      "sha256": "237d27109e22fb126f2aa16aab17a1f2cc26f983183b29781e73b337ea42ffa0",
+      "lf_normalized_sha256": "67130747ecf66aef4cab594b9536804a5ba9df34a04048333bacfb1cb2bd4c6d"
+    },
+    {
+      "file": "ticket39-ed055a2-artifact-identity.json",
+      "bytes": 1644,
+      "sha256": "12d99d3ca2087e1bb8e54f3e7af4cca4d3ae608d47940919508e28514fdef7df",
+      "lf_normalized_sha256": "c901f9ed1259cfcdca82599b90c63b953543ff4f0e56a5b236917b0ac862ce44"
+    },
+    {
+      "file": "ticket39-local-db-identity.json",
+      "bytes": 704,
+      "sha256": "3d9cc092a53aa10b0f1f138b3ef8e03c7cd03128d359eb1d45aa7c4c02e072f1",
+      "lf_normalized_sha256": "71e07721273615be5da4c5e5b3acf23adee5ccd779f9b025548d4465d14255e9"
+    },
+    {
+      "file": "ticket39-local-db-final-identity.json",
+      "bytes": 805,
+      "sha256": "643a82580e33c70b80a0aa9d6d1832032b26260f0da5e41b69340d827848e5c9",
+      "lf_normalized_sha256": "c345ddd4ad0363d986a2fbaf26ba4fed21c177467eeabbf2a32b732ce6a301a7"
+    },
+    {
+      "file": "ticket39-offline-reference.py",
+      "bytes": 1948,
+      "sha256": "f7e0fb60192cd06f577c4890735920dcc0f34fd3b1a3a191b9eaa28ffae47f6c",
+      "lf_normalized_sha256": "f7e0fb60192cd06f577c4890735920dcc0f34fd3b1a3a191b9eaa28ffae47f6c"
+    },
+    {
+      "file": "ticket39-offline-reference.json",
+      "bytes": 3725,
+      "sha256": "55b53cab5447604e729363d4ff916552637d82afc0f976ec63a002e5b899c3c3",
+      "lf_normalized_sha256": "9f951faa9031512b7be92d5d659de1ffa6abc71b52b32175feaa8b425548ff14"
+    },
+    {
+      "file": "ticket39-spec-review.md",
+      "bytes": 3086,
+      "sha256": "9758e44cb8e11e1531bc9530a08ad5f309df8397626fa57af4dcf83a8aacad21",
+      "lf_normalized_sha256": "9758e44cb8e11e1531bc9530a08ad5f309df8397626fa57af4dcf83a8aacad21"
+    },
+    {
+      "file": "ticket39-standards-review.md",
+      "bytes": 2003,
+      "sha256": "af768df2641e58b1d6bd5276c06704a889d1b0fc749a6a8cac82497d3030646e",
+      "lf_normalized_sha256": "af768df2641e58b1d6bd5276c06704a889d1b0fc749a6a8cac82497d3030646e"
+    },
+    {
+      "file": "ticket39-spec-closure.md",
+      "bytes": 1144,
+      "sha256": "8ebbd27f61a549e13a7579af618f7aab5bac7b14a22e4485e56347684822e641",
+      "lf_normalized_sha256": "8ebbd27f61a549e13a7579af618f7aab5bac7b14a22e4485e56347684822e641"
+    },
+    {
+      "file": "ticket39-standards-closure.md",
+      "bytes": 1182,
+      "sha256": "a007db1652055999399ea0d27d428fa29ae5b2257c536a434cdce20de30f0b3b",
+      "lf_normalized_sha256": "a007db1652055999399ea0d27d428fa29ae5b2257c536a434cdce20de30f0b3b"
+    },
+    {
+      "file": "ticket39-final-all-targets.log",
+      "bytes": 44969,
+      "sha256": "cde45a67310f86c2b5d757a960d0df50621b2486a55ed51739a097b104694e11",
+      "lf_normalized_sha256": "102d7a7fb0894a518a5fa843c7c4407a5e447bb7c14ce5b3e485182f5ed39588"
+    },
+    {
+      "file": "ticket39-final-clippy.log",
+      "bytes": 186,
+      "sha256": "19ac52d8aa5232dad62dbdd5b3df5591dd31fb488d43b1ecedb2f770dcbac112",
+      "lf_normalized_sha256": "6fb3ab686b6f97a4b1e682175a0b8eab367b43ff0d939073406b1ee15f39f0fa"
+    },
+    {
+      "file": "ticket39-final-build.log",
+      "bytes": 216,
+      "sha256": "6456093a4f69e2333ed06282a6243befea75ce59ab83b3eb3911ea318db94482",
+      "lf_normalized_sha256": "3cc4b12dc8cf2719c1d8c802f6b06910e91bb14d52f0e70765ee3c3d447dcc3f"
+    },
+    {
+      "file": "ticket39-final-local-db.log",
+      "bytes": 1397,
+      "sha256": "b05988cf1e3dddefc66360092b12bae33eba1b6b53e045408b91b1bb6ee9aafb",
+      "lf_normalized_sha256": "6ec659128d8e62ce5625b3ba7010a2df3c15d07c2f3f8c910a02624151cfce3a"
+    },
+    {
+      "file": "ticket39-final-format.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "lf_normalized_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "file": "ticket39-final-diff-check.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "lf_normalized_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "file": "ticket39-p3-targeted.log",
+      "bytes": 3020,
+      "sha256": "7c512488496151b3fa0d19c8ee2efe5d3e780b33bc4fb4548f3fbc40b7e11b09",
+      "lf_normalized_sha256": "7c512488496151b3fa0d19c8ee2efe5d3e780b33bc4fb4548f3fbc40b7e11b09"
+    },
+    {
+      "file": "ticket39-p3-clippy.log",
+      "bytes": 183,
+      "sha256": "29bca9033ee6e04926369ee943b86ee0db635910e7cf6c4ecb849163c397f1f2",
+      "lf_normalized_sha256": "29bca9033ee6e04926369ee943b86ee0db635910e7cf6c4ecb849163c397f1f2"
+    },
+    {
+      "file": "ticket39-p3-build.log",
+      "bytes": 183,
+      "sha256": "4c384261e1fee09b55d74f124fa165b1f7211e0b0493aee768583e6713e1b559",
+      "lf_normalized_sha256": "4c384261e1fee09b55d74f124fa165b1f7211e0b0493aee768583e6713e1b559"
+    },
+    {
+      "file": "ticket39-pane-logging-green.log",
+      "bytes": 555,
+      "sha256": "907f794c9df62a37e57003a628523f93891b5499c86b536e5a0804de2638e5e6",
+      "lf_normalized_sha256": "907f794c9df62a37e57003a628523f93891b5499c86b536e5a0804de2638e5e6"
+    },
+    {
+      "file": "ticket39-functional-green.log",
+      "bytes": 2193,
+      "sha256": "35c6ac96ea0d91f930b4cf6709e4e3af7b0253e46586cb1edbafbd71f4995caa",
+      "lf_normalized_sha256": "35c6ac96ea0d91f930b4cf6709e4e3af7b0253e46586cb1edbafbd71f4995caa"
+    },
+    {
+      "file": "ticket39-merge-targeted.log",
+      "bytes": 3023,
+      "sha256": "13cba03fb1df56dabb685d67e335a6a971b858a57d398a455aa8887a0e047355",
+      "lf_normalized_sha256": "aa1c37a3c2c70c467a4b7fcca40156b8f47d9a57ab7b73342571157285bd8694"
+    },
+    {
+      "file": "ticket39-merge-clippy.log",
+      "bytes": 213,
+      "sha256": "34cf1dbbff8908a23b95eb06732714f808e1a5658da2283dc4b028a945ea3747",
+      "lf_normalized_sha256": "34cf1dbbff8908a23b95eb06732714f808e1a5658da2283dc4b028a945ea3747"
+    }
+  ],
+  "archives": [
+    {
+      "source": "9a4474e857c6672892236ee3c952b160ac00ec0d",
+      "archive": "ticket39-9a4474e-artifacts/TrafficMonitor-rs.exe",
+      "bytes": 11112960,
+      "sha256": "5f36add18cebe81509bd675393cef4d8524740493993e55a96ad66f1dddcfc69",
+      "build_ids": [
+        "0.1.0-9a4474e857c6-1792817746977"
+      ]
+    },
+    {
+      "source": "9a4474e857c6672892236ee3c952b160ac00ec0d",
+      "archive": "ticket39-9a4474e-artifacts/TrafficMonitor_rs.pdb",
+      "bytes": 86396928,
+      "sha256": "0a2b10b786d9a2b7e13975913d787c7615d7d149099faf8578825ba52b600586",
+      "build_ids": []
+    },
+    {
+      "source": "9a4474e857c6672892236ee3c952b160ac00ec0d",
+      "archive": "ticket39-9a4474e-artifacts/traffic-monitor-service.exe",
+      "bytes": 2109440,
+      "sha256": "394b5a15eb97d104e858ccd708bbfeeae1ee09aeb4c0c83ebf8e5f05dab94ac3",
+      "build_ids": [
+        "0.1.0-9a4474e857c6-1792817746977"
+      ]
+    },
+    {
+      "source": "9a4474e857c6672892236ee3c952b160ac00ec0d",
+      "archive": "ticket39-9a4474e-artifacts/traffic_monitor_service.pdb",
+      "bytes": 52105216,
+      "sha256": "7a4cf8941b2e7f88b727dbc41b7b286eb2ad6d0878fdd87dad08a7c90e2809b6",
+      "build_ids": []
+    },
+    {
+      "source": "ed055a25af5e117940ac883c7b395c4651434c1b",
+      "archive": "ticket39-ed055a2-artifacts/TrafficMonitor-rs.exe",
+      "bytes": 11107840,
+      "sha256": "26f0f19bf07044398790331307622762fee307f6a1e5f9a94f93feff5f4f255f",
+      "build_ids": [
+        "0.1.0-ed055a25af5e-1792818155872"
+      ]
+    },
+    {
+      "source": "ed055a25af5e117940ac883c7b395c4651434c1b",
+      "archive": "ticket39-ed055a2-artifacts/TrafficMonitor_rs.pdb",
+      "bytes": 85495808,
+      "sha256": "05a80702521b1a83e0eb9ff528578dcc87563967b65e7ff517c1267fe8225146",
+      "build_ids": []
+    },
+    {
+      "source": "ed055a25af5e117940ac883c7b395c4651434c1b",
+      "archive": "ticket39-ed055a2-artifacts/traffic-monitor-service.exe",
+      "bytes": 2109440,
+      "sha256": "51ec2633c4c9571885eb926e7815d898700c46125ce2174daafd931eff6db2a2",
+      "build_ids": [
+        "0.1.0-ed055a25af5e-1792818155872"
+      ]
+    },
+    {
+      "source": "ed055a25af5e117940ac883c7b395c4651434c1b",
+      "archive": "ticket39-ed055a2-artifacts/traffic_monitor_service.pdb",
+      "bytes": 51187712,
+      "sha256": "6298a8651df8cc70f874b8672619ebc3b176f43a89d54024b508cfcfa44c5921",
+      "build_ids": []
+    }
+  ],
+  "hash_semantics": "Raw log/report hashes were recorded by the merger now; eight archived artifacts were checked against the two author identity manifests. Exact raw bytes and LF-normalized hashes remain separately labeled. No raw body, user-profile path or source database is copied into the repository."
+}
