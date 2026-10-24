@@ -1,0 +1,12 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket38-actions\TrafficMonitor-rs)
+   Compiling windows v0.62.2
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 34.46s
+     Running tests\process_actions.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket38-actions\debug\deps\process_actions-deaf50a0cd772942.exe)
+
+running 3 tests
+test group_requires_explicit_member_and_frozen_member_keeps_its_instance_and_file ... ok
+test missing_and_deleted_file_have_explicit_failure_without_shell_dispatch ... ok
+test file_dispatch_is_background_and_reports_the_frozen_target_after_selection_changes ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

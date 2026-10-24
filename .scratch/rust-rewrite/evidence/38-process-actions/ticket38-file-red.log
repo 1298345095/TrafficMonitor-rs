@@ -1,0 +1,71 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket38-actions\TrafficMonitor-rs)
+error[E0432]: unresolved import `traffic_monitor_rs::process_actions::ActionWorker`
+ --> tests\process_actions.rs:3:75
+  |
+3 |     process_actions::{Action, ActionOutcome, ActionRequest, ActionTarget, ActionWorker, perform},
+  |                                                                           ^^^^^^^^^^^^ no `ActionWorker` in `process_actions`
+  |
+help: a similar name exists in the module
+  |
+3 -     process_actions::{Action, ActionOutcome, ActionRequest, ActionTarget, ActionWorker, perform},
+3 +     process_actions::{Action, ActionOutcome, ActionRequest, ActionTarget, ActionTarget, perform},
+  |
+
+error[E0599]: no variant, associated function, or constant named `Dispatched` found for enum `ActionOutcome` in the current scope
+  --> tests\process_actions.rs:67:24
+   |
+67 |         ActionOutcome::Dispatched
+   |                        ^^^^^^^^^^ variant, associated function, or constant not found in `ActionOutcome`
+
+error[E0599]: no variant, associated function, or constant named `Properties` found for enum `Action` in the current scope
+  --> tests\process_actions.rs:70:77
+   |
+70 |     worker.submit(ActionRequest { target: selected.clone(), action: Action::Properties }).unwrap();
+   |                                                                             ^^^^^^^^^^ variant, associated function, or constant not found in `Action`
+
+error[E0599]: no variant, associated function, or constant named `LocateFile` found for enum `Action` in the current scope
+  --> tests\process_actions.rs:74:118
+   |
+74 | ....unwrap(), action: Action::LocateFile }).is_err());
+   |                               ^^^^^^^^^^ variant, associated function, or constant not found in `Action`
+
+error[E0599]: no variant, associated function, or constant named `Properties` found for enum `Action` in the current scope
+  --> tests\process_actions.rs:83:47
+   |
+83 |     assert_eq!(result.request.action, Action::Properties);
+   |                                               ^^^^^^^^^^ variant, associated function, or constant not found in `Action`
+
+error[E0599]: no variant, associated function, or constant named `Dispatched` found for enum `ActionOutcome` in the current scope
+  --> tests\process_actions.rs:84:47
+   |
+84 |     assert_eq!(result.outcome, ActionOutcome::Dispatched);
+   |                                               ^^^^^^^^^^ variant, associated function, or constant not found in `ActionOutcome`
+
+error[E0599]: no variant, associated function, or constant named `LocateFile` found for enum `Action` in the current scope
+  --> tests\process_actions.rs:94:78
+   |
+94 |     assert!(perform(&ActionRequest { target: target.clone(), action: Action::LocateFile }).text().contains("路径"));
+   |                                                                              ^^^^^^^^^^ variant, associated function, or constant not found in `Action`
+
+error[E0599]: no method named `text` found for enum `ActionOutcome` in the current scope
+  --> tests\process_actions.rs:94:92
+   |
+94 |     assert!(perform(&ActionRequest { target: target.clone(), action: Action::LocateFile }).text().contains("路径"));
+   |                                                                                            ^^^^ method not found in `ActionOutcome`
+
+error[E0599]: no variant, associated function, or constant named `Properties` found for enum `Action` in the current scope
+  --> tests\process_actions.rs:96:67
+   |
+96 |     let result = perform(&ActionRequest { target, action: Action::Properties });
+   |                                                                   ^^^^^^^^^^ variant, associated function, or constant not found in `Action`
+
+error[E0599]: no method named `text` found for enum `ActionOutcome` in the current scope
+  --> tests\process_actions.rs:98:20
+   |
+98 |     assert!(result.text().contains("文件"));
+   |                    ^^^^ method not found in `ActionOutcome`
+
+Some errors have detailed explanations: E0432, E0599.
+For more information about an error, try `rustc --explain E0432`.
+error: could not compile `TrafficMonitor-rs` (test "process_actions") due to 10 previous errors
+warning: build failed, waiting for other jobs to finish...
