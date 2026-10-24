@@ -71,6 +71,51 @@ fn all_monitor_items_fit_without_panicking_when_frequency_adds_a_third_column() 
 }
 
 #[test]
+fn appearance_font_is_used_for_native_measurement_update_and_recovery() {
+    use traffic_monitor_rs::taskbar_appearance::{Appearance, ThemeState};
+    on_host(|host| {
+        let original = host.buttons_rect();
+        let settings = DisplaySettings::new(
+            vec![MonitorItem::Cpu],
+            NetworkUnit::Kibibytes,
+            MemoryUnit::Percent,
+            1000,
+        )
+        .unwrap();
+        let mut appearance = Appearance::default();
+        appearance.font.face = "Consolas".into();
+        let small = appearance.content(settings.content(None), None, 1, ThemeState::default());
+        let mut display = TaskbarDisplay::attach(host.root, small.clone()).unwrap();
+        let small_width =
+            display.status().unwrap().view.right - display.status().unwrap().view.left;
+        appearance.font.points = 18;
+        display
+            .update(appearance.content(settings.content(None), None, 1, ThemeState::default()))
+            .unwrap();
+        display.reconcile().unwrap();
+        let large = display.status().unwrap();
+        assert!(
+            large.view.right - large.view.left > small_width + 30,
+            "same-DPI font changes must use the new font when measuring the reservation"
+        );
+        // SAFETY: destroy only the fixture's own monitor child, never Explorer.
+        unsafe {
+            DestroyWindow(large.window).unwrap();
+        }
+        display.reconcile().unwrap();
+        assert_eq!(display.status().unwrap().view, large.view);
+        display.update(small).unwrap();
+        display.reconcile().unwrap();
+        assert_eq!(
+            display.status().unwrap().view.right - display.status().unwrap().view.left,
+            small_width
+        );
+        display.detach().unwrap();
+        assert_eq!(host.buttons_rect(), original);
+    });
+}
+
+#[test]
 fn transparent_entry_reserves_configured_width_and_remains_clickable_without_process_rows() {
     on_host(|host| {
         let content = DisplaySettings::default().content(None);
