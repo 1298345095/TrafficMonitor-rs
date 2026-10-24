@@ -1,6 +1,6 @@
-# 46 统一界面语言：实施记录（进行中）
+# 46 统一界面语言：作者验收完成，待集成
 
-从 clean integration `168cd5d9283ec70589ab582adf0613789a8b6536` 在独立 `codex/ticket46-localization` 开工；claim-only `27aeb13a1072bd019af3e2989b3ea21e22b81fb5`。11 / 24 均 resolved，按正常前沿实施。统一选择明确为下次启动生效；不自动重启、注销或更改系统语言。最终验收尚未完成，46保持in-progress。
+从 clean integration `168cd5d9283ec70589ab582adf0613789a8b6536` 在独立 `codex/ticket46-localization` 开工；claim-only `27aeb13a1072bd019af3e2989b3ea21e22b81fb5`。11 / 24 均 resolved，按正常前沿实施。统一选择明确为下次启动生效；不自动重启、注销或更改系统语言。作者验收现已完成，runtime为1420c4a，最终280/0/7、原两轴closure均0；46保留in-progress直到唯一merger正式集成。下文保留分阶段记录及当时未完成状态，最终结论见末节。
 
 ## 资源依据和真实覆盖
 
@@ -90,3 +90,29 @@ First full-gate log `ticket46-final-tests.log` exposed the existing private desk
 The next full gate `ticket46-final-tests-fixed.log` completed 45 outer harnesses (211 passed / 1 failed / 4 ignored) before the existing process-details DPI fixture's final desktop migration returned ERROR_BUSY. All production DPI/context/geometry/recreation assertions before teardown passed. It was not treated as a passing gate or an application crash. Diagnostic notes `E:/RIIR/TrafficMonitor-rs-notes/ticket46-dpi-fixture-cleanup-diagnosis.md` record the narrow red-capable loop, minimization, residual own-thread COM/input message-window evidence and Microsoft API constraints. The fixture now owns its private GUI on a dedicated thread until normal thread exit; the unchanged caller joins it and asserts CloseDesktop success. It does not destroy OS helper windows, swallow errors, sleep or retry teardown. Original chain comparison: 5/10 failures before, 10/10 passed after (`ticket46-dpi-thread-green-frequency.json`). All temporary probe code/stage switches were removed.
 
 After these narrow corrections, strict all-target Clippy passed (`ticket46-closure-clippy1.log`). The final source freeze, official narrow review closure and successful complete all-target gate remain required before resolving46; no current-input GUI/scale/capture or performance experiment was added.
+
+## Final author gate and closure recommendation
+
+- **Gated runtime/source:** `1420c4a4d6b1609655bccbe9f22db76abd983b8c`; Git tree `92649830ee26d465b81e12c09209b9dbdfb94120`. The single final gate on this corrected freeze passed `cargo test --locked --offline --all-targets`, strict `cargo clippy --locked --offline --all-targets -- -D warnings`, `cargo fmt --all -- --check` and `git diff --check`.
+- **Actual total:** 77 outer harnesses, **280 passed / 0 failed / 7 ignored**. `ticket46-freeze142-gate-summary.json` records each outer Running section's final summary, excluding copied child-output duplication. Ignored entries remain the authorized local XDB samples, manual CPU-load observation, crash child probe, inert action child, two coordinated signature samples and private manual-tooling preflight; they were not force-enabled or represented as new visible/manual acceptance.
+- **Formal Spec closure:** `E:/RIIR/TrafficMonitor-rs-notes/ticket46-spec-closure.md`, PASS0; the original P2 native path reason is closed. **Standards closure:** `ticket46-standards-closure.md`, PASS0; original P2 history overlap and P3 English build inputs are closed. Original reports at932 and all red/failure logs are preserved. Closure also checked pending preference reopen and the two narrowly corrected existing fixtures.
+- **Post-gate docs only:** merged root `87dd51bbebe58af6909bbeda0fcd0eae66c2e683` at `3541efee2beaeafb5d92854472682f2f156c9726`. Its four changed paths are under `.scratch/`; `git diff --quiet 1420c4a..HEAD -- src tests examples build.rs Cargo.toml Cargo.lock app.manifest docs/help.txt docs/project.txt docs/help.en.txt docs/project.en.txt` confirms no gated runtime/test/build/resource input changed. No docs-only re-gate was run.
+- **Delivery boundary:** 1,032 real English entries plus Chinese fallback, one immutable startup locale and one pending choice; actual invisible native controls, store/restart, source/import data and long text were verified. No C++ language DLL/ABI, translation service/dependency, current-input GUI/capture/system scale change or performance experiment was introduced. Old121 DPI bundles/raw/scripts and old failure materials remain frozen. Later40 UI will use the same text/format startup contract in its own ticket; it is not an unfulfilled46 dependency.
+- **Recommendation:** all six original46 AC are checked. Keep Progress in-progress until the sole integration merger lands this author branch, then resolve46. Ticket20 and the separate38 visible Shell follow-up remain independent.
+
+### Necessary evidence identities
+
+All following files are in `E:/RIIR/TrafficMonitor-rs-notes/`; hashes are SHA-256. No existing evidence file was overwritten to change an outcome.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `ticket46-freeze142-tests.log` | `1D6C349F962AAB5D873706EA45E2180B986EC096F291DA6A04E2E2E2EFD8FDE27A` |
+| `ticket46-freeze142-clippy.log` | `B5A87838BF9A8D1CA577B8AC501F2CA38B9FC974B53C6BB8E37C9EEFC6F0733D` |
+| `ticket46-freeze142-gate-summary.json` | `07751B0938ED1F85A77F2818FB3B2E454361C17B57CAA4A421939FC3A1FFA8E3` |
+| Original caption-assumption failure `ticket46-final-tests.log` | `9ED264CED3386F563BE87822C711BF8007EB27EA14481303BD806DD621900049` |
+| Original cleanup failure `ticket46-final-tests-fixed.log` | `B31060258A4F00C2432308C19B8A79F171F809E4D3C39E97C44308F656E696DE` |
+| `ticket46-dpi-fixture-cleanup-diagnosis.md` | `9B18253548B827C15DDFD5196F0A31D656E98C5F13B3F1A2757FEF5C47582827` |
+| Red-frequency `ticket46-dpi-cleanup-repro-frequency.json` | `F696D0040087E418ADD57AE8C657C0024C594162028E177E46E3F3CCEDB06CAA` |
+| Corrected original chain `ticket46-dpi-thread-green-frequency.json` | `45B9FCCC1F9DB44493BD3BA95AC21F809ADDF478D1B417E47689DE8445BF9088` |
+| `ticket46-spec-closure.md` | `7E683D881BA7AE2855E5CE14C1B6AF6201EFD1F5D16EF75C971A53C6F96FBA31` |
+| `ticket46-standards-closure.md` | `05790585BDA5785AEB744047789DD5603715B28C13FC6E5E9F89B2FF43F2EBFF` |
