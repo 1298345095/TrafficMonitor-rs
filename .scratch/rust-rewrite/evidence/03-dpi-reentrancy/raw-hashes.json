@@ -1,0 +1,52 @@
+[
+  {
+    "file": "fix03-dpi-red.log",
+    "bytes": 13741,
+    "sha256": "9C36AE7F7ED98C1898A37F40163DBBFD703C86AE2C539C14F014872353C7F224"
+  },
+  {
+    "file": "fix03-dpi-red-repeat.log",
+    "bytes": 97,
+    "sha256": "A6256B1A2CFC717042942355A9EE4F80C58ED45048665096836779FF5DDEFCC6"
+  },
+  {
+    "file": "fix03-dpi-red-bounded.log",
+    "bytes": 1307,
+    "sha256": "5BECA0C8ACC1B78BFC76D70CCE4E386B2EC706B1CC82EBD99A9C6B6952E0EA35"
+  },
+  {
+    "file": "fix03-dpi-testhook-red.log",
+    "bytes": 1196,
+    "sha256": "81837EC8B67B0AF63F40714B953D0E6CFAA033A8876F482A9840771078A2F842"
+  },
+  {
+    "file": "fix03-dpi-final-contract-red.log",
+    "bytes": 1308,
+    "sha256": "F6FC358693FBCDF1513288AF1F0E1BE8E77DE2B6522D2BD91EE681DA596BD78E"
+  },
+  {
+    "file": "fix03-dpi-target-green.log",
+    "bytes": 515,
+    "sha256": "1CB2E7B83A7162F8682928D7949BD57F3D1CBE9A94493CDB11CD04B81F297DA7"
+  },
+  {
+    "file": "fix03-dpi-all-targets.log",
+    "bytes": 38445,
+    "sha256": "DD19D6C57976AE0441ECCB12096DF03724A6D1D13DE8B6441EC3C6CBF3E5E40D"
+  },
+  {
+    "file": "fix03-dpi-clippy.log",
+    "bytes": 1519,
+    "sha256": "1BA47656E5D47EDE8B1B4D26005D6236783C4A450BA076557E76093E37E394F8"
+  },
+  {
+    "file": "fix03-dpi-spec-review.md",
+    "bytes": 2461,
+    "sha256": "86A36C54C4DB4A7EB1D7D35D869FB89DD7337845197A93FEFB46AF63A5928F4D"
+  },
+  {
+    "file": "fix03-dpi-standards-review.md",
+    "bytes": 2021,
+    "sha256": "4D1DE8FDB3EDA080872325D535B4AAA3FBF905544338233A3CE6AE2795BE0629"
+  }
+]
