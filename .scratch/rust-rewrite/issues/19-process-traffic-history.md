@@ -10,9 +10,9 @@
 
 **依据：** [已确认规格](../spec.md)、[领域术语](../../../GLOSSARY.md)及规格引用的现行 ADR。ADR 0004 已被 ADR 0007 替代。
 
-**Progress:** pending
+**Progress:** in-progress
 
-**执行状态：** 2026-10-15 用户已授权按 implement-spec 开始实施；本票等待其阻塞任务完成后进入执行前沿。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
+**执行状态：** 2026-10-24 用户明确将先行编码许可扩展到其余任务：父票代码已实现并经独立双审时可先编码，正式闭票仍按原依赖与实测条件；先从本票开始。10的代码已实现并双审，11已resolved，故认领19到独立工作树实施；10实际TUN验收、本票原六项验收及Blocked by全部保留，31/48完成数不因认领改变。
 
 ## 验收条件
 
