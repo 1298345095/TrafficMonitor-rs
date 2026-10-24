@@ -31,3 +31,5 @@
 
 2026-10-24：实施候选已在独立分支完成并真实合入 canonical `6ce43205`；最终非MD源码 `9162bc68317629867d4f853ed6aee72c2b04944e` 的本票41项定向回归、fmt、strict all-targets Clippy和diff检查通过。原4a候选、自查恢复修正、独立诊断finding的公开RED→GREEN、真实merge冲突与冻结EXE/PDB/原始日志均见 [50实施证据](../evidence/50-floating-preferences.md)。原双轴审查及新fix/merge的窄closure由根协调，未在本票自称完成；AC保持未勾、Progress保持in-progress。实际私有HWND DPI144，未操作当前输入桌面，未将PNG源参考及ULW成功更新冒称当前桌面DWM复合实测。
 
+2026-10-24 根全门禁追加：原0b门禁失败保留，hidden child实际空正文断言已通过捕获和同HWND/PID的5ms前后观测定位为fixture readiness竞态。最终非MD源码b48仅改desktop_exit fixture的输出捕获和非空正文ready等待，原内容/持久化/恢复/退出语义断言保留，产品src无diff；有限20次单例及最终9项desktop_exit、定向strict/fmt通过。见 [诊断补充与新冻结manifest](../evidence/50-root-gate-diagnosis.md)。新的独立窄closure与再次根集成门禁待根确认，不以偶然单次GREEN闭票；Progress及原AC保持不变。
+

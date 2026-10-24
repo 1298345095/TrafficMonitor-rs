@@ -41,3 +41,5 @@
 实际私有 HWND DPI 为144，见 `private-native-dpi-9162bc6.log` 四档实际成功更新记录；测试另发 WM_DPICHANGED=144 验证记账与可访问位置，未声称发生真实 OS DPI 过渡。BMP 的 alpha 是 live HWND readback；PNG 的证据是实际原生 ULW 更新成功、原有 per-pixel 源参考、以及官方 BLENDFUNCTION 组合契约。**没有执行当前输入桌面的 DWM 实际复合截图或视觉观察**，也不声称此受控边界等同于该观察。无全显示器矩阵、第二显示器或系统主题切换验收。
 
 API 查证先走 Context7，再补微软原始说明：[BLENDFUNCTION](https://learn.microsoft.com/en-us/windows/win32/api/wingdi/ns-wingdi-blendfunction) 规定全局与每像素 alpha 组合且要求预乘；[SetLayeredWindowAttributes](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setlayeredwindowattributes) 说明在切回 ULW 前须重置 layered style。既有皮肤模式切换 reset 路径继续复用。
+
+2026-10-24 根门禁后续：原0b完整门禁的 hidden child fixture 失败已找到实际空正文断言并定位为 MessageBox 子控件初始化时序；产品源码未改。原始失败、捕获、单变量观测、最窄正文ready等待及最终测试源码b48的窄验证/冻结均见 [根门禁诊断补充](50-root-gate-diagnosis.md)。原9162 manifest与本文件既有记录保留，最终集成仍待根裁定。
