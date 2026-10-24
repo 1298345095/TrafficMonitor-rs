@@ -32,6 +32,7 @@ fn next_epoch(previous: u64) -> u64 {
     }
 }
 pub(crate) struct CaptureCollector {
+    fixture: super::fixture_provenance::FixtureHandle,
     etw: Option<TcpCollector>,
     tcp: Option<TcpFallbackCollector>,
     policy: SourcePolicy,
@@ -45,6 +46,7 @@ pub(crate) struct CaptureCollector {
 impl CaptureCollector {
     pub(crate) fn start(epoch: u64, owner_path: &Path, log: &mut RunLog) -> io::Result<Self> {
         let mut collector = Self {
+            fixture: super::fixture_provenance::FixtureHandle::default(),
             etw: None,
             tcp: None,
             policy: SourcePolicy::default(),
@@ -61,6 +63,15 @@ impl CaptureCollector {
     pub(crate) fn initial_epoch(&self) -> u64 {
         self.last_epoch
     }
+    pub(crate) fn set_fixture_provenance(
+        &mut self,
+        fixture: super::fixture_provenance::FixtureHandle,
+    ) {
+        self.fixture = fixture;
+        if let Some(collector) = self.etw.as_mut() {
+            collector.set_fixture_provenance(self.fixture.clone());
+        }
+    }
     fn start_etw(&mut self, epoch: u64, log: &mut RunLog) -> io::Result<()> {
         log.record(Event {
             level: Level::Info,
@@ -74,7 +85,8 @@ impl CaptureCollector {
             ),
         })?;
         match TcpCollector::start_owned(epoch, &self.owner_path, log) {
-            Ok(collector) => {
+            Ok(mut collector) => {
+                collector.set_fixture_provenance(self.fixture.clone());
                 self.etw = Some(collector);
                 self.etw_started = Instant::now();
             }
@@ -94,6 +106,7 @@ impl CaptureCollector {
         let etw = self.etw.as_mut().map(TcpCollector::snapshot);
         if let Some(snapshot) = &etw {
             if snapshot.state == CaptureState::Failed {
+                self.fixture.invalidate("EtwConsumerEnded");
                 self.last_etw_error.clone_from(&snapshot.error);
                 self.etw = None;
                 let delay = self.etw_retry.failed(self.origin.elapsed());
@@ -124,6 +137,7 @@ impl CaptureCollector {
             }
             Decision::Tcp => {
                 if self.tcp.is_none() {
+                    self.fixture.invalidate("PublishedSourceNotEtw");
                     self.last_epoch = next_epoch(self.last_epoch);
                     self.tcp = Some(TcpFallbackCollector::new(self.last_epoch));
                 }

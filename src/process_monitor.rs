@@ -5,6 +5,7 @@ mod controller;
 mod coordinator;
 pub(crate) use coordinator::CaptureCollector;
 mod etw;
+pub mod fixture_provenance;
 mod heartbeat;
 pub(crate) mod tcp_fallback;
 pub(crate) use attribution::select_snapshot_with_diagnostics;

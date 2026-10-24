@@ -10,9 +10,9 @@
 
 **依据：** [已确认规格](../spec.md)及[48原AC8](48-final-compatibility-acceptance.md)的范围明确后续问题规则。原 Lite 基准 `930f17533d6098989ebad62f210aa97d75ef174b` 已有 TDI_TOTAL_SPEED / TDI_TODAY_TRAFFIC；本票不新增原基准外功能。
 
-**Progress:** pending
+**Progress:** in-progress
 
-**执行状态：** 2026-10-24 核对32时确认遗漏：05原AC仅覆盖当时已有上下行、CPU与内存；当前 `MonitorItem` 无这两项，XML的 `LITE_ORDER` 虽认识 `total_speed` / `today_traffic`，实际 binding 仍返回尚不可用。32只负责原定外观，不将保留的颜色项等同于已有指标。本票在32代码完成且独立双审后，可按用户既有先行编码许可启动；正式闭票仍须原依赖与本票全部验收。48继续负责最终验收，未补齐时不能给出完整 Lite 替代通过结论。
+**执行状态：** 2026-10-24 核对32时确认遗漏：05原AC仅覆盖当时已有上下行、CPU与内存；当前 `MonitorItem` 无这两项，XML的 `LITE_ORDER` 虽认识 `total_speed` / `today_traffic`，实际 binding 仍返回尚不可用。32只负责原定外观，不将保留的颜色项等同于已有指标。随后32代码在942bc09合流，独立双审 /三P2 closure及精确源码88 harness /356 passed /0 failed /7 ignored通过，05 /17 /26已resolved；现按用户既有先行编码许可认领本票到独立工作树。32正式仍待03等实际验收，原依赖与本票全部条件不变；正式闭票不得仅凭代码完成。48继续负责最终验收，未补齐时不能给出完整 Lite 替代通过结论。
 
 ## 验收条件
 
@@ -27,4 +27,4 @@
 
 - 代码取证：`src/display_settings.rs` 的 `MonitorItem::ALL`，`src/skins/xml.rs` 的 `LITE_ORDER` /binding，`src/host_settings.rs` 的 legacy item /mask，以及 `src/desktop.rs::evaluate_notifications` 已有的 `MonitorWorker::history_snapshot` /本地日期 /`DailyTraffic::total_bytes` 路径。
 - 只复用已有基础快照与宿主历史数据；不增加采集服务职责、第三个进程、通用指标供应方接口或原版 DLL ABI。
-- 本票未实施。原48张票的状态、Blocked by与验收条件均保留；新增任务使总数为49，当前已完成数仍为31。
+- 本票已认领先行编码，尚未验收。原48张票的状态、Blocked by与验收条件均保留；新增任务使总数为49，当前已完成数仍为31。

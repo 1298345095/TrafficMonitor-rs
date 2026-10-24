@@ -191,11 +191,12 @@ fn run() {
                         pipe.requesting_processes()
                     ),
                 })?;
-                let value = CaptureCollector::start(
+                let mut value = CaptureCollector::start(
                     session_id,
                     &location.diagnostics.join("collector-session.json"),
                     log,
                 )?;
+                value.set_fixture_provenance(pipe.fixture_provenance());
                 session_id = value.initial_epoch();
                 collector = Some(value);
                 connections = Some(ConnectionMonitor::start(session_id));
