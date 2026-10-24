@@ -2334,7 +2334,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 windows_error: None,
                 details: "shell announced a new taskbar",
             });
-            state.reconcile_taskbar(hwnd);
+            // SetWindowPos can synchronously dispatch this notification while reconciliation
+            // still owns the taskbar borrow. The existing 250-ms TASKBAR_TIMER performs layout
+            // and tray recovery after that native call returns; do not reconcile recursively.
             return LRESULT(0);
         }
         match message {

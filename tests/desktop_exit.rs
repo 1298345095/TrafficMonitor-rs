@@ -55,6 +55,8 @@ use windows::{
 };
 
 static REJECT_NOTIFICATION: AtomicBool = AtomicBool::new(false);
+static REENTER_TASKBAR_CREATED: AtomicBool = AtomicBool::new(false);
+static TASKBAR_CREATED_REENTERED: AtomicBool = AtomicBool::new(false);
 struct ExitOnDrop(HWND);
 impl Drop for ExitOnDrop {
     fn drop(&mut self) {
@@ -73,6 +75,23 @@ unsafe extern "system" fn fixture_proc(
 ) -> LRESULT {
     if message == WM_COPYDATA {
         return LRESULT(isize::from(!REJECT_NOTIFICATION.load(Ordering::SeqCst)));
+    }
+    let mut class = [0; 32];
+    // SAFETY: class names are copied into the bounded local buffer.
+    let buttons = message == WM_WINDOWPOSCHANGING
+        && unsafe { GetClassNameW(hwnd, &mut class) } > 0
+        && String::from_utf16_lossy(&class).trim_end_matches('\0') == "MSTaskSwWClass";
+    if buttons && REENTER_TASKBAR_CREATED.swap(false, Ordering::SeqCst) {
+        // SAFETY: the armed fixture window and controller exist only on this private desktop.
+        // SetWindowPos is waiting for this foreign-thread callback, so SendMessage re-enters
+        // the production controller while its taskbar reconciliation is still on the stack.
+        unsafe {
+            let controller = FindWindowW(w!("TrafficMonitorRs.Desktop.v1"), None).unwrap();
+            let created = RegisterWindowMessageW(w!("TaskbarCreated"));
+            TASKBAR_CREATED_REENTERED.store(true, Ordering::SeqCst);
+            eprintln!("private native SetWindowPos callback -> production TaskbarCreated");
+            SendMessageW(controller, created, None, None);
+        }
     }
     // SAFETY: forwards unchanged OS-supplied arguments.
     unsafe { DefWindowProcW(hwnd, message, wp, lp) }
@@ -111,17 +130,22 @@ fn log_text(directory: &std::path::Path) -> String {
 
 #[test]
 fn menu_exit_succeeds_after_notification_icon_recovers() {
-    run_exit_scenario(false, false, false, false);
+    run_exit_scenario(false, false, false, false, false);
 }
 
 #[test]
 fn menu_exit_reports_failure_when_the_normal_exit_marker_cannot_be_written() {
-    run_exit_scenario(true, false, false, false);
+    run_exit_scenario(true, false, false, false, false);
 }
 
 #[test]
 fn floating_and_taskbar_commands_preserve_collection_and_tray_recovery() {
-    run_exit_scenario(false, true, false, false);
+    run_exit_scenario(false, true, false, false, false);
+}
+
+#[test]
+fn taskbar_created_during_native_reservation_change_recovers_and_exits() {
+    run_exit_scenario(false, false, false, false, true);
 }
 
 fn run_hidden_fixture(name: &str) {
@@ -195,12 +219,12 @@ fn run_hidden_fixture(name: &str) {
 
 #[test]
 fn successful_import_logs_completed_when_source_and_value_contain_failure_word() {
-    run_exit_scenario(false, false, true, false);
+    run_exit_scenario(false, false, true, false, false);
 }
 
 #[test]
 fn committed_session_message_stops_desktop_after_cancelled_query_kept_it_running() {
-    run_exit_scenario(false, false, false, true);
+    run_exit_scenario(false, false, false, true, false);
 }
 
 #[test]
@@ -210,7 +234,7 @@ fn failed_retained_activation_survives_shutdown_and_applies_on_next_start() {
         host_settings::{HostSettingsImport, HostSettingsStore, ReimportPolicy},
     };
     if std::env::var_os("TM_EXIT_CHILD").is_some() {
-        run_exit_scenario(false, false, false, false);
+        run_exit_scenario(false, false, false, false, false);
         return;
     }
     let root = std::env::temp_dir().join(format!("tm-floating-restart-{}", std::process::id()));
@@ -273,6 +297,7 @@ fn run_exit_scenario(
     exercise_floating: bool,
     exercise_import: bool,
     session_ending: bool,
+    exercise_reentrant_taskbar: bool,
 ) {
     if std::env::var_os("TM_EXIT_CHILD").is_none() {
         let current = thread::current();
@@ -376,7 +401,7 @@ fn run_exit_scenario(
                 None,
             )
             .unwrap();
-            if exercise_floating || exercise_import {
+            if exercise_floating || exercise_import || exercise_reentrant_taskbar {
                 SetWindowPos(
                     hwnd,
                     None,
@@ -448,6 +473,57 @@ fn run_exit_scenario(
         // SAFETY: the desktop is private; this exact class is the runner's controller window.
         let hwnd = unsafe { FindWindowW(w!("TrafficMonitorRs.Desktop.v1"), None).unwrap() };
         let _exit = ExitOnDrop(hwnd);
+        if exercise_reentrant_taskbar {
+            // Keep this aborting regression's verdict bounded: an in-process dump can suspend
+            // the fake shell that synchronously waits for the UI. Do not catch either panic.
+            std::panic::set_hook(Box::new(|info| eprintln!("{info}")));
+            // SAFETY: changes only the private fixture's native taskbar parent. The buttons
+            // callback synchronously re-enters production during the reservation adjustment.
+            unsafe {
+                let shell = FindWindowW(w!("Shell_TrayWnd"), None).unwrap();
+                let rebar = FindWindowExW(Some(shell), None, w!("ReBarWindow32"), None).unwrap();
+                REENTER_TASKBAR_CREATED.store(true, Ordering::SeqCst);
+                SetWindowPos(
+                    rebar,
+                    None,
+                    0,
+                    0,
+                    900,
+                    60,
+                    SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+                )
+                .unwrap();
+                SendMessageW(hwnd, WM_TIMER, Some(WPARAM(2)), None);
+                assert!(TASKBAR_CREATED_REENTERED.load(Ordering::SeqCst));
+                wait_until(|| log_text(&log_root).contains("operation=tray_recovery "));
+                assert!(IsWindow(Some(hwnd)).as_bool());
+                let view =
+                    FindWindowExW(Some(rebar), None, w!("TrafficMonitorRs.Taskbar.v1"), None)
+                        .unwrap();
+                assert!(IsWindowVisible(view).as_bool());
+                assert!(
+                    FindWindowExW(
+                        Some(rebar),
+                        Some(view),
+                        w!("TrafficMonitorRs.Taskbar.v1"),
+                        None
+                    )
+                    .is_err()
+                );
+                let buttons = FindWindowExW(Some(rebar), None, w!("MSTaskSwWClass"), None).unwrap();
+                let mut parent_rect = windows::Win32::Foundation::RECT::default();
+                let mut buttons_rect = windows::Win32::Foundation::RECT::default();
+                let mut view_rect = windows::Win32::Foundation::RECT::default();
+                GetWindowRect(rebar, &raw mut parent_rect).unwrap();
+                GetWindowRect(buttons, &raw mut buttons_rect).unwrap();
+                GetWindowRect(view, &raw mut view_rect).unwrap();
+                assert_eq!(buttons_rect.right, view_rect.left);
+                assert!(view_rect.right <= parent_rect.right);
+                eprintln!(
+                    "private reentrant taskbar recovery retained one visible, non-overlapping view"
+                );
+            }
+        }
         if let Some(phase) = driver_retry_phase.as_deref() {
             // SAFETY: exercise DPI metadata on this private controller's floating HWND only.
             unsafe {
@@ -666,6 +742,23 @@ fn run_exit_scenario(
     });
     let result = desktop::run_with_data(&data);
     driver.join().unwrap();
+    if exercise_reentrant_taskbar {
+        // SAFETY: the production controller exited, but the private shell still owns these
+        // windows until its message loop is stopped below. This never queries the input desktop.
+        unsafe {
+            let shell = FindWindowW(w!("Shell_TrayWnd"), None).unwrap();
+            let rebar = FindWindowExW(Some(shell), None, w!("ReBarWindow32"), None).unwrap();
+            let buttons = FindWindowExW(Some(rebar), None, w!("MSTaskSwWClass"), None).unwrap();
+            assert!(
+                FindWindowExW(Some(rebar), None, w!("TrafficMonitorRs.Taskbar.v1"), None).is_err()
+            );
+            let mut parent_rect = windows::Win32::Foundation::RECT::default();
+            let mut buttons_rect = windows::Win32::Foundation::RECT::default();
+            GetWindowRect(rebar, &raw mut parent_rect).unwrap();
+            GetWindowRect(buttons, &raw mut buttons_rect).unwrap();
+            assert_eq!(buttons_rect.right, parent_rect.right);
+        }
+    }
     // SAFETY: the thread ID belongs to the live fixture; this stops only its message loop.
     unsafe { PostThreadMessageW(shell_thread, WM_QUIT, WPARAM(0), LPARAM(0)).unwrap() };
     shell.join().unwrap();
