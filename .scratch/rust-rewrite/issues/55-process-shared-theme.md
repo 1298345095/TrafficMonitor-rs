@@ -10,9 +10,9 @@
 
 **依据：** [已确认规格](../spec.md)及[48原AC8](48-final-compatibility-acceptance.md)的范围明确后续问题规则。
 
-**Progress:** pending
+**Progress:** in-progress
 
-**执行状态：** 2026-10-24 对照固定基准确认遗漏后单列责任；尚未认领、实施或验收。原票的状态、Blocked by与验收结论保留。
+**执行状态：** 2026-10-24 按用户既有先行编码例外认领，仅进入代码实施前沿：父11/44已resolved，20代码已独立双审并完成84 harness /336 passed /0 failed /7 ignored全gate后合流；正式20仍依19/10未完成。原Blocked by、六AC及ready-for-agent标签保持，31/55不增。后续由根创建独立managed worktree并指派作者；本次只有docs认领，尚无55实现或主题/用户配置操作。
 
 ## 验收条件
 
@@ -26,4 +26,8 @@
 ## 来源与责任边界
 
 固定宿主基准为930f17533d6098989ebad62f210aa97d75ef174b，进程监控基准为45e192bad3ee275c5986f3a3194b2a8230a226a8。逐项源码路径与差异取证保存在 [基准对照](E:/RIIR/TrafficMonitor-rs-notes/lite-final-source-crosswalk-draft.md)及[补漏来源与调用链](E:/RIIR/TrafficMonitor-rs-notes/lite-gap-followup-draft.md)；后者SHA256为EBC2A5C7CD29A05903591EEBAC5A98BA6485DCBD93835BE9F8843EF9F84EFA45。源码存在不等于实测通过，未通过不得计入完整替代结论。
+
+## Comments
+
+2026-10-24：先行编码只复用已审父代码，见[20代码合流复核](../evidence/20-merger-review.md)及[本次组合收尾](../evidence/42-34-49-combined-merger-review.md)。原创建时pending记录由Git历史保留，20/19/10不因本票认领闭票；原六AC与依赖不扩展或删减。
 

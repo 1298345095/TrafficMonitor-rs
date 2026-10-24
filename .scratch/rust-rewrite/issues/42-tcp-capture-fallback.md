@@ -23,3 +23,7 @@
 - [ ] 与 ETW 的数据归属和历史累计衔接，切换时不把两种来源同时累加为同一流量。
 - [ ] 用受控 TCP 收发验证回退数据、ETW 不可用、连接变更与失败状态；完整自动切换策略由 43 收尾。
 
+## Comments
+
+2026-10-24：固定2d的独立integration双轴PASS0、原nonce finding qualification及原日志均保留；组合e92经独立两轴PASS0、同源作者fmt/strict0与根唯一95 harness /415 passed /0 failed /7 ignored后ff-only合入。详见[42/34/49组合merger收据](../evidence/42-34-49-combined-merger-review.md)。本次仅代码合流；实际EStats/ETW、41共存及10 TUN未实测，原六AC/Blocked by/Progress不改，31/55不增。43仅依既有先行编码例外进入编码，不代表42正式闭票。
+

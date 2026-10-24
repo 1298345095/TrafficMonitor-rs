@@ -25,3 +25,7 @@
 - [ ] 新增路径使用已有附着状态和诊断，不破坏当前 StartAllBack 与已实现 Windows 10 路径。
 - [ ] 保留支持版本、布局变化与逐次重建耗时的实机证据。
 
+## Comments
+
+2026-10-24：45bd只读观察准备随已审e92组合ff-only合入；原partial计数P2修正、两轴closure及8项离线记录保留，组合门禁见[42/34/49 merger收据](../evidence/42-34-49-combined-merger-review.md)。工具default-off、真实probe未执行，Native11嵌入尚未实现；本票六AC、Blocked by及in-progress保持，不能把组合95 harness /415 passed当Native11实机支持，31/55不增。
+

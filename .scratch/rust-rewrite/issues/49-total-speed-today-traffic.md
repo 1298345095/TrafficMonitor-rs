@@ -33,3 +33,7 @@
 ## 代码候选（未闭票）
 
 2026-10-24 代码内容f301a82已实现共享显示/旧设置保留激活/32外观图形/XML及本地自然日缓存投影；16组定向105 passed、strict all-target Clippy/fmt通过，等待独立双审与根唯一集成gate。详见 [49候选证据](../evidence/49-total-speed-today-traffic.md)。本记录不勾AC、不改依赖/Progress或31/49计数，不替代实机验收。
+
+## Comments
+
+2026-10-24：原Spec PASS0、Standards两P3及各自closure0均保留；交付d9非MD等cf468，随e92组合经独立双轴PASS0、同源fmt/strict0及根唯一95 harness /415 passed /0 failed /7 ignored后ff-only合入，见[42/34/49 merger收据](../evidence/42-34-49-combined-merger-review.md)。原105与后续42定向结果不叠加计入组合总数。正式父32/03实际缺口、六AC、Blocked by及in-progress保持，31/55不增；本次不新增真实OS/主题/DPI视觉验收结论。
