@@ -120,8 +120,36 @@ pub struct ProcessDetailsRow {
 #[derive(Clone, Default)]
 pub struct ProcessDetailsModel {
     state: Arc<ActivityState>,
+    // Local confirmed exits never alter the collector-owned cumulative activity Arc.
+    exited: BTreeSet<ProcessKey>,
 }
 impl ProcessDetailsModel {
+    /// Replaces the authoritative retained traffic view while preserving local exit presentation.
+    /// The overlay is bounded by the incoming retained members and never accumulates orphan keys.
+    pub fn replace_activity(&mut self, activity: Self) {
+        self.state = activity.state;
+        self.exited
+            .retain(|key| self.state.retained.contains_key(key));
+    }
+    fn instance_key(identity: &ProcessIdentity) -> Option<ProcessKey> {
+        Some(ProcessKey {
+            pid: identity.pid,
+            born: Some(identity.started_at_100ns?),
+            unresolved_observation: None,
+        })
+    }
+    /// Records a confirmed native exit for presentation without changing accepted traffic totals.
+    pub fn mark_exited(&mut self, identity: &ProcessIdentity) {
+        if let Some(key) =
+            Self::instance_key(identity).filter(|key| self.state.retained.contains_key(key))
+        {
+            self.exited.insert(key);
+        }
+    }
+    #[must_use]
+    pub fn is_exited(&self, identity: &ProcessIdentity) -> bool {
+        Self::instance_key(identity).is_some_and(|key| self.exited.contains(&key))
+    }
     /// Exact retained members for metadata display, including collapsed same-name groups.
     #[must_use]
     pub fn members(&self, row: &ProcessDetailsRow) -> Vec<ProcessIdentity> {
@@ -146,6 +174,9 @@ impl ProcessDetailsModel {
     }
     #[must_use]
     pub fn connection_message(&self, identity: &ProcessIdentity) -> String {
+        if self.is_exited(identity) {
+            return "所选进程已退出；旧连接不再显示，累计流量记录保留。".into();
+        }
         let Some(snapshot) = self.state.connections.as_ref() else {
             return "连接不可用：尚未提供、已过期或采集已停止。".into();
         };
@@ -194,6 +225,9 @@ impl ProcessDetailsModel {
     }
     #[must_use]
     pub fn connection_details(&self, identity: &ProcessIdentity) -> Option<&ProcessConnections> {
+        if self.is_exited(identity) {
+            return None;
+        }
         identity.started_at_100ns?;
         self.state
             .connections
@@ -216,7 +250,7 @@ impl ProcessDetailsModel {
         descending: bool,
         expanded: &BTreeSet<String>,
     ) -> Vec<ProcessDetailsRow> {
-        self.state.rows(sort, descending, expanded)
+        self.state.rows(sort, descending, expanded, &self.exited)
     }
 }
 #[derive(Clone, Default)]
@@ -316,12 +350,21 @@ impl ActivityState {
             row.active = false;
         }
     }
+    fn apply_exit(exited: &BTreeSet<ProcessKey>, key: &ProcessKey, row: &mut ProcessDetailsRow) {
+        if exited.contains(key) {
+            row.upload_rate = Some(0.0);
+            row.download_rate = Some(0.0);
+            row.active = false;
+            row.connection_count = None;
+        }
+    }
     #[must_use]
     pub fn rows(
         &self,
         sort: ProcessSort,
         descending: bool,
         expanded: &BTreeSet<String>,
+        exited: &BTreeSet<ProcessKey>,
     ) -> Vec<ProcessDetailsRow> {
         let mut groups: BTreeMap<String, Vec<ProcessDetailsRow>> = BTreeMap::new();
         for (key, row) in &self.retained {
@@ -341,6 +384,7 @@ impl ActivityState {
                         })
                         .map(|process| process.rows.len())
                 });
+            Self::apply_exit(exited, key, &mut row);
             let group = key.unresolved_observation.map_or_else(
                 || row.name.to_lowercase(),
                 |stamp| {

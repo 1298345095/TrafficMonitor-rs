@@ -14,6 +14,9 @@ use std::{
 };
 use traffic_monitor_rs::{
     diagnostics::{Event, Level, RunLog},
+    process_actions::{
+        Action, ActionOutcome, ActionRequest, ActionResult, ActionTarget, ActionWorker,
+    },
     process_details::{
         ProcessDetailsModel, ProcessDetailsRow, ProcessDetailsSettings, ProcessSort,
         format_process_start,
@@ -25,37 +28,41 @@ use traffic_monitor_rs::{
 };
 use windows::{
     Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
+        Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::Gdi::{
             COLOR_WINDOW, CreateFontIndirectW, DEFAULT_CHARSET, DEFAULT_GUI_FONT, DeleteObject,
-            GetStockObject, HBRUSH, HFONT, InvalidateRect, LOGFONTW,
+            GetStockObject, HBRUSH, HFONT, InvalidateRect, LOGFONTW, ScreenToClient,
         },
         UI::{
             Controls::{
                 HDF_SORTDOWN, HDF_SORTUP, HDI_FORMAT, HDITEMW, HDM_GETITEMW, HDM_SETITEMW,
                 ICC_LISTVIEW_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx, LVCF_TEXT,
-                LVCF_WIDTH, LVCOLUMNW, LVIF_TEXT, LVM_GETHEADER, LVM_GETNEXTITEM,
+                LVCF_WIDTH, LVCOLUMNW, LVHITTESTINFO, LVIF_TEXT, LVM_GETHEADER, LVM_GETNEXTITEM,
                 LVM_INSERTCOLUMNW, LVM_SETCOLUMNWIDTH, LVM_SETEXTENDEDLISTVIEWSTYLE,
-                LVM_SETITEMCOUNT, LVN_COLUMNCLICK, LVN_GETDISPINFOW, LVN_KEYDOWN, LVNI_SELECTED,
-                LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT, LVS_EX_LABELTIP, LVS_OWNERDATA,
-                LVS_REPORT, LVS_SHOWSELALWAYS, LVSICF_NOINVALIDATEALL, LVSICF_NOSCROLL, NM_DBLCLK,
-                NMHDR, NMITEMACTIVATE, NMLISTVIEW, NMLVDISPINFOW, NMLVKEYDOWN,
+                LVM_SETITEMCOUNT, LVM_SUBITEMHITTEST, LVN_COLUMNCLICK, LVN_GETDISPINFOW,
+                LVN_KEYDOWN, LVNI_SELECTED, LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT,
+                LVS_EX_LABELTIP, LVS_OWNERDATA, LVS_REPORT, LVS_SHOWSELALWAYS,
+                LVSICF_NOINVALIDATEALL, LVSICF_NOSCROLL, NM_DBLCLK, NMHDR, NMITEMACTIVATE,
+                NMLISTVIEW, NMLVDISPINFOW, NMLVKEYDOWN,
             },
             HiDpi::{
                 DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
                 SetThreadDpiAwarenessContext,
             },
             WindowsAndMessaging::{
-                CREATESTRUCTW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow,
-                ES_MULTILINE, ES_READONLY, GW_OWNER, GWLP_USERDATA, GetClientRect, GetDlgItem,
-                GetWindow, GetWindowLongPtrW, GetWindowRect, HMENU, IDC_ARROW, IsDialogMessageW,
-                IsIconic, IsWindow, IsZoomed, LoadCursorW, MINMAXINFO, MSG, MoveWindow,
-                PostMessageW, RegisterClassW, SW_HIDE, SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE,
-                SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
-                SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
-                WM_DESTROY, WM_DPICHANGED, WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_NCCREATE,
-                WM_NCDESTROY, WM_NOTIFY, WM_SETFONT, WM_SIZE, WNDCLASSW, WS_BORDER, WS_CHILD,
-                WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+                AppendMenuW, CREATESTRUCTW, CW_USEDEFAULT, CreatePopupMenu, CreateWindowExW,
+                DefWindowProcW, DestroyMenu, DestroyWindow, ES_MULTILINE, ES_READONLY, GW_OWNER,
+                GWLP_USERDATA, GetClientRect, GetDlgItem, GetWindow, GetWindowLongPtrW,
+                GetWindowRect, HMENU, IDC_ARROW, IDYES, IsDialogMessageW, IsIconic, IsWindow,
+                IsZoomed, LoadCursorW, MB_DEFBUTTON2, MB_ICONWARNING, MB_YESNO, MF_GRAYED,
+                MF_SEPARATOR, MF_STRING, MINMAXINFO, MSG, MessageBoxW, MoveWindow, PostMessageW,
+                RegisterClassW, SW_HIDE, SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER,
+                SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowTextW,
+                ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WINDOW_EX_STYLE,
+                WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY, WM_DPICHANGED,
+                WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_NCCREATE, WM_NCDESTROY, WM_NOTIFY,
+                WM_SETFONT, WM_SIZE, WNDCLASSW, WS_BORDER, WS_CHILD, WS_HSCROLL,
+                WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
             },
         },
     },
@@ -70,9 +77,80 @@ const DISABLE: usize = 2803;
 const CONNECTION_TOGGLE: usize = 2804;
 const CONNECTION_INFO: i32 = 2805;
 const CONNECTION_LIST: i32 = 2806;
+const ACTION_STATUS: i32 = 2807;
 // Desktop lifecycle commands persist the user's preference before changing the shared lease.
 const ENABLE_COLLECTION: usize = 42102;
 const DISABLE_COLLECTION: usize = 42103;
+
+/// Native menu and confirmation are external UI boundaries, replaced only by controlled fixtures.
+pub trait ActionDialogs {
+    fn choose(&self, hwnd: HWND, target: &ActionTarget, point: POINT) -> Option<Action>;
+    fn confirm_end(&self, hwnd: HWND, target: &ActionTarget) -> bool;
+}
+struct NativeActionDialogs;
+struct OwnedMenu(HMENU);
+impl Drop for OwnedMenu {
+    fn drop(&mut self) {
+        // SAFETY: this object uniquely owns its popup menu and destroys it after tracking ends.
+        let _ = unsafe { DestroyMenu(self.0) };
+    }
+}
+impl ActionDialogs for NativeActionDialogs {
+    fn choose(&self, hwnd: HWND, target: &ActionTarget, point: POINT) -> Option<Action> {
+        // SAFETY: UI thread owns parent/menu; owned target and UTF-16 strings survive modal dispatch.
+        unsafe {
+            let menu = OwnedMenu(CreatePopupMenu().ok()?);
+            let title = wide(&format!(
+                "{} — PID {}",
+                target.identity.name, target.identity.pid
+            ));
+            AppendMenuW(menu.0, MF_STRING | MF_GRAYED, 0, PCWSTR(title.as_ptr())).ok()?;
+            AppendMenuW(menu.0, MF_SEPARATOR, 0, PCWSTR::null()).ok()?;
+            AppendMenuW(menu.0, MF_STRING, 1, w!("定位文件")).ok()?;
+            AppendMenuW(menu.0, MF_STRING, 2, w!("文件属性")).ok()?;
+            AppendMenuW(menu.0, MF_SEPARATOR, 0, PCWSTR::null()).ok()?;
+            let (flags, label) = if target.identity.started_at_100ns.is_some() {
+                (MF_STRING, w!("结束此进程实例…"))
+            } else {
+                (MF_STRING | MF_GRAYED, w!("结束进程（创建身份不可用）"))
+            };
+            AppendMenuW(menu.0, flags, 3, label).ok()?;
+            match TrackPopupMenu(
+                menu.0,
+                TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                point.x,
+                point.y,
+                None,
+                hwnd,
+                None,
+            )
+            .0
+            {
+                1 => Some(Action::LocateFile),
+                2 => Some(Action::Properties),
+                3 => Some(Action::Terminate { confirmed: false }),
+                _ => None,
+            }
+        }
+    }
+    fn confirm_end(&self, hwnd: HWND, target: &ActionTarget) -> bool {
+        let text = wide(&format!(
+            "结束 {} 的这一进程实例？\r\nPID {}\r\n创建：{}\r\n未保存的数据可能丢失。",
+            target.identity.name,
+            target.identity.pid,
+            format_process_start(target.identity.started_at_100ns)
+        ));
+        // SAFETY: UI-owned parent and frozen owned target; no RefCell borrow crosses MessageBox's loop.
+        unsafe {
+            MessageBoxW(
+                Some(hwnd),
+                PCWSTR(text.as_ptr()),
+                w!("结束选中的进程"),
+                MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
+            ) == IDYES
+        }
+    }
+}
 struct DpiContext(DPI_AWARENESS_CONTEXT);
 impl DpiContext {
     fn enter() -> windows::core::Result<Self> {
@@ -115,12 +193,25 @@ struct State {
     signature_text: RefCell<Vec<String>>,
     signature_log: RefCell<Option<Rc<RefCell<RunLog>>>>,
     signature_logged: RefCell<BTreeMap<SignatureTarget, SignatureResult>>,
+    actions: RefCell<ActionWorker>,
+    action_dialogs: Rc<dyn ActionDialogs>,
+    action_feedback: RefCell<String>,
+    action_dirty: Cell<bool>,
+    action_status: Cell<HWND>,
 }
 pub struct ProcessDetailsWindow {
     hwnd: HWND,
     state: Box<State>,
 }
 impl ProcessDetailsWindow {
+    /// Borrowed native window handle, valid until this owner is dropped.
+    #[allow(
+        dead_code,
+        reason = "standalone hosts use the handle to bound their own window lifetime"
+    )]
+    pub fn hwnd(&self) -> HWND {
+        self.hwnd
+    }
     #[allow(
         dead_code,
         reason = "desktop attaches its run log; standalone window fixtures may omit it"
@@ -128,15 +219,35 @@ impl ProcessDetailsWindow {
     pub fn set_log(&self, log: Rc<RefCell<RunLog>>) {
         self.state.signature_log.replace(Some(log));
     }
-    #[allow(
-        clippy::too_many_lines,
-        reason = "native control construction and ownership are kept together"
-    )]
     pub fn create(
         parent: HWND,
         root: PathBuf,
         model: Rc<RefCell<ProcessDetailsModel>>,
         monitor: ProcessMonitorHandle,
+    ) -> windows::core::Result<Self> {
+        let actions = ActionWorker::start().map_err(|error| {
+            windows::core::Error::new(windows::Win32::Foundation::E_FAIL, error.to_string())
+        })?;
+        Self::create_with_actions(
+            parent,
+            root,
+            model,
+            monitor,
+            actions,
+            Rc::new(NativeActionDialogs),
+        )
+    }
+    #[allow(
+        clippy::too_many_lines,
+        reason = "native control construction and ownership are kept together"
+    )]
+    pub fn create_with_actions(
+        parent: HWND,
+        root: PathBuf,
+        model: Rc<RefCell<ProcessDetailsModel>>,
+        monitor: ProcessMonitorHandle,
+        actions: ActionWorker,
+        action_dialogs: Rc<dyn ActionDialogs>,
     ) -> windows::core::Result<Self> {
         let _dpi_context = DpiContext::enter()?;
         let loaded = ProcessDetailsSettings::load(&root);
@@ -183,6 +294,13 @@ impl ProcessDetailsWindow {
             signature_text: RefCell::new(Vec::new()),
             signature_log: RefCell::new(None),
             signature_logged: RefCell::new(BTreeMap::new()),
+            actions: RefCell::new(actions),
+            action_dialogs,
+            action_feedback: RefCell::new(
+                "右键具体成员可定位文件、查看属性或结束该进程实例。".into(),
+            ),
+            action_status: Cell::new(HWND::default()),
+            action_dirty: Cell::new(true),
         });
         // SAFETY: state is boxed at a stable address and outlives the HWND until Drop destroys it.
         let hwnd = unsafe {
@@ -208,6 +326,17 @@ impl ProcessDetailsWindow {
             "等待采样…",
             STATUS,
             WS_CHILD | WS_VISIBLE,
+        )?);
+        window.state.action_status.set(child(
+            hwnd,
+            "EDIT",
+            "",
+            ACTION_STATUS,
+            WS_CHILD
+                | WS_VISIBLE
+                | WS_TABSTOP
+                | WS_VSCROLL
+                | WINDOW_STYLE(ES_MULTILINE as u32 | ES_READONLY as u32),
         )?);
         child(
             hwnd,
@@ -464,6 +593,7 @@ impl State {
                 for id in [
                     LIST,
                     STATUS,
+                    ACTION_STATUS,
                     i32::try_from(ENABLE).expect("control id"),
                     i32::try_from(DISABLE).expect("control id"),
                     i32::try_from(CONNECTION_TOGGLE).expect("control id"),
@@ -506,11 +636,16 @@ impl State {
         }
     }
     fn render(&self, hwnd: HWND) {
+        let result = self.actions.borrow_mut().poll();
+        if let Some(result) = result {
+            self.action_result(&result);
+        }
         let settings = self.settings.borrow();
         let rows =
             self.model
                 .borrow()
                 .rows(settings.sort, settings.descending, &self.expanded.borrow());
+        drop(settings);
         self.render_signatures(&rows);
         self.rows.replace(rows);
         let snapshot = self.monitor.snapshot();
@@ -523,13 +658,21 @@ impl State {
             text.push_str(error);
         }
         let text = wide(&text);
+        let action_text = self
+            .action_dirty
+            .replace(false)
+            .then(|| wide(&self.action_feedback.borrow()));
+        let count = self.rows.borrow().len();
         // SAFETY: UI thread owns controls; virtual item count refers to the retained row vector.
         unsafe {
             let _ = SetWindowTextW(self.status.get(), PCWSTR(text.as_ptr()));
+            if let Some(action_text) = action_text {
+                let _ = SetWindowTextW(self.action_status.get(), PCWSTR(action_text.as_ptr()));
+            }
             SendMessageW(
                 self.list.get(),
                 LVM_SETITEMCOUNT,
-                Some(WPARAM(self.rows.borrow().len())),
+                Some(WPARAM(count)),
                 Some(LPARAM(
                     isize::try_from(LVSICF_NOINVALIDATEALL | LVSICF_NOSCROLL).expect("list flags"),
                 )),
@@ -539,6 +682,109 @@ impl State {
         self.sort_indicator();
         self.render_connections();
         self.layout(hwnd);
+    }
+    fn action_result(&self, result: &ActionResult) {
+        if matches!(
+            result.outcome,
+            ActionOutcome::Terminated | ActionOutcome::AlreadyExited
+        ) {
+            self.model
+                .borrow_mut()
+                .mark_exited(&result.request.target.identity);
+        }
+        self.action_feedback.replace(result.text());
+        self.action_dirty.set(true);
+        let log = self.signature_log.borrow().clone();
+        if let Some(log) = log {
+            let (operation, code) = match &result.outcome {
+                ActionOutcome::Failed {
+                    operation,
+                    windows_error,
+                    ..
+                } => (operation.as_str(), *windows_error),
+                _ => (result.request.action.operation(), None),
+            };
+            let details = format!(
+                "pid={} born={:?} native_operation={} path={:?} {}",
+                result.request.target.identity.pid,
+                result.request.target.identity.started_at_100ns,
+                operation,
+                result.request.target.path,
+                result.outcome.text()
+            );
+            if let Ok(mut log) = log.try_borrow_mut() {
+                let _ = log.record(Event {
+                    level: if matches!(
+                        result.outcome,
+                        ActionOutcome::Failed { .. }
+                            | ActionOutcome::IdentityChanged
+                            | ActionOutcome::IdentityUnavailable
+                            | ActionOutcome::PathUnavailable(_)
+                    ) {
+                        Level::Warning
+                    } else {
+                        Level::Info
+                    },
+                    module: "process-actions",
+                    operation: result.request.action.operation(),
+                    result: result.outcome.result(),
+                    windows_error: code,
+                    details: &details,
+                });
+            }
+        }
+    }
+    fn context_menu(&self, hwnd: HWND, index: i32, point: POINT) {
+        let row = usize::try_from(index)
+            .ok()
+            .and_then(|index| self.rows.borrow().get(index).cloned());
+        let Some(row) = row else {
+            return;
+        };
+        let target = { ActionTarget::from_row(&self.model.borrow(), &row) };
+        let target = match target {
+            Ok(target) => target,
+            Err(message) => {
+                self.action_feedback.replace(message);
+                self.action_dirty.set(true);
+                self.render(hwnd);
+                return;
+            }
+        };
+        // Both boundaries may pump native messages; only owned values cross these calls.
+        let Some(mut action) = self.action_dialogs.choose(hwnd, &target, point) else {
+            return;
+        };
+        if matches!(action, Action::Terminate { .. }) {
+            let confirmed = self.action_dialogs.confirm_end(hwnd, &target);
+            action = Action::Terminate { confirmed };
+        }
+        let request = ActionRequest { target, action };
+        if matches!(action, Action::Terminate { confirmed: false }) {
+            self.action_result(&ActionResult {
+                request,
+                outcome: ActionOutcome::Cancelled,
+            });
+        } else {
+            // Record the frozen user request before the worker can perform its native effect.
+            self.action_result(&ActionResult {
+                request: request.clone(),
+                outcome: ActionOutcome::Requested,
+            });
+            let submitted = self.actions.borrow_mut().submit(request.clone());
+            match submitted {
+                Ok(()) => {}
+                Err(message) => self.action_result(&ActionResult {
+                    request,
+                    outcome: ActionOutcome::Failed {
+                        operation: "提交后台操作".into(),
+                        windows_error: None,
+                        message,
+                    },
+                }),
+            }
+        }
+        self.render(hwnd);
     }
     fn render_signatures(&self, rows: &[ProcessDetailsRow]) {
         let model = self.model.borrow();
@@ -634,7 +880,7 @@ impl State {
         }
     }
     fn render_connections(&self) {
-        let identity = self.connection_identity.borrow();
+        let identity = self.connection_identity.borrow().clone();
         let mut text = "请展开同名进程，再双击具体成员或选择成员后打开连接详情。".to_owned();
         self.connection_rows.borrow_mut().clear();
         if let Some(identity) = identity.as_ref() {
@@ -662,13 +908,14 @@ impl State {
             }
         }
         // SAFETY: UI-thread-owned children; all strings live through synchronous calls.
+        let count = self.connection_rows.borrow().len();
         unsafe {
             let text = wide(&text);
             let _ = SetWindowTextW(self.connection_info.get(), PCWSTR(text.as_ptr()));
             SendMessageW(
                 self.connection_list.get(),
                 LVM_SETITEMCOUNT,
-                Some(WPARAM(self.connection_rows.borrow().len())),
+                Some(WPARAM(count)),
                 Some(LPARAM(
                     isize::try_from(LVSICF_NOINVALIDATEALL | LVSICF_NOSCROLL).expect("flags"),
                 )),
@@ -677,7 +924,7 @@ impl State {
         }
     }
     fn sort_indicator(&self) {
-        let settings = self.settings.borrow();
+        let settings = self.settings.borrow().clone();
         // SAFETY: synchronous header messages and initialized stack item buffers.
         unsafe {
             let header = HWND(SendMessageW(self.list.get(), LVM_GETHEADER, None, None).0 as *mut _);
@@ -747,7 +994,7 @@ impl State {
             let dpi = i32::try_from(GetDpiForWindow(hwnd).max(96)).unwrap_or(96);
             let scale = |value| value * dpi / 96;
             let margin = scale(12);
-            let top = scale(104);
+            let top = scale(156);
             let _ = MoveWindow(
                 self.status.get(),
                 margin,
@@ -761,6 +1008,14 @@ impl State {
                     let _ = MoveWindow(control, scale(x), scale(68), scale(144), scale(28), true);
                 }
             }
+            let _ = MoveWindow(
+                self.action_status.get(),
+                margin,
+                scale(100),
+                rect.right - 2 * margin,
+                scale(48),
+                true,
+            );
             let available = (rect.bottom - top - margin).max(1);
             let main_height = if self.connection_open.get() {
                 (available - scale(72)) / 2
@@ -813,10 +1068,10 @@ impl State {
         }
     }
     fn toggle(&self, hwnd: HWND, index: i32) {
-        if let Some(row) = usize::try_from(index)
+        let row = usize::try_from(index)
             .ok()
-            .and_then(|index| self.rows.borrow().get(index).cloned())
-        {
+            .and_then(|index| self.rows.borrow().get(index).cloned());
+        if let Some(row) = row {
             if row.group {
                 let key = row.name.to_lowercase();
                 if !self.expanded.borrow_mut().remove(&key) {
@@ -908,6 +1163,52 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
         }
         let state = &*pointer;
         match message {
+            WM_CONTEXTMENU if wp.0 == state.list.get().0 as usize => {
+                let keyboard = lp.0 == -1;
+                let coordinates = lp.0.to_le_bytes();
+                let mut point = POINT {
+                    x: i32::from(i16::from_le_bytes([coordinates[0], coordinates[1]])),
+                    y: i32::from(i16::from_le_bytes([coordinates[2], coordinates[3]])),
+                };
+                let index = if keyboard {
+                    let mut rect = RECT::default();
+                    let _ = GetWindowRect(state.list.get(), &raw mut rect);
+                    point = POINT {
+                        x: rect.left + 24,
+                        y: rect.top + 24,
+                    };
+                    i32::try_from(
+                        SendMessageW(
+                            state.list.get(),
+                            LVM_GETNEXTITEM,
+                            Some(WPARAM(usize::MAX)),
+                            Some(LPARAM(isize::try_from(LVNI_SELECTED).expect("flags"))),
+                        )
+                        .0,
+                    )
+                    .unwrap_or(-1)
+                } else {
+                    let mut hit = LVHITTESTINFO {
+                        pt: point,
+                        ..Default::default()
+                    };
+                    if !ScreenToClient(state.list.get(), &raw mut hit.pt).as_bool() {
+                        return LRESULT(0);
+                    }
+                    i32::try_from(
+                        SendMessageW(
+                            state.list.get(),
+                            LVM_SUBITEMHITTEST,
+                            None,
+                            Some(LPARAM((&raw mut hit) as isize)),
+                        )
+                        .0,
+                    )
+                    .unwrap_or(-1)
+                };
+                state.context_menu(hwnd, index, point);
+                return LRESULT(0);
+            }
             WM_SIZE => {
                 state.layout(hwnd);
                 return LRESULT(0);
@@ -1027,6 +1328,12 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                                                 state.signature_text.borrow().get(index).cloned()
                                             })
                                             .unwrap_or_else(|| "待定".into())
+                                    } else if info.item.iSubItem == 7
+                                        && row.identity.as_ref().is_some_and(|identity| {
+                                            state.model.borrow().is_exited(identity)
+                                        })
+                                    {
+                                        "已退出；累计流量记录保留".into()
                                     } else {
                                         cell(
                                             &row,
