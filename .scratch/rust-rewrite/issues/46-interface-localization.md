@@ -10,9 +10,9 @@
 
 **依据：** [已确认规格](../spec.md)、[领域术语](../../../GLOSSARY.md)及规格引用的现行 ADR。ADR 0004 已被 ADR 0007 替代。
 
-**Progress:** in-progress
+**Progress:** resolved
 
-**执行状态：** 2026-10-23 11 / 24 均已 resolved，本票进入正常实施前沿；从 clean integration `168cd5d9283ec70589ab582adf0613789a8b6536` 在独立 managed `codex/ticket46-localization` 工作树认领。采用统一选择、明确提示下次启动生效；当前运行保持同一 active locale，不自动重启或修改系统语言。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
+**执行状态：** 专属merger已核父11 / 24完成、原六AC与187受测输入对象及完整门禁，ff-only合入final `a2f086e2`，runtime等于 `1420c4a`，正式resolved。统一选择下次启动生效，当前active locale保持不变；真实English覆盖 / 中文回退 / custom与retained保护及private原生验证齐备。Status / Blocked by不变，28 / 48；不因本票关闭38或10 / 14的独立实机条件。
 
 ## 验收条件
 
@@ -32,4 +32,17 @@
 ## 作者关闭建议
 
 2026-10-23：六条原验收完成，建议唯一integration merger合入后将Progress改为resolved；本分支仍保留in-progress表示尚待集成。受测runtime冻结为`1420c4a4d6b1609655bccbe9f22db76abd983b8c`，最终77个outer harness：280 passed / 0 failed / 7 ignored，严格all-target Clippy、fmt与diff检查通过。原Spec一项P2、Standards一项P2及一项P3均已修正并由原两轴独立narrow closure确认0 findings。完整覆盖、中文回退/真实English边界、Host16导入保护、custom原文、实际私有English/CN重启与长文本、初次失败及fixture清理诊断见[46验收记录](../evidence/46-localization.md)。合入root `87dd51bbebe58af6909bbeda0fcd0eae66c2e683`的变化仅为文档，生产/test/Cargo/build/内嵌资源与受测142保持相同；未因docs重复门禁，未做当前可见桌面/输入/真实DPI/性能实测。20及38的独立待办没有被本票关闭。
+
+## Answer
+
+原六AC复核完成，最终 `a2f086e2c015a1e964a0da724b409411ddd8f382` 已合，正式resolved。逐项来源见[实施记录](../evidence/46-localization.md)及[合流复核](../evidence/46-merger-review.md)：
+
+1. 统一pending设置持久化、下一启动初始化immutable active locale，主界面 / 任务栏 / 设置 / 详情 / 主悬浮窗使用同一catalog；不自动重启或更改Windows语言。
+2. 原Host / PNM资源范围已调查，实际1032 English entries与中文回退核准，不虚称18文件 / 17tag全部支持。
+3. 缺语言 / 单条 / 空项 / 坏格式及占位符集不符有明确回退，输出非空中文，raw参数数据保留。
+4. 内置缺省标签与用户 / skin明确文字分开，INI/XML / native override保留，不按文字相等猜来源。
+5. Host16 retained导入保护native选择，显式Replace及新版保护 / 真实Host Replace后重开有red→green；已实现进程 / 连接 / 签名 / 操作 / 归属地接统一active locale，20独立。
+6. English/CN独立fresh child、private production文字 / 列 / GDI长文本 / 日期无重叠 / 保存重启验证齐备；旧caption失败与DPI fixture ERROR_BUSY诊断、专属线程修正原件完整保留，无新ABI。
+
+冻结receipt hash577288BF…BB6E1E9、187对象、15 raw身份及77 outer harness280/0/7均核对；原两轴P2/P3与额外pending reopen / fixture修正已独立closure PASS0。合流fmt / diff通过，未重跑suite / build / native / 当前桌面 / 服务。28 / 48，父票与原Blocked by保留；40可用稳定语言契约继续实现，38 / 10 / 14 / 23 / 48未因此完成。
 
