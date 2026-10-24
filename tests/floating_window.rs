@@ -323,6 +323,8 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
         );
         view.observe_fullscreen(true);
         assert!(!IsWindowVisible(view.hwnd()).as_bool());
+        view.recover().unwrap();
+        assert!(IsWindowVisible(view.hwnd()).as_bool());
         view.observe_fullscreen(false);
         assert!(IsWindowVisible(view.hwnd()).as_bool());
         let mut settings = view.settings();

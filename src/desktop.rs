@@ -732,19 +732,23 @@ impl WindowState {
                 }
                 _ => return,
             }
-            view.apply(settings)
-                .map_err(|e| e.to_string())
-                .and_then(|()| {
-                    self.floating_store.save(&view.settings()).map_err(|e| {
-                        localization::format(
-                            "当前悬浮窗已生效，但未能保存到 {0}：{1}",
-                            &[
-                                &self.floating_store.path().display().to_string(),
-                                &e.to_string(),
-                            ],
-                        )
-                    })
+            (if command == RECOVER_FLOATING {
+                view.recover()
+            } else {
+                view.apply(settings)
+            })
+            .map_err(|e| e.to_string())
+            .and_then(|()| {
+                self.floating_store.save(&view.settings()).map_err(|e| {
+                    localization::format(
+                        "当前悬浮窗已生效，但未能保存到 {0}：{1}",
+                        &[
+                            &self.floating_store.path().display().to_string(),
+                            &e.to_string(),
+                        ],
+                    )
                 })
+            })
         };
         if let Err(error) = result {
             self.failure("floating_settings", &error);
