@@ -27,6 +27,12 @@
 
 第9轮 `ticket46-public-red9.log` → `ticket46-public-green9.log`：共享指标label/value/width_hints开始使用启动只读catalog。English/CN分别在独立child进程初始化，设置pending为相反语言仍不改变当前内容，English显示Upload/Download Sampling与Memory Unavailable。没有启动MonitorWorker、当前桌面或真实CPU采样。全局只允许启动时一次初始化，不提供运行期setter。
 
+语言入口已接入主程序启动，先处理已有retained授权再load / resolve / once-init，缺损设置使用中文且日志保留失败；不调用任何设置系统语言的API。System选择只读GetUserDefaultUILanguage + LCIDToLocaleName，Context7返回微软GetUserDefaultUILanguage文档，转换签名在本地windows0.62.2绑定核对。
+
+`ticket46-native-red1.log` → `ticket46-native-green1-fixed.log`：实际语言设置窗口在新建不可见desktop的English child上检查英文caption / 保存按钮 / 控件client范围，保存中文而本进程仍英文，第二个fresh child从同一独立store启动为中文。首次compile修正GetThreadDesktop的Result解包记录保留。`ticket46-native-red2.log`明确观测主显示设置仍多处中文，继而`ticket46-native-green2.log`验证实际production SettingsControls每个自有初始控件均无未翻内置中文，未运行采集worker。
+
+一次未提交的机械format调用改写产生偏移错误，被`ticket46-ui-check-second.log`的编译检查捕获，未执行该代码。仅在本工作树恢复这轮19个自有未提交文件，保留已green的语言窗口 / 主设置 / 启动手工接线；`ticket46-ui-check-recovered.log`通过。此后按完整调用小批语义编辑，不使用该批量format改写；不列为产品运行事故，也不追加无关广回归。
+
 ## 后续界面接线与边界
 
 38将提供Action label/outcome/native选择和结束确认文本，机器operation/result不翻；39提供结构化Region/GeoResult和纯GeoLanguage formatter。46等二者审查合root后吸收实际字符串，不互合未审查功能提交。所有Win32文字调用先取owned文本、释放RefCell；不为重启生效加入跨窗口即时刷新。

@@ -5,6 +5,7 @@
 )]
 #![deny(unsafe_op_in_unsafe_fn)]
 use std::path::PathBuf;
+use traffic_monitor_rs::localization as l10n;
 use traffic_monitor_rs::skins::{SkinFont, SkinSettings};
 use windows::{
     Win32::{
@@ -60,7 +61,7 @@ impl SkinWindow {
                 None,
             )?;
             let view = Self { hwnd };
-            view.control(w!("STATIC"),"输入现有皮肤目录（skin.xml 或 skin.ini，及两种大小的 PNG / BMP 背景）。\r\n支持 PNG 透明边缘；原资源保持不变，更改仅保存在新版设置中。",0,(16,12,710,54),WINDOW_STYLE::default())?;
+            view.control(w!("STATIC"),l10n::text("输入现有皮肤目录（skin.xml 或 skin.ini，及两种大小的 PNG / BMP 背景）。\r\n支持 PNG 透明边缘；原资源保持不变，更改仅保存在新版设置中。"),0,(16,12,710,54),WINDOW_STYLE::default())?;
             view.control(
                 w!("EDIT"),
                 "",
@@ -70,26 +71,26 @@ impl SkinWindow {
             )?;
             view.control(
                 w!("BUTTON"),
-                "显示更多信息（大布局）",
+                l10n::text("显示更多信息（大布局）"),
                 LARGE,
                 (16, 112, 480, 26),
                 WS_TABSTOP | WINDOW_STYLE(BS_AUTOCHECKBOX as u32),
             )?;
             for (label, id, y) in [
-                ("覆盖字体（空白使用皮肤字体）", FONT, 152),
-                ("覆盖字号（pt）", POINTS, 190),
+                (l10n::text("覆盖字体（空白使用皮肤字体）"), FONT, 152),
+                (l10n::text("覆盖字号（pt）"), POINTS, 190),
                 (
-                    "字体样式（0–15：粗体1、斜体2、下划线4、删除线8）",
+                    l10n::text("字体样式（0–15：粗体1、斜体2、下划线4、删除线8）"),
                     STYLE,
                     228,
                 ),
                 (
-                    "覆盖颜色（上传/下载/CPU/内存；四个 COLORREF 整数）",
+                    l10n::text("覆盖颜色（上传/下载/CPU/内存；四个 COLORREF 整数）"),
                     COLORS,
                     266,
                 ),
                 (
-                    "覆盖标签（上传|下载|CPU|内存；空白使用皮肤标签）",
+                    l10n::text("覆盖标签（上传|下载|CPU|内存；空白使用皮肤标签）"),
                     LABELS,
                     304,
                 ),
@@ -111,21 +112,21 @@ impl SkinWindow {
             }
             view.control(
                 w!("BUTTON"),
-                "应用并保存",
+                l10n::text("应用并保存"),
                 i32::from(APPLY_SKIN),
                 (16, 346, 160, 30),
                 WS_TABSTOP,
             )?;
             view.control(
                 w!("BUTTON"),
-                "使用默认外观",
+                l10n::text("使用默认外观"),
                 i32::from(traffic_monitor_rs::skins::RESET_SKIN),
                 (190, 346, 160, 30),
                 WS_TABSTOP,
             )?;
             view.control(
                 w!("STATIC"),
-                "尚未选择皮肤。",
+                l10n::text("尚未选择皮肤。"),
                 RESULT,
                 (16, 392, 710, 94),
                 WINDOW_STYLE::default(),
@@ -214,7 +215,7 @@ impl SkinWindow {
     pub fn candidate(&self) -> Result<SkinSettings, String> {
         let path = self.get(PATH);
         if path.trim().is_empty() {
-            return Err("请输入含 skin.ini 的皮肤目录。".into());
+            return Err(l10n::text("请输入含 skin.ini 的皮肤目录。").into());
         }
         let name = self.get(FONT);
         let points = self.get(POINTS);
@@ -231,12 +232,12 @@ impl SkinWindow {
                 points: if points.is_empty() {
                     10
                 } else {
-                    points.parse().map_err(|_| "字号须为整数")?
+                    points.parse().map_err(|_| l10n::text("字号须为整数"))?
                 },
                 style: if style.is_empty() {
                     0
                 } else {
-                    style.parse().map_err(|_| "样式须为 0–15")?
+                    style.parse().map_err(|_| l10n::text("样式须为 0–15"))?
                 },
             })
         };
@@ -246,10 +247,14 @@ impl SkinWindow {
         } else {
             let values: Vec<u32> = colors
                 .split(',')
-                .map(|s| s.trim().parse().map_err(|_| "颜色须为四个逗号分隔整数"))
+                .map(|s| {
+                    s.trim()
+                        .parse()
+                        .map_err(|_| l10n::text("颜色须为四个逗号分隔整数"))
+                })
                 .collect::<Result<_, _>>()?;
             if values.len() != 4 || values.iter().any(|v| *v > 0x00ff_ffff) {
-                return Err("请输入四个 0–16777215 的 COLORREF 整数".into());
+                return Err(l10n::text("请输入四个 0–16777215 的 COLORREF 整数").into());
             }
             Some(values.try_into().expect("four colors"))
         };
@@ -263,7 +268,7 @@ impl SkinWindow {
                     .map(str::to_owned)
                     .collect::<Vec<_>>()
                     .try_into()
-                    .map_err(|_| "标签须用 | 分隔为四项")?,
+                    .map_err(|_| l10n::text("标签须用 | 分隔为四项"))?,
             )
         };
         // SAFETY: reading one live checkbox owned by this modeless window.

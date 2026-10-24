@@ -10,6 +10,7 @@ use crate::history_window::{HistoryWindow, OPEN_HISTORY};
 use crate::host_settings_window::{
     HostSettingsWindow, OPEN_HOST_SETTINGS_IMPORT, PREVIEW_HOST_SETTINGS_IMPORT,
 };
+use crate::language_window::{LanguageWindow, OPEN_LANGUAGE};
 use crate::login_window::{
     APPLY_LOGIN_SETTINGS, DISABLE_COLLECTION, ENABLE_COLLECTION, LoginWindow, OPEN_LOGIN_SETTINGS,
 };
@@ -39,6 +40,7 @@ use traffic_monitor_rs::{
     },
     history::LocalDate,
     host_settings::HostSettingsStore,
+    localization::{self, LanguageSession, LanguageStore},
     login::{LoginSettings, LoginStartup},
     monitor::{BaseSnapshot, MemoryReading, MonitorWorker, NetworkSelection, Reading},
     notifications::Notification,
@@ -137,6 +139,7 @@ struct WindowState {
     process_details_revision: Cell<u64>,
     process_monitor: traffic_monitor_rs::process_monitor::ProcessMonitorController,
     login_window: RefCell<Option<LoginWindow>>,
+    language_window: RefCell<Option<LanguageWindow>>,
     login_settings: Cell<LoginSettings>,
     data_root: std::path::PathBuf,
     ending: Cell<bool>,
@@ -177,6 +180,26 @@ struct WindowState {
 }
 
 impl WindowState {
+    fn open_language(&self, hwnd: HWND) {
+        let existing = self.language_window.borrow_mut().take();
+        let result =
+            existing.map_or_else(|| LanguageWindow::create(hwnd, self.data_root.clone()), Ok);
+        match result {
+            Ok(window) => {
+                window.show();
+                self.language_window.replace(Some(window));
+            }
+            Err(error) => self.windows_failure("open_language_settings", &error),
+        }
+    }
+    fn language_navigation(&self, message: &MSG) -> bool {
+        let window = self.language_window.borrow_mut().take();
+        let handled = window
+            .as_ref()
+            .is_some_and(|window| window.navigate(message));
+        self.language_window.replace(window);
+        handled
+    }
     fn floating_content(&self) -> DisplayContent {
         let items = self
             .floating
@@ -1497,6 +1520,50 @@ pub fn run_with_data(data: &UserData) -> Result<(), Box<dyn Error>> {
     reason = "native resource setup and lifetime-ordered teardown"
 )]
 fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box<dyn Error>> {
+    let promotion = HostSettingsStore::new(data).promote_retained_language();
+    let _ = run_log.borrow_mut().record(Event {
+        level: if promotion.is_err() {
+            Level::Error
+        } else {
+            Level::Info
+        },
+        module: "localization",
+        operation: "promote_retained_language",
+        result: if promotion.is_err() {
+            "failed"
+        } else {
+            "checked"
+        },
+        windows_error: promotion
+            .as_ref()
+            .err()
+            .and_then(std::io::Error::raw_os_error),
+        details: &format!("{promotion:?}"),
+    });
+    let system = localization::system_language().unwrap_or_else(|error| {
+        let _ = run_log.borrow_mut().record(Event {
+            level: Level::Warning,
+            module: "localization",
+            operation: "read_system_language",
+            result: "fallback",
+            windows_error: error.raw_os_error(),
+            details: &error.to_string(),
+        });
+        "zh-CN".into()
+    });
+    let session =
+        LanguageSession::start(&LanguageStore::new(data.root()), &system).unwrap_or_else(|error| {
+            let _ = run_log.borrow_mut().record(Event {
+                level: Level::Error,
+                module: "localization",
+                operation: "load_settings",
+                result: "fallback",
+                windows_error: error.raw_os_error(),
+                details: &error.to_string(),
+            });
+            LanguageSession::chinese_fallback()
+        });
+    localization::initialize(session)?;
     let process_promotion = HostSettingsStore::new(data).promote_retained_process_display();
     let process_promotion_status = match process_promotion {
         Ok(true) => "已应用先前导入保留的进程任务栏选择。".to_owned(),
@@ -1740,6 +1807,13 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             w!("打开主界面"),
         )?;
         AppendMenuW(popup.0, MF_STRING, usize::from(EXIT_COMMAND), w!("退出"))?;
+        let language_label = wide(localization::text("界面语言…"));
+        AppendMenuW(
+            popup.0,
+            MF_STRING,
+            usize::from(OPEN_LANGUAGE),
+            PCWSTR(language_label.as_ptr()),
+        )?;
         for (command, label) in [
             (SHOW_FLOATING, w!("显示主悬浮窗")),
             (RECOVER_FLOATING, w!("恢复悬浮窗（取消锁定与穿透）")),
@@ -1840,6 +1914,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         process_details_revision: Cell::new(u64::MAX),
         process_monitor: traffic_monitor_rs::process_monitor::ProcessMonitorController::start(),
         login_window: RefCell::new(None),
+        language_window: RefCell::new(None),
         login_settings: Cell::new(login_settings),
         data_root: data.root().to_path_buf(),
         ending: Cell::new(false),
@@ -2180,6 +2255,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             .as_ref()
             .is_some_and(|details| details.navigate(&message));
         if !details_navigation
+            && !state.language_navigation(&message)
             && !state
                 .skin_window
                 .borrow()
@@ -2577,6 +2653,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     return LRESULT(0);
                 }
                 match u16::try_from(wp.0 & 0xffff).expect("command ID is masked to 16 bits") {
+                    OPEN_LANGUAGE => state.open_language(hwnd),
                     CHOOSE_SKIN | APPLY_SKIN | LARGE_SKIN | RESET_SKIN => {
                         state.skin_command(u16::try_from(wp.0 & 0xffff).expect("masked command"));
                     }

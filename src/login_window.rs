@@ -2,6 +2,7 @@
 #![allow(unsafe_code, reason = "UI-thread owned Win32 controls")]
 #![deny(unsafe_op_in_unsafe_fn)]
 use std::cell::Cell;
+use traffic_monitor_rs::localization as l10n;
 use traffic_monitor_rs::login::LoginSettings;
 use windows::{
     Win32::{
@@ -70,7 +71,7 @@ impl LoginWindow {
         let checkbox = WS_TABSTOP | WINDOW_STYLE(BS_AUTOCHECKBOX as u32);
         let login = owner.control(
             w!("BUTTON"),
-            "希望登录 Windows 后自动启动（当前用户；实际状态见下方）",
+            l10n::text("希望登录 Windows 后自动启动（当前用户；实际状态见下方）"),
             3200,
             20,
             20,
@@ -80,7 +81,7 @@ impl LoginWindow {
         )?;
         let collection = owner.control(
             w!("BUTTON"),
-            "应用运行期间启用进程监控，并在下次启动时恢复此选择",
+            l10n::text("应用运行期间启用进程监控，并在下次启动时恢复此选择"),
             3201,
             20,
             60,
@@ -90,7 +91,7 @@ impl LoginWindow {
         )?;
         owner.control(
             w!("BUTTON"),
-            "应用并保存",
+            l10n::text("应用并保存"),
             APPLY_LOGIN_SETTINGS,
             20,
             105,

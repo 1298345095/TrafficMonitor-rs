@@ -1,4 +1,6 @@
 //! One desktop language choice, applied on the next application start.
+mod native;
+pub use native::system_language;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
@@ -310,6 +312,14 @@ pub struct LanguageSession {
     catalog: Catalog,
 }
 impl LanguageSession {
+    /// Keeps all UI usable when startup preferences/resources cannot be read.
+    #[must_use]
+    pub fn chinese_fallback() -> Self {
+        Self {
+            settings: LanguageSettings::default(),
+            catalog: Catalog::new("zh-CN"),
+        }
+    }
     /// Starts an immutable language session; saving a new preference does not modify it.
     /// # Errors
     /// Reports unreadable or unsupported independent preferences.
