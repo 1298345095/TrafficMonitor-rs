@@ -1,5 +1,7 @@
 # 13 进程连接详情：实施记录
 
+2026-10-23最终状态：11已由v2实际DPI / 像素补齐。经[独立原六AC审计](11-13-37-closure-audit.md)，本记录的四表 / worker / 实际IPC / 私有生产UI证据已逐项满足13，Progress现为resolved，详见票内Answer。此前held及“待实际交付”属于当时记录，不把未执行的current GUI真实ETW另加成原票没有的门槛；原始范围仍如实保留，03 / 23 / 48不因此完成。
+
 2026-10-17 从 clean integration `d37b9e3e40690ad3a00699aaee2bd94b4bdf322b` 在独立 managed worktree / `codex/ticket13-connections` 开工。用户明确允许基于已实现并审查的 11 先行编码；11 的阻塞、人工 DPI 验收及本票正式 closure 条件均保持。
 
 ## 原版依据与现有缺口

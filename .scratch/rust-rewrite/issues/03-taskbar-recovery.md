@@ -12,9 +12,11 @@
 
 **Progress:** in-progress
 
-**执行状态：** 2026-10-23 d066真实借用panic的修复 `1216818c` 已审查合入；随后121实测三进程exit0、observer180秒smoke通过，但其只覆盖144→120且早于返回144结束。详情原HWND完成120→144并通过原生最小尺寸 / 字体 / 排序滚动 / 保存重建，仍缺成对像素及完整双窗口gate。单次capture为协调器DateTime参数精度丢失而拒，非产品身份缺陷。用户恢复150后owned0 / 数据Run未变，宿主与buttons右边界共同+36，仅当前宿主边界恢复相等，不称绝对旧基线一致。等待参数修正后新协调，旧失败材料保留；Progress及通知区宽度等未完成验收不变。
+**执行状态：** 2026-10-23 d066重入修复121已合；v2真实同原PID/HWND完成双窗口120→144及四张实际像素由根独立接受，三原handle exit0 / 当前宿主detach=Ok(Restored)，用户恢复150 / owned0 / 数据Run未变；绝对旧基线不全等仍保留。DPI部分已补，但通知区宽度等本票条件未全部满足，Progress仍in-progress；旧失败 / partial / 参数错误不改写，不因11 / 13 / 37完成而resolve03。
 
 ## Comments
+
+- 2026-10-23 v2最终：39 raw大小/hash已核，同原details PID4060/HWND264102、taskbar PID2820/HWND528842完成120→144，capture前双144稳定43.8354475秒；四实际PNG由根两次独立视读接受，三原handle exit0、03:49:27实际144 / owned0 / 数据Run未变。当前parent/buttons.right同为2193，绝对旧基线不全等不改写。详见 [v2最终证据](../evidence/03-11-dpi-1216818c-v2-final.md)。该DPI部分补齐11缺口，但03通知区宽度等AC未齐，保持in-progress；03不随11 / 13 / 37闭票，23 / 48仍未完成。
 
 - 2026-10-23 修复后部分实测：121包details原HWND659268完成120→144并在返回144后观察34586ms；180秒observer正常通过但结束时仍120，故不是完整pair。capture唯一拒绝为协调器出生时间DateTime隐式argv丢小数，实际EXE / birth / hash未变；没有重试或成对capture像素，observer自带PNG未独立视读。三个原handle exit0，实际144 / owned0 / Run与原版native数据不变；同root / parent / buttons，parent和buttons.right均2157→2193，detach=Ok(Restored)，不猜原因或声称绝对旧边界恢复。28 raw size/hash已核，见 [121实测限定](../evidence/03-11-dpi-1216818c-partial.md)。当前仅原生部分通过，视觉 / 完整pair / 通知区条件继续保留，03 / 11 / 13和23 / 48不变。
 

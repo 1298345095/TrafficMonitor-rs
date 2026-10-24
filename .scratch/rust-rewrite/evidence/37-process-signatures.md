@@ -1,4 +1,6 @@
-# 37：离线进程签名分类（实施记录，未关闭）
+# 37：离线进程签名分类（实施与最终验收）
+
+2026-10-23最终状态：11依原AC完成后，审查 / 受测源码最终提交 `a82ca1e0` 已由merger合入并核产物身份，[原六AC审计](11-13-37-closure-audit.md)无缺项，37现resolved。逐项Answer及[合流核对](37-merger-review.md)保留private/native范围；下述开工held / 23-of-48为历史，不将121真实PNG改称37新增列当前桌面像素。
 
 本票按用户允许在 11 人工条件未完时先行编码的例外实施。`Progress` 为 `in-progress`；11 / 37 的正式 closure、原 `Blocked by` 和 23 / 48 resolved 均保持不变。基线为 `49d10640`，独立分支为 `codex/ticket37-signatures`，认领提交为 `f0ae20dd`。
 

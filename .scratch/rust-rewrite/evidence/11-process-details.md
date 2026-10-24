@@ -1,5 +1,7 @@
 # 11: Realtime process details verification
 
+2026-10-23最终状态：原六AC已由既有模型 / controller / 原生UI证据和[v2实际DPI及像素](03-11-dpi-1216818c-v2-final.md)覆盖，经[独立闭票审计](11-13-37-closure-audit.md)及merger raw核对后resolved。以下各阶段pending/held叙述为其当时历史，不覆盖失败原件；本票Answer给出逐项最终映射。03通知区专项和48整体仍未完成。
+
 Implementation: `d2b8648` (desktop collection controller and retained activity),
 `f495601` (native details table and fixture), with follow-up evidence/checks in this ticket branch.
 

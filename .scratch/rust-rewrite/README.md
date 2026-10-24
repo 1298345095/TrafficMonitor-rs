@@ -2,7 +2,7 @@
 
 2026-10-13，用户认可 48 张任务的粒度和阻塞关系。本索引仅导航；每张任务的交付行为、阻塞链接和验收条件分别保存在独立文件中。
 
-**当前执行状态：已恢复实施。** 2026-10-23 用户再次要求“go on”，从下述 2026-10-17 收尾暂停点继续；集成分支为 `codex/rust-rewrite`。此前 2026-10-17 用户也曾要求“go on”恢复实施。新启动子代理使用 GPT-6.1 Sol。不把人工试用或缺失的实机验证标为完成。
+**当前执行状态：已恢复实施，26 / 48 resolved。** 2026-10-23 用户再次要求“go on”，从下述 2026-10-17 收尾暂停点继续；集成分支为 `codex/rust-rewrite`。本轮最终按原六AC依序完成11 / 13 / 37，当前证据及前沿见下方最终记录；之前的held / 23-of-48为过程历史。此前 2026-10-17 用户也曾要求“go on”恢复实施。新启动子代理使用 GPT-6.1 Sol。不把人工试用或缺失的实机验证标为完成。
 
 `Status` 保留分流标签；各票的 `Progress` 记录 `pending`、`in-progress` 或 `resolved`，完成证据写在票内 `Answer`。勾选全部验收并记录证据后才可置为 `resolved`，仅代码编写完成不能解除阻塞。
 
@@ -51,7 +51,7 @@
 - 本轮下一步仅为13当前实现的独立审查通过后的另一次合流；此处尚未合入功能提交，也不提前关闭13。该收尾后暂停，不开启新票。37 / 38 / 46仍pending，既有11后续编码例外不等于本轮继续开工指令；03 / 11 / 13 / 27状态、未完成框及23 / 48不变。
 - 恢复时先读取本轮13最终审查 / 合流记录和各票现状。CPU空闲比较必须等用户通知，不得自主采样；真实DPI须用户自行解决custom scaling条件后新协调。保留冻结双EXE源4421与observer23609f7的混合包身份，不用当前文档HEAD冒称新构建。本次仅docs，没有测试、build、native或实机操作。
 
-## 再次恢复实施（2026-10-23）
+## 再次恢复实施过程（2026-10-23）
 
 - 用户要求继续剩余任务；上述 2026-10-17 暂停及当时未合入 13 的记录保留为历史。专属合并者已从 clean `2d42ae9dfa1c5802f04570dd29d4aee2c7f28c1a` fast-forward 合入 13 最终提交 `3897b0b84e03537f95de5e848bb774138409ac53`。生产源码 / Cargo 与已测试 `c2f1c74` 完全相同，测试仅两条 SAFETY 注释变化；提交内原始日志合计 237 passed / 0 failed / 3 existing ignored，两轴审查及唯一 P3 closure 已核对，9 个归档 / EXE / PDB 的大小与 SHA256 全部匹配。合入后 fmt / diff check 通过，未重复 build / suite，见 [13 合流复核](evidence/13-merger-review.md)。
 - 13 代码已合入，Progress 仍为 in-progress；11 / 13 的人工及实际交付验收未完成，所有 `Blocked by` 和 23 / 48 resolved 保持不变。37 已按既有用户明确例外认领编码：专属合并者仅合 `f0ae20dd223b5237a5981f824b890024caae9eee` 的37票状态 / 授权说明，确认其parent为 `49d10640` 且无其他文件变化，没有合作者后续功能代码；38 / 46仍pending。当前优先03 / 11修复后的新包实际复测，37在独立工作树推进；用户本轮要求继续，不再按旧收尾记录暂停。13合流及37认领均不关闭11，也未使39解除依赖。
@@ -61,6 +61,13 @@
 - 重入修复候选 `1216818cd928c51ff3401504d3e48cd8005a7cad` 的最终文档提交 `f00240b59b4832c82dfc86c3a9d68825846b08df` 已由专属合并者ff-only合入。生产仅将TaskbarCreated的立即reconcile交还既有250ms timer；真实私有跨线程回调red→green、65 suites合计238 passed / 0 failed / 3 existing ignored、两轴各0发现及10份原始材料size/hash已核，两个测试冻结blob与候选一致，合入后fmt / diff check通过。旧真实crash及第二次私有production-hook诊断停滞记录保留，不据此声称所有原因已解决。根已构建修复后源码121的新包 `manual-dpi-tools-1216818c-20261023` / BuildID `0.1.0-1216818cd928-1792812223511`，本条记录时尚未launch，正在独立核包并另协调用户；等待新包真实DPI复测及独立像素验收。见 [修复与合流证据](evidence/03-dpi-reentrancy.md)。03 / 11 / 13 / 37不resolve，23 / 48不变；本次合流未重复suite / build / native / 系统 / CPU操作。
 - 随后同日121新包实际运行得到部分通过：详情同HWND659268完成120→144，返回144后的原生观察跨度34586ms，manual_end passed及最小尺寸 / 字体 / 排序滚动 / 保存重建通过；180秒observer smoke通过，但在返回144前已结束，只覆盖144→120。单次独立capture被拒是协调器默认JSON DateTime转argv丢出生时间小数，实际image / lifetime / hash未变；没有重试或成对120/144 capture帧，不能归为产品身份缺陷。observer自带taskbar.png保留，未独立视读，不能替补指定像素验收。三原handle均exit0，用户恢复150后实际144 / owned0 / Run及数据不变；宿主与buttons右边界同时2157→2193，当前二者相等且日志detach=Ok(Restored)，只证明当前宿主上的退出恢复，不声称绝对旧边界一致或猜原因。28 raw hashes已核，见 [121部分实测](evidence/03-11-dpi-1216818c-partial.md)。当前代码修复 / 原生部分通过，视觉及完整pair待补；协调器正做DateKind String参数红绿修正，未来220秒observer / 240秒details尚未launch，03 / 11 / 13及23 / 48不变。
 - DPI进程全部结束、代理build/native暂停后，根经本次协调先settle10秒再做一次新的quiet窗口；Rust有效2.769492480394814GHz，5个CPU样本3.13059665843769%–21.766759798725367%，仍未全部≤10%，exit0，不追加重试，不算idle通过。见 [27 DPI后限定记录](evidence/27-frequency/quiet-after-dpi-20261023.md)；旧raw不改，27仍in-progress，最后框及23 / 48不变。用户已恢复150且告知可继续操作，本次记证不执行任何新桌面 / CPU动作。
+
+## 本轮最终验收与前沿（2026-10-23）
+
+- 独立[原六AC闭票审计](evidence/11-13-37-closure-audit.md)已落盘，专属merger核raw / 产物身份并依 **11 → 13 → 37** 勾选原验收、写各票Answer、置Progress为resolved。Status仍canonical ready-for-agent，原Blocked by不改，当前 **26 / 48 resolved**。03、23及48不自动完成，未给13 / 37新增原票没有的current GUI真实ETW或七天试用门槛。
+- [v2实际DPI及像素](evidence/03-11-dpi-1216818c-v2-final.md)：源码121 / 原详情PID4060 HWND264102和任务栏PID2820 HWND528842完成120→144，capture前双144稳定43.8354475秒；四actual argv保留7位birth，四PNG由根两次独立视读接受。39 raw哈希、923详情观察 / 返回144后134211ms、原handle均exit0 / owned0 / Run及数据未变已核。当前宿主parent/buttons.right2193相等，原绝对基线不全等仍保留，不能泛称exact旧几何恢复。11剩余DPI / 保存重建条件因此补齐；03通知区宽度等本票条件仍未齐。
+- 37最终 `a82ca1e0a814bc79d1d9c6aa0eed3e05dd0ab687` 已ff-only合入，生产 / 测试 / Cargo / examples / build与受测审查 `7c2d4a0` 相同。8 EXE/PDB / 10 blobs / 18 raw / 2报告核对，默认全目标244/0/5、相同源码显式native2/0、两轴0发现，合流fmt / 工作树diff check通过，见[37合流复核](evidence/37-merger-review.md)。脱敏日志17份CRLF工作副本与Git LF的规范化差异已明确，不冒称原始SHA相同。37原AC依private UI / 受控离线native证据完成，不把121真实PNG冒称37新增列的当前桌面系统DPI / 像素；整体48仍待。
+- 48票实际扫描：in-progress为 **03 / 10 / 14 / 15 / 27**；新解除依赖且pending、未认领前沿为 **38 / 39 / 46**，由根另行安排，本次没有开启新实现。19仍受10阻塞，22 / 23 / 48仍按原依赖及人工条件。原三次尝试、d066实际crash、私有diagnostic停滞、121partial / DateTime参数错误与两次CPU门槛未达全部保留；没有为本次合流重跑suite / build / native / 桌面 / CPU。
 
 ## 范围与阅读依据
 
