@@ -803,7 +803,7 @@ fn capture_text(snapshot: &ProcessSnapshot) -> String {
             .map_or_else(String::new, |code| format!(" (Windows {code})"));
         format!(" {}: {}{code}", error.operation, error.message)
     });
-    crate::localization::format(
+    let mut text = crate::localization::format(
         "进程网络 {0}；会话 {1}，快照 {2}。{3}",
         &[
             state,
@@ -811,7 +811,12 @@ fn capture_text(snapshot: &ProcessSnapshot) -> String {
             &snapshot.sequence.to_string(),
             &error,
         ],
-    )
+    );
+    if let Some(source) = snapshot.capture_source.as_ref() {
+        text.push(' ');
+        text.push_str(&source.description());
+    }
+    text
 }
 
 #[cfg(test)]
@@ -821,6 +826,63 @@ mod tests {
         process_monitor::{Direction, ProcessIdentity, TcpSampler, TcpTraffic},
         service::PipeServer,
     };
+    #[test]
+    fn foreign_capture_status_explains_mode_unknown_owner_and_missing_health_without_zero_rates() {
+        use crate::process_monitor::{AttachmentReason, CaptureMode, CaptureSource};
+        let mut snapshot = ProcessSnapshot::idle();
+        snapshot.session_id = 41;
+        snapshot.sequence = 1;
+        snapshot.state = CaptureState::Interrupted;
+        snapshot.capture_source = Some(CaptureSource {
+            mode: CaptureMode::AttachedReadOnly,
+            session_name: "controlled foreign".into(),
+            session_guid: "fixture-guid".into(),
+            owner: None,
+            configured_network: true,
+            network_schemas: vec!["TCP IPv4".into()],
+            heartbeat_verified: false,
+            unavailable: Some(AttachmentReason::HeartbeatUnverified),
+        });
+        let text = capture_text(&snapshot);
+        assert!(text.contains("只读附加"));
+        assert!(text.contains("占用者未知"));
+        assert!(text.contains("未验证同路径心跳"));
+        assert!(text.contains("controlled foreign"));
+        assert!(!text.contains("0 B/s"));
+        let name = format!(
+            r"\\.\pipe\TrafficMonitor-controller-foreign-capability-{}",
+            std::process::id()
+        );
+        let mut server = PipeServer::bind(&name).unwrap();
+        let controller = ProcessMonitorController::spawn(
+            name,
+            || {
+                Ok(ServiceState::Running {
+                    pid: std::process::id(),
+                })
+            },
+            |_| panic!("the fixture does not manage a real service"),
+            |_| panic!("the fixture does not recover a real service"),
+        );
+        let handle = controller.handle();
+        handle.request_collection(true);
+        wait(&mut server, &handle, |view| {
+            view.text.contains("应用请求数 1")
+        });
+        server.publish_snapshot(snapshot);
+        wait(&mut server, &handle, |view| {
+            view.text.contains("未验证同路径心跳")
+        });
+        let view = handle.snapshot();
+        assert!(
+            view.tcp.is_none(),
+            "unavailable traffic never becomes a raw live interval"
+        );
+        assert!(
+            view.text.contains("只读附加") && view.text.contains("占用者未知"),
+            "source information survives independently of the live traffic projection"
+        );
+    }
     fn wait(
         server: &mut PipeServer,
         handle: &ProcessMonitorHandle,

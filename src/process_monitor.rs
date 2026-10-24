@@ -79,6 +79,95 @@ pub struct CaptureError {
     pub message: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CaptureMode {
+    Owned,
+    AttachedReadOnly,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AttachmentReason {
+    NotRealTime,
+    MissingSystemNetworkOrProcessEvents,
+    HeartbeatUnverified,
+    EstablishingBaseline,
+    SessionChanged,
+    SessionUnavailable,
+    ConsumerProgressUnconfirmed,
+}
+
+/// Configuration is a prerequisite; observed schemas and consumer progress are separate evidence.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CaptureSource {
+    pub mode: CaptureMode,
+    pub session_name: String,
+    pub session_guid: String,
+    /// None means the controller identity has not been proved (provider PID is not an owner).
+    pub owner: Option<String>,
+    pub configured_network: bool,
+    /// Attached consumers report observed schemas separately from configured support.
+    /// Owned capture does not populate this optional diagnostic summary.
+    pub network_schemas: Vec<String>,
+    pub heartbeat_verified: bool,
+    pub unavailable: Option<AttachmentReason>,
+}
+impl CaptureSource {
+    #[must_use]
+    pub fn description(&self) -> String {
+        use crate::localization as l10n;
+        let mode = l10n::text(match self.mode {
+            CaptureMode::Owned => "自有 ETW 会话",
+            CaptureMode::AttachedReadOnly => "只读附加 ETW 会话",
+        });
+        let owner = self
+            .owner
+            .as_deref()
+            .unwrap_or_else(|| l10n::text("占用者未知"));
+        let capability = l10n::text(if self.configured_network {
+            "配置支持 TCP/UDP IPv4/IPv6 与进程事件"
+        } else {
+            "所需实时网络配置不可用"
+        });
+        let health = l10n::text(match self.unavailable {
+            Some(AttachmentReason::NotRealTime) => "外部会话不是实时会话",
+            Some(AttachmentReason::MissingSystemNetworkOrProcessEvents) => {
+                "外部会话缺少所需网络或进程事件配置"
+            }
+            Some(AttachmentReason::HeartbeatUnverified) => "未验证同路径心跳；进程流量不可用",
+            Some(AttachmentReason::EstablishingBaseline) => "正在建立新的实时采样基线",
+            Some(AttachmentReason::SessionChanged) => "外部会话已更换；正在重新检查",
+            Some(AttachmentReason::SessionUnavailable) => "外部会话或消费者不可用；能力未知",
+            Some(AttachmentReason::ConsumerProgressUnconfirmed) => {
+                "附加进度无法确认；正在重建本消费者"
+            }
+            None if self.heartbeat_verified => "同路径心跳已验证",
+            None => "正在验证同路径心跳",
+        });
+        if self.mode == CaptureMode::Owned {
+            return l10n::format(
+                "{0}：{1}；{2}；{3}；{4}。",
+                &[mode, &self.session_name, owner, capability, health],
+            );
+        }
+        let observed = if self.network_schemas.is_empty() {
+            l10n::text("尚未观察到网络记录").to_owned()
+        } else {
+            self.network_schemas.join(", ")
+        };
+        l10n::format(
+            "{0}：{1}；{2}；{3}；{4}；已观察：{5}。",
+            &[
+                mode,
+                &self.session_name,
+                owner,
+                capability,
+                health,
+                &observed,
+            ],
+        )
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProcessTraffic {
     pub identity: ProcessIdentity,
@@ -120,6 +209,8 @@ pub struct ProcessSnapshot {
     /// Native consumer thread, for correlated diagnostics and external debugger selection.
     #[serde(default)]
     pub consumer_thread_id: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capture_source: Option<CaptureSource>,
     pub processes: Vec<ProcessTraffic>,
     pub flows: Vec<FlowTraffic>,
     pub selection: NetworkSelection,
@@ -146,6 +237,7 @@ impl ProcessSnapshot {
             buffers_lost: 0,
             consumer_heartbeat_age_ms: None,
             consumer_thread_id: None,
+            capture_source: None,
             processes: Vec::new(),
             flows: Vec::new(),
             selection: NetworkSelection::Automatic,
@@ -237,6 +329,7 @@ impl TcpSampler {
             buffers_lost: 0,
             consumer_heartbeat_age_ms: None,
             consumer_thread_id: None,
+            capture_source: None,
             flows: std::mem::take(&mut self.flows)
                 .into_iter()
                 .map(

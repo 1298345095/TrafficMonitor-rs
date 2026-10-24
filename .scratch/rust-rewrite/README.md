@@ -67,7 +67,7 @@
 - 独立[原六AC闭票审计](evidence/11-13-37-closure-audit.md)已落盘，专属merger依 **11 → 13 → 37** 完成该阶段26张；随后39 /46 /38 /40及[14 run03原六AC](evidence/14-run03-native-recovery.md#原六ac闭票与独立审查)复核完成，当前 **31 / 48 resolved**。Status仍canonical ready-for-agent，原Blocked by不改；03、23及48不自动完成，没有给票文新增current GUI真实ETW、七天或本轮重复全部可见End的门槛。
 - [v2实际DPI及像素](evidence/03-11-dpi-1216818c-v2-final.md)：源码121 / 原详情PID4060 HWND264102和任务栏PID2820 HWND528842完成120→144，capture前双144稳定43.8354475秒；四actual argv保留7位birth，四PNG由根两次独立视读接受。39 raw哈希、923详情观察 / 返回144后134211ms、原handle均exit0 / owned0 / Run及数据未变已核。当前宿主parent/buttons.right2193相等，原绝对基线不全等仍保留，不能泛称exact旧几何恢复。11剩余DPI / 保存重建条件因此补齐；03通知区宽度等本票条件仍未齐。
 - 37最终 `a82ca1e0a814bc79d1d9c6aa0eed3e05dd0ab687` 已ff-only合入，生产 / 测试 / Cargo / examples / build与受测审查 `7c2d4a0` 相同。8 EXE/PDB / 10 blobs / 18 raw / 2报告核对，默认全目标244/0/5、相同源码显式native2/0、两轴0发现，合流fmt / 工作树diff check通过，见[37合流复核](evidence/37-merger-review.md)。脱敏日志17份CRLF工作副本与Git LF的规范化差异已明确，不冒称原始SHA相同。37原AC依private UI / 受控离线native证据完成，不把121真实PNG冒称37新增列的当前桌面系统DPI / 像素；整体48仍待。
-- 48票当前扫描：in-progress为 **03 / 10 / 15 / 19 / 27 / 41**；14依run03及独立原六AC审计正式闭票，31 /48。19 /41依下述用户开工例外仅先编码，仍blocked10；其余未认领pending暂无依赖全部完成的正常编码前沿，20 /22 /23 /48仍按原阻塞 /人工条件。所有Status /Blocked by不变，不认领新票、不扩大例外。10原六AC审计后仅真实TUN同传输provenance待补，其余五项勾选；不另加当前GUI /网卡切换 /七天门槛。14旧零fault、guard错误及余时不足仍按历史保留，不改成native heartbeat故障。
+- 48票当前扫描：in-progress为 **03 / 10 / 15 / 19 / 20 / 27 / 41**；14依run03及独立原六AC审计正式闭票，31 /48。19 /20 /41依下述用户开工例外仅先编码，19 /41仍blocked10、20仍blocked19；其余未认领pending暂无依赖全部完成的正常编码前沿，22 /23 /48仍按原阻塞 /人工条件。所有Status /Blocked by不变，本次不认领新票、不扩大例外。10原六AC审计后仅真实TUN同传输provenance待补，其余五项勾选；不另加当前GUI /网卡切换 /七天门槛。14旧零fault、guard错误及余时不足仍按历史保留，不改成native heartbeat故障。
 - 46已按原host及已确认规格完成统一语言选择、明确下次启动生效，保留immutable active locale。实际1032 English词条 / 中文fallback、custom labels和16 retained-language导入保护核准，不把原18文件 / 17tag当成全部支持。已吸收38 / 39的实际进程 / 操作 / 归属地文案，原六AC齐备后闭票，详见[46票](issues/46-interface-localization.md)。
 - 38最终 `f1d47d91dc75cb17254b769e7df5317d5eba7c8d` 已ff-only合入，runtime / tests / Cargo / build / examples与受测审查 `794318a9816535313649d27d4f7763ad89ded376` 相同。15源码blobs、29 raw及Git LF身份、2静态EXE/PDB已核；72 suites **252/0/6**、strict Clippy / bins+manual编译及fmt通过，原Spec P2经desktop replace回归及两轴closure关闭。AC1/3/5完成，AC2/4/6等待具体可见Shell文件选择 / 属性 / 普通权限流程，38仍in-progress、不增加26 / 48。旧首轮DPI断言 / 中间Clippy失败及10份Cargo日志EOF空白提示原样保留；仅源码 / MD / JSON范围diff check通过，不称whole-patch无警告。静态manual包未launch，本次没有新suite / build / native / Shell / 进程 / 服务 / CPU动作，见[38合流复核](evidence/38-merger-review.md)及[具体MANUAL](evidence/38-process-actions/MANUAL.md)。
 - 随后首次可见38 run已执行一次并失败于Properties：用户看到“桌面 / 此项目的属性未知”；Locate仅requested/dispatched、无独立Explorer选中确认。ShellExecuteExW BOOL / binding Ok(())产生Dispatched不等于属性已显示，没有观测native HRESULT / S_OK / 数值hInstApp，不猜内部根因。没有取消或结束阶段，0 terminate请求，helper/A/B原handle均Exit0、observer exit0；首次created-before-show visibility race与同实例随后可见分别保留。19组原件/副本hash及15冻结blob已核，见[失败清理摘要](evidence/38-visible-failed-run-01.md) / [脱敏清单](evidence/38-process-actions/visible-failed-run-01-inventory.json)。38仍in-progress，AC2/4/6未通过，26 / 48不变；下一步先离线诊断 / 不可见red seam再新协调。旧“静态未launch”为合流当时历史，本次记证无runtime / 测试 / GUI动作，也不合39代码。
@@ -88,6 +88,8 @@
 19代码随后已完成双审 /退出修复closure及995精确源码81目标308/0/7全gate，代码合流cad6bf7、正式19仍未闭。依同一用户例外，12已闭且19父代码已审，现认领20插件设置 /历史导入到新独立工作树；基准v1–4支持及缺日期锚点的旧格式均先按源码取证，未执行用户数据导入。19 /20 /41代码进度不替代原依赖与实测，31/48不变。
 
 19代码final `c1383dcfb83a40096ffd28577c5a0d46116de194` 已从clean7788c2e ff-only合入；1,066个tracked非Markdown对象与受测995逐项相同，src /tests /Cargo身份及manifest /6份原审查研究材料hash核准。原独立两轴PASS、退出活性P2及真实blocked-management RED→GREEN /两轴closure0链完整保留；root对995的唯一全门禁为fmt /strict all-target Clippy /81 outer harness、308 passed /0failed /7ignored，merger已重汇原log SHA3182D304…A81275。ff后仅fmt /Git diff检查，无新build /suite /native /UI /服务 /网络，见[19代码合流复核](evidence/19-merger-review.md)。本次仅代码合流，19仍in-progress /六AC未勾 /Blocked by10、11不改，10实际TUN及31/48不变；41候选仍独立审查、未合代码，20及其他票不认领。
+
+41代码final `bcb4cd129bb52c4688471709dccb0e113152a763` 随后从clean05eb250 ff-only合入；1,067个tracked非Markdown对象等于双审cf7f3a3，两轴PASS0、冻结manifest /EXE /PDB /patch身份已核。root唯一全gate的fmt /strict Clippy /tests均0，merger发现stdout /stderr交错使旧summary漏计network_details5项，原summary不覆盖，另存correction；独立重汇为 **81 harness /321 passed /0failed /7ignored**，raw SHA1F31BC41…E795AB5不变。ff后仅fmt /Git核对，无新build /suite /native /UAC，见[41代码合流复核](evidence/41-merger-review.md)。41仍in-progress /六AC未勾 /Blocked by10不变，实际外部ETW共存未执行，31/48不增；20在独立树实施、功能未合，42未在本次认领。后续构建按用户偏好回E盘，旧C产物未删除搬移。
 
 2026-10-24后续14 run02已结束：用户新配合后仅实际安装 /卸载两次UAC，0 fault；活动JSONL的ReadLines共享模式错误使协调前置停止。GUI /observer正常exit0，SCM1060 /5记录PID gone /旧文件和Run不变；14仍未完、30/48不变。见[失败及清理](evidence/14-run02-live-read-failure.md)。原R2补充双审PASS作为历史保留，活动文件边界另记新P2；先修正外部snapshot adapter再独立双审，不回填产品失败或恢复通过。
 
@@ -169,6 +171,10 @@
 | [48：最终兼容验收](issues/48-final-compatibility-acceptance.md) | 23、26、27、28、29、30、31、32、36、37、38、40、43、44、45、46、47 | ready-for-agent |
 
 ## 交付检查点
+
+同日32按先行编码例外认领到独立工作树：05已闭，03父代码及恢复 /DPI修正已审但正式通知区宽度验收仍待，故仅先实现外观与图形。本票原六AC /Blocked by不改，31/48不变；20与42继续各自独立实现，当前不启动新的系统显示或桌面输入验收。
+
+2026-10-24后续按同一编码例外认领42：父41代码已在35c8b68合流并经独立双审 /精确源码全门禁321/0/7，仅先推进传统TCP回退实现；41正式共存验收及10实际TUN未完成，42原Blocked by与全部AC保留，31/48不变。20插件数据导入在独立工作树继续；后续构建按用户清理E盘后的指示使用E盘，已有C盘冻结证据保留，不因路径变化重复检查。
 
 - [22：首版集成验收](issues/22-first-preview-acceptance.md)检查实际交付包、当前 StartAllBack、两套数据导入、普通权限和故障恢复、日志与异常材料。
 - [23：连续 7 天日常试用](issues/23-seven-day-daily-trial.md)由用户真实使用并留证，代理可协助汇总。

@@ -10,9 +10,9 @@
 
 **依据：** [已确认规格](../spec.md)、[领域术语](../../../GLOSSARY.md)及规格引用的现行 ADR。ADR 0004 已被 ADR 0007 替代。
 
-**Progress:** pending
+**Progress:** in-progress
 
-**执行状态：** 2026-10-15 用户已授权按 implement-spec 开始实施；本票等待其阻塞任务完成后进入执行前沿。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
+**执行状态：** 2026-10-24 按用户扩展的先行编码许可认领：41代码已通过独立Spec /Standards双审，并在35c8b68完成代码合流；精确bcb4cd1全目标321 passed /0 failed /7 existing ignored。仅推进42代码，正式闭票仍等待41及本票全部验收。41的受控外部会话共存、10实际TUN及原Blocked by均保留，31/48不变。源码/API事实以外部 `E:/RIIR/TrafficMonitor-rs-notes/ticket42-tcp-fallback-source-map.md` 为准备依据；不将原版IPv4限制或忽略EStats返回值的行为当作正确性契约，不在本票提前宣称UDP回退或43的完整切换策略。
 
 ## 验收条件
 

@@ -1,10 +1,12 @@
-//! Owns only this application's system logger; never attaches to or stops another logger.
+//! Owned system logger or a read-only foreign consumer; controller rights never cross modes.
 #![allow(unsafe_code, reason = "owned ETW session and callback context")]
 #![deny(unsafe_op_in_unsafe_fn)]
+mod attached;
 mod ownership;
 use super::heartbeat::{self, Progress, Provider};
 use super::{
-    CaptureError, CaptureState, Direction, ProcessIdentity, ProcessSnapshot, Protocol, TcpSampler,
+    CaptureError, CaptureMode, CaptureSource, CaptureState, Direction, ProcessIdentity,
+    ProcessSnapshot, Protocol, TcpSampler,
 };
 use crate::service::{Handle, win};
 use std::{
@@ -46,12 +48,14 @@ const PROCESS_GUID: GUID = GUID::from_u128(0x3d6fa8d0_fe05_11d0_9dda_00c04fd7ba7
 struct Properties {
     value: EVENT_TRACE_PROPERTIES,
     name: [u16; 128],
+    logfile: [u16; 1024],
 }
 impl Properties {
     fn new(session_id: u64) -> Self {
         let mut result = Self {
             value: EVENT_TRACE_PROPERTIES::default(),
             name: [0; 128],
+            logfile: [0; 1024],
         };
         result.value.Wnode.BufferSize = u32::try_from(size_of::<Self>()).unwrap_or(0);
         result.value.Wnode.Guid = GUID::from_u128(SESSION_GUID.to_u128() ^ u128::from(session_id));
@@ -70,6 +74,16 @@ impl Properties {
         result.value.EnableFlags = EVENT_TRACE_FLAG_NETWORK_TCPIP | EVENT_TRACE_FLAG_PROCESS;
         result
     }
+    fn query() -> Self {
+        let mut result = Self::new(0);
+        result.value = EVENT_TRACE_PROPERTIES::default();
+        result.value.Wnode.BufferSize = u32::try_from(size_of::<Self>()).unwrap_or(0);
+        result.value.LoggerNameOffset =
+            u32::try_from(std::mem::offset_of!(Self, name)).unwrap_or(0);
+        result.value.LogFileNameOffset =
+            u32::try_from(std::mem::offset_of!(Self, logfile)).unwrap_or(0);
+        result
+    }
 }
 struct Shared {
     sampler: TcpSampler,
@@ -80,10 +94,31 @@ struct Shared {
     started: Instant,
     progress: Progress,
     consumer_thread_id: u32,
+    attachment: Option<attached::Attachment>,
+}
+
+enum Session {
+    Owned(CONTROLTRACE_HANDLE),
+    // This branch deliberately has no controller handle or durable ownership proof.
+    Attached { guid: GUID },
+}
+impl Session {
+    fn release_with(
+        &self,
+        stop: impl FnOnce(CONTROLTRACE_HANDLE) -> u32,
+        close: impl FnOnce(),
+    ) -> Option<u32> {
+        let stopped = match self {
+            Self::Owned(handle) => Some(stop(*handle)),
+            Self::Attached { .. } => None,
+        };
+        close();
+        stopped
+    }
 }
 
 pub struct TcpCollector {
-    session: CONTROLTRACE_HANDLE,
+    session: Session,
     consumer: PROCESSTRACE_HANDLE,
     shared: Arc<Mutex<Shared>>,
     started: Instant,
@@ -96,18 +131,55 @@ pub struct TcpCollector {
     _logger_name: Vec<u16>,
     _logfile: Box<EVENT_TRACE_LOGFILEW>,
 }
+#[derive(Debug)]
+pub(crate) struct StartFailure {
+    pub(crate) error: CaptureError,
+    pub(crate) source: Option<Box<CaptureSource>>,
+}
+impl StartFailure {
+    fn new(operation: &str, error: &io::Error, source: Option<CaptureSource>) -> Self {
+        Self {
+            error: CaptureError {
+                operation: operation.into(),
+                windows_error: error.raw_os_error(),
+                message: error.to_string(),
+            },
+            source: source.map(Box::new),
+        }
+    }
+}
 impl TcpCollector {
     pub(crate) fn start_owned(
         session_id: u64,
         path: &std::path::Path,
         log: &mut crate::diagnostics::RunLog,
-    ) -> io::Result<Self> {
-        let owner = ownership::Owner::claim(path, session_id, log)?;
+    ) -> Result<Self, StartFailure> {
+        let owner = ownership::Owner::claim(path, session_id, log)
+            .map_err(|error| StartFailure::new("ETW ownership", &error, None))?;
         let mut collector = match Self::start(session_id) {
             Ok(collector) => collector,
             Err(error) => {
+                if error.raw_os_error() == Some(183) {
+                    // StartTrace did not create a session. Remove only this attempt's own proof;
+                    // do not route a known foreign collision through controller cleanup.
+                    owner.clear();
+                    let attached = Self::attach(session_id).map_err(|mut failure| {
+                        failure.error.message = format!(
+                            "StartTrace=183 (same name or GUID); {}",
+                            failure.error.message
+                        );
+                        failure
+                    });
+                    let _ = log.record(crate::diagnostics::Event {
+                        level: crate::diagnostics::Level::Warning, module: "process_monitor", operation: "session_attach",
+                        result: if attached.is_ok() { "read_only" } else { "failed" },
+                        windows_error: attached.as_ref().err().and_then(|failure| failure.error.windows_error),
+                        details: &format!("StartTrace=183 (same name or GUID); session={SESSION_NAME}; owner=unknown; no foreign configuration changes; attach={:?}", attached.as_ref().err()),
+                    });
+                    return attached;
+                }
                 owner.failed_start(log);
-                return Err(error);
+                return Err(StartFailure::new("StartTrace/owned consumer", &error, None));
             }
         };
         collector.owner = Some(owner);
@@ -134,16 +206,6 @@ impl TcpCollector {
         }
         .ok()
         .map_err(win)?;
-        let shared = Arc::new(Mutex::new(Shared {
-            sampler: TcpSampler::new(session_id),
-            identities: BTreeMap::new(),
-            buffers: 0,
-            error: None,
-            ended: false,
-            started,
-            progress: Progress::new(session_id),
-            consumer_thread_id: 0,
-        }));
         let heartbeat = match Provider::enable(session) {
             Ok(provider) => provider,
             Err(error) => {
@@ -159,6 +221,81 @@ impl TcpCollector {
                 return Err(error);
             }
         };
+        Self::consume(
+            session_id,
+            Session::Owned(session),
+            heartbeat,
+            None,
+            started,
+            (0, 0),
+        )
+    }
+
+    fn attach(session_id: u64) -> Result<Self, StartFailure> {
+        let mut properties = Properties::query();
+        // SAFETY: read-only query by the fixed name into an owned aligned buffer.
+        unsafe {
+            ControlTraceW(
+                CONTROLTRACE_HANDLE::default(),
+                PCWSTR(properties.name.as_ptr()),
+                &raw mut properties.value,
+                EVENT_TRACE_CONTROL_QUERY,
+            )
+        }
+        .ok()
+        .map_err(|error| StartFailure::new("ETW attachment query", &win(error), None))?;
+        let mut attachment = attached::Attachment::new(filetime_now());
+        attachment.configure(&properties.value, properties.value.Wnode.Guid);
+        let source = attachment.source(false);
+        if source.unavailable == Some(super::AttachmentReason::NotRealTime) {
+            return Err(StartFailure::new(
+                "ETW attachment capability",
+                &io::Error::other(
+                    "foreign session is not real time; owner unknown; configuration was not changed",
+                ),
+                Some(source),
+            ));
+        }
+        let heartbeat = Provider::register().map_err(|error| {
+            StartFailure::new("ETW heartbeat registration", &error, Some(source.clone()))
+        })?;
+        let loss = (
+            u64::from(properties.value.EventsLost),
+            u64::from(properties.value.RealTimeBuffersLost),
+        );
+        Self::consume(
+            session_id,
+            Session::Attached {
+                guid: properties.value.Wnode.Guid,
+            },
+            heartbeat,
+            Some(attachment),
+            Instant::now(),
+            loss,
+        )
+        .map_err(|error| StartFailure::new("OpenTrace/attached consumer", &error, Some(source)))
+    }
+
+    fn consume(
+        session_id: u64,
+        session: Session,
+        heartbeat: Provider,
+        attachment: Option<attached::Attachment>,
+        started: Instant,
+        previous_loss: (u64, u64),
+    ) -> io::Result<Self> {
+        let mut properties = Properties::new(session_id);
+        let shared = Arc::new(Mutex::new(Shared {
+            sampler: TcpSampler::new(session_id),
+            identities: BTreeMap::new(),
+            buffers: 0,
+            error: None,
+            ended: false,
+            started,
+            progress: Progress::new(session_id),
+            consumer_thread_id: 0,
+            attachment,
+        }));
         let mut logger_name: Vec<_> = SESSION_NAME.encode_utf16().chain(Some(0)).collect();
         let mut logfile = Box::new(EVENT_TRACE_LOGFILEW {
             LoggerName: PWSTR(logger_name.as_mut_ptr()),
@@ -173,15 +310,21 @@ impl TcpCollector {
         let consumer = unsafe { OpenTraceW(&raw mut *logfile) };
         if consumer.Value == u64::MAX {
             let error = win(windows::core::Error::from_thread());
-            // SAFETY: only stop the valid session successfully created by this call.
-            let _ = unsafe {
-                ControlTraceW(
-                    session,
-                    None,
-                    &raw mut properties.value,
-                    EVENT_TRACE_CONTROL_STOP,
-                )
-            };
+            session.release_with(
+                |handle| {
+                    // SAFETY: only the Owned branch supplies a controller handle.
+                    unsafe {
+                        ControlTraceW(
+                            handle,
+                            None,
+                            &raw mut properties.value,
+                            EVENT_TRACE_CONTROL_STOP,
+                        )
+                    }
+                    .0
+                },
+                || {},
+            );
             return Err(error);
         }
         let context = Arc::clone(&shared);
@@ -210,16 +353,24 @@ impl TcpCollector {
         let worker = match worker {
             Ok(worker) => worker,
             Err(error) => {
-                // SAFETY: unique controller and consumer created above, with no worker/callback active.
-                unsafe {
-                    let _ = CloseTrace(consumer);
-                    let _ = ControlTraceW(
-                        session,
-                        None,
-                        &raw mut properties.value,
-                        EVENT_TRACE_CONTROL_STOP,
-                    );
-                }
+                session.release_with(
+                    |handle| {
+                        // SAFETY: only the Owned branch supplies a controller handle.
+                        unsafe {
+                            ControlTraceW(
+                                handle,
+                                None,
+                                &raw mut properties.value,
+                                EVENT_TRACE_CONTROL_STOP,
+                            )
+                        }
+                        .0
+                    },
+                    || {
+                        // SAFETY: consumer is uniquely held; no worker was created.
+                        let _ = unsafe { CloseTrace(consumer) };
+                    },
+                );
                 return Err(error);
             }
         };
@@ -229,7 +380,7 @@ impl TcpCollector {
             shared,
             started,
             worker: Some(worker),
-            previous_loss: (0, 0),
+            previous_loss,
             session_id,
             heartbeat,
             owner: None,
@@ -242,12 +393,18 @@ impl TcpCollector {
     #[must_use]
     pub fn snapshot(&mut self) -> ProcessSnapshot {
         let emitted = self.heartbeat.emit(self.session_id, self.started.elapsed());
-        let mut properties = Properties::new(self.session_id);
+        let mut properties = Properties::query();
         // SAFETY: querying only our live session and a C-aligned writable properties buffer.
         let query = unsafe {
             ControlTraceW(
-                self.session,
-                None,
+                match self.session {
+                    Session::Owned(handle) => handle,
+                    Session::Attached { .. } => CONTROLTRACE_HANDLE::default(),
+                },
+                match self.session {
+                    Session::Owned(_) => PCWSTR::null(),
+                    Session::Attached { .. } => PCWSTR(properties.name.as_ptr()),
+                },
                 &raw mut properties.value,
                 EVENT_TRACE_CONTROL_QUERY,
             )
@@ -263,7 +420,7 @@ impl TcpCollector {
                 message: error.to_string(),
             });
         }
-        assemble_snapshot(
+        let mut snapshot = assemble_snapshot(
             &mut state,
             self.started.elapsed(),
             unix_ms(),
@@ -273,7 +430,25 @@ impl TcpCollector {
                 u64::from(properties.value.RealTimeBuffersLost),
             ),
             &mut self.previous_loss,
-        )
+            match self.session {
+                Session::Owned(_) => None,
+                Session::Attached { guid } => Some((guid, &properties.value)),
+            },
+        );
+        if matches!(self.session, Session::Owned(_)) {
+            snapshot.capture_source = Some(CaptureSource {
+                mode: CaptureMode::Owned,
+                session_name: SESSION_NAME.into(),
+                session_guid: format!("{:?}", Properties::new(self.session_id).value.Wnode.Guid),
+                owner: Some("TrafficMonitor-rs".into()),
+                configured_network: true,
+                network_schemas: Vec::new(),
+                heartbeat_verified: state.progress.received()
+                    && !state.progress.stalled(self.started.elapsed()),
+                unavailable: None,
+            });
+        }
+        snapshot
     }
 }
 fn assemble_snapshot(
@@ -283,7 +458,18 @@ fn assemble_snapshot(
     query: u32,
     loss: (u64, u64),
     previous_loss: &mut (u64, u64),
+    configuration: Option<(GUID, &EVENT_TRACE_PROPERTIES)>,
 ) -> ProcessSnapshot {
+    if query == 0 {
+        if let (Some((guid, properties)), Some(attachment)) =
+            (configuration, state.attachment.as_mut())
+        {
+            if attachment.configure(properties, guid) {
+                state.identities.clear();
+                state.progress = Progress::new(state.sampler.session_id);
+            }
+        }
+    }
     let mut snapshot = state.sampler.sample(elapsed, unix_ms);
     snapshot.events_lost = loss.0;
     snapshot.buffers_lost = loss.1;
@@ -296,6 +482,14 @@ fn assemble_snapshot(
     if loss_changed {
         // Lost ProcessStop/ProcessStart records invalidate every cached PID lifetime.
         // Re-resolve identities before accepting traffic in a later complete interval.
+        state.identities.clear();
+    }
+    let heartbeat_fresh = state.progress.received() && !state.progress.stalled(elapsed);
+    let attachment_reason = state
+        .attachment
+        .as_mut()
+        .and_then(|attachment| attachment.advance(heartbeat_fresh, filetime_now()));
+    if attachment_reason.is_some() {
         state.identities.clear();
     }
     if let Some(error) = state.error.clone() {
@@ -312,6 +506,13 @@ fn assemble_snapshot(
                 message: "ETW consumer ended".into(),
             }
         });
+    } else if let Some((capture_state, error)) = state
+        .attachment
+        .as_ref()
+        .and_then(attached::Attachment::disposition)
+    {
+        snapshot.state = capture_state;
+        snapshot.error = Some(error);
     } else if state.progress.stalled(elapsed) {
         snapshot.state = CaptureState::Failed;
         snapshot.error = Some(CaptureError {
@@ -333,27 +534,57 @@ fn assemble_snapshot(
         snapshot.processes.clear();
         snapshot.flows.clear();
         snapshot.interval_ns = 0;
+    } else if let Some(attachment) = state.attachment.as_mut() {
+        attachment.available();
+    }
+    snapshot.capture_source = state
+        .attachment
+        .as_ref()
+        .map(|attachment| attachment.source(heartbeat_fresh));
+    if snapshot.state == CaptureState::Failed {
+        if let Some(source) = snapshot.capture_source.as_mut() {
+            source.configured_network &= query == 0;
+            source.heartbeat_verified = false;
+            if query != 0
+                || !matches!(
+                    source.unavailable,
+                    Some(
+                        super::AttachmentReason::SessionChanged
+                            | super::AttachmentReason::ConsumerProgressUnconfirmed
+                    )
+                )
+            {
+                source.unavailable = Some(super::AttachmentReason::SessionUnavailable);
+            }
+        }
     }
     snapshot
 }
 impl Drop for TcpCollector {
     fn drop(&mut self) {
         let mut properties = Properties::new(self.session_id);
-        // SAFETY: stop only our own successfully-created session; CloseTrace cancels ProcessTrace.
-        let stopped = unsafe {
-            let stopped = ControlTraceW(
-                self.session,
-                None,
-                &raw mut properties.value,
-                EVENT_TRACE_CONTROL_STOP,
-            );
-            let _ = CloseTrace(self.consumer);
-            stopped
-        };
+        let stopped = self.session.release_with(
+            |handle| {
+                // SAFETY: the Owned variant proves this controller handle was created here.
+                unsafe {
+                    ControlTraceW(
+                        handle,
+                        None,
+                        &raw mut properties.value,
+                        EVENT_TRACE_CONTROL_STOP,
+                    )
+                }
+                .0
+            },
+            || {
+                // SAFETY: uniquely owned consumer; name/context remain live until worker join below.
+                let _ = unsafe { CloseTrace(self.consumer) };
+            },
+        );
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
-        if stopped.0 == 0 || stopped.0 == 4201 {
+        if matches!(stopped, Some(0 | 4201)) {
             if let Some(owner) = self.owner.take() {
                 owner.clear();
             }
@@ -375,6 +606,17 @@ pub(super) fn unix_ms() -> u64 {
             .as_millis(),
     )
     .unwrap_or(0)
+}
+fn filetime_now() -> i64 {
+    i64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+            / 100
+            + 116_444_736_000_000_000,
+    )
+    .unwrap_or(i64::MAX)
 }
 unsafe extern "system" fn buffer_callback(logfile: *mut EVENT_TRACE_LOGFILEW) -> u32 {
     // SAFETY: ETW supplies a live logfile with our Arc-backed context until ProcessTrace returns.
@@ -422,6 +664,15 @@ unsafe fn on_event_with_identity(
     }
     // SAFETY: context was assigned from Arc<Mutex<Shared>> and kept alive by the consumer thread.
     let shared = unsafe { &*record.UserContext.cast::<Mutex<Shared>>() };
+    if shared
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .attachment
+        .as_ref()
+        .is_some_and(|attachment| !attachment.current(record.EventHeader.TimeStamp))
+    {
+        return;
+    }
     if record.EventHeader.ProviderId == heartbeat::PROVIDER {
         let mut state = shared
             .lock()
@@ -453,6 +704,12 @@ unsafe fn on_event_with_identity(
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     match decoded {
         Ok(Some(event)) if event.pid != 0 && event.pid != u32::MAX => {
+            if let Some(attachment) = state.attachment.as_mut() {
+                attachment.observe(event.protocol, event.source, record.EventHeader.TimeStamp);
+                if !attachment.accepts(record.EventHeader.TimeStamp) {
+                    return;
+                }
+            }
             let pid = event.pid;
             if state.identities.len() >= 4096 {
                 state.identities.clear();
@@ -671,6 +928,361 @@ mod tests {
     };
 
     #[test]
+    fn attached_network_only_session_does_not_report_idle_zero_or_a_consumer_stall() {
+        let mut state = Shared {
+            sampler: TcpSampler::new(41),
+            identities: BTreeMap::new(),
+            buffers: 1,
+            error: None,
+            ended: false,
+            started: Instant::now(),
+            progress: Progress::new(41),
+            consumer_thread_id: 0,
+            attachment: Some(attached::Attachment::new(100)),
+        };
+        state.sampler.record(super::super::TcpTraffic {
+            identity: ProcessIdentity {
+                pid: 42,
+                started_at_100ns: Some(1),
+                name: "fixture".into(),
+            },
+            direction: Direction::Upload,
+            bytes: 4096,
+        });
+        let snapshot = assemble_snapshot(
+            &mut state,
+            Duration::from_secs(20),
+            20_000,
+            0,
+            (0, 0),
+            &mut (0, 0),
+            None,
+        );
+        assert_eq!(snapshot.state, CaptureState::Interrupted);
+        assert_eq!(
+            snapshot.error.as_ref().unwrap().operation,
+            "ETW attachment capability"
+        );
+        assert!(snapshot.processes.is_empty() && snapshot.flows.is_empty());
+        assert_eq!(snapshot.interval_ns, 0);
+        assert_eq!(
+            snapshot.capture_source.unwrap().unavailable,
+            Some(super::super::AttachmentReason::HeartbeatUnverified)
+        );
+    }
+
+    #[test]
+    fn releasing_an_attached_consumer_preserves_foreign_session_and_existing_consumer() {
+        use std::cell::Cell;
+        let session_running = Cell::new(true);
+        let consumers = Cell::new(2);
+        let session = Session::Attached {
+            guid: GUID::from_u128(41),
+        };
+        let result = session.release_with(
+            |_| {
+                session_running.set(false);
+                0
+            },
+            || {
+                consumers.set(consumers.get() - 1);
+            },
+        );
+        assert_eq!(
+            result, None,
+            "attached resources carry no controller STOP right"
+        );
+        assert!(session_running.get());
+        assert_eq!(
+            consumers.get(),
+            1,
+            "the pre-existing consumer is independent"
+        );
+    }
+
+    #[test]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "owned heartbeat and TDH buffers remain live through baseline and unavailable interval boundaries"
+    )]
+    fn foreign_native_callback_health_uses_a_new_baseline_and_never_replays_buffered_traffic() {
+        let cutoff = filetime_now();
+        let shared = Mutex::new(Shared {
+            sampler: TcpSampler::new(41),
+            identities: BTreeMap::new(),
+            buffers: 1,
+            error: None,
+            ended: false,
+            started: Instant::now().checked_sub(Duration::from_secs(1)).unwrap(),
+            progress: Progress::new(41),
+            consumer_thread_id: 0,
+            attachment: Some(attached::Attachment::new(cutoff)),
+        });
+        let mut heartbeat_payload = [0_u8; 16];
+        heartbeat_payload[..8].copy_from_slice(&41_u64.to_le_bytes());
+        heartbeat_payload[8..].copy_from_slice(&1000_u64.to_le_bytes());
+        let mut heartbeat_record = EVENT_RECORD::default();
+        heartbeat_record.EventHeader.ProviderId = heartbeat::PROVIDER;
+        heartbeat_record.EventHeader.ProcessId = std::process::id();
+        heartbeat_record.EventHeader.EventDescriptor.Id = 1;
+        heartbeat_record.EventHeader.TimeStamp = filetime_now();
+        heartbeat_record.UserDataLength = 16;
+        heartbeat_record.UserData = heartbeat_payload.as_mut_ptr().cast();
+        heartbeat_record.UserContext = (&raw const shared).cast_mut().cast();
+        // SAFETY: initialized owned payload/context live through the synchronous native callback.
+        unsafe {
+            on_event_with_identity(&raw const heartbeat_record, |_, _| unreachable!());
+        }
+        let mut losses = (0, 0);
+        let baseline = assemble_snapshot(
+            &mut shared.lock().unwrap(),
+            Duration::from_secs(1),
+            1000,
+            0,
+            (0, 0),
+            &mut losses,
+            None,
+        );
+        assert_eq!(baseline.state, CaptureState::Interrupted);
+        assert_eq!(
+            baseline.capture_source.unwrap().unavailable,
+            Some(super::super::AttachmentReason::EstablishingBaseline)
+        );
+        let idle = assemble_snapshot(
+            &mut shared.lock().unwrap(),
+            Duration::from_secs(2),
+            2000,
+            0,
+            (0, 0),
+            &mut losses,
+            None,
+        );
+        assert_eq!(
+            idle.state,
+            CaptureState::Available,
+            "idle requires fresh receipt, not four kinds of user traffic"
+        );
+        assert!(idle.capture_source.unwrap().network_schemas.is_empty());
+        let mut payload = [0_u8; 40];
+        payload[..4].copy_from_slice(&42_u32.to_le_bytes());
+        payload[4..8].copy_from_slice(&4096_u32.to_le_bytes());
+        let mut record = EVENT_RECORD::default();
+        record.EventHeader.ProviderId = TCP_GUID;
+        record.EventHeader.EventDescriptor.Version = 2;
+        record.EventHeader.EventDescriptor.Opcode = 10;
+        record.EventHeader.Flags =
+            u16::try_from(EVENT_HEADER_FLAG_64_BIT_HEADER | EVENT_HEADER_FLAG_CLASSIC_HEADER)
+                .unwrap();
+        record.UserDataLength = 40;
+        record.UserData = payload.as_mut_ptr().cast();
+        record.UserContext = (&raw const shared).cast_mut().cast();
+        record.EventHeader.TimeStamp = cutoff - 1;
+        // SAFETY: all native record, payload and Arc-equivalent context pointers refer to live fixtures.
+        unsafe {
+            on_event_with_identity(&raw const record, |_, _| {
+                panic!("backlog cannot resolve or record a process")
+            });
+        }
+        record.EventHeader.TimeStamp = filetime_now();
+        // SAFETY: same owned live native fixtures; identity lookup is the only OS seam replaced.
+        unsafe {
+            on_event_with_identity(&raw const record, |pid, _| ProcessIdentity {
+                pid,
+                started_at_100ns: Some(7),
+                name: "fixture".into(),
+            });
+        }
+        let snapshot = assemble_snapshot(
+            &mut shared.lock().unwrap(),
+            Duration::from_secs(3),
+            3000,
+            0,
+            (0, 0),
+            &mut losses,
+            None,
+        );
+        assert_eq!(snapshot.state, CaptureState::Available);
+        assert_eq!(snapshot.processes[0].upload_bytes, 4096);
+        assert_eq!(snapshot.interval_ns, 1_000_000_000);
+        let unavailable = assemble_snapshot(
+            &mut shared.lock().unwrap(),
+            Duration::from_secs(11),
+            11000,
+            0,
+            (0, 0),
+            &mut losses,
+            None,
+        );
+        assert_eq!(unavailable.state, CaptureState::Failed);
+        assert_eq!(
+            unavailable.error.unwrap().operation,
+            "ETW attached consumer progress"
+        );
+        assert_eq!(unavailable.interval_ns, 0);
+        assert!(unavailable.processes.is_empty());
+        // The service's existing Failed path schedules a bounded reader reconstruction.
+        // Release must preserve the foreign controller and its pre-existing consumer.
+        let stopped = std::cell::Cell::new(false);
+        let consumers = std::cell::Cell::new(2);
+        Session::Attached {
+            guid: GUID::from_u128(41),
+        }
+        .release_with(
+            |_| {
+                stopped.set(true);
+                0
+            },
+            || consumers.set(consumers.get() - 1),
+        );
+        assert!(!stopped.get());
+        assert_eq!(consumers.get(), 1);
+        let mut reopened = Shared {
+            sampler: TcpSampler::new(42),
+            identities: BTreeMap::new(),
+            buffers: 1,
+            error: None,
+            ended: false,
+            started: Instant::now(),
+            progress: Progress::new(42),
+            consumer_thread_id: 0,
+            attachment: Some(attached::Attachment::new(filetime_now())),
+        };
+        let recheck = assemble_snapshot(
+            &mut reopened,
+            Duration::from_secs(20),
+            20000,
+            0,
+            (0, 0),
+            &mut (0, 0),
+            None,
+        );
+        assert_eq!(
+            recheck.state,
+            CaptureState::Interrupted,
+            "a replacement without heartbeat capability cannot enter a repeated 10-second failure loop"
+        );
+        assert_eq!(recheck.interval_ns, 0);
+        // Fresh receipts on the replacement consumer can restore valid idle intervals.
+        reopened.started = Instant::now().checked_sub(Duration::from_secs(21)).unwrap();
+        let reopened = Mutex::new(reopened);
+        heartbeat_payload[..8].copy_from_slice(&42_u64.to_le_bytes());
+        heartbeat_payload[8..].copy_from_slice(&21_000_u64.to_le_bytes());
+        heartbeat_record.EventHeader.TimeStamp = filetime_now();
+        heartbeat_record.UserContext = (&raw const reopened).cast_mut().cast();
+        // SAFETY: the same owned record/payload now points to the replacement's live context.
+        unsafe {
+            on_event_with_identity(&raw const heartbeat_record, |_, _| unreachable!());
+        }
+        let baseline = assemble_snapshot(
+            &mut reopened.lock().unwrap(),
+            Duration::from_secs(21),
+            21000,
+            0,
+            (0, 0),
+            &mut (0, 0),
+            None,
+        );
+        assert_eq!(baseline.state, CaptureState::Interrupted);
+        let recovered = assemble_snapshot(
+            &mut reopened.lock().unwrap(),
+            Duration::from_secs(22),
+            22000,
+            0,
+            (0, 0),
+            &mut (0, 0),
+            None,
+        );
+        assert_eq!(recovered.state, CaptureState::Available);
+        assert_eq!(recovered.interval_ns, 1_000_000_000);
+        assert!(
+            recovered.processes.is_empty(),
+            "the replacement never replays the old reader's traffic"
+        );
+        assert!(
+            !stopped.get(),
+            "recovery does not acquire foreign controller rights"
+        );
+    }
+
+    #[test]
+    fn foreign_query_failure_preserves_native_error_and_marks_configuration_unknown() {
+        let mut state = Shared {
+            sampler: TcpSampler::new(41),
+            identities: BTreeMap::new(),
+            buffers: 1,
+            error: None,
+            ended: false,
+            started: Instant::now(),
+            progress: Progress::new(41),
+            consumer_thread_id: 0,
+            attachment: Some(attached::Attachment::new(100)),
+        };
+        let snapshot = assemble_snapshot(
+            &mut state,
+            Duration::from_secs(1),
+            1000,
+            5,
+            (0, 0),
+            &mut (0, 0),
+            None,
+        );
+        assert_eq!(snapshot.state, CaptureState::Failed);
+        assert_eq!(snapshot.error.unwrap().windows_error, Some(5));
+        assert!(
+            !snapshot.capture_source.unwrap().configured_network,
+            "failed QUERY cannot assert current configuration"
+        );
+        assert_eq!(snapshot.interval_ns, 0);
+    }
+
+    #[test]
+    fn foreign_configuration_change_invalidates_lifetime_cache_and_progress_before_reusing_data() {
+        let guid = GUID::from_u128(41);
+        let mut properties = Properties::new(41);
+        properties.value.Wnode.Guid = guid;
+        let mut attachment = attached::Attachment::new(100);
+        attachment.configure(&properties.value, guid);
+        let mut state = Shared {
+            sampler: TcpSampler::new(41),
+            identities: BTreeMap::from([(
+                42,
+                ProcessIdentity {
+                    pid: 42,
+                    started_at_100ns: Some(1),
+                    name: "old lifetime".into(),
+                },
+            )]),
+            buffers: 1,
+            error: None,
+            ended: false,
+            started: Instant::now(),
+            progress: Progress::new(41),
+            consumer_thread_id: 0,
+            attachment: Some(attachment),
+        };
+        // The controller disabled process lifecycle events. A cached PID may have exited/reused.
+        properties.value.EnableFlags = EVENT_TRACE_FLAG_NETWORK_TCPIP;
+        let snapshot = assemble_snapshot(
+            &mut state,
+            Duration::from_secs(1),
+            1000,
+            0,
+            (0, 0),
+            &mut (0, 0),
+            Some((guid, &properties.value)),
+        );
+        assert_eq!(snapshot.state, CaptureState::Interrupted);
+        assert!(
+            state.identities.is_empty(),
+            "a later valid interval must re-resolve every PID lifetime"
+        );
+        assert_eq!(
+            snapshot.capture_source.unwrap().unavailable,
+            Some(super::super::AttachmentReason::MissingSystemNetworkOrProcessEvents)
+        );
+    }
+
+    #[test]
     fn idle_capture_requires_consumer_receipts_and_polling_cannot_hide_a_stall() {
         let mut state = Shared {
             sampler: TcpSampler::new(18),
@@ -681,6 +1293,7 @@ mod tests {
             started: Instant::now(),
             progress: Progress::new(18),
             consumer_thread_id: 0,
+            attachment: None,
         };
         let mut record = EVENT_RECORD::default();
         let mut payload = [0_u8; 16];
@@ -703,6 +1316,7 @@ mod tests {
                 0,
                 (0, 0),
                 &mut losses,
+                None,
             );
             assert_eq!(
                 snapshot.state,
@@ -718,6 +1332,7 @@ mod tests {
             0,
             (0, 0),
             &mut losses,
+            None,
         );
         assert_eq!(snapshot.sequence, 10, "snapshot polling itself continues");
         assert_eq!(snapshot.state, CaptureState::Failed);
@@ -728,6 +1343,10 @@ mod tests {
     }
 
     #[test]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "owned native buffers stay live across baseline, loss and PID reuse"
+    )]
     fn loss_does_not_reuse_an_old_process_identity_in_later_available_snapshots() {
         // Losing either event or real-time buffer records may hide both ProcessStop
         // and ProcessStart for a reused PID. Mock only the Windows identity query;
@@ -742,6 +1361,7 @@ mod tests {
                 started: Instant::now(),
                 progress: Progress::new(55),
                 consumer_thread_id: 0,
+                attachment: None,
             });
             let mut logfile = EVENT_TRACE_LOGFILEW {
                 Context: (&raw const shared).cast_mut().cast(),
@@ -797,6 +1417,7 @@ mod tests {
                 0,
                 (0, 0),
                 &mut previous_loss,
+                None,
             );
             assert_eq!(first.state, CaptureState::Available);
             assert_eq!(first.processes[0].identity, old);
@@ -808,6 +1429,7 @@ mod tests {
                 0,
                 loss,
                 &mut previous_loss,
+                None,
             );
             assert_eq!(interrupted.state, CaptureState::Interrupted);
             assert_eq!((interrupted.events_lost, interrupted.buffers_lost), loss);
@@ -825,6 +1447,7 @@ mod tests {
                 0,
                 loss,
                 &mut previous_loss,
+                None,
             );
             assert_eq!(recovered.state, CaptureState::Available);
             assert_eq!(recovered.processes.len(), 1);
