@@ -11,6 +11,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 mod proxy;
+mod transport;
 mod worker;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -137,7 +138,10 @@ struct Job {
 struct Reply {
     generation: u64,
     status: GeoUpdateStatus,
-    installed: bool,
+}
+struct InstallState {
+    gate: Mutex<()>,
+    committed: AtomicU64,
 }
 /// One desktop owner drives policy even while the details window is hidden.
 pub struct GeoUpdateManager {
@@ -145,7 +149,8 @@ pub struct GeoUpdateManager {
     settings: GeoUpdateSettings,
     epoch: Arc<AtomicU64>,
     active: Arc<AtomicU64>,
-    install_gate: Arc<Mutex<()>>,
+    install: Arc<InstallState>,
+    observed_install: u64,
     requests: SyncSender<Job>,
     replies: Receiver<Reply>,
     checked: Option<SystemTime>,
@@ -183,8 +188,11 @@ impl GeoUpdateManager {
         let worker_epoch = Arc::clone(&epoch);
         let active = Arc::new(AtomicU64::new(0));
         let worker_active = Arc::clone(&active);
-        let install_gate = Arc::new(Mutex::new(()));
-        let worker_install_gate = Arc::clone(&install_gate);
+        let install = Arc::new(InstallState {
+            gate: Mutex::new(()),
+            committed: AtomicU64::new(0),
+        });
+        let worker_install = Arc::clone(&install);
         let worker_root = root.clone();
         let (requests, input) = mpsc::sync_channel::<Job>(1);
         let (output, replies) = mpsc::sync_channel(16);
@@ -197,7 +205,7 @@ impl GeoUpdateManager {
                         &worker_root,
                         &sources,
                         &worker_epoch,
-                        &worker_install_gate,
+                        &worker_install,
                         &job,
                         &output,
                     );
@@ -209,7 +217,8 @@ impl GeoUpdateManager {
             settings,
             epoch,
             active,
-            install_gate,
+            install,
+            observed_install: 0,
             requests,
             replies,
             checked: None,
@@ -252,7 +261,8 @@ impl GeoUpdateManager {
         }
         // Serialize only the final replacement with effective settings changes, never network I/O.
         let _install = self
-            .install_gate
+            .install
+            .gate
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.settings = settings;
@@ -300,22 +310,24 @@ impl GeoUpdateManager {
         self.status.ipv6.phase = UpdatePhase::Checking;
         true
     }
-    /// Returns true only for current-generation successful installs, so lookup owners can reload once.
+    /// Consumes committed replacements independently of cancellable progress/settings generations.
     pub fn poll(&mut self) -> bool {
-        let mut installed = false;
         while let Ok(reply) = self.replies.try_recv() {
             if reply.generation == self.epoch.load(Ordering::Acquire) {
                 self.status = reply.status;
-                installed |= reply.installed;
             }
         }
-        installed
+        let committed = self.install.committed.load(Ordering::Acquire);
+        let changed = committed != self.observed_install;
+        self.observed_install = committed;
+        changed
     }
     /// Ends this application lifetime permanently, preserving next-start preferences on disk.
     pub fn shutdown(&mut self) {
         if !self.stopped {
             let _install = self
-                .install_gate
+                .install
+                .gate
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             self.stopped = true;
@@ -329,7 +341,8 @@ impl GeoUpdateManager {
 impl Drop for GeoUpdateManager {
     fn drop(&mut self) {
         let _install = self
-            .install_gate
+            .install
+            .gate
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.epoch.fetch_add(1, Ordering::Release);

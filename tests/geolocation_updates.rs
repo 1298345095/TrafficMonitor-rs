@@ -65,3 +65,14 @@ fn ending_the_desktop_stops_new_updates_without_changing_the_saved_enabled_prefe
     );
     assert!(GeoUpdateSettings::load(&fixture.0).unwrap().enabled);
 }
+#[test]
+fn updater_initialization_template_is_english_without_interpreting_provider_braces() {
+    let catalog = traffic_monitor_rs::localization::Catalog::new("en-US");
+    let detail = "provider {raw} error";
+    let rendered = catalog.format("更新器初始化失败：{0}", &[detail]);
+    assert_eq!(
+        rendered.text,
+        "Could not initialize the updater: provider {raw} error"
+    );
+    assert!(rendered.fallback.is_none());
+}

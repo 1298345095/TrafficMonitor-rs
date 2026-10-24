@@ -1,11 +1,13 @@
-use super::{DownloadAttempt, GeoSources, GeoUpdateStatus, Job, Reply, UpdateFailure, UpdatePhase};
+use super::{
+    DownloadAttempt, GeoSources, GeoUpdateStatus, InstallState, Job, Reply, UpdateFailure,
+    UpdatePhase,
+};
 use crate::geolocation::{GeoPaths, IpFamily, xdb::Xdb};
 use std::{
     fs::{self, File},
     io::{Read, Write},
     path::{Path, PathBuf},
     sync::{
-        Mutex,
         atomic::{AtomicU64, Ordering},
         mpsc::SyncSender,
     },
@@ -34,7 +36,7 @@ fn download(
     source: &str,
     epoch: &AtomicU64,
     generation: u64,
-    install_gate: &Mutex<()>,
+    install: &InstallState,
     proxy: &str,
 ) -> Result<(), UpdateFailure> {
     let current = || epoch.load(Ordering::Acquire) == generation;
@@ -57,17 +59,8 @@ fn download(
         .open(&stage)
         .map_err(|error| UpdateFailure::io("create staging file", &error))?;
     let stage = Staging(stage);
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .proxy(
-            super::proxy::configuration(proxy)
-                .map_err(|error| UpdateFailure::io("proxy configuration", &error))?,
-        )
-        .ip_family(ureq::config::IpFamily::Ipv4Only)
-        .timeout_connect(Some(Duration::from_secs(60)))
-        .timeout_global(Some(Duration::from_secs(300)))
-        .max_redirects(10)
-        .build()
-        .into();
+    let agent = super::transport::agent(proxy, Duration::from_secs(60), Duration::from_secs(300))
+        .map_err(|error| UpdateFailure::io("proxy configuration", &error))?;
     if !current() {
         return Err(UpdateFailure::new("cancel update", "cancelled"));
     }
@@ -114,13 +107,15 @@ fn download(
         .map_err(|error| UpdateFailure::io("flush staging file", &error))?;
     drop(file);
     valid(&stage.0, family)?;
-    let _install = install_gate
+    let _install = install
+        .gate
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     if !current() {
         return Err(UpdateFailure::new("cancel update", "cancelled"));
     }
     fs::rename(&stage.0, path).map_err(|error| UpdateFailure::io("install database", &error))?;
+    install.committed.fetch_add(1, Ordering::Release);
     Ok(())
 }
 #[allow(
@@ -131,7 +126,7 @@ pub(super) fn run(
     root: &Path,
     sources: &GeoSources,
     epoch: &AtomicU64,
-    install_gate: &Mutex<()>,
+    install: &InstallState,
     job: &Job,
     output: &SyncSender<Reply>,
 ) {
@@ -183,7 +178,6 @@ pub(super) fn run(
                     .send(Reply {
                         generation: job.generation,
                         status: status.clone(),
-                        installed: false,
                     })
                     .is_err()
                 {
@@ -195,7 +189,7 @@ pub(super) fn run(
                     source,
                     epoch,
                     job.generation,
-                    install_gate,
+                    install,
                     &job.settings.proxy,
                 );
                 if !current() {
@@ -223,7 +217,6 @@ pub(super) fn run(
                             .send(Reply {
                                 generation: job.generation,
                                 status: status.clone(),
-                                installed: true,
                             })
                             .is_err()
                         {
@@ -254,7 +247,6 @@ pub(super) fn run(
             .send(Reply {
                 generation: job.generation,
                 status: status.clone(),
-                installed: false,
             })
             .is_err()
         {
@@ -265,6 +257,5 @@ pub(super) fn run(
     let _ = output.send(Reply {
         generation: job.generation,
         status,
-        installed: false,
     });
 }

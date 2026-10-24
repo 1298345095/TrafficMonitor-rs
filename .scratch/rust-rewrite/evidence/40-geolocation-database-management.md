@@ -1,6 +1,6 @@
 # 40：归属地数据库管理验证记录
 
-状态：实现、受控验证与冻结门禁完成；独立两轴审查尚未完成，本文不表示正式闭票。
+状态：首轮冻结门禁完成，两轴发现的三项具体问题正在窄修闭合；本文不表示正式闭票，新冻结门禁另记。
 
 ## 范围与实际数据来源
 
@@ -18,12 +18,16 @@
 - 下载使用 pinned ureq3.1.3（仅启用 socks-proxy feature），单工作线程、有界请求/结果通道、128MiB响应/文件上限、连接60秒/全局300秒超时。UI不读整库或等待网络线程。
 - 每族独立报告可用性、来源、尝试记录、操作、原生错误码及结果；v4失败/v6成功按真实部分结果呈现。失败不把旧可读数据库标为不可用。
 - 同目录独立 staging 写入、落盘，复用39的 Xdb 全格式校验后替换。epoch取消和最终替换共用窄锁，锁不包网络/读取/解析；配置禁用或 shutdown 返回后旧 generation 不能执行文件替换。正在阻塞的网络调用协作停止，UI明确显示收尾，后续来源及另一族不会启动。
-- 成功安装事件触发已有 GeoCache.reload；旧查询在下载中继续可用，Found/NoMatch 都按新 epoch 重新解析。详情开关与管理窗共享实际 settings，保存后才改变行为；无效设置保存失败保留旧配置和运行方式。
+- 成功安装在最终替换锁内递增 committed revision，poll 独立消费该事实，配置取消只丢弃旧进度，不丢已经提交的安装失效通知。事件触发已有 GeoCache.reload；旧查询在下载中继续可用，Found/NoMatch 都按新 epoch 重新解析。详情开关与管理窗共享实际 settings，保存后才改变行为；无效设置保存失败保留旧配置和运行方式。
 - 日志不记录 proxy URI/凭据；用户提供的代理、URI、路径和 provider/OS 原始错误保持数据身份，不把它们作为本地化模板。
 
-## 已知支持边界
+## 固定依赖问题与窄修
 
-固定 ureq SOCKS 连接器把已解码凭据按最后一个冒号拆分。真实 RFC1929 fixture 已复现 `user / p:a:ss` 被发送为 `user:p:a / ss`（`ticket40-socks-colon-red.log`）。本票采用明确的最小支持边界：**当前 SOCKS5 实现暂不支持凭据中的冒号**，在保存前拒绝，保留原有效设置，0网络，不错误认证、不绕过代理直连。该输入可能是合法 URI/RFC 字段，未误称 URI 语法错误。帮助及错误文案说明此限制。HTTP Basic 的含冒号密码按原语义可用；未宣称与 curl 全参数兼容，未升级 ureq 或新建泛用 transport/connector。
+首轮曾为固定 ureq SOCKS 凭据按最后一个冒号拆分的问题使用保存前明确拒绝；真实错误认证 red 保存在 `ticket40-socks-colon-red.log`。独立 Standards 随后发现更核心的 SOCKS 握手无界问题：固定 ureq3.1.3 在 recv_timeout 后仍 thread::scope join，而 socks0.3.4 的 TCP/握手没有超时。真实受控 red 配置 connect150ms/global200ms，服务器 withholding greeting700ms后必释放，client702.8ms才返回（`ticket40-socks-deadline-red.log`）。
+
+为已证实的有界故障处理问题，SOCKS 路径采用必要的私有 Connector：复用固定 ureq 公开 TcpConnector 的关联输出类型和 TransportAdapter，每次握手读写使用同一个绝对deadline，再链官方 RustlsConnector。TcpTransport 在固定版并未公开，未复制其实现、未新增自写 Transport/无限detach线程/worker、未升级依赖或构建通用下载框架；HTTP/空代理保持默认连接器。DNS语义及原有取消epoch保留。greeting/认证/CONNECT三个停滞阶段实际约159/154/151ms超时返回，服务器700ms后释放；HTTPS实际发送TLS ClientHello（`ticket40-deadline-tls-template-green.log`）。
+
+该必要接缝自然保存用户名/密码两个独立值，因此旧“SOCKS凭据冒号暂不支持”限制已撤销；真实RFC1929 fixture覆盖密码及用户名中的percent编码冒号，HTTP Basic含冒号密码也保持可用。认证拒绝明确失败且0直连旁路，错误/Debug不含凭据；未宣称完整curl参数兼容。真实外部来源可达性仍未验证。
 
 ## 已完成的受控验证
 
@@ -34,7 +38,7 @@
 | 失败/中断 | 无效完整响应、Content-Length截断明确不同操作；旧两族字节保持、无本次 part、无关文件保持 | interruption-green、backend-green |
 | HTTP CONNECT 代理 | 实际 CONNECT/Proxy-Authorization，包括含冒号密码；origin无直接旁路请求 | http-proxy red/green-v3 |
 | SOCKS/DNS | 实际 RFC1929 percent解码 user/p@ss；socks5 ATYP1本地解析、socks5h ATYP3 localhost代理解析 | socks5-green、proxy-scope-green |
-| 不支持的 SOCKS 冒号 | 实际错误认证red后，保存拒绝/原配置字节保持/代理和origin均0请求 | socks-colon-red、proxy-scope-green |
+| SOCKS 冒号凭据 | 保留原错误认证red；窄修后实际RFC1929用户名/密码分别发送，密码/用户名含冒号均成功，认证拒绝无凭据泄漏/直连旁路 | socks-colon-red；review-fixes-targeted / 新冻结门禁 |
 | 周期/立即更新 | 正好7天不更新、61秒下次检查只更新到期v4，手动再更新两族 | period-disable-green-v2 |
 | 禁用/取消 | 半响应屏障期间保存立即返回，UI报告Disabled/cancelling，无fallback/另一族/替换/late activation | disable-red、period-disable-green-v2、install-cancel-gate |
 | 安装失败/部分成功 | 自有文件共享锁拒绝v4替换，保留旧库及原生5/32；v6成功；释放锁后重试成功 | install-red/green |
@@ -43,6 +47,8 @@
 | 管理窗/详情同步 | 间隔和代理保存、无效设置保留、日志无凭据、状态选择不因周期刷新丢失；隐藏详情同步开关 | status-selection-red/green、app-integration-green |
 | 中英文管理窗 | 独立进程一次初始化 zh-CN/en-US，实际窗口按钮、帮助及错误显示；数据 URI/凭据不做模板解释 | localization-red/green |
 | 空代理直连 | 子进程设置六种 HTTP/HTTPS/ALL_PROXY 环境变量并移除 NO_PROXY，环境代理 trap 0请求；正常 origin 首次下载/回退仍通过 | localization-red 内 network 9/9；最终 all-targets |
+| 已提交通知跨代 | 实际安装后不poll即保存enabled不变的新周期；缓存失效通知仍能且只能消费一次 | committed-install-red/green |
+| SOCKS绝对期限/TLS | 服务器分别停滞greeting/auth/connect且700ms必释放，client150ms配置约151–159ms返回Timeout；HTTPS保持TLS ClientHello | socks-deadline-red；deadline-tls-template-green |
 
 日志均位于本任务外部 notes，前缀 `ticket40-`；测试文件不嵌入宿主敏感路径或真实代理凭据。上述 red/green 文件是开发证据，最终冻结门禁结果另记，不将中间失败当最终通过。
 
@@ -53,4 +59,4 @@
 - `cargo clippy --all-targets -- -D warnings`：PASS，`ticket40-final-clippy-v4.log`。该 gate 运行于 `efddef4`，与冻结源码上述 runtime/test/build 路径逐对象相等；前面的局部 lint 失败已修复，未在失败源码上启动完整套件。
 - `cargo test --all-targets -- --test-threads=1`：PASS，**80目标 /292通过 /0失败 /7既有忽略**；`ticket40-final-all-targets-5440fe6.log`，exit0。全套仅运行一次；未显式运行既有 ignored CPU负载、当前桌面或本地样本人工验收项。
 - 源码对象清单：外部 `ticket40-testedsource-5440fe6.txt`。所有构建保持 jobs2、自有外部 target；未创建当前桌面窗口或真实来源流量。
-- 两独立轴审查待收尾。本票 Progress 暂为 in-progress，六 AC 暂不勾选；正式闭票由独立合并复核完成后决定。
+- 首轮独立 Spec / Standards 报告分别为外部 `ticket40-spec-review.md`、`ticket40-standards-review.md`：共享发现安装通知跨settings epoch丢失；Spec另报初始化失败前缀漏本地化，Standards另报固定SOCKS无界握手。原5440审查/gate保留，不伪写零发现。上述三项窄修及新固定源码门禁/独立closure待收尾。本票 Progress 暂为 in-progress，六 AC 暂不勾选；正式闭票由独立合并复核完成后决定。

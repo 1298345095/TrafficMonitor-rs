@@ -23,10 +23,17 @@ fn decode(value: &str) -> io::Result<String> {
     }
     String::from_utf8(bytes).map_err(|_| invalid())
 }
-pub(super) fn configuration(raw: &str) -> io::Result<Option<ureq::Proxy>> {
+pub(super) struct Configuration {
+    pub proxy: Option<ureq::Proxy>,
+    pub socks_credentials: Option<(String, String)>,
+}
+pub(super) fn configuration(raw: &str) -> io::Result<Configuration> {
     let raw = raw.trim();
     if raw.is_empty() {
-        return Ok(None);
+        return Ok(Configuration {
+            proxy: None,
+            socks_credentials: None,
+        });
     }
     let (scheme, rest) = raw.split_once("://").unwrap_or(("http", raw));
     let scheme = scheme.to_ascii_lowercase();
@@ -52,19 +59,22 @@ pub(super) fn configuration(raw: &str) -> io::Result<Option<ureq::Proxy>> {
         .host(parsed.host())
         .port(authority.port_u16().unwrap_or(1080))
         .resolve_target(scheme == "socks5");
+    let mut socks_credentials = None;
     if let Some((userinfo, _)) = authority.as_str().rsplit_once('@') {
         let (username, password) = userinfo.split_once(':').unwrap_or((userinfo, ""));
         let username = decode(username)?;
         let password = decode(password)?;
-        if protocol == ureq::ProxyProtocol::Socks5
-            && (username.contains(':') || password.contains(':'))
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                crate::localization::text("当前 SOCKS5 实现暂不支持凭据中的冒号"),
-            ));
+        if protocol == ureq::ProxyProtocol::Socks5 {
+            if username.len() > 255 || password.len() > 255 {
+                return Err(invalid());
+            }
+            socks_credentials = Some((username, password));
+        } else {
+            builder = builder.username(&username).password(&password);
         }
-        builder = builder.username(&username).password(&password);
     }
-    builder.build().map(Some).map_err(|_| invalid())
+    Ok(Configuration {
+        proxy: Some(builder.build().map_err(|_| invalid())?),
+        socks_credentials,
+    })
 }

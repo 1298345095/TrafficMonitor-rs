@@ -142,8 +142,7 @@ fn private_settings_window_preserves_failed_edits_and_saves_proxy_interval_witho
                 "Save and update now"
             );
             assert!(
-                text(GetDlgItem(Some(hwnd), 3606).unwrap())
-                    .contains("The current SOCKS5 implementation")
+                text(GetDlgItem(Some(hwnd), 3606).unwrap()).contains("HTTP and SOCKS5 credentials")
             );
         }
         input(hwnd, 3601, "0");
@@ -157,12 +156,12 @@ fn private_settings_window_preserves_failed_edits_and_saves_proxy_interval_witho
         assert_eq!(saved.update_days, 14);
         assert_eq!(saved.proxy, "socks5://user:pass@127.0.0.1:1080");
         assert!(!saved.enabled);
-        input(hwnd, 3602, "socks5://user:p%3Aa@127.0.0.1:1080");
+        input(hwnd, 3602, "ftp://user:p%3Aa@127.0.0.1:1080");
         SendMessageW(hwnd, WM_COMMAND, Some(WPARAM(42601)), Some(LPARAM(0)));
         assert_eq!(GeoUpdateSettings::load(&root).unwrap(), saved);
-        assert!(text(GetDlgItem(Some(hwnd), 3603).unwrap()).contains(
-            traffic_monitor_rs::localization::text("当前 SOCKS5 实现暂不支持凭据中的冒号")
-        ));
+        assert!(
+            text(GetDlgItem(Some(hwnd), 3603).unwrap()).contains("invalid HTTP/SOCKS5 proxy URI")
+        );
         let status_control = GetDlgItem(Some(hwnd), 3603).unwrap();
         SendMessageW(
             status_control,

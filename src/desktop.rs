@@ -2175,7 +2175,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     )?;
     geo_window.set_log(Rc::clone(&state.run_log));
     if let Some((error, code)) = geo_update_error {
-        geo_window.result(&format!("更新器初始化失败：{error}"));
+        geo_window.result(&localization::format("更新器初始化失败：{0}", &[&error]));
         state.record_event(Event {
             level: Level::Warning,
             module: "geolocation-updates",

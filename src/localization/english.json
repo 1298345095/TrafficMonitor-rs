@@ -7,6 +7,7 @@
     "ProcessNetMonitor": "45e192bad3ee275c5986f3a3194b2a8230a226a8"
   },
   "entries": {
+    "更新器初始化失败：{0}": "Could not initialize the updater: {0}",
     "界面语言…": "Language…",
     "统一选择主程序、任务栏、主悬浮窗及进程监控的界面语言。": "Choose one interface language for the application, taskbar, floating window and process monitor.",
     "修改后将在下次启动生效；当前界面语言保持不变。": "Changes apply on the next start; the current interface language stays unchanged.",
@@ -1045,7 +1046,6 @@
     "自动更新间隔（1–365 天）：": "Update interval (1–365 days):",
     "下载代理地址（留空直连；支持 http://、socks5://、socks5h://）：": "Download proxy (leave blank for a direct connection; http://, socks5://, socks5h://):",
     "保存并立即更新": "Save and update now",
-    "默认每 7 天更新；无可用数据库时首次获取。下载期间继续使用当前可读数据库。\r\nSOCKS5 在本地解析目标；socks5h 由代理解析。省略代理端口时使用 1080。\r\n当前 SOCKS5 实现暂不支持凭据中的冒号；保存前会明确拒绝，不发送错误认证。": "Updates every 7 days by default; downloads missing databases on first use. Existing readable databases remain available during downloads.\r\nSOCKS5 resolves targets locally; socks5h uses proxy DNS. The default proxy port is 1080.\r\nThe current SOCKS5 implementation does not support colons in credentials. Such settings are rejected before saving or sending authentication.",
     "读取数据库设置失败：{0}": "Cannot read database settings: {0}",
     "更新间隔必须为 1–365 天": "The update interval must be 1–365 days",
     "设置已保存，但更新线程无法启动：{0}": "Settings were saved, but the update worker could not start: {0}",
@@ -1071,6 +1071,6 @@
     "\r\n来源：{0}": "\r\nSource: {0}",
     "\r\n更新原因：{0}": "\r\nUpdate detail: {0}",
     "\r\n本地数据库：{0}": "\r\nLocal database: {0}",
-    "当前 SOCKS5 实现暂不支持凭据中的冒号": "The current SOCKS5 implementation does not support colons in credentials"
+    "默认每 7 天更新；无可用数据库时首次获取。下载期间继续使用当前可读数据库。\r\nSOCKS5 在本地解析目标；socks5h 由代理解析。省略代理端口时使用 1080。\r\nHTTP 和 SOCKS5 凭据按用户名/密码分别解析，支持百分号编码。": "Updates every 7 days by default; downloads missing databases on first use. Existing readable databases remain available during downloads.\r\nSOCKS5 resolves targets locally; socks5h uses proxy DNS. The default proxy port is 1080.\r\nHTTP and SOCKS5 credentials keep usernames and passwords separate and support percent encoding."
   }
 }

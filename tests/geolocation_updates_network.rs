@@ -315,41 +315,72 @@ fn socks5_credentials_and_local_vs_proxy_dns_follow_the_saved_uri() {
 }
 
 #[test]
-fn unsupported_socks_credentials_are_rejected_before_saving_or_sending_wrong_authentication() {
-    let root = Root::new("socks-colon");
+fn socks_credentials_with_colons_keep_username_and_password_separate() {
+    for (username, encoded) in [("user", "user"), ("us:er", "us%3Aer")] {
+        let root = Root::new("socks-colon");
+        let origin = Server::start();
+        let proxy = Server::socks_proxy(username, "p:a:ss");
+        let endpoint = proxy.base.strip_prefix("http://").unwrap();
+        let settings = GeoUpdateSettings {
+            proxy: format!("socks5://{encoded}:p%3Aa%3Ass@{endpoint}"),
+            ..GeoUpdateSettings::default()
+        };
+        let sources = GeoSources {
+            ipv4: vec![format!("{}/v4", origin.base)],
+            ipv6: vec![format!("{}/v6", origin.base)],
+        };
+        settings.save(&root.0).unwrap();
+        assert_eq!(GeoUpdateSettings::load(&root.0).unwrap(), settings);
+        let mut manager =
+            GeoUpdateManager::with_sources(root.0.clone(), settings, sources).unwrap();
+        manager.tick(SystemTime::now());
+        assert!(finish(&mut manager));
+        for path in ["/v4", "/v6"] {
+            let auth: serde_json::Value =
+                serde_json::from_str(&proxy.requests.recv_timeout(Duration::from_secs(3)).unwrap())
+                    .unwrap();
+            assert_eq!(auth["username"], username);
+            assert_eq!(auth["password"], "p:a:ss");
+            let _ = proxy.requests.recv_timeout(Duration::from_secs(3)).unwrap();
+            assert_eq!(
+                proxy.requests.recv_timeout(Duration::from_secs(3)).unwrap(),
+                path
+            );
+        }
+        assert!(matches!(
+            origin.requests.try_recv(),
+            Err(mpsc::TryRecvError::Empty)
+        ));
+    }
+}
+
+#[test]
+fn socks_authentication_failure_is_explicit_without_direct_fallback_or_credential_disclosure() {
+    let root = Root::new("socks-denied");
     let origin = Server::start();
-    let proxy = Server::socks_proxy("user", "p:a:ss");
+    let proxy = Server::socks_proxy("user", "expected");
     let endpoint = proxy.base.strip_prefix("http://").unwrap();
-    let previous = GeoUpdateSettings {
-        enabled: false,
-        ..GeoUpdateSettings::default()
-    };
-    previous.save(&root.0).unwrap();
-    let before = std::fs::read(root.0.join("geolocation-settings.json")).unwrap();
     let settings = GeoUpdateSettings {
-        proxy: format!("socks5://user:p%3Aa%3Ass@{endpoint}"),
+        proxy: format!("socks5://user:wrong-secret@{endpoint}"),
         ..GeoUpdateSettings::default()
     };
-    let sources = GeoSources {
-        ipv4: vec![format!("{}/v4", origin.base)],
-        ipv6: vec![format!("{}/v6", origin.base)],
-    };
-    let error = settings.save(&root.0).unwrap_err();
-    assert!(
-        error
-            .to_string()
-            .contains("当前 SOCKS5 实现暂不支持凭据中的冒号")
-    );
-    assert_eq!(
-        std::fs::read(root.0.join("geolocation-settings.json")).unwrap(),
-        before
-    );
-    assert!(GeoUpdateManager::with_sources(root.0.clone(), settings, sources).is_err());
-    assert_eq!(GeoUpdateSettings::load(&root.0).unwrap(), previous);
-    assert!(matches!(
-        proxy.requests.try_recv(),
-        Err(mpsc::TryRecvError::Empty)
-    ));
+    let mut manager = GeoUpdateManager::with_sources(
+        root.0.clone(),
+        settings,
+        GeoSources {
+            ipv4: vec![format!("{}/v4", origin.base)],
+            ipv6: vec![format!("{}/v6", origin.base)],
+        },
+    )
+    .unwrap();
+    manager.tick(SystemTime::now());
+    assert!(!finish(&mut manager));
+    for family in [&manager.status().ipv4, &manager.status().ipv6] {
+        assert_eq!(family.phase, UpdatePhase::Failed);
+        let error = family.update_error.as_ref().unwrap().to_string();
+        assert!(error.contains("SOCKS authentication rejected"));
+        assert!(!error.contains("wrong-secret"));
+    }
     assert!(matches!(
         origin.requests.try_recv(),
         Err(mpsc::TryRecvError::Empty)
@@ -450,6 +481,48 @@ fn first_download_uses_ordered_fallback_and_installs_only_readable_family_databa
     );
     assert!(
         matches!(database.lookup("2400::1".parse().unwrap()), GeoResult::Found(region) if region.country == "First")
+    );
+}
+
+#[test]
+fn committed_install_notification_survives_an_enabled_preserving_settings_generation() {
+    let root = Root::new("committed-notice");
+    let server = Server::start();
+    let mut manager = GeoUpdateManager::with_sources(
+        root.0.clone(),
+        GeoUpdateSettings::default(),
+        GeoSources {
+            ipv4: vec![format!("{}/v4", server.base)],
+            ipv6: vec![format!("{}/v6", server.base)],
+        },
+    )
+    .unwrap();
+    assert!(manager.request_update(SystemTime::now()));
+    let paths = GeoPaths::in_root(&root.0);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let database = GeoDatabase::load(&paths);
+        if matches!(database.lookup("2400::1".parse().unwrap()), GeoResult::Found(region) if region.country == "First")
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "controlled install did not commit"
+        );
+        thread::sleep(Duration::from_millis(5));
+    }
+    // Do not poll before the save: completed disk replacement is not cancellable progress.
+    let mut settings = manager.settings().clone();
+    settings.update_days = 8;
+    manager.save_settings(settings).unwrap();
+    assert!(
+        manager.poll(),
+        "a committed replacement must still invalidate lookup caches"
+    );
+    assert!(
+        !manager.poll(),
+        "the committed replacement is consumed once"
     );
 }
 
