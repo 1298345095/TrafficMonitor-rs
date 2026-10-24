@@ -2,6 +2,7 @@ pub mod crashes;
 pub mod diagnostics;
 pub mod display_settings;
 pub mod floating;
+pub mod geolocation;
 pub mod history;
 pub mod history_browser;
 pub mod host_settings;
