@@ -44,3 +44,22 @@
 805旧包manifest SHA `BAA3DDB76CAFCD290C066901F9C1BA5DAA43214CDF8192675B6D94394D994CEA`原样只读；f457原包未改，未混搭冒名。此处静态准备和两轴closure不替代root唯一broad gate或真实TUN补证。root安排先完成已审32的合流后，再合最新root、必要窄交汇并另冻32+10组合包；当前17cf包保留。真实运行仍待root另协调，不在此文授权。
 
 最小readiness原件为 `ticket10-tun-minimal-readiness.md`（SHA8B253F121E55D579D463A7A6A68D0CC631F5099F56157672FED8C2DA7D26AC4D），外部 `ticket10-tun-source-evidence-plan.md`及上述原审查记录保留研究 /计划到修复的来源链。后续由非作者merger处理，不在本作者树关闭验收。
+
+## 继承已审32后的组合冻结
+
+root完成32唯一88目标 /356 passed /0 failed /7 ignored及三项P2双轴closure后，作者从7fb冻结点无冲突合入canonical **`942bc092711e069b6e25b3f045ad0706cb9ba53e`**，组合source **`234e514b6fc0adaa52c469039b1c8895890cc9a0`**。src tree `a4cc3d80a5ef1d249b14c58c169cf6ca5bb9b926`、tests tree `a27c813b0371c2f8d872a536156a63890222c8cf`，Cargo blob仍e57bbcce。实际merge只继承已审32的desktop /paint /import /base-monitor publication；`snapshot()`转发到新增publication identity接口，原快照API保留。没有手工冲突hunk或新增10逻辑。
+
+10的七个实现 /测试Git blob（process_monitor.rs、etw.rs、fixture_provenance.rs、service.rs、runtime.rs、tun_fixture.rs及fixture_provenance集成测试）与原双轴closure源码4d81逐项相同。组合只做 **20 passed /0 failed /0 ignored** 窄交汇：2 owner/fence/readiness、1 TDH/native source、1 private pipe、14既有protocol、2内存tool；strict all-target Clippy /fmt及静态build均0。原55及旧52结果不覆盖，不把这20项叫作all-target suite。外部日志为 `ticket10-tun-combined-234e514-{owner,native,boundaries,clippy,fmt,build}.log`。
+
+新只读组合包为 `E:/RIIR/TrafficMonitor-rs-notes/ticket10-tun-candidate-234e514/`，manifest SHA **`B7B9E02B7914E05DC89EE0DC9FC4C9C97762D1E4F59BB25FE12260C58F48C8A5`**。App /service离线提取的embedded BuildID均为 **`0.1.0-234e514b6fc0-1792868361920`**；helper仍只声明同源EXE/PDB身份。manifest固定组合source、942基点、七个未改10 blob与六物 /六日志hash。
+
+| 组合静态文件 | SHA256 |
+| --- | --- |
+| TrafficMonitor-rs.exe | 5C37AE440D879095258548DEEACF5C68C646C56178B83AE8ECFBFD4AFA9C7ED1 |
+| TrafficMonitor_rs.pdb | 3289E1FD55FE5BFBA3ABD8EDE5B899F7DD019D9BFE08818D16DDAEA1BCB532F3 |
+| traffic-monitor-service.exe | 1A55C9F9B1A5605FEA8EC9CC543D7B072898E5167D4F58232B6DDDF8E4F9B2C6 |
+| traffic_monitor_service.pdb | BAC3A667CC5034357C2FDABC5D3F8A5DFF7DAA82538653D9B7606AF1FF435538 |
+| tun_fixture.exe | C79672EF4A744056DB64EEDECCBED1AA88B42D9821C9F2F76341661765CCBB09 |
+| tun_fixture.pdb | 012D65F2700BCF7154DB23F1C1C2F1C2C481C28BF5AA3F4BE50D709789C2AD28 |
+
+本节后的docs尾部保持全部非Markdown对象等价234e。旧805 /17cf包、两项发现 /closures及原日志均保留；没有新source改动、broad suite、实际TUN /socket workload /ETW session /SCM /UAC /UI操作。当前只交root执行32+10最终source的唯一full gate，由另一merger处理canonical；真实AC3、32视觉验收、其他票与31 /49（原主线31 /48）均未随本准备关闭。
