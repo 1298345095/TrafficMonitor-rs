@@ -1,0 +1,29 @@
+# 50: 浮窗不透明度与越界选择
+
+**What to build:** 用户按固定Lite基准调整主悬浮窗的不透明度、决定是否允许拖出屏幕边界，立即看到效果，重启后保持，并可继续从现有恢复入口找回窗口。
+
+**Blocked by:** [24：主悬浮窗及日常操作](24-floating-window.md)；[26：XML 与透明图片皮肤兼容](26-legacy-xml-png-skins.md)；[16：原版配置导入](16-import-host-settings.md)
+
+**Status:** ready-for-agent
+
+**阶段：** 后续功能补齐；固定 Lite /ProcessNetMonitor 基准漏项
+
+**依据：** [已确认规格](../spec.md)及[48原AC8](48-final-compatibility-acceptance.md)的范围明确后续问题规则。
+
+**Progress:** pending
+
+**执行状态：** 2026-10-24 对照固定基准确认遗漏后单列责任；尚未认领、实施或验收。原票的状态、Blocked by与验收结论保留。
+
+## 验收条件
+
+- [ ] 在普通权限的现有浮窗设置/菜单提供基准100%、80%、60%、40%不透明度和允许越界开关，菜单/控件状态反映实际选择，不依赖采集服务。
+- [ ] 修改后立即作用于当前浮窗；BMP与PNG都正确组合窗口透明度和既有透明边缘，允许越界开/关分别体现基准位置约束；既有置顶、锁定、穿透、全屏隐藏及恢复入口继续可用。
+- [ ] 新选择与适用位置保存到独立用户数据，关闭重开/应用重启后恢复；不以环境/DPI bookkeeping覆盖用户明确选择，不改皮肤原件。
+- [ ] 从已确认保留导入中按原版语义应用transparency/alow_out_of_border，有效新版原生选择优先；无效或暂不能应用的旧值保留并说明，不重读/改写旧配置或静默覆盖新版状态。
+- [ ] 无效设置、保存或窗口应用失败显示具体结果，保留可操作状态，不把仅内存生效报告为已持久化；关闭越界或使用恢复入口可回到可访问位置。
+- [ ] 用适当边界fixture及代表BMP/PNG实际显示验证四档、越界切换、保存重开、导入保护和失败反馈，记录实际DPI/构建/未测范围，经独立Spec/Standards双审；不扩为全显示器矩阵或重审整个24/26。
+
+## 来源与责任边界
+
+固定宿主基准为930f17533d6098989ebad62f210aa97d75ef174b，进程监控基准为45e192bad3ee275c5986f3a3194b2a8230a226a8。逐项源码路径与差异取证保存在 [基准对照](E:/RIIR/TrafficMonitor-rs-notes/lite-final-source-crosswalk-draft.md)及[补漏来源与调用链](E:/RIIR/TrafficMonitor-rs-notes/lite-gap-followup-draft.md)；后者SHA256为EBC2A5C7CD29A05903591EEBAC5A98BA6485DCBD93835BE9F8843EF9F84EFA45。源码存在不等于实测通过，未通过不得计入完整替代结论。
+

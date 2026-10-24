@@ -2,7 +2,7 @@
 
 2026-10-13，用户认可 48 张任务的粒度和阻塞关系。本索引仅导航；每张任务的交付行为、阻塞链接和验收条件分别保存在独立文件中。
 
-**当前执行状态：已恢复实施，31 / 49 resolved（原48张主线31 /48，另有49号基准补漏）。** 2026-10-23 用户再次要求“go on”，从下述暂停点继续；集成分支为 `codex/rust-rewrite`。本轮依原六AC完成11 /13 /37、39 /46，2026-10-24再完成38 /40正式合流及14的run03闭票；之前held及23 /26 /27 /28 /29 /30-of-48均为过程历史。当前证据与剩余前沿见下方最终记录；不把人工试用或缺失的实机验证标完成，新启动子代理仍使用GPT-6.1 Sol。
+**当前执行状态：已恢复实施，31 / 55 resolved（原48张主线31 /48，另有49–55号基准补漏）。** 2026-10-23 用户再次要求“go on”，从下述暂停点继续；集成分支为 `codex/rust-rewrite`。本轮依原六AC完成11 /13 /37、39 /46，2026-10-24再完成38 /40正式合流及14的run03闭票；之前held及23 /26 /27 /28 /29 /30-of-48均为过程历史。当前证据与剩余前沿见下方最终记录；不把人工试用或缺失的实机验证标完成，新启动子代理仍使用GPT-6.1 Sol。
 
 `Status` 保留分流标签；各票的 `Progress` 记录 `pending`、`in-progress` 或 `resolved`，完成证据写在票内 `Answer`。勾选全部验收并记录证据后才可置为 `resolved`，仅代码编写完成不能解除阻塞。
 
@@ -178,8 +178,16 @@
 | [47：版本检查与帮助入口](issues/47-version-check-and-help.md) | 01 | ready-for-agent |
 | [48：最终兼容验收](issues/48-final-compatibility-acceptance.md) | 23、26、27、28、29、30、31、32、36、37、38、40、43、44、45、46、47 | ready-for-agent |
 | [49：补齐总网速与今日流量显示](issues/49-total-speed-today-traffic.md) | 05、17、26、32 | ready-for-agent |
+| [50：浮窗不透明度与越界选择](issues/50-floating-opacity-bounds.md) | 24、26、16 | ready-for-agent |
+| [51：宿主双击动作及任务管理器入口](issues/51-host-shortcut-actions.md) | 05、24、30、31、16 | ready-for-agent |
+| [52：托盘图标、主题适配与显示选择](issues/52-tray-icon-preferences.md) | 01、24、16 | ready-for-agent |
+| [53：浮窗深浅主题皮肤](issues/53-theme-dependent-skins.md) | 26、16 | ready-for-agent |
+| [54：进程数据刷新选择](issues/54-process-refresh-selection.md) | 43、20、11、12 | ready-for-agent |
+| [55：进程详情与排行统一主题](issues/55-process-shared-theme.md) | 11、44、20 | ready-for-agent |
 
 ## 交付检查点
+
+2026-10-24按48原AC8继续核固定Lite及ProcessNetMonitor源码，确认50–55六组已有基准功能尚无完整端到端责任：浮窗不透明度/越界、宿主双击与任务管理器、托盘定制、深浅皮肤、进程数据刷新、详情与排行统一主题。现各建独立pending票，不重开原resolved票，也不修改48原Blocked by/八AC或既有验收结论。总数55、已完成仍31，原48张主线仍31/48；49与本六票均须补齐才可给完整基准通过结论。源码及PNM刷新真实调用链保存在[补漏来源](E:/RIIR/TrafficMonitor-rs-notes/lite-gap-followup-draft.md)，无新增功能范围、实现或实机通过声明。当前34/49/42候选仍各自冻结审查，不能把这些源码候选算正式完成。
 
 49随后按编码例外认领：32代码已双审并在942bc09合流，根唯一完整检查88 harness /356 passed /0 failed /7 ignored；05 /17 /26已闭。49在独立工作树补齐原Lite总网速 /今日流量实际显示与旧绑定，32正式实际缺口不被替代，原49依赖 /AC保留，完成数31/49不增。
 

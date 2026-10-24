@@ -1,0 +1,29 @@
+# 52: 托盘图标、主题适配与显示选择
+
+**What to build:** 用户选择固定Lite基准的托盘图标、决定是否按系统深浅主题适配和是否显示托盘，并在隐藏/穿透等情况下保留可操作的恢复入口。
+
+**Blocked by:** [01：普通权限桌面程序](01-desktop-basic-monitor.md)；[24：主悬浮窗及日常操作](24-floating-window.md)；[16：原版配置导入](16-import-host-settings.md)
+
+**Status:** ready-for-agent
+
+**阶段：** 后续功能补齐；固定 Lite /ProcessNetMonitor 基准漏项
+
+**依据：** [已确认规格](../spec.md)及[48原AC8](48-final-compatibility-acceptance.md)的范围明确后续问题规则。
+
+**Progress:** pending
+
+**执行状态：** 2026-10-24 对照固定基准确认遗漏后单列责任；尚未认领、实施或验收。原票的状态、Blocked by与验收结论保留。
+
+## 验收条件
+
+- [ ] 在现有原生设置提供基准可选图标、自动深浅适配及显示/隐藏选择，显示实际选中状态；复用当前应用托盘，不新增常驻程序或插件接口。
+- [ ] 显式更改立即更新图标/显示；自动模式按原版适用的白/黑对应图标适配系统主题，手动模式保持选择；隐藏时遵循基准恢复入口保护条件，不让用户失去可操作入口。
+- [ ] 独立保存图标、自动适配和显示偏好，重开/重启恢复；Explorer重建后恢复同一有效选择，不重复创建托盘图标或把重建视为用户新选择。
+- [ ] 从已确认保留导入映射notify_icon_selected/notify_icon_auto_adapt/show_notify_icon，明确无效旧index或受恢复保护的状态；新版原生选择优先，原件不变，不能把旧index随意套到不同图标顺序。
+- [ ] 图标资源、Shell通知操作或保存失败有明确反馈/诊断，菜单/基础监控仍可操作；不把请求隐藏/换图标当已成功，不破坏既有通知点击与恢复入口。
+- [ ] 用适当fixture及受控实际操作验证可选图标、自动/手动主题、显示/保护、重开、Explorer恢复和导入保护，经独立Spec/Standards双审；实际系统/版本范围如实记录，不扩大到全任务栏布局矩阵。
+
+## 来源与责任边界
+
+固定宿主基准为930f17533d6098989ebad62f210aa97d75ef174b，进程监控基准为45e192bad3ee275c5986f3a3194b2a8230a226a8。逐项源码路径与差异取证保存在 [基准对照](E:/RIIR/TrafficMonitor-rs-notes/lite-final-source-crosswalk-draft.md)及[补漏来源与调用链](E:/RIIR/TrafficMonitor-rs-notes/lite-gap-followup-draft.md)；后者SHA256为EBC2A5C7CD29A05903591EEBAC5A98BA6485DCBD93835BE9F8843EF9F84EFA45。源码存在不等于实测通过，未通过不得计入完整替代结论。
+
