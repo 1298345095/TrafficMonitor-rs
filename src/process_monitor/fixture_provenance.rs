@@ -634,22 +634,34 @@ mod tests {
     use super::*;
     #[test]
     fn a_published_non_etw_frame_cannot_seal_pending_native_source_records() {
-        let handle = FixtureHandle::default();
-        handle.arm(config(), 42, 123).unwrap();
-        handle.record(
-            &ProcessIdentity {
-                pid: 42,
-                started_at_100ns: Some(123),
-                name: String::new(),
-            },
-            record(),
-        );
-        let snapshot = super::super::TcpSampler::new(7).sample(Duration::from_secs(1), 1000);
-        handle.seal(&snapshot, None, &snapshot, false);
-        assert!(
-            handle.receipt().unwrap().buckets.is_empty(),
-            "non-ETW/candidate frames must not certify native source provenance"
-        );
+        let missing = super::super::TcpSampler::new(7).sample(Duration::from_secs(1), 1000);
+        let mut tcp = super::super::tcp_fallback::TcpFallbackSampler::new(8);
+        tcp.sample(Ok(Vec::new()), Duration::from_secs(1), 1000);
+        let available_tcp = tcp.sample(Ok(Vec::new()), Duration::from_secs(2), 2000);
+        assert_eq!(available_tcp.state, CaptureState::Available);
+        for snapshot in [missing, available_tcp] {
+            let handle = FixtureHandle::default();
+            handle.arm(config(), 42, 123).unwrap();
+            handle.record(
+                &ProcessIdentity {
+                    pid: 42,
+                    started_at_100ns: Some(123),
+                    name: String::new(),
+                },
+                record(),
+            );
+            handle.seal(&snapshot, None, &snapshot, false);
+            assert!(
+                handle.receipt().unwrap().buckets.is_empty(),
+                "non-ETW/candidate frames must not certify native source provenance"
+            );
+            let receipt = handle.receipt().unwrap();
+            assert_eq!(
+                receipt.stop_reason.as_deref(),
+                Some("PublishedSourceNotEtw")
+            );
+            assert!(!receipt.complete);
+        }
     }
     fn config() -> FixtureConfig {
         FixtureConfig {
@@ -755,22 +767,25 @@ mod tests {
     }
     #[test]
     fn changing_a_published_source_epoch_never_relabels_retained_native_records() {
-        let handle = FixtureHandle::default();
-        handle.arm(config(), 42, 123).unwrap();
-        let identity = ProcessIdentity {
-            pid: 42,
-            started_at_100ns: Some(123),
-            name: String::new(),
-        };
-        handle.record(&identity, record());
-        let mut next = record();
-        next.session_id = 8;
-        handle.record(&identity, next);
-        let receipt = handle.receipt().unwrap();
-        assert_eq!(receipt.records.len(), 1);
-        assert_eq!(receipt.records[0].session_id, 7);
-        assert_eq!(receipt.stop_reason.as_deref(), Some("SourceEpochChanged"));
-        assert!(!receipt.complete);
+        for (epoch, tid) in [(8, 93), (7, 94)] {
+            let handle = FixtureHandle::default();
+            handle.arm(config(), 42, 123).unwrap();
+            let identity = ProcessIdentity {
+                pid: 42,
+                started_at_100ns: Some(123),
+                name: String::new(),
+            };
+            handle.record(&identity, record());
+            let mut next = record();
+            next.session_id = epoch;
+            next.consumer_thread_id = tid;
+            handle.record(&identity, next);
+            let receipt = handle.receipt().unwrap();
+            assert_eq!(receipt.records.len(), 1);
+            assert_eq!(receipt.records[0].session_id, 7);
+            assert_eq!(receipt.stop_reason.as_deref(), Some("SourceEpochChanged"));
+            assert!(!receipt.complete);
+        }
     }
     #[test]
     fn source_and_actual_selected_bucket_share_identity_without_global_flow_projection() {
@@ -813,13 +828,14 @@ mod tests {
         snapshot.consumer_thread_id = Some(93);
         snapshot.capture_source = Some(super::super::CaptureSource {
             mode: super::super::CaptureMode::Owned,
-            session_name: String::new(),
-            session_guid: String::new(),
+            session_name: Some(String::new()),
+            session_guid: Some(String::new()),
             owner: None,
             configured_network: true,
             network_schemas: Vec::new(),
             heartbeat_verified: true,
             unavailable: None,
+            tcp: None,
         });
         let topology = NetworkTopology {
             automatic_interface: Some(7),

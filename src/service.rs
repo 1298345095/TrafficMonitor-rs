@@ -940,13 +940,14 @@ mod fixture_fence_tests {
         snapshot.consumer_heartbeat_age_ms = Some(0);
         snapshot.capture_source = Some(CaptureSource {
             mode: CaptureMode::Owned,
-            session_name: String::new(),
-            session_guid: String::new(),
+            session_name: Some(String::new()),
+            session_guid: Some(String::new()),
             owner: None,
             configured_network: true,
             network_schemas: Vec::new(),
             heartbeat_verified: true,
             unavailable: None,
+            tcp: None,
         });
         snapshot
     }

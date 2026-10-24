@@ -45,6 +45,12 @@ fn main() {
             "cargo:rustc-link-arg-bin=TrafficMonitor-rs=/MANIFESTINPUT:{}",
             manifest.display()
         );
+        // The opt-in observer must report a manifest-aware version too.
+        println!("cargo:rustc-link-arg-bin=native11-taskbar-probe=/MANIFEST:EMBED");
+        println!(
+            "cargo:rustc-link-arg-bin=native11-taskbar-probe=/MANIFESTINPUT:{}",
+            manifest.display()
+        );
         // Native integration tests exercise layered child windows too. Windows requires the same
         // Windows 8+ compatibility declaration for those test executables as for the application.
         println!("cargo:rustc-link-arg-tests=/MANIFEST:EMBED");

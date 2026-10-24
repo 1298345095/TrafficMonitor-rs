@@ -14,7 +14,7 @@ use windows::{
 };
 
 pub(super) const PROVIDER: GUID = GUID::from_u128(0xd242030b_8602_4a61_9d74_9f650b38ba37);
-const LIMIT: Duration = Duration::from_secs(10);
+pub(super) const LIMIT: Duration = Duration::from_secs(10);
 const EVENT: EVENT_DESCRIPTOR = EVENT_DESCRIPTOR {
     Id: 1,
     Version: 0,

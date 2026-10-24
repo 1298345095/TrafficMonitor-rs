@@ -231,12 +231,13 @@ fn port(value: u32) -> u16 {
 fn v4(value: u32, number: u32) -> SocketAddr {
     (Ipv4Addr::from(value.to_ne_bytes()), port(number)).into()
 }
-fn v6(value: [u8; 16], scope: u32, number: u32) -> SocketAddr {
+// Both OWNER_PID row APIs supply scope IDs in network byte order.
+fn v6(value: [u8; 16], network_scope: u32, number: u32) -> SocketAddr {
     SocketAddr::V6(SocketAddrV6::new(
         Ipv6Addr::from(value),
         port(number),
         0,
-        scope,
+        u32::from_be(network_scope),
     ))
 }
 fn tcp4(row: MIB_TCPROW_OWNER_PID) -> (u32, ConnectionRow) {
@@ -382,4 +383,35 @@ pub(super) fn query(
     }
     snapshot.limit_bytes(MAX_CONNECTION_BYTES);
     snapshot
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn owned_ipv6_owner_pid_rows_decode_network_order_scopes_for_connection_details() {
+        let local = "fe80::1".parse::<Ipv6Addr>().unwrap().octets();
+        let remote = "fe80::2".parse::<Ipv6Addr>().unwrap().octets();
+        let (_, tcp) = tcp6(MIB_TCP6ROW_OWNER_PID {
+            ucLocalAddr: local,
+            dwLocalScopeId: 7_u32.to_be(),
+            dwLocalPort: u32::from(40000_u16.to_be()),
+            ucRemoteAddr: remote,
+            dwRemoteScopeId: 7_u32.to_be(),
+            dwRemotePort: u32::from(443_u16.to_be()),
+            dwState: 5,
+            dwOwningPid: 42,
+        });
+        let (_, udp) = udp6(MIB_UDP6ROW_OWNER_PID {
+            ucLocalAddr: local,
+            dwLocalScopeId: 7_u32.to_be(),
+            dwLocalPort: u32::from(5353_u16.to_be()),
+            dwOwningPid: 42,
+        });
+        assert_eq!(tcp.local.to_string(), "[fe80::1%7]:40000");
+        assert_eq!(tcp.remote.unwrap().to_string(), "[fe80::2%7]:443");
+        assert_eq!(udp.local.to_string(), "[fe80::1%7]:5353");
+        assert!(udp.remote.is_none());
+    }
 }

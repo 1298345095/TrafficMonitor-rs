@@ -2,9 +2,12 @@
 mod attribution;
 pub(crate) mod connections;
 mod controller;
+mod coordinator;
+pub(crate) use coordinator::CaptureCollector;
 mod etw;
 pub mod fixture_provenance;
 mod heartbeat;
+pub(crate) mod tcp_fallback;
 pub(crate) use attribution::select_snapshot_with_diagnostics;
 pub use attribution::{
     AttributionDiagnostics, AttributionFailure, NetworkInterface, NetworkTopology, RejectedFlow,
@@ -17,6 +20,7 @@ pub use controller::{
 pub use etw::{
     NetworkEventBytes, TcpCollector, TcpEventBytes, decode_network_event, decode_tcp_event,
 };
+pub use tcp_fallback::{TcpCoverage, TcpFamily};
 
 use crate::monitor::NetworkSelection;
 use serde::{Deserialize, Serialize};
@@ -84,6 +88,7 @@ pub struct CaptureError {
 pub enum CaptureMode {
     Owned,
     AttachedReadOnly,
+    TcpEStats,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,8 +106,8 @@ pub enum AttachmentReason {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CaptureSource {
     pub mode: CaptureMode,
-    pub session_name: String,
-    pub session_guid: String,
+    pub session_name: Option<String>,
+    pub session_guid: Option<String>,
     /// None means the controller identity has not been proved (provider PID is not an owner).
     pub owner: Option<String>,
     pub configured_network: bool,
@@ -111,14 +116,32 @@ pub struct CaptureSource {
     pub network_schemas: Vec<String>,
     pub heartbeat_verified: bool,
     pub unavailable: Option<AttachmentReason>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tcp: Option<TcpCoverage>,
 }
 impl CaptureSource {
+    pub(crate) fn diagnostic_state(&self) -> Self {
+        let mut state = self.clone();
+        if let Some(tcp) = state.tcp.as_mut() {
+            tcp.readable_connections = 0;
+            tcp.baseline_connections = 0;
+            tcp.unreadable_connections = 0;
+            tcp.discarded_baselines = 0;
+        }
+        state
+    }
     #[must_use]
     pub fn description(&self) -> String {
         use crate::localization as l10n;
         let mode = l10n::text(match self.mode {
             CaptureMode::Owned => "自有 ETW 会话",
             CaptureMode::AttachedReadOnly => "只读附加 ETW 会话",
+            CaptureMode::TcpEStats => {
+                return self.tcp.as_ref().map_or_else(
+                    || l10n::text("传统 TCP（EStats）；统计状态尚未验证。").into(),
+                    TcpCoverage::description,
+                );
+            }
         });
         let owner = self
             .owner
@@ -147,7 +170,13 @@ impl CaptureSource {
         if self.mode == CaptureMode::Owned {
             return l10n::format(
                 "{0}：{1}；{2}；{3}；{4}。",
-                &[mode, &self.session_name, owner, capability, health],
+                &[
+                    mode,
+                    self.session_name.as_deref().unwrap_or("-"),
+                    owner,
+                    capability,
+                    health,
+                ],
             );
         }
         let observed = if self.network_schemas.is_empty() {
@@ -159,7 +188,7 @@ impl CaptureSource {
             "{0}：{1}；{2}；{3}；{4}；已观察：{5}。",
             &[
                 mode,
-                &self.session_name,
+                self.session_name.as_deref().unwrap_or("-"),
                 owner,
                 capability,
                 health,
@@ -303,6 +332,34 @@ impl TcpSampler {
             direction: event.direction,
             bytes: event.bytes,
         });
+    }
+    /// Counter polling can produce a delta larger than one ETW event's u32 payload.
+    pub(crate) fn record_flow(&mut self, traffic: FlowTraffic) {
+        let key = (
+            traffic.identity.clone(),
+            traffic.protocol,
+            traffic.source,
+            traffic.destination,
+        );
+        if (self.flows.len() >= MAX_FLOWS && !self.flows.contains_key(&key))
+            || (self.rows.len() >= MAX_PROCESSES && !self.rows.contains_key(&traffic.identity))
+        {
+            self.overflowed = true;
+            return;
+        }
+        let flow = self.flows.entry(key).or_default();
+        let row = self.rows.entry(traffic.identity).or_default();
+        if let (Some(flow_up), Some(flow_down), Some(up), Some(down)) = (
+            flow.0.checked_add(traffic.upload_bytes),
+            flow.1.checked_add(traffic.download_bytes),
+            row.0.checked_add(traffic.upload_bytes),
+            row.1.checked_add(traffic.download_bytes),
+        ) {
+            *flow = (flow_up, flow_down);
+            *row = (up, down);
+        } else {
+            self.overflowed = true;
+        }
     }
     #[must_use]
     pub fn sample(&mut self, elapsed: Duration, unix_ms: u64) -> ProcessSnapshot {

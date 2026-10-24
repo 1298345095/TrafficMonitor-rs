@@ -52,13 +52,14 @@ fn explicit_private_pipe_window_is_one_shot_and_release_stops_capture() -> io::R
     ready.consumer_heartbeat_age_ms = Some(0);
     ready.capture_source = Some(traffic_monitor_rs::process_monitor::CaptureSource {
         mode: traffic_monitor_rs::process_monitor::CaptureMode::Owned,
-        session_name: String::new(),
-        session_guid: String::new(),
+        session_name: Some(String::new()),
+        session_guid: Some(String::new()),
         owner: None,
         configured_network: true,
         network_schemas: Vec::new(),
         heartbeat_verified: true,
         unavailable: None,
+        tcp: None,
     });
     server.publish_network_snapshot(
         ready,

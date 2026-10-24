@@ -100,6 +100,9 @@ fn traffic_text(snapshot: Option<&ProcessSnapshot>, status: &str) -> String {
     snapshot.map_or_else(|| status.to_owned(), interval_traffic_text)
 }
 fn interval_traffic_text(snapshot: &ProcessSnapshot) -> String {
+    let tcp = snapshot.capture_source.as_ref().is_some_and(|source| {
+        source.mode == traffic_monitor_rs::process_monitor::CaptureMode::TcpEStats
+    });
     let source = snapshot
         .capture_source
         .as_ref()
@@ -142,9 +145,15 @@ fn interval_traffic_text(snapshot: &ProcessSnapshot) -> String {
         );
     }
     if snapshot.processes.is_empty() {
-        text.push_str(l10n::text("本区间未观察到 TCP/UDP 数据。\r\n"));
+        text.push_str(l10n::text(if tcp {
+            "本区间未观察到传统 TCP 计数增量。\r\n"
+        } else {
+            "本区间未观察到 TCP/UDP 数据。\r\n"
+        }));
     }
-    text.push_str(l10n::text("统计 ETW TCP/UDP Send/Recv 的 size（IPv4/IPv6）；不叠加重传/Copy 事件。服务只保留当前区间。具体字节口径以受控实测为准。"));
+    if !tcp {
+        text.push_str(l10n::text("统计 ETW TCP/UDP Send/Recv 的 size（IPv4/IPv6）；不叠加重传/Copy 事件。服务只保留当前区间。具体字节口径以受控实测为准。"));
+    }
     text
 }
 
@@ -341,19 +350,53 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
 mod capture_status_tests {
     use super::*;
     #[test]
+    fn tcp_fallback_text_does_not_claim_etw_udp_or_retransmission_exclusion() {
+        use traffic_monitor_rs::process_monitor::{
+            CaptureMode, CaptureSource, TcpCoverage, TcpFamily,
+        };
+        let mut snapshot = ProcessSnapshot::idle();
+        snapshot.state = CaptureState::Available;
+        snapshot.interval_ns = 1_000_000_000;
+        snapshot.capture_source = Some(CaptureSource {
+            mode: CaptureMode::TcpEStats,
+            session_name: None,
+            session_guid: None,
+            owner: None,
+            configured_network: false,
+            network_schemas: Vec::new(),
+            heartbeat_verified: false,
+            unavailable: None,
+            tcp: Some(TcpCoverage {
+                families: vec![TcpFamily::Ipv4, TcpFamily::Ipv6],
+                counter_state: CaptureState::Available,
+                readable_connections: 1,
+                baseline_connections: 0,
+                unreadable_connections: 0,
+                discarded_baselines: 0,
+                counter_error: None,
+                etw_error: None,
+            }),
+        });
+        let text = traffic_text(Some(&snapshot), "status");
+        assert!(text.contains("UDP 不支持") && text.contains("含重传"));
+        assert!(!text.contains("统计 ETW TCP/UDP"));
+        assert!(!text.contains("不叠加重传"));
+    }
+    #[test]
     fn scrollable_traffic_text_keeps_foreign_capability_reason_readable_without_rates() {
         use traffic_monitor_rs::process_monitor::{AttachmentReason, CaptureMode, CaptureSource};
         let mut snapshot = ProcessSnapshot::idle();
         snapshot.state = CaptureState::Interrupted;
         snapshot.capture_source = Some(CaptureSource {
             mode: CaptureMode::AttachedReadOnly,
-            session_name: "controlled foreign".into(),
-            session_guid: "fixture".into(),
+            session_name: Some("controlled foreign".into()),
+            session_guid: Some("fixture".into()),
             owner: None,
             configured_network: true,
             network_schemas: Vec::new(),
             heartbeat_verified: false,
             unavailable: Some(AttachmentReason::HeartbeatUnverified),
+            tcp: None,
         });
         let text = traffic_text(Some(&snapshot), "status");
         assert!(text.contains("只读附加"));

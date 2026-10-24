@@ -16,10 +16,16 @@
 
 ## 验收条件
 
+**准备进度：** [只读宿主观察工具及证据边界](../evidence/34-native11-observer-preparation.md)已形成可审源码；尚未执行实际环境采证，Native11 嵌入仍未实现，原六 AC/Blocked by/计数保持。工具就绪不替代本票功能验收。
+
 - [ ] 在明确记录版本的 Windows 11 x64 原生主屏横向任务栏完成嵌入与已有菜单操作。
 - [ ] 对照基准处理居中/靠左、相关小组件和任务栏按钮占用变化，监控区域不以持续重叠或裁切交付。
 - [ ] 在实际支持环境中任务栏重建后 5 秒内恢复，普通权限基础功能继续工作。
 - [ ] 无法满足的布局或版本明确记录，不宣称所有未来 Windows 版本均已兼容，不用托盘回退充当成功。
 - [ ] 新增路径使用已有附着状态和诊断，不破坏当前 StartAllBack 与已实现 Windows 10 路径。
 - [ ] 保留支持版本、布局变化与逐次重建耗时的实机证据。
+
+## Comments
+
+2026-10-24：45bd只读观察准备随已审e92组合ff-only合入；原partial计数P2修正、两轴closure及8项离线记录保留，组合门禁见[42/34/49 merger收据](../evidence/42-34-49-combined-merger-review.md)。工具default-off、真实probe未执行，Native11嵌入尚未实现；本票六AC、Blocked by及in-progress保持，不能把组合95 harness /415 passed当Native11实机支持，31/55不增。
 

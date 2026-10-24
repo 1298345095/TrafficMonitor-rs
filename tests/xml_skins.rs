@@ -34,12 +34,12 @@ fn original_xml_layout_and_labels_bind_typed_items_and_keep_unavailable_placemen
     assert_eq!(upload.label, "上传: ");
     assert_eq!(upload.color, 16_768_959);
     assert_eq!(upload.value, "采样中");
-    let missing = text
+    let total = text
         .iter()
         .find(|v| v.placement.key == "total_speed")
         .unwrap();
-    assert_eq!(missing.value, "不可用");
-    assert_eq!(missing.label, "↑↓: ");
+    assert_eq!(total.value, "采样中");
+    assert_eq!(total.label, "↑↓: ");
     assert_eq!(
         skin.large
             .items

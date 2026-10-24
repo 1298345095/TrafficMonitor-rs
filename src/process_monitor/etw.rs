@@ -95,6 +95,7 @@ struct Shared {
     started: Instant,
     progress: Progress,
     consumer_thread_id: u32,
+    sampling_cutoff_100ns: Option<i64>,
     attachment: Option<attached::Attachment>,
 }
 
@@ -150,6 +151,15 @@ impl StartFailure {
     }
 }
 impl TcpCollector {
+    /// Renews only the logical published epoch, retaining the native logger certificate,
+    /// heartbeat nonce and this exact consumer. Pre-boundary backlog cannot enter the new epoch.
+    pub(crate) fn begin_sampling_epoch(&mut self, epoch: u64) {
+        let mut state = self
+            .shared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        renew_epoch(&mut state, epoch, self.started.elapsed(), filetime_now());
+    }
     /// Binds an explicit default-off fixture recorder to this actual ETW consumer only.
     pub fn set_fixture_provenance(&mut self, fixture: super::fixture_provenance::FixtureHandle) {
         self.shared
@@ -303,6 +313,7 @@ impl TcpCollector {
             started,
             progress: Progress::new(session_id),
             consumer_thread_id: 0,
+            sampling_cutoff_100ns: None,
             attachment,
         }));
         let mut logger_name: Vec<_> = SESSION_NAME.encode_utf16().chain(Some(0)).collect();
@@ -447,18 +458,36 @@ impl TcpCollector {
         if matches!(self.session, Session::Owned(_)) {
             snapshot.capture_source = Some(CaptureSource {
                 mode: CaptureMode::Owned,
-                session_name: SESSION_NAME.into(),
-                session_guid: format!("{:?}", Properties::new(self.session_id).value.Wnode.Guid),
+                session_name: Some(SESSION_NAME.into()),
+                session_guid: Some(format!(
+                    "{:?}",
+                    Properties::new(self.session_id).value.Wnode.Guid
+                )),
                 owner: Some("TrafficMonitor-rs".into()),
                 configured_network: true,
                 network_schemas: Vec::new(),
                 heartbeat_verified: state.progress.received()
                     && !state.progress.stalled(self.started.elapsed()),
                 unavailable: None,
+                tcp: None,
             });
         }
         snapshot
     }
+}
+fn renew_epoch(state: &mut Shared, epoch: u64, elapsed: Duration, cutoff_100ns: i64) {
+    if let Some(fixture) = &state.fixture {
+        fixture.invalidate("SourceEpochChanged");
+    }
+    state.sampler = TcpSampler::new(epoch);
+    let _ = state.sampler.sample(elapsed, unix_ms());
+    state.sampling_cutoff_100ns = Some(cutoff_100ns);
+    state.identities.clear();
+}
+fn before_sampling_epoch(state: &Shared, timestamp: i64) -> bool {
+    state
+        .sampling_cutoff_100ns
+        .is_some_and(|cutoff| timestamp < cutoff)
 }
 fn assemble_snapshot(
     state: &mut Shared,
@@ -702,11 +731,12 @@ unsafe fn on_event_with_identity(
     if provider == PROCESS_GUID && matches!(opcode, 1..=4) {
         // SAFETY: record and static property names remain live through TDH's synchronous read.
         if let Ok(pid) = unsafe { property(record, w!("ProcessId")) } {
-            shared
+            let mut state = shared
                 .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .identities
-                .remove(&pid);
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if !before_sampling_epoch(&state, record.EventHeader.TimeStamp) {
+                state.identities.remove(&pid);
+            }
         }
         return;
     }
@@ -715,6 +745,10 @@ unsafe fn on_event_with_identity(
     let mut state = shared
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // Recheck under the final recording lock: TDH decoding may overlap an epoch handoff.
+    if before_sampling_epoch(&state, record.EventHeader.TimeStamp) {
+        return;
+    }
     match decoded {
         Ok(Some(event)) if event.pid != 0 && event.pid != u32::MAX => {
             if let Some(attachment) = state.attachment.as_mut() {
@@ -1097,6 +1131,122 @@ mod tests {
         EVENT_HEADER_FLAG_64_BIT_HEADER, EVENT_HEADER_FLAG_CLASSIC_HEADER,
     };
 
+    fn arm_epoch_fixture(fixture: &super::super::fixture_provenance::FixtureHandle) {
+        use super::super::fixture_provenance::{FixtureConfig, FixtureTarget};
+        fixture
+            .arm(
+                FixtureConfig {
+                    run_token: "0123456789abcdef0123456789abcdef".into(),
+                    selection: crate::monitor::NetworkSelection::All,
+                    targets: vec![FixtureTarget {
+                        pid: 42,
+                        birth_filetime: 100,
+                        protocol: Protocol::Tcp,
+                        local: "192.0.2.1:5000".parse().unwrap(),
+                        remote: "203.0.113.2:443".parse().unwrap(),
+                        mapping_receipt_sha256: None,
+                    }],
+                },
+                42,
+                100,
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn renewed_sampling_epoch_keeps_the_consumer_progress_nonce_and_discards_old_event_backlog() {
+        let fixture = super::super::fixture_provenance::FixtureHandle::default();
+        let shared = Mutex::new(Shared {
+            fixture: Some(fixture.clone()),
+            sampler: TcpSampler::new(18),
+            identities: BTreeMap::new(),
+            buffers: 1,
+            error: None,
+            ended: false,
+            started: Instant::now().checked_sub(Duration::from_secs(5)).unwrap(),
+            progress: Progress::new(18),
+            consumer_thread_id: 7,
+            sampling_cutoff_100ns: None,
+            attachment: None,
+        });
+        let mut payload = [0_u8; 16];
+        payload[..8].copy_from_slice(&18_u64.to_le_bytes());
+        payload[8..].copy_from_slice(&5000_u64.to_le_bytes());
+        let mut heartbeat_record = EVENT_RECORD::default();
+        heartbeat_record.EventHeader.ProviderId = heartbeat::PROVIDER;
+        heartbeat_record.EventHeader.ProcessId = std::process::id();
+        heartbeat_record.EventHeader.EventDescriptor.Id = 1;
+        heartbeat_record.UserDataLength = 16;
+        heartbeat_record.UserData = payload.as_mut_ptr().cast();
+        heartbeat_record.UserContext = (&raw const shared).cast_mut().cast();
+        // SAFETY: exact initialized heartbeat payload and live owned callback context.
+        unsafe {
+            on_event_with_identity(&raw const heartbeat_record, |_, _| unreachable!());
+        }
+        let cutoff = filetime_now();
+        renew_epoch(
+            &mut shared.lock().unwrap(),
+            200,
+            Duration::from_secs(5),
+            cutoff,
+        );
+        arm_epoch_fixture(&fixture);
+        let mut network_payload = [0_u8; 40];
+        network_payload[..4].copy_from_slice(&42_u32.to_le_bytes());
+        network_payload[4..8].copy_from_slice(&4096_u32.to_le_bytes());
+        network_payload[8..12].copy_from_slice(&[203, 0, 113, 2]);
+        network_payload[12..16].copy_from_slice(&[192, 0, 2, 1]);
+        network_payload[16..18].copy_from_slice(&443_u16.to_be_bytes());
+        network_payload[18..20].copy_from_slice(&5000_u16.to_be_bytes());
+        let mut record = EVENT_RECORD::default();
+        record.EventHeader.ProviderId = TCP_GUID;
+        record.EventHeader.EventDescriptor.Version = 2;
+        record.EventHeader.EventDescriptor.Opcode = 10;
+        record.EventHeader.Flags =
+            u16::try_from(EVENT_HEADER_FLAG_64_BIT_HEADER | EVENT_HEADER_FLAG_CLASSIC_HEADER)
+                .unwrap();
+        record.UserDataLength = 40;
+        record.UserData = network_payload.as_mut_ptr().cast();
+        record.UserContext = (&raw const shared).cast_mut().cast();
+        record.EventHeader.TimeStamp = cutoff - 1;
+        // SAFETY: owned classic schema fixture; a stale event must be rejected before identity lookup.
+        unsafe {
+            on_event_with_identity(&raw const record, |_, _| {
+                panic!("old source interval cannot be relabelled")
+            });
+        }
+        record.EventHeader.TimeStamp = filetime_now();
+        // SAFETY: same initialized native fixture, now in the new sampling window.
+        unsafe {
+            on_event_with_identity(&raw const record, |pid, _| ProcessIdentity {
+                pid,
+                started_at_100ns: Some(100),
+                name: "fixture".into(),
+            });
+        }
+        let snapshot = assemble_snapshot(
+            &mut shared.lock().unwrap(),
+            Duration::from_secs(6),
+            6000,
+            0,
+            (0, 0),
+            &mut (0, 0),
+            None,
+        );
+        assert_eq!(snapshot.session_id, 200);
+        assert_eq!(snapshot.state, CaptureState::Available);
+        assert_eq!(snapshot.consumer_thread_id, Some(7));
+        assert_eq!(snapshot.consumer_heartbeat_age_ms, Some(1000));
+        assert_eq!(snapshot.processes[0].upload_bytes, 4096);
+        assert_eq!(snapshot.interval_ns, 1_000_000_000);
+        let receipt = fixture.receipt().unwrap();
+        assert_eq!(receipt.records.len(), 1);
+        assert_eq!(receipt.records[0].session_id, 200);
+        assert_eq!(receipt.records[0].consumer_thread_id, 7);
+        assert_eq!(receipt.records[0].sequence, snapshot.sequence);
+        assert!(receipt.records[0].native_filetime_100ns >= cutoff);
+    }
+
     #[test]
     fn fixture_native_source_preserves_pointer_width_and_excludes_copy_from_totals() {
         use super::super::fixture_provenance::{FixtureConfig, FixtureHandle, FixtureTarget};
@@ -1133,6 +1283,7 @@ mod tests {
                 started: Instant::now(),
                 progress: Progress::new(70),
                 consumer_thread_id: 0,
+                sampling_cutoff_100ns: None,
                 attachment: None,
             });
             for opcode in [10_u8, 14, 18] {
@@ -1184,6 +1335,19 @@ mod tests {
                 .sampler
                 .sample(Duration::from_secs(1), 1000);
             assert_eq!(snapshot.processes[0].upload_bytes, 4096);
+            renew_epoch(
+                &mut shared.lock().unwrap(),
+                71,
+                Duration::from_secs(1),
+                filetime_now(),
+            );
+            let ended = fixture.receipt().unwrap();
+            assert_eq!(ended.stop_reason.as_deref(), Some("SourceEpochChanged"));
+            assert!(!ended.complete);
+            assert!(
+                ended.records.iter().all(|record| record.session_id == 70),
+                "native source records cannot be relabelled into the renewed sampling epoch"
+            );
         }
     }
 
@@ -1198,6 +1362,7 @@ mod tests {
             started: Instant::now(),
             progress: Progress::new(41),
             consumer_thread_id: 0,
+            sampling_cutoff_100ns: None,
             fixture: None,
             attachment: Some(attached::Attachment::new(100)),
         };
@@ -1277,6 +1442,7 @@ mod tests {
             started: Instant::now().checked_sub(Duration::from_secs(1)).unwrap(),
             progress: Progress::new(41),
             consumer_thread_id: 0,
+            sampling_cutoff_100ns: None,
             fixture: None,
             attachment: Some(attached::Attachment::new(cutoff)),
         });
@@ -1407,6 +1573,7 @@ mod tests {
             started: Instant::now(),
             progress: Progress::new(42),
             consumer_thread_id: 0,
+            sampling_cutoff_100ns: None,
             fixture: None,
             attachment: Some(attached::Attachment::new(filetime_now())),
         };
@@ -1478,6 +1645,7 @@ mod tests {
             started: Instant::now(),
             progress: Progress::new(41),
             consumer_thread_id: 0,
+            sampling_cutoff_100ns: None,
             fixture: None,
             attachment: Some(attached::Attachment::new(100)),
         };
@@ -1522,6 +1690,7 @@ mod tests {
             started: Instant::now(),
             progress: Progress::new(41),
             consumer_thread_id: 0,
+            sampling_cutoff_100ns: None,
             fixture: None,
             attachment: Some(attachment),
         };
@@ -1558,6 +1727,7 @@ mod tests {
             started: Instant::now(),
             progress: Progress::new(18),
             consumer_thread_id: 0,
+            sampling_cutoff_100ns: None,
             fixture: None,
             attachment: None,
         };
@@ -1627,6 +1797,7 @@ mod tests {
                 started: Instant::now(),
                 progress: Progress::new(55),
                 consumer_thread_id: 0,
+                sampling_cutoff_100ns: None,
                 fixture: None,
                 attachment: None,
             });

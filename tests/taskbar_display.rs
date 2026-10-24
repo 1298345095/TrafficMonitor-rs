@@ -218,6 +218,80 @@ fn appearance_reflows_long_labels_and_digits_without_reserving_runtime_process_n
 }
 
 #[test]
+fn total_and_today_reach_both_native_views_without_sampling_or_owning_history() {
+    use traffic_monitor_rs::{
+        floating::{FloatingSettings, FloatingWindow},
+        monitor::{BaseSnapshot, MemoryReading, NetworkRate, NetworkSelection, Reading},
+        taskbar_appearance::{Appearance, ThemeState},
+    };
+    on_host(|host| {
+        let original = host.buttons_rect();
+        let settings = DisplaySettings::new(
+            vec![MonitorItem::TotalSpeed, MonitorItem::TodayTraffic],
+            NetworkUnit::Kibibytes,
+            MemoryUnit::Percent,
+            1000,
+        )
+        .unwrap();
+        let mut snapshot = BaseSnapshot {
+            network: Reading::Available(NetworkRate {
+                upload_bytes_per_second: 1024.0,
+                download_bytes_per_second: 3072.0,
+            }),
+            measured_traffic: None,
+            interface_session_traffic: vec![],
+            cpu_percent: Reading::Sampling,
+            gpu: traffic_monitor_rs::monitor::GpuSnapshot::default(),
+            disk: traffic_monitor_rs::monitor::DiskSnapshot::default(),
+            cpu_frequency_ghz: Reading::Sampling,
+            memory: MemoryReading::Unavailable { error_code: 0 },
+            interfaces: vec![],
+            selection: NetworkSelection::Automatic,
+            effective_interfaces: vec![],
+            interval: None,
+        };
+        let content = Appearance::default().content(
+            settings
+                .content(Some(&snapshot))
+                .with_today_traffic(Some(1_048_576)),
+            Some(&snapshot),
+            1,
+            ThemeState::default(),
+        );
+        let expected = content.text();
+        let taskbar = TaskbarDisplay::attach(host.root, content.clone()).unwrap();
+        let floating =
+            FloatingWindow::create(host.root, FloatingSettings::default(), content).unwrap();
+        let window_text = |hwnd| {
+            let mut buffer = [0u16; 512];
+            // SAFETY: the fixture owns this live HWND on this thread and supplies an
+            // initialized, bounded UTF-16 buffer for the synchronous copy.
+            let length = unsafe {
+                windows::Win32::UI::WindowsAndMessaging::GetWindowTextW(hwnd, &mut buffer)
+            };
+            String::from_utf16_lossy(&buffer[..usize::try_from(length).unwrap()])
+        };
+        assert_eq!(taskbar.status().unwrap().text, expected);
+        assert_eq!(window_text(floating.hwnd()), expected);
+        snapshot.network = Reading::Unavailable("fixture gap".into());
+        let gap = settings.content(Some(&snapshot)).with_today_traffic(None);
+        taskbar.update(gap.clone()).unwrap();
+        floating.update(gap).unwrap();
+        assert_eq!(
+            taskbar.status().unwrap().text,
+            "总网速 不可用    今日流量 不可用"
+        );
+        assert_eq!(
+            window_text(floating.hwnd()),
+            "总网速 不可用    今日流量 不可用"
+        );
+        taskbar.detach().unwrap();
+        assert_eq!(host.buttons_rect(), original);
+        drop(floating);
+    });
+}
+
+#[test]
 fn transparent_entry_reserves_configured_width_and_remains_clickable_without_process_rows() {
     on_host(|host| {
         let content = DisplaySettings::default().content(None);

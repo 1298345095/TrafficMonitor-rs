@@ -148,7 +148,7 @@ fn frequency_color_comes_after_total_speed_in_the_fixed_lite_set_order() {
             .find(|entry| entry.key == "task_bar_text_color")
             .unwrap()
             .status
-            .starts_with("部分应用")
+            .starts_with("已应用")
     );
 }
 

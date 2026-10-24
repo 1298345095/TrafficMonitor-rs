@@ -10,9 +10,9 @@
 
 **依据：** [已确认规格](../spec.md)、[领域术语](../../../GLOSSARY.md)及规格引用的现行 ADR。ADR 0004 已被 ADR 0007 替代。
 
-**Progress:** pending
+**Progress:** in-progress
 
-**执行状态：** 2026-10-15 用户已授权按 implement-spec 开始实施；本票等待其阻塞任务完成后进入执行前沿。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
+**执行状态：** 2026-10-24 按用户既有先行编码例外认领，仅进入代码实施前沿：父42代码已独立双审并在e92组合完成95 harness /415 passed /0 failed /7 ignored、同源fmt/strict通过后合流。正式42、41共存及10实际TUN仍未完成，原Blocked by与七AC保持；Status仍ready-for-agent，未完成验收不得resolve，31/55不增。后续由根创建独立managed worktree并指派作者，本次只有docs认领，没有43实现或新实机操作。
 
 ## 验收条件
 
@@ -23,4 +23,8 @@
 - [ ] 应用退出、注销或释放采集请求后关闭对应采集资源；原始套接字或连接查询不遗留继续工作。
 - [ ] 通过 ETW 主导、静默、回退、恢复与全部失败场景验证数据和状态，记录传统采集在 ETW 有效时已停用的证据。
 - [ ] 以受控流量观察切换前后吞吐与采集负载，不直接照搬旧插件的性能宣传作为新实现结论。
+
+## Comments
+
+2026-10-24：先行编码依据及父代码门禁见[42/34/49组合合流复核](../evidence/42-34-49-combined-merger-review.md)。2026-10-15的等待阻塞任务记录由Git历史保留；本次编码例外不改原依赖、七AC或正式验收顺序。
 

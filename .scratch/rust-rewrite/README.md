@@ -207,3 +207,9 @@
 - [23：连续 7 天日常试用](issues/23-seven-day-daily-trial.md)由用户真实使用并留证，代理可协助汇总。
 - [48：最终兼容验收](issues/48-final-compatibility-acceptance.md)逐项核对最终范围，区分已通过、差异和未完成；缺口另列明确任务。
 
+2026-10-24，42/34/49组合固定 `e92b29a58891ebb8deb1d011bdeaa72db78d32a5` 已从clean78bc92b ff-only合入。组件15/7/19个非MD blob逐项保持，唯一English语义并集1196+10/5/5=1216经独立核对；1099对象摘要 `7A19328C…DF1A230`。组合独立Spec/Standards均PASS0；根复用精确同e92作者fmt/strict all-target Clippy0，只执行一次fullsuite，merger独立FIFO逐项重汇 **95 harness /415 passed /0 failed /7 ignored**、announced422，raw SHA `B7D01164…69FB81E`一致。原42 nonce资格更正/交汇修正、34计数P2、49两P3及全部原报告/RED/GREEN分别保留，见[组合代码合流复核](evidence/42-34-49-combined-merger-review.md)。42/34/49仍in-progress、六AC各未勾、原依赖不改；34只有default-off观察准备、Native11嵌入未实现，49仍待32/03正式实际条件，42实际EStats/ETW/41共存/10 TUN未测，31/55（原主线31/48）不增。合后仅fmt/Git/hash及MD收尾，没有重build/suite、用户数据或系统/网络动作，也没有新EXE/PDB包。
+
+用户陈述Clash Verge Rev已安装但TUN未开、以后可另协调暂切Native Windows11，见[环境可用条件](E:/RIIR/TrafficMonitor-rs-notes/environment-availability-20261024.md)及[TUN工具补充](E:/RIIR/TrafficMonitor-rs-notes/tun-client-availability-20261024.md)；这不是当前程序观测或系统操作授权，10 AC3及原验收条件保持。
+
+合流后仅docs认领[43](issues/43-udp-fallback-mode-switching.md)与[55](issues/55-process-shared-theme.md)先行编码：43依父42已审代码/本次组合全gate，正式42/41/10仍待；55依已闭11/44及已审、336-pass全gate的20代码，正式20仍依19/10不闭。两票Status仍ready-for-agent、Progress改in-progress，43七AC/55六AC及全部Blocked by保持。根随后创建独立managed worktree并分派作者；本merger不实施两票，50独立实现未混入组合，31/55不增。
+

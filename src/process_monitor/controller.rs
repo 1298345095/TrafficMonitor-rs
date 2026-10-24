@@ -835,13 +835,14 @@ mod tests {
         snapshot.state = CaptureState::Interrupted;
         snapshot.capture_source = Some(CaptureSource {
             mode: CaptureMode::AttachedReadOnly,
-            session_name: "controlled foreign".into(),
-            session_guid: "fixture-guid".into(),
+            session_name: Some("controlled foreign".into()),
+            session_guid: Some("fixture-guid".into()),
             owner: None,
             configured_network: true,
             network_schemas: vec!["TCP IPv4".into()],
             heartbeat_verified: false,
             unavailable: Some(AttachmentReason::HeartbeatUnverified),
+            tcp: None,
         });
         let text = capture_text(&snapshot);
         assert!(text.contains("只读附加"));

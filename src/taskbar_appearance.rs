@@ -36,7 +36,7 @@ impl TaskbarFont {
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Colors {
-    pub items: [[u32; 2]; 9],
+    pub items: [[u32; 2]; 11],
     pub per_item: bool,
     pub background: u32,
     pub transparent: u32,
@@ -45,7 +45,7 @@ pub struct Colors {
 impl Default for Colors {
     fn default() -> Self {
         Self {
-            items: [[0, 0]; 9],
+            items: [[0, 0]; 11],
             per_item: false,
             background: 0xff_ff_ff,
             transparent: 0xff_00_ff,
@@ -80,7 +80,7 @@ pub struct Appearance {
     pub version: u32,
     pub font: TaskbarFont,
     pub colors: Colors,
-    pub items: [ItemAppearance; 9],
+    pub items: [ItemAppearance; 11],
     pub format: FormatSettings,
     pub graph: GraphSettings,
     pub layout: TaskbarLayout,
@@ -119,6 +119,35 @@ fn item_index(item: MonitorItem) -> usize {
         .unwrap_or(0)
 }
 impl Appearance {
+    /// Expands the shipped nine-item format without changing any existing native slot.
+    pub(crate) fn from_json(mut value: serde_json::Value) -> io::Result<Self> {
+        fn extend(value: &mut serde_json::Value, defaults: &serde_json::Value) {
+            if let Some(items) = value.as_array_mut().filter(|items| items.len() == 9) {
+                items.extend_from_slice(&defaults.as_array().expect("serialized fixed array")[9..]);
+            }
+        }
+        let defaults = serde_json::to_value(Self::default())?;
+        if let Some(items) = value.get_mut("items") {
+            extend(items, &defaults["items"]);
+        }
+        if let Some(items) = value
+            .get_mut("colors")
+            .and_then(|colors| colors.get_mut("items"))
+        {
+            extend(items, &defaults["colors"]["items"]);
+        }
+        if let Some(presets) = value
+            .get_mut("presets")
+            .and_then(serde_json::Value::as_array_mut)
+        {
+            for (index, preset) in presets.iter_mut().enumerate().take(4) {
+                if let Some(items) = preset.get_mut("items") {
+                    extend(items, &defaults["presets"][index]["items"]);
+                }
+            }
+        }
+        Ok(serde_json::from_value(value)?)
+    }
     /// Applies only the reference preset's color fields.
     /// # Errors
     /// An invalid or unreadable preset leaves all current preferences intact.
@@ -181,20 +210,27 @@ impl Appearance {
             if self.items[item_index(value.item)].label.is_some() {
                 value.label = self.label(value.item);
             }
-            if matches!(value.item, MonitorItem::Upload | MonitorItem::Download) {
+            if matches!(
+                value.item,
+                MonitorItem::Upload | MonitorItem::Download | MonitorItem::TotalSpeed
+            ) {
                 if let Some(Reading::Available(rate)) = snapshot.map(|s| &s.network) {
-                    let bytes = if value.item == MonitorItem::Upload {
-                        rate.upload_bytes_per_second
+                    let bytes = if value.item == MonitorItem::TotalSpeed {
+                        rate.total_bytes_per_second()
+                    } else if value.item == MonitorItem::Upload {
+                        Some(rate.upload_bytes_per_second)
                     } else {
-                        rate.download_bytes_per_second
+                        Some(rate.download_bytes_per_second)
                     };
-                    value.value = self.format.speed.map_or_else(
-                        || {
-                            self.format
-                                .native_network_value(content.network_unit, bytes)
-                        },
-                        |unit| self.format.network_value(unit, bytes),
-                    );
+                    if let Some(bytes) = bytes {
+                        value.value = self.format.speed.map_or_else(
+                            || {
+                                self.format
+                                    .native_network_value(content.network_unit, bytes)
+                            },
+                            |unit| self.format.network_value(unit, bytes),
+                        );
+                    }
                 }
             }
             if value.item == MonitorItem::Memory && self.format.memory != MemoryFormat::Inherit {
@@ -238,7 +274,7 @@ impl Appearance {
                 *parts = (value.label.clone(), value.value.clone());
             }
         }
-        let mut values = [None; 9];
+        let mut values = [None; 11];
         if let Some(snapshot) = snapshot {
             if self.graph.network {
                 if let Reading::Available(rate) = snapshot.network {
@@ -252,6 +288,9 @@ impl Appearance {
                         ratio(rate.upload_bytes_per_second / maximum * 100.0);
                     values[item_index(MonitorItem::Download)] =
                         ratio(rate.download_bytes_per_second / maximum * 100.0);
+                    values[item_index(MonitorItem::TotalSpeed)] = rate
+                        .total_bytes_per_second()
+                        .and_then(|bytes| ratio(bytes / maximum * 100.0));
                 }
             }
             if self.graph.utilization {
@@ -331,7 +370,7 @@ fn default_presets() -> [Colors; 4] {
     std::array::from_fn(|index| {
         let light = index >= 2;
         let mut colors = Colors {
-            items: [[if light { 0 } else { 0xff_ff_ff }; 2]; 9],
+            items: [[if light { 0 } else { 0xff_ff_ff }; 2]; 11],
             per_item: index == 1 || index == 2,
             background: if light { 0xd3_d2_d2 } else { 0 },
             transparent: if light { 0xd3_d2_d2 } else { 0 },
@@ -355,6 +394,12 @@ fn default_presets() -> [Colors; 4] {
             if !light {
                 colors.items[6][1] = 10_221_779;
             }
+            colors.items[item_index(MonitorItem::TotalSpeed)] = [
+                if light { 167_504 } else { 13_425_662 },
+                if light { 0 } else { 0xff_ff_ff },
+            ];
+            colors.items[item_index(MonitorItem::TodayTraffic)] =
+                [if light { 31_957 } else { 4_574_711 }; 2];
         }
         colors
     })
@@ -630,7 +675,7 @@ pub struct TaskbarFrame {
     pub appearance: Appearance,
     pub observation: u64,
     pub theme: ThemeState,
-    values: [Option<u16>; 9],
+    values: [Option<u16>; 11],
 }
 impl TaskbarFrame {
     #[must_use]
@@ -642,7 +687,7 @@ impl TaskbarFrame {
 pub struct GraphHistory {
     last: Option<u64>,
     scale: Option<(u16, bool)>,
-    samples: std::collections::VecDeque<[Option<u16>; 9]>,
+    samples: std::collections::VecDeque<[Option<u16>; 11]>,
 }
 impl GraphHistory {
     pub fn observe(&mut self, frame: &TaskbarFrame) {
@@ -741,7 +786,7 @@ impl AppearanceStore {
                 }
                 Err(error) => return Err(error),
             };
-            let value: Appearance = serde_json::from_slice(&bytes)?;
+            let value = Appearance::from_json(serde_json::from_slice(&bytes)?)?;
             value.validate()?;
             Ok(value)
         };

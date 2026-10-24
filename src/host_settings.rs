@@ -927,6 +927,167 @@ impl HostSettingsStore {
         }
         Ok(true)
     }
+
+    /// Applies newly supported total/today selection from the confirmed snapshot.
+    /// A missing receipt baseline or any later native display change keeps native choices.
+    /// # Errors
+    /// Reports native/receipt failures and restores settings when receipt persistence fails.
+    pub fn promote_retained_total_today_display(&self) -> io::Result<bool> {
+        let Some(mut receipt) = self.document()? else {
+            return Ok(false);
+        };
+        let Some(mut import) = self.retained()? else {
+            return Ok(false);
+        };
+        if import
+            .get("task_bar", "tbar_display_item")
+            .and_then(|value| value.parse::<u32>().ok())
+            .is_none_or(|mask| mask & ((1 << 10) | (1 << 12)) == 0)
+        {
+            return Ok(false);
+        }
+        let data = UserData::open_at(&self.root)?;
+        let native = SettingsStore::new(&data);
+        let loaded = native.load().map_err(io::Error::other)?;
+        let current = loaded.settings;
+        if receipt.get("display_baseline") != Some(&display_value(&current)) {
+            return Ok(false);
+        }
+        let mut entries = import.entries.clone();
+        import.entries.retain(|entry| {
+            entry.section == "task_bar"
+                && matches!(entry.key.as_str(), "tbar_display_item" | "item_order")
+        });
+        let (candidate, mapped) = import.display_candidate(&current);
+        if candidate == current {
+            return Ok(false);
+        }
+        native.save(&candidate).map_err(io::Error::other)?;
+        for entry in &mut entries {
+            if entry.effective() && mapped.contains(&(entry.section.as_str(), entry.key.as_str())) {
+                entry.status = if partial_display_entry(entry) {
+                    "部分应用：可用监控项已应用；其余项目或序号未生效，原值已保留"
+                } else {
+                    "已应用：显示设置"
+                }
+                .into();
+            }
+        }
+        receipt["display_baseline"] = display_value(&candidate);
+        receipt["entries"] = entries_value(&entries);
+        if let Err(error) = self.write(&receipt) {
+            let restored = if loaded.used_defaults {
+                fs::remove_file(native.path())
+            } else {
+                native.save(&current).map_err(io::Error::other)
+            };
+            if let Err(rollback) = restored {
+                return Err(at_context(
+                    l10n::format(
+                        "显示激活记录未保存，且原显示设置无法恢复：{0}",
+                        &[&rollback.to_string()],
+                    ),
+                    error,
+                ));
+            }
+            return Err(at_context(
+                l10n::text("显示激活记录未保存；原显示设置已恢复，可重试").into(),
+                error,
+            ));
+        }
+        Ok(true)
+    }
+
+    /// Fills only total/today appearance slots authorized by the retained baseline.
+    /// Existing nine-slot baselines use the same additive decoding as native settings.
+    /// # Errors
+    /// Reports native/receipt failures and restores appearance when receipt persistence fails.
+    pub fn promote_retained_total_today_appearance(&self) -> io::Result<bool> {
+        let Some(mut receipt) = self.document()? else {
+            return Ok(false);
+        };
+        let Some(mut import) = self.retained()? else {
+            return Ok(false);
+        };
+        let native = AppearanceStore::new(&self.root);
+        let existed = native.path().try_exists()?;
+        let current = native.load()?;
+        if !baseline_matches(
+            "appearance_baseline",
+            receipt.get("appearance_baseline"),
+            &json!(current),
+        ) {
+            return Ok(false);
+        }
+        let mut entries = import.entries.clone();
+        import.entries.retain(|entry| {
+            (entry.section == "task_bar"
+                && matches!(
+                    entry.key.as_str(),
+                    "total_speed_string" | "today_traffic_string" | "task_bar_text_color"
+                ))
+                || (entry.section == "taskbar_default_style" && entry.key.ends_with("text_color"))
+        });
+        let (mapped, owned_keys) = appearance_candidate(&import, &current);
+        let keys: Vec<_> = owned_keys
+            .iter()
+            .map(|(section, key)| (section.as_str(), key.as_str()))
+            .collect();
+        if keys.is_empty() {
+            return Ok(false);
+        }
+        let mut candidate = current.clone();
+        for (index, _) in MonitorItem::ALL
+            .into_iter()
+            .enumerate()
+            .filter(|(_, item)| matches!(item, MonitorItem::TotalSpeed | MonitorItem::TodayTraffic))
+        {
+            candidate.items[index] = mapped.items[index].clone();
+            candidate.colors.items[index] = mapped.colors.items[index];
+            for (preset, source) in candidate.presets.iter_mut().zip(&mapped.presets) {
+                preset.items[index] = source.items[index];
+            }
+        }
+        for entry in &mut entries {
+            if entry.effective() && keys.contains(&(entry.section.as_str(), entry.key.as_str())) {
+                entry.status = "已应用并保存：任务栏外观（保留快照）".into();
+            }
+        }
+        mark_partial_appearance_colors(&mut entries, &keys);
+        let changed = candidate != current;
+        let updated_entries = entries_value(&entries);
+        if !changed && receipt["entries"] == updated_entries {
+            return Ok(false);
+        }
+        if changed {
+            native.save(&candidate)?;
+        }
+        receipt["appearance_baseline"] = json!(candidate);
+        receipt["entries"] = updated_entries;
+        if let Err(error) = self.write(&receipt) {
+            if changed {
+                let restored = if existed {
+                    native.save(&current)
+                } else {
+                    fs::remove_file(native.path())
+                };
+                if let Err(rollback) = restored {
+                    return Err(at_context(
+                        l10n::format(
+                            "外观激活记录未保存，且原外观设置无法恢复：{0}",
+                            &[&rollback.to_string()],
+                        ),
+                        error,
+                    ));
+                }
+            }
+            return Err(at_context(
+                l10n::text("外观激活记录未保存；原外观设置已恢复，可重试").into(),
+                error,
+            ));
+        }
+        Ok(true)
+    }
     #[must_use]
     pub fn new(data: &UserData) -> Self {
         Self {
@@ -980,23 +1141,7 @@ impl HostSettingsStore {
         store.save(&candidate).map_err(io::Error::other)?;
         for entry in &mut entries {
             if entry.effective() && mapped.contains(&(entry.section.as_str(), entry.key.as_str())) {
-                let partial = entry.section == "task_bar"
-                    && match entry.key.as_str() {
-                        "tbar_display_item" => entry
-                            .value
-                            .parse::<u32>()
-                            .is_ok_and(|mask| mask & !supported_mask() != 0),
-                        "item_order" => entry
-                            .value
-                            .split(',')
-                            .filter_map(|value| value.trim().parse::<usize>().ok())
-                            .any(|ordinal| {
-                                !MonitorItem::ALL.into_iter().any(|item| {
-                                    legacy_item(item).is_some_and(|(_, known)| known == ordinal)
-                                })
-                            }),
-                        _ => false,
-                    };
+                let partial = entry.section == "task_bar" && partial_display_entry(entry);
                 entry.status = if partial {
                     "部分应用：磁盘等可用监控项已应用；其余项目或序号未生效，原值保留"
                 } else {
@@ -1191,11 +1336,7 @@ impl HostSettingsStore {
                 && !(key == "appearance_baseline"
                     && prior.as_ref().and_then(|value| value.get(key)).is_none()
                     && !has_native_appearance)
-                && prior
-                    .as_ref()
-                    .and_then(|v| v.get(key))
-                    .filter(|v| !v.is_null())
-                    != Some(&current);
+                && !baseline_matches(key, prior.as_ref().and_then(|v| v.get(key)), &current);
             lines.push(if preserve {
                 l10n::format(
                     "{0}：保留新版修改；当前 {1}；来源建议 {2}",
@@ -1467,6 +1608,15 @@ impl HostSettingsStore {
         let preserve = prior.is_some()
             && policy == ReimportPolicy::PreserveChanges
             && baseline != Some(&display_value(&current));
+        // An older receipt with no known baseline cannot authorize a later
+        // automatic activation merely because a Preserve reimport was attempted.
+        let retained_display_baseline = baseline.cloned().unwrap_or_else(|| {
+            if prior.is_some() {
+                Value::Null
+            } else {
+                display_value(&current)
+            }
+        });
         let mut entries = import.entries.clone();
         for entry in &mut entries {
             if entry.effective() && mapped.contains(&(entry.section.as_str(), entry.key.as_str())) {
@@ -1478,7 +1628,7 @@ impl HostSettingsStore {
                 .into();
             }
         }
-        let mut value = json!({"version":1,"source":import.source.to_string_lossy(),"encoding":import.encoding,"source_bytes":import.source_bytes,"entries":entries_value(&entries), "display_baseline":baseline.cloned().unwrap_or_else(||display_value(&current)), "notifications_baseline":prior.as_ref().and_then(|v| v.get("notifications_baseline")).cloned().unwrap_or_else(||notification_value(&notifications)), "updates_baseline":prior.as_ref().and_then(|v| v.get("updates_baseline")).cloned().unwrap_or_else(||json!(updates.check_at_startup))});
+        let mut value = json!({"version":1,"source":import.source.to_string_lossy(),"encoding":import.encoding,"source_bytes":import.source_bytes,"entries":entries_value(&entries), "display_baseline":retained_display_baseline, "notifications_baseline":prior.as_ref().and_then(|v| v.get("notifications_baseline")).cloned().unwrap_or_else(||notification_value(&notifications)), "updates_baseline":prior.as_ref().and_then(|v| v.get("updates_baseline")).cloned().unwrap_or_else(||json!(updates.check_at_startup))});
         value["login_baseline"] = prior
             .as_ref()
             .and_then(|v| v.get("login_baseline"))
@@ -1535,27 +1685,11 @@ impl HostSettingsStore {
             for entry in &mut entries {
                 if entry.status == "待应用：显示设置" {
                     let partial = entry.section == "task_bar"
-                        && match entry.key.as_str() {
-                            "tbar_display_item" => entry
-                                .value
-                                .parse::<u32>()
-                                .is_ok_and(|mask| mask & !supported_mask() != 0),
-                            "item_order" => entry
-                                .value
-                                .split(',')
-                                .filter_map(|s| s.trim().parse::<usize>().ok())
-                                .any(|ordinal| {
-                                    !MonitorItem::ALL.into_iter().any(|item| {
-                                        legacy_item(item).is_some_and(|(_, known)| known == ordinal)
-                                    })
-                                }),
-                            "plugin_display_item" => {
-                                entry.value.split(',').map(str::trim).any(|id| {
+                        && (partial_display_entry(entry)
+                            || (entry.key == "plugin_display_item"
+                                && entry.value.split(',').map(str::trim).any(|id| {
                                     !id.is_empty() && !matches!(id, "SpdUp01" | "SpdDn01")
-                                })
-                            }
-                            _ => false,
-                        };
+                                })));
                     entry.status = if partial {
                         "部分应用：可用监控项已应用；其余项目或序号未生效，原值已保留"
                     } else {
@@ -2063,11 +2197,43 @@ fn mark_partial_appearance_colors(entries: &mut [ImportedPreference], keys: &[(&
                 .split(',')
                 .filter(|value| !value.trim().is_empty())
                 .count()
-                > 12
+                > 18
         {
             entry.status = "部分应用：任务栏内建颜色已保存；其余颜色原值保留".into();
         }
     }
+}
+
+fn partial_display_entry(entry: &ImportedPreference) -> bool {
+    match entry.key.as_str() {
+        "tbar_display_item" => entry
+            .value
+            .parse::<u32>()
+            .is_ok_and(|mask| mask & !supported_mask() != 0),
+        "item_order" => entry
+            .value
+            .split(',')
+            .filter_map(|value| value.trim().parse::<usize>().ok())
+            .any(|ordinal| {
+                !MonitorItem::ALL
+                    .into_iter()
+                    .any(|item| legacy_item(item).is_some_and(|(_, known)| known == ordinal))
+            }),
+        _ => false,
+    }
+}
+
+fn baseline_matches(key: &str, baseline: Option<&Value>, current: &Value) -> bool {
+    let Some(baseline) = baseline.filter(|value| !value.is_null()) else {
+        return false;
+    };
+    if key == "appearance_baseline" {
+        return Appearance::from_json(baseline.clone())
+            .ok()
+            .zip(Appearance::from_json(current.clone()).ok())
+            .is_some_and(|(before, now)| before == now);
+    }
+    baseline == current
 }
 
 #[allow(
@@ -2090,7 +2256,7 @@ fn apply_group(
     }
     let preserve = repeated
         && policy == ReimportPolicy::PreserveChanges
-        && value.get(baseline_key).filter(|v| !v.is_null()) != Some(current);
+        && !baseline_matches(baseline_key, value.get(baseline_key), current);
     let (status, applied, error_code) = if preserve {
         (
             "未生效：保留新版修改；可勾选覆盖后再次导入".into(),
@@ -2215,7 +2381,9 @@ fn legacy_item(item: MonitorItem) -> Option<(u32, usize)> {
         "memory" => Some((3, 3)),
         "gpu" => Some((4, 4)),
         "disk" => Some((9, 5)),
+        "total-speed" => Some((10, 6)),
         "cpu-frequency" => Some((11, 7)),
+        "today-traffic" => Some((12, 8)),
         _ => None,
     }
 }

@@ -148,7 +148,10 @@ pub(super) fn draw(
                 bottom: client.top + (row + 1) * height,
             };
             if let Some(frame) = content.taskbar_frame() {
-                let enabled = if matches!(value.item, MonitorItem::Upload | MonitorItem::Download) {
+                let enabled = if matches!(
+                    value.item,
+                    MonitorItem::Upload | MonitorItem::Download | MonitorItem::TotalSpeed
+                ) {
                     frame.appearance.graph.network
                 } else {
                     frame.appearance.graph.utilization
