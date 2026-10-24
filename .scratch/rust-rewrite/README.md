@@ -67,7 +67,8 @@
 - 独立[原六AC闭票审计](evidence/11-13-37-closure-audit.md)已落盘，专属merger核raw / 产物身份并依 **11 → 13 → 37** 勾选原验收、写各票Answer、置Progress为resolved。Status仍canonical ready-for-agent，原Blocked by不改，当前 **26 / 48 resolved**。03、23及48不自动完成，未给13 / 37新增原票没有的current GUI真实ETW或七天试用门槛。
 - [v2实际DPI及像素](evidence/03-11-dpi-1216818c-v2-final.md)：源码121 / 原详情PID4060 HWND264102和任务栏PID2820 HWND528842完成120→144，capture前双144稳定43.8354475秒；四actual argv保留7位birth，四PNG由根两次独立视读接受。39 raw哈希、923详情观察 / 返回144后134211ms、原handle均exit0 / owned0 / Run及数据未变已核。当前宿主parent/buttons.right2193相等，原绝对基线不全等仍保留，不能泛称exact旧几何恢复。11剩余DPI / 保存重建条件因此补齐；03通知区宽度等本票条件仍未齐。
 - 37最终 `a82ca1e0a814bc79d1d9c6aa0eed3e05dd0ab687` 已ff-only合入，生产 / 测试 / Cargo / examples / build与受测审查 `7c2d4a0` 相同。8 EXE/PDB / 10 blobs / 18 raw / 2报告核对，默认全目标244/0/5、相同源码显式native2/0、两轴0发现，合流fmt / 工作树diff check通过，见[37合流复核](evidence/37-merger-review.md)。脱敏日志17份CRLF工作副本与Git LF的规范化差异已明确，不冒称原始SHA相同。37原AC依private UI / 受控离线native证据完成，不把121真实PNG冒称37新增列的当前桌面系统DPI / 像素；整体48仍待。
-- 48票实际扫描：in-progress为 **03 / 10 / 14 / 15 / 27**；新解除依赖且pending、未认领前沿为 **38 / 39 / 46**，由根另行安排，本次没有开启新实现。19仍受10阻塞，22 / 23 / 48仍按原依赖及人工条件。原三次尝试、d066实际crash、私有diagnostic停滞、121partial / DateTime参数错误与两次CPU门槛未达全部保留；没有为本次合流重跑suite / build / native / 桌面 / CPU。
+- 48票当前扫描：in-progress为 **03 / 10 / 14 / 15 / 27 / 38 / 39**。当前编码前沿 **38 / 39**：专属merger仅合入精确认领 `a4b2aa1607ca4c5ff8ada8ffe194a1c11b31ece9` / `ac7c87cbddda4a557bc1f34a7d4057e6845de52c`，均以 `e15f105` 为直接父提交且各只改本票；没有取作者分支后续功能代码。**46仍pending，仅只读准备**。26 / 48 resolved保持，Status / Blocked by及其他票Progress不变；19仍受10阻塞，22 / 23 / 48仍按原依赖及人工条件。
+- 本轮DPI正常清理已结束，当前没有系统实测 / 性能窗口，继续普通代码实施。38未来真实可见Shell验收须先准备具体fixture再由根协调；39已获根允许只读 `D:/TrafficMonitor/plugins` 的两份原xdb，不下载数据库。37已闭，不再因本次认领改其代码。原三次尝试、d066实际crash、私有diagnostic停滞、121partial / DateTime参数错误与两次CPU门槛未达全部保留；本次仅claim / docs，没有suite / build / native / 当前桌面 / CPU操作。
 
 ## 范围与阅读依据
 
