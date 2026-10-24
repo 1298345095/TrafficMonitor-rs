@@ -27,7 +27,7 @@ use windows::{
                 EVENT_TRACE_PROPERTIES, EVENT_TRACE_REAL_TIME_MODE, EVENT_TRACE_SYSTEM_LOGGER_MODE,
                 OpenTraceW, PROCESS_TRACE_MODE_EVENT_RECORD, PROCESS_TRACE_MODE_REAL_TIME,
                 PROCESSTRACE_HANDLE, PROPERTY_DATA_DESCRIPTOR, ProcessTrace, StartTraceW,
-                TdhGetProperty, WNODE_FLAG_TRACED_GUID,
+                TdhGetProperty, TdhGetPropertySize, WNODE_FLAG_TRACED_GUID,
             },
             Threading::{
                 GetCurrentThreadId, GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32,
@@ -86,6 +86,7 @@ impl Properties {
     }
 }
 struct Shared {
+    fixture: Option<super::fixture_provenance::FixtureHandle>,
     sampler: TcpSampler,
     identities: BTreeMap<u32, ProcessIdentity>,
     buffers: u64,
@@ -149,6 +150,13 @@ impl StartFailure {
     }
 }
 impl TcpCollector {
+    /// Binds an explicit default-off fixture recorder to this actual ETW consumer only.
+    pub fn set_fixture_provenance(&mut self, fixture: super::fixture_provenance::FixtureHandle) {
+        self.shared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .fixture = Some(fixture);
+    }
     pub(crate) fn start_owned(
         session_id: u64,
         path: &std::path::Path,
@@ -286,6 +294,7 @@ impl TcpCollector {
     ) -> io::Result<Self> {
         let mut properties = Properties::new(session_id);
         let shared = Arc::new(Mutex::new(Shared {
+            fixture: None,
             sampler: TcpSampler::new(session_id),
             identities: BTreeMap::new(),
             buffers: 0,
@@ -651,9 +660,13 @@ unsafe fn on_event(record: *const EVENT_RECORD) {
         on_event_with_identity(record, identity);
     }
 }
+#[allow(
+    clippy::too_many_lines,
+    reason = "one native callback keeps original accounting and opt-in scalar evidence under the same sampler lock"
+)]
 unsafe fn on_event_with_identity(
     record: *const EVENT_RECORD,
-    resolve_identity: impl FnOnce(u32, i64) -> ProcessIdentity,
+    mut resolve_identity: impl FnMut(u32, i64) -> ProcessIdentity,
 ) {
     // SAFETY: callback guarantees initialized EVENT_RECORD for this call, with an Arc-backed context.
     let Some(record) = (unsafe { record.as_ref() }) else {
@@ -707,6 +720,21 @@ unsafe fn on_event_with_identity(
             if let Some(attachment) = state.attachment.as_mut() {
                 attachment.observe(event.protocol, event.source, record.EventHeader.TimeStamp);
                 if !attachment.accepts(record.EventHeader.TimeStamp) {
+                    if state.fixture.as_ref().is_some_and(|fixture| {
+                        fixture.wants_pid(event.pid, record.EventHeader.TimeStamp)
+                    }) {
+                        let identity = resolve_identity(event.pid, record.EventHeader.TimeStamp);
+                        // SAFETY: callback record and schema storage remain initialized for this synchronous projection.
+                        unsafe {
+                            capture_fixture(
+                                record,
+                                &state,
+                                event,
+                                &identity,
+                                super::fixture_provenance::Accounting::AttachmentNotReady,
+                            );
+                        }
+                    }
                     return;
                 }
             }
@@ -722,7 +750,66 @@ unsafe fn on_event_with_identity(
             if identity.started_at_100ns.is_none() {
                 state.identities.remove(&pid);
             }
+            // SAFETY: callback's initialized native record remains live until this function returns.
+            let diagnostic_identity = if state
+                .fixture
+                .as_ref()
+                .is_some_and(|fixture| fixture.wants_pid(pid, record.EventHeader.TimeStamp))
+            {
+                resolve_identity(pid, record.EventHeader.TimeStamp)
+            } else {
+                identity.clone()
+            };
+            unsafe {
+                capture_fixture(
+                    record,
+                    &state,
+                    event,
+                    &diagnostic_identity,
+                    super::fixture_provenance::Accounting::SentToSampler,
+                );
+            }
             state.sampler.record_network(identity, event);
+        }
+        Ok(None)
+            if provider == TCP_GUID
+                && matches!(opcode, 14 | 18 | 30 | 34)
+                && state
+                    .fixture
+                    .as_ref()
+                    .is_some_and(super::fixture_provenance::FixtureHandle::active) =>
+        {
+            // Extra schemas are inspected only for an explicit configured PID, and never enter the sampler.
+            // SAFETY: original native schema/record are unchanged and live for these TDH reads.
+            if let Ok(pid) = unsafe { property(record, w!("PID")) } {
+                if state
+                    .fixture
+                    .as_ref()
+                    .is_some_and(|fixture| fixture.wants_pid(pid, record.EventHeader.TimeStamp))
+                {
+                    // SAFETY: exact original event schema supplies all field widths.
+                    match unsafe { decode_network_fields(record, Protocol::Tcp) } {
+                        Ok(event) => {
+                            let identity = resolve_identity(pid, record.EventHeader.TimeStamp);
+                            // SAFETY: same owned callback storage; recorder retains scalars only.
+                            unsafe {
+                                capture_fixture(
+                                    record,
+                                    &state,
+                                    event,
+                                    &identity,
+                                    super::fixture_provenance::Accounting::ExcludedCopyOrRetransmit,
+                                );
+                            }
+                        }
+                        Err(error) => {
+                            if let Some(fixture) = &state.fixture {
+                                fixture.schema_unavailable(error.raw_os_error());
+                            }
+                        }
+                    }
+                }
+            }
         }
         Ok(_) => {}
         Err(error) => {
@@ -769,6 +856,14 @@ pub unsafe fn decode_network_event(record: &EVENT_RECORD) -> io::Result<Option<N
     if !matches!(opcode, 10 | 11 | 26 | 27) {
         return Ok(None);
     }
+    // SAFETY: caller supplies the original live schema/record; eligibility is unchanged.
+    unsafe { decode_network_fields(record, protocol).map(Some) }
+}
+unsafe fn decode_network_fields(
+    record: &EVENT_RECORD,
+    protocol: Protocol,
+) -> io::Result<NetworkEventBytes> {
+    let opcode = record.EventHeader.EventDescriptor.Opcode;
     if record.UserData.is_null() || record.UserDataLength < 8 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -791,7 +886,7 @@ pub unsafe fn decode_network_event(record: &EVENT_RECORD) -> io::Result<Option<N
                 )
             }
         };
-        Ok(Some(NetworkEventBytes {
+        Ok(NetworkEventBytes {
             pid: property(record, w!("PID")).map_err(convert)?,
             bytes: property(record, w!("size")).map_err(convert)?,
             direction: if matches!(opcode, 10 | 26) {
@@ -808,7 +903,82 @@ pub unsafe fn decode_network_event(record: &EVENT_RECORD) -> io::Result<Option<N
                 address(w!("daddr"))?,
                 u16::from_be_bytes(property_bytes::<2>(record, w!("dport")).map_err(convert)?),
             ),
-        }))
+        })
+    }
+}
+
+unsafe fn capture_fixture(
+    record: &EVENT_RECORD,
+    state: &Shared,
+    event: NetworkEventBytes,
+    identity: &ProcessIdentity,
+    accounting: super::fixture_provenance::Accounting,
+) {
+    use super::fixture_provenance::SourceRecord;
+    let Some(fixture) = &state.fixture else {
+        return;
+    };
+    if !fixture.matches(identity, event, record.EventHeader.TimeStamp) {
+        return;
+    }
+    fixture.record(
+        identity,
+        SourceRecord {
+            consumer_thread_id: state.consumer_thread_id,
+            session_id: state.sampler.session_id,
+            sequence: state.sampler.sequence.saturating_add(1),
+            provider: format!("{:?}", record.EventHeader.ProviderId),
+            opcode: record.EventHeader.EventDescriptor.Opcode,
+            version: record.EventHeader.EventDescriptor.Version,
+            native_filetime_100ns: record.EventHeader.TimeStamp,
+            payload_pid: event.pid,
+            birth_filetime: identity.started_at_100ns.unwrap_or(0),
+            size: event.bytes,
+            protocol: event.protocol,
+            source: event.source,
+            destination: event.destination,
+            // SAFETY: property sizes are queried from this live original record, never assumed from pointer width.
+            connid: unsafe { numeric_property(record, w!("connid"), true) },
+            // SAFETY: seqnum is schema-sized and constrained to its documented uint32 width.
+            seqnum: unsafe { numeric_property(record, w!("seqnum"), false) },
+            accounting,
+        },
+    );
+}
+unsafe fn numeric_property(
+    record: &EVENT_RECORD,
+    name: PCWSTR,
+    pointer: bool,
+) -> super::fixture_provenance::NumericProperty {
+    use super::fixture_provenance::NumericProperty;
+    let descriptor = PROPERTY_DATA_DESCRIPTOR {
+        PropertyName: name.0 as u64,
+        ArrayIndex: u32::MAX,
+        Reserved: 0,
+    };
+    let mut width = 0;
+    // SAFETY: initialized descriptor/record and writable width live through the synchronous TDH call.
+    let status = unsafe { TdhGetPropertySize(record, None, &[descriptor], &raw mut width) };
+    if status != 0 {
+        return NumericProperty {
+            value: None,
+            width_bytes: None,
+            windows_error: Some(status),
+        };
+    }
+    let value = match width {
+        // SAFETY: queried schema requires exactly four writable bytes.
+        4 => unsafe {
+            property_bytes::<4>(record, name).map(|bytes| u64::from(u32::from_le_bytes(bytes)))
+        },
+        // SAFETY: pointer property explicitly reports eight bytes; output has that exact capacity.
+        8 if pointer => unsafe { property_bytes::<8>(record, name).map(u64::from_le_bytes) },
+        _ => Err(13),
+    };
+    NumericProperty {
+        value: value.as_ref().ok().copied(),
+        width_bytes: u8::try_from(width).ok(),
+        windows_error: value.err(),
     }
 }
 
@@ -928,6 +1098,96 @@ mod tests {
     };
 
     #[test]
+    fn fixture_native_source_preserves_pointer_width_and_excludes_copy_from_totals() {
+        use super::super::fixture_provenance::{FixtureConfig, FixtureHandle, FixtureTarget};
+        for (flags, width, connection) in [
+            (0x40_u16, 8, 0x1_0000_0001_u64),
+            (0x20, 4, u64::from(u32::MAX)),
+        ] {
+            let fixture = FixtureHandle::default();
+            fixture
+                .arm(
+                    FixtureConfig {
+                        run_token: "0123456789abcdef0123456789abcdef".into(),
+                        selection: crate::monitor::NetworkSelection::All,
+                        targets: vec![FixtureTarget {
+                            pid: 42,
+                            birth_filetime: 123,
+                            protocol: Protocol::Tcp,
+                            local: "192.0.2.1:5000".parse().unwrap(),
+                            remote: "203.0.113.2:443".parse().unwrap(),
+                            mapping_receipt_sha256: None,
+                        }],
+                    },
+                    42,
+                    123,
+                )
+                .unwrap();
+            let shared = Mutex::new(Shared {
+                fixture: Some(fixture.clone()),
+                sampler: TcpSampler::new(70),
+                identities: BTreeMap::new(),
+                buffers: 1,
+                error: None,
+                ended: false,
+                started: Instant::now(),
+                progress: Progress::new(70),
+                consumer_thread_id: 0,
+                attachment: None,
+            });
+            for opcode in [10_u8, 14, 18] {
+                let mut payload = [0_u8; 40];
+                payload[..4].copy_from_slice(&42_u32.to_le_bytes());
+                payload[4..8].copy_from_slice(&4096_u32.to_le_bytes());
+                payload[8..12].copy_from_slice(&[203, 0, 113, 2]);
+                payload[12..16].copy_from_slice(&[192, 0, 2, 1]);
+                payload[16..18].copy_from_slice(&443_u16.to_be_bytes());
+                payload[18..20].copy_from_slice(&5000_u16.to_be_bytes());
+                let seq = if opcode == 10 { 28 } else { 20 };
+                let conn = seq + 4;
+                payload[seq..seq + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+                payload[conn..conn + width].copy_from_slice(&connection.to_le_bytes()[..width]);
+                let mut record = EVENT_RECORD::default();
+                record.EventHeader.ProviderId = TCP_GUID;
+                record.EventHeader.ProcessId = 999;
+                record.EventHeader.Flags = flags | 0x100;
+                record.EventHeader.EventDescriptor.Version = 2;
+                record.EventHeader.EventDescriptor.Opcode = opcode;
+                record.EventHeader.TimeStamp = filetime_now();
+                record.UserData = payload.as_mut_ptr().cast();
+                record.UserDataLength = u16::try_from(conn + width).unwrap();
+                record.UserContext = (&raw const shared).cast_mut().cast();
+                // SAFETY: owned initialized native record, payload and Arc-free stack context remain live through the synchronous callback.
+                unsafe {
+                    on_event_with_identity(&raw const record, |_, _| ProcessIdentity {
+                        pid: 42,
+                        started_at_100ns: Some(123),
+                        name: "secret-name".into(),
+                    });
+                }
+            }
+            let receipt = fixture.receipt().unwrap();
+            assert_eq!(receipt.records.len(), 3);
+            assert_eq!(receipt.records[0].connid.value, Some(connection));
+            assert_eq!(
+                receipt.records[0].connid.width_bytes,
+                Some(u8::try_from(width).unwrap())
+            );
+            assert_eq!(receipt.records[0].seqnum.value, Some(u64::from(u32::MAX)));
+            assert!(receipt.records.iter().all(|record| record.payload_pid == 42
+                && record.session_id == 70
+                && record.sequence == 1));
+            assert!(receipt.records[0].native_filetime_100ns > 116_444_736_000_000_000);
+            let snapshot = shared
+                .lock()
+                .unwrap()
+                .sampler
+                .sample(Duration::from_secs(1), 1000);
+            assert_eq!(snapshot.processes[0].upload_bytes, 4096);
+        }
+    }
+
+    #[test]
     fn attached_network_only_session_does_not_report_idle_zero_or_a_consumer_stall() {
         let mut state = Shared {
             sampler: TcpSampler::new(41),
@@ -938,6 +1198,7 @@ mod tests {
             started: Instant::now(),
             progress: Progress::new(41),
             consumer_thread_id: 0,
+            fixture: None,
             attachment: Some(attached::Attachment::new(100)),
         };
         state.sampler.record(super::super::TcpTraffic {
@@ -1016,6 +1277,7 @@ mod tests {
             started: Instant::now().checked_sub(Duration::from_secs(1)).unwrap(),
             progress: Progress::new(41),
             consumer_thread_id: 0,
+            fixture: None,
             attachment: Some(attached::Attachment::new(cutoff)),
         });
         let mut heartbeat_payload = [0_u8; 16];
@@ -1145,6 +1407,7 @@ mod tests {
             started: Instant::now(),
             progress: Progress::new(42),
             consumer_thread_id: 0,
+            fixture: None,
             attachment: Some(attached::Attachment::new(filetime_now())),
         };
         let recheck = assemble_snapshot(
@@ -1215,6 +1478,7 @@ mod tests {
             started: Instant::now(),
             progress: Progress::new(41),
             consumer_thread_id: 0,
+            fixture: None,
             attachment: Some(attached::Attachment::new(100)),
         };
         let snapshot = assemble_snapshot(
@@ -1258,6 +1522,7 @@ mod tests {
             started: Instant::now(),
             progress: Progress::new(41),
             consumer_thread_id: 0,
+            fixture: None,
             attachment: Some(attachment),
         };
         // The controller disabled process lifecycle events. A cached PID may have exited/reused.
@@ -1293,6 +1558,7 @@ mod tests {
             started: Instant::now(),
             progress: Progress::new(18),
             consumer_thread_id: 0,
+            fixture: None,
             attachment: None,
         };
         let mut record = EVENT_RECORD::default();
@@ -1361,6 +1627,7 @@ mod tests {
                 started: Instant::now(),
                 progress: Progress::new(55),
                 consumer_thread_id: 0,
+                fixture: None,
                 attachment: None,
             });
             let mut logfile = EVENT_TRACE_LOGFILEW {
