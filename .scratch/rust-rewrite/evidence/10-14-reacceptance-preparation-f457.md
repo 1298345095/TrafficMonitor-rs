@@ -55,3 +55,9 @@ watcher仍dot-source外部绝对路径 `E:/RIIR/TrafficMonitor-rs-notes/service-
 前一节TCP6正在运行 / UAC4尚未执行为其当时消息，现根明确该f457批次**已卸载，SCM1060；11个owned PID均消失，legacy4及Run4前后不变**。本次合并者只记该明确清理转述，没有读取敏感runtime raw、查询SCM或重跑任何工具；没有在本次收到完整TCP6 / fault时序 / orphan证明，**不预填fault pass，10 / 14仍in-progress**。
 
 46新源码本轮另行合流完成后总数28 / 48；这不将f457旧批次改标为46运行，也不由清理事实替代10 / 14全部原AC。正式该批次结果仍待根分别整理。
+
+### 最终批次及原AC结论（2026-10-24）
+
+前述TCP6正在运行、fault / 卸载未返回均为历史时点。最终TCP6也strict12样本PASS / exit0 / after-stop Idle / disconnect0，与UDP4及旧33 TCP4 / UDP6构成四组合真实strict覆盖。实际仅安装 / 卸载两次UAC、0 fault；协调guard误判Interrupted空public projection，后续observer余65.215秒不足90秒，停止并清理，不是已证实native heartbeat故障，也不补SCM时序 / orphan pass。
+
+白名单after摘要确认11PID gone / SCM1060 / 固定目录及EXE absent / legacy4 Run4不变；Rust只证明采集偏好false及正常退出，不声称全settings字节一致。具体聚合、外部hash及独立原六AC审计见[最终批次证据](10-14-f457-final-batch.md)。10只剩真实TUN同传输provenance，14原未完故障条件不变，两票仍in-progress；readiness R2的34纯数据case / 双closure0仅备下一轮、不给运行权限。当前30 /48由其他票闭票产生，不将f457批次重标为最新source的运行。

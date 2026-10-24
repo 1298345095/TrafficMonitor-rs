@@ -45,3 +45,11 @@ ExitProcess 的新 PID 在辅助器 elapsed 335 ms 已 Running，未满足预期
 
 2026-10-17 重验准备合流：`ad7e687` 已无冲突合入为 `f7f7f399abe3457947c73e537da8cef765bdc7af`，保留最新 `222f13d7` 归属诊断。14 的生产 / harness / 计划与两轴各 0 发现审查的 `432a4bfd` 一致；原五项 ownership、29 项 library、严格 Clippy / fmt、纯数据 PowerShell 与合流后全目标编译 / 五项 ownership / fmt 已核对。合并者 identity / whitespace / fmt 通过，无额外全套、打包或实际运行。既有 RunLog 的短暂借用仅补齐罕见 ownership proof / attempt / native result；helper 增加带身份括号的只读 QUERY 观察，不以新 PID 自动判定延迟 / orphan 通过。见 [重验准备与合流记录](../evidence/14-reacceptance-preparation.md)。它不建立新的实机验收或许可，Progress / 复选框不变，冻结 `33f7997d` 的失败与缺口保持原样。
 
+### f457批次最终范围（2026-10-24）
+
+用户fresh四UAC时段同意后，本批次实际只有安装 / 卸载两次UAC、**fault=0**。普通GUI启用 / 释放、UDP4及TCP6各一次strict12样本PASS / exit0 / stop Idle / disconnect0，不构成新的SCM故障时序、orphan回收或整套恢复契约证明。旧33延迟失败 / orphan缺口继续保留。
+
+协调guard曾错误要求所有view都有snapshot；唯一非capture_state的空投影是归属Interrupted区间的tcp_sample，随后恢复Available。有效相邻payload间隔3028ms、保存maxage3207ms不能证明native心跳失败，亦未直接读取空投影帧自己的typed heartbeat。300秒observer只余65.215秒，小于90秒观察余期，故停止故障执行并正常清理；不能将协调错误 / 余时不足改记成产品采集不健康。
+
+清理摘要确认11个记录PID均gone、SCM1060、固定EXE / 目录不存在、legacy4及Run4不变。Rust仅证明采集启用偏好false、Release0及desktop / service正常退出，不声称完整Rust settings字节相同。见[最终批次与原始指针](../evidence/10-14-f457-final-batch.md)。readiness R2纯数据34 case及独立两轴closure0仅为后续准备、RuntimeAuthorized恒false，不提供新运行权。Status / Blocked by、Progress in-progress及本票验收框不变。
+
