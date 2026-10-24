@@ -29,8 +29,9 @@ use windows::{
         System::StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop},
         UI::{
             Controls::{
-                EM_GETFIRSTVISIBLELINE, EM_GETSEL, EM_LINESCROLL, EM_SETSEL, LVIF_TEXT, LVITEMW,
-                LVN_GETDISPINFOW, NM_DBLCLK, NMHDR, NMITEMACTIVATE, NMLVDISPINFOW,
+                EM_GETFIRSTVISIBLELINE, EM_GETSEL, EM_LINESCROLL, EM_SETSEL, LVIF_TEXT,
+                LVIS_SELECTED, LVITEMW, LVM_GETCOLUMNWIDTH, LVM_SETITEMSTATE, LVN_GETDISPINFOW,
+                NM_DBLCLK, NMHDR, NMITEMACTIVATE, NMLVDISPINFOW,
             },
             WindowsAndMessaging::*,
         },
@@ -68,6 +69,29 @@ fn list_cell(hwnd: HWND, id: usize, row: i32, column: i32) -> String {
         );
     }
     String::from_utf16_lossy(&buffer[..buffer.iter().position(|value| *value == 0).unwrap()])
+}
+fn choose_connection(hwnd: HWND, index: usize) {
+    // SAFETY: synchronous selection messages address only the fixture's private live list.
+    unsafe {
+        let list = GetDlgItem(Some(hwnd), 2806).unwrap();
+        let mut item = LVITEMW {
+            stateMask: LVIS_SELECTED,
+            ..Default::default()
+        };
+        SendMessageW(
+            list,
+            LVM_SETITEMSTATE,
+            Some(WPARAM(usize::MAX)),
+            Some(LPARAM((&raw mut item) as isize)),
+        );
+        item.state = LVIS_SELECTED;
+        SendMessageW(
+            list,
+            LVM_SETITEMSTATE,
+            Some(WPARAM(index)),
+            Some(LPARAM((&raw mut item) as isize)),
+        );
+    }
 }
 fn control_text(control: HWND) -> String {
     // SAFETY: the private live control supplies its length and copies into bounded owned storage.
@@ -205,6 +229,12 @@ fn private_connection_pane_displays_full_geolocation_and_persists_the_off_switch
             controller.handle(),
         )
         .unwrap();
+        let data = traffic_monitor_rs::user_data::UserData::open_at(&root).unwrap();
+        let log = Rc::new(RefCell::new(
+            traffic_monitor_rs::diagnostics::RunLog::start(&data).unwrap(),
+        ));
+        let log_path = log.borrow().path().to_owned();
+        view.set_log(Rc::clone(&log));
         view.show();
         let hwnd = FindWindowW(w!("TrafficMonitorRs.ProcessDetails.v1"), None).unwrap();
         let mut open = NMITEMACTIVATE {
@@ -257,6 +287,27 @@ fn private_connection_pane_displays_full_geolocation_and_persists_the_off_switch
             SendMessageW(complete, EM_GETFIRSTVISIBLELINE, None, None),
             scroll
         );
+        let dpi = windows::Win32::UI::HiDpi::GetDpiForWindow(hwnd).max(96);
+        assert_eq!(
+            SendMessageW(
+                GetDlgItem(Some(hwnd), 2806).unwrap(),
+                LVM_GETCOLUMNWIDTH,
+                Some(WPARAM(4)),
+                None
+            )
+            .0,
+            isize::try_from(280 * dpi / 96).unwrap()
+        );
+        choose_connection(hwnd, 1);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !control_text(complete).contains("Fixture IPv6 ISP") && Instant::now() < deadline {
+            view.refresh();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(control_text(complete).contains("[2400::1]:443"));
+        assert!(control_text(complete).contains("日本 Tokyo Tokyo Fixture IPv6 ISP"));
+        choose_connection(hwnd, 0);
+        assert!(control_text(complete).contains(&isp));
         snapshot.sequence = 2;
         snapshot.processes[0].upload_bytes = 0;
         snapshot.processes[0].download_bytes = 0;
@@ -294,6 +345,49 @@ fn private_connection_pane_displays_full_geolocation_and_persists_the_off_switch
             .0,
             0
         );
+        std::fs::remove_file(GeoPaths::in_root(&root).ipv6).unwrap();
+        SendMessageW(toggle, BM_SETCHECK, Some(WPARAM(1)), None);
+        SendMessageW(hwnd, WM_COMMAND, Some(WPARAM(2808)), None);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !cell(hwnd, 1, 4).contains("IPv6 数据库不可用") && Instant::now() < deadline {
+            view.refresh();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(cell(hwnd, 1, 4).contains("IPv6 数据库不可用"));
+        for _ in 0..5 {
+            view.refresh();
+        }
+        let diagnostic = std::fs::read_to_string(&log_path).unwrap();
+        assert_eq!(
+            diagnostic
+                .lines()
+                .filter(
+                    |line| line.contains("module=connection-geolocation operation=lookup ")
+                        && line.contains("result=unavailable ")
+                )
+                .count(),
+            1
+        );
+        SendMessageW(toggle, BM_SETCHECK, None, None);
+        SendMessageW(hwnd, WM_COMMAND, Some(WPARAM(2808)), None);
+        let settings_path = root.join("geolocation-settings.json");
+        std::fs::write(&settings_path, b"controlled malformed preferences").unwrap();
+        SendMessageW(toggle, BM_SETCHECK, Some(WPARAM(1)), None);
+        SendMessageW(hwnd, WM_COMMAND, Some(WPARAM(2808)), None);
+        assert_eq!(SendMessageW(toggle, BM_GETCHECK, None, None).0, 0);
+        assert_eq!(
+            std::fs::read(&settings_path).unwrap(),
+            b"controlled malformed preferences"
+        );
+        assert!(
+            std::fs::read_to_string(&log_path)
+                .unwrap()
+                .lines()
+                .any(|line| line
+                    .contains("module=connection-geolocation operation=display_switch ")
+                    && line.contains("result=failed "))
+        );
+        std::fs::write(&settings_path, br#"{"version":1,"enabled":false}"#).unwrap();
         snapshot.sequence = 3;
         snapshot.processes[0].identity.started_at_100ns = Some(200);
         snapshot.connections.as_mut().unwrap().processes[0]
@@ -334,6 +428,7 @@ fn private_connection_pane_displays_full_geolocation_and_persists_the_off_switch
             0
         );
         drop(restarted);
+        log.borrow_mut().normal_exit().unwrap();
         DestroyWindow(owner).unwrap();
         drop(controller);
     }

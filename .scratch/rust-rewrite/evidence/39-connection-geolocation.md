@@ -1,6 +1,6 @@
-# 39：离线连接归属地（实施记录，未闭票）
+# 39：离线连接归属地（作者验收完成，待合流审查）
 
-2026-10-23，13 resolved 后正常进入前沿；基线 `e15f105`，独立分支 `codex/ticket39-geolocation`，认领 `ac7c87c`，后端实现 `f0820e1`。本票尚待生产 pane 接线、最终冻结门禁和独立审查，未标 resolved。
+2026-10-23，13 resolved 后正常进入前沿；基线 `e15f105`，独立分支 `codex/ticket39-geolocation`，认领 `ac7c87c`，后端实现 `f0820e1`，生产 pane 切片 `3f0ef96`。已吸收 38 已审源码的 root `a52dd13`（合并 `d2ab065`），保留原 confirmed-exited overlay / `connection_details` 接缝；冲突仅为 import 和控制 ID 常量的 union。作者功能验收已执行，最终冻结门禁及独立两轴 / 专属 merger 审查仍待记录，本票未提前 resolved。
 
 ## 行为及范围
 
@@ -9,6 +9,8 @@
 - 结构化 `Region` 保留 country/province/city/ISP/ISO；局部 Chinese/English formatter 按原基准处理，当前应用使用中文，不按 OS 单独切换归属地语言。中文国家名表来自固定 ProcessNetMonitor `45e192b`；`0` 字段不当真实数据展示。46 后续注入统一当前语言。
 - 单后台拥有者加载、查询本地文件；请求/回包 channel 各 16，当前目标和结果最多 2048。UI 用 owned IP 请求、非阻塞 refresh/result；新代次清除成功和 NoMatch，旧代次回包不生效；关闭功能不提交加载/查询，Drop 不 join 文件 I/O。
 - 默认生产数据目录为当前用户 Rust `UserData/geolocation/`，文件名 `ip2region_v4.xdb`、`ip2region_v6.xdb`。本票只持久化显示启用开关于 `geolocation-settings.json`；40 复用此开关再做下载、代理、周期与更新切换；20 的旧 `geo_*` 导入尚未实施，没有声称已激活导入值。
+- 生产连接表原协议 / 本地 / 远端 / TCP 状态四列不改口径，追加归属地列。顶栏 2808 为真实显示开关；复用既有 2805 readonly multiline EDIT 显示原身份 / 路径 / 状态及当前所选连接完整结果，没有额外 2809 控件、shim 或新增布局高度。内容相同不再 SetWindowText，保留选择与滚动；后台结果按当前身份及 typed 端点映射，未保存可串行的旧行索引。
+- 默认诊断沿已有 `set_log` 记录缺库 / 错误状态与恢复，变化去重；设置保存的成功 / 失败也落盘，失败保留原设置及实际 checkbox 状态。日志记录库路径及结果，不默认逐条记录远端 IP。
 
 ## 实际数据库身份与离线样本
 
@@ -52,7 +54,22 @@
 
 `ticket39-offline-reference.py/json`、`ticket39-local-db-identity.json` 是独立 reference 与原始身份材料。数据库测试是显式 ignored，普通 suite 不隐式依赖旧安装目录。
 
-私有生产 pane 测试已在控件不存在处观测正确 RED（`ticket39-window-red.log`）；等待 38 已审合入后接共享 UI，不互合未审 feature。
+## 生产 pane 和组合证据
+
+最初拟新增 2809，`ticket39-window-red.log` 在不存在的控件处观测 RED；核实 13 已有 readonly multiline EDIT 后改为直接复用 2805，随后 `ticket39-pane-red.log` 在真实连接第 4 列尚未显示归属地处再次得到正确 RED，`ticket39-pane-green.log` GREEN。
+
+`ticket39-pane-lifecycle.log`、`ticket39-pane-logging-red/green.log` 与 `ticket39-functional-green.log` 验证：
+
+- 私有非输入桌面上的真实生产 view：IPv4 / IPv6 异步更新、原 TCP 状态 / 连接计数 / 累计流量不变；通过 native list selection 切换远端，完整内容随 typed 端点切换。
+- 超过 1k 字符的中文 ISP 字段包含完整尾标记；readonly、多行及真实滚动可用；5 次未变化刷新保留 EM_GETSEL 与 first-visible-line。
+- 当前 DPI 的新列宽度按 96-DIP 比例正确；关闭列宽归零而原路径状态仍可读，重建 view 后保存的关闭状态仍生效。
+- 远端变化后旧 ISP 不留在选择内容中；复用 PID、改变 birth 后旧 pane 不贴旧端点；38 的退出过滤仍经模型工作，没有复制/绕过其 overlay。
+- 移除私有合成 v6 fixture 后明确显示 IPv6 数据库不可用，重复刷新只记录一次该错误；损坏私有设置后保存失败回滚 checkbox、保留原文件并记录失败。缺少保存失败事件曾得到正确 RED，补齐同一 run-log 桥后 GREEN。
+- `0|0|0|0|0` 完全未知记录按 NoMatch，避免“有效但空白”的结果；`ticket39-unknown-red.log` → `ticket39-functional-green.log`。
+
+与 38 协商精确 hunk 后在独立分支接线，没有互合未审 feature；38 合入 root 后才 merge root。组合的 geo / action / connection / DPI 四个私有 target PASS（`ticket39-merge-targeted.log`），对应 strict Clippy PASS（`ticket39-merge-clippy.log`）。后续补充功能后将运行一次最终 all-target 门禁。
+
+所有 view 只在 child 创建的新 desktop 上运行，没有 SwitchDesktop / 当前 GUI 操作。fixture 使用既有默认 disabled controller，可能进行只读 SCM 状态查询；没有服务写操作、启停、collection 请求、ETW、CPU 采样或用户进程操作。真实系统 DPI 过渡与当前桌面手工试用未执行，不把上述私有控件证据扩展为 03 / 23 / 48 的验收。
 
 ## API 格式依据
 

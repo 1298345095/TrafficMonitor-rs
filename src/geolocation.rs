@@ -243,6 +243,19 @@ impl GeoDatabase {
         };
         match database {
             Ok(database) => match database.lookup(address) {
+                Ok(Some(region))
+                    if [
+                        &region.country,
+                        &region.province,
+                        &region.city,
+                        &region.isp,
+                        &region.iso,
+                    ]
+                    .into_iter()
+                    .all(|field| field.is_empty() || field == "0") =>
+                {
+                    GeoResult::NoMatch
+                }
                 Ok(Some(region)) => GeoResult::Found(region),
                 Ok(None) => GeoResult::NoMatch,
                 Err(error) => GeoResult::InvalidDatabase { family, error },

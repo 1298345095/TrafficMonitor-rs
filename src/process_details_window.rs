@@ -1070,39 +1070,39 @@ impl State {
         if self.geo_diagnostic.borrow().as_ref() == Some(&status) {
             return;
         }
-        let log = self.signature_log.borrow();
-        let Some(log) = log.as_ref() else {
-            return;
-        };
-        let Ok(mut log) = log.try_borrow_mut() else {
-            return;
-        };
         let paths = GeoPaths::in_root(&self.root);
-        if log
-            .record(Event {
-                level: if failures.is_empty() {
-                    Level::Info
-                } else {
-                    Level::Warning
-                },
-                module: "connection-geolocation",
-                operation: "lookup",
-                result: if failures.is_empty() {
-                    "ready"
-                } else {
-                    "unavailable"
-                },
-                windows_error: None,
-                details: &format!(
-                    "{status}; ipv4={} ipv6={}",
-                    paths.ipv4.display(),
-                    paths.ipv6.display()
-                ),
-            })
-            .is_ok()
-        {
+        if self.record_geo_event(Event {
+            level: if failures.is_empty() {
+                Level::Info
+            } else {
+                Level::Warning
+            },
+            module: "connection-geolocation",
+            operation: "lookup",
+            result: if failures.is_empty() {
+                "ready"
+            } else {
+                "unavailable"
+            },
+            windows_error: None,
+            details: &format!(
+                "{status}; ipv4={} ipv6={}",
+                paths.ipv4.display(),
+                paths.ipv6.display()
+            ),
+        }) {
             self.geo_diagnostic.replace(Some(status));
         }
+    }
+    fn record_geo_event(&self, event: Event<'_>) -> bool {
+        let log = self.signature_log.borrow();
+        let Some(log) = log.as_ref() else {
+            return false;
+        };
+        let Ok(mut log) = log.try_borrow_mut() else {
+            return false;
+        };
+        log.record(event).is_ok()
     }
     fn select_geolocation(&self, index: isize) {
         let selected = usize::try_from(index)
@@ -1129,8 +1129,24 @@ impl State {
                     cache.set_enabled(enabled);
                 }
                 self.geo_diagnostic.replace(None);
+                self.record_geo_event(Event {
+                    level: Level::Info,
+                    module: "connection-geolocation",
+                    operation: "display_switch",
+                    result: "saved",
+                    windows_error: None,
+                    details: &format!("enabled={enabled}"),
+                });
             }
             Err(error) => {
+                self.record_geo_event(Event {
+                    level: Level::Error,
+                    module: "connection-geolocation",
+                    operation: "display_switch",
+                    result: "failed",
+                    windows_error: error.raw_os_error(),
+                    details: &error.to_string(),
+                });
                 self.error
                     .replace(Some(format!("归属地设置保存失败：{error}")));
                 // SAFETY: restore the checkbox to the actual retained setting after persistence failed.

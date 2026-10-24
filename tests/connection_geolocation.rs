@@ -465,3 +465,18 @@ fn display_states_keep_missing_invalid_pending_and_no_match_distinct() {
     assert_eq!(GeoResult::Disabled.text(GeoLanguage::Chinese), "");
     assert_eq!(GeoResult::NoMatch.text(GeoLanguage::English), "No match");
 }
+
+#[test]
+fn an_explicit_unknown_region_is_no_match_rather_than_a_blank_success() {
+    use traffic_monitor_rs::geolocation::{GeoDatabase, GeoPaths, GeoResult};
+    let root = std::env::temp_dir().join(format!("tm-geo-unknown-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("geolocation")).unwrap();
+    let paths = GeoPaths::in_root(&root);
+    std::fs::write(&paths.ipv4, single_v4("0|0|0|0|0")).unwrap();
+    let database = GeoDatabase::load(&paths);
+    assert_eq!(
+        database.lookup("1.0.0.1".parse().unwrap()),
+        GeoResult::NoMatch
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
