@@ -122,6 +122,20 @@ pub struct ProcessDetailsModel {
     state: Arc<ActivityState>,
 }
 impl ProcessDetailsModel {
+    /// Records a confirmed native exit for presentation without changing accepted traffic totals.
+    pub fn mark_exited(&mut self, identity: &ProcessIdentity) {
+        if let Some(birth) = identity.started_at_100ns {
+            Arc::make_mut(&mut self.state)
+                .exited
+                .insert((identity.pid, birth));
+        }
+    }
+    #[must_use]
+    pub fn is_exited(&self, identity: &ProcessIdentity) -> bool {
+        identity
+            .started_at_100ns
+            .is_some_and(|birth| self.state.exited.contains(&(identity.pid, birth)))
+    }
     /// Exact retained members for metadata display, including collapsed same-name groups.
     #[must_use]
     pub fn members(&self, row: &ProcessDetailsRow) -> Vec<ProcessIdentity> {
@@ -146,6 +160,9 @@ impl ProcessDetailsModel {
     }
     #[must_use]
     pub fn connection_message(&self, identity: &ProcessIdentity) -> String {
+        if self.is_exited(identity) {
+            return "所选进程已退出；旧连接不再显示，累计流量记录保留。".into();
+        }
         let Some(snapshot) = self.state.connections.as_ref() else {
             return "连接不可用：尚未提供、已过期或采集已停止。".into();
         };
@@ -194,6 +211,9 @@ impl ProcessDetailsModel {
     }
     #[must_use]
     pub fn connection_details(&self, identity: &ProcessIdentity) -> Option<&ProcessConnections> {
+        if self.is_exited(identity) {
+            return None;
+        }
         identity.started_at_100ns?;
         self.state
             .connections
@@ -224,6 +244,7 @@ struct ActivityState {
     retained: BTreeMap<ProcessKey, ProcessDetailsRow>,
     latest: Option<(u64, u64)>,
     connections: Option<ConnectionSnapshot>,
+    exited: BTreeSet<(u32, u64)>,
 }
 impl ActivityState {
     fn update(&mut self, snapshot: Option<&ProcessSnapshot>) {
@@ -316,6 +337,17 @@ impl ActivityState {
             row.active = false;
         }
     }
+    fn apply_exit(&self, key: &ProcessKey, row: &mut ProcessDetailsRow) {
+        if key
+            .born
+            .is_some_and(|birth| self.exited.contains(&(key.pid, birth)))
+        {
+            row.upload_rate = Some(0.0);
+            row.download_rate = Some(0.0);
+            row.active = false;
+            row.connection_count = None;
+        }
+    }
     #[must_use]
     pub fn rows(
         &self,
@@ -341,6 +373,7 @@ impl ActivityState {
                         })
                         .map(|process| process.rows.len())
                 });
+            self.apply_exit(key, &mut row);
             let group = key.unresolved_observation.map_or_else(
                 || row.name.to_lowercase(),
                 |stamp| {
