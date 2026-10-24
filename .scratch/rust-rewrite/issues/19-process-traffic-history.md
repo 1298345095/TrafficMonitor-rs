@@ -23,3 +23,17 @@
 - [ ] 历史视图的排序和查询保持界面响应，重启后仍能查看已保存记录。
 - [ ] 验证日期边界、窗口关闭期间累计、已知总量、进程生命周期和重启恢复，明确无采样期间不补造流量。
 
+## 实施候选（未闭票）
+
+2026-10-24：独立工作树从 `36f1bbb6b9b5d4c4e213e09ff423ee89a08fe3d4` 实施。桌面显式绑定当前用户目录，controller 在最新视图合并前把每个有效完成区间投递给独立历史 worker；历史加载、累计、原子替换保存和查询排序均不由详情窗口计时器拥有。普通无历史 controller 和采集服务不解析用户历史目录。详情原生下拉框提供实时及五个自然日范围，历史行按精确进程名合计，不提供 PID、进程操作或实时连接。
+
+新文件为 `process-traffic.json`，JSON v1 明确字节单位、`interval-end-local-date` 日期语义，按日期/精确进程名保存上下行区间之和，并保留各采集 session 的已消费 sequence 围栏；整笔区间归采样结束时的本地日期，不估算跨午夜的内部传输时刻、不填补无采样流量、不自动删除既有历史。PID/birth 只参与已完成 interval 的上游归属，历史同名聚合不宣称它们是一个仍在运行的实例。采集服务恢复后按 session/sequence 围栏判重，桌面重启从用户历史文件重读围栏；已消费快照不会再次累计。保存失败保留内存待写数据并重试，错误原件不覆盖；加载、失败和恢复诊断独立于最新视图保留。
+
+平均速度单位 B/s，今日及近 N 天采用范围起始本地午夜到查询时刻的实际秒数（最少 1 秒），昨日采用两个本地午夜之间完整实际时长；分母包含无采样时段。Windows 动态本地时间转换逐日期取得午夜，保留 23/25 小时日长。依据固定 ProcessNetMonitor `45e192bad3ee275c5986f3a3194b2a8230a226a8` 的名称合计/字节/范围平均语义；其固定 86400 秒偏移和 PID-only 缓存缺陷不覆盖本票自然日和生命周期要求。独立只读源行研究见 `E:/RIIR/TrafficMonitor-rs-notes/ticket19-baseline-history-semantics.md`。
+
+作者的红绿日志、受测源码和验证范围见 `E:/RIIR/TrafficMonitor-rs-notes/ticket19-process-history/`。候选需要新的独立 Spec/Standards 双审。此记录不勾选六项最终验收，不修改 Blocked by；10 实际 TUN 条件仍未完成，不改变正式完成数。
+
+2026-10-24 退出收尾窄修复：独立补充复核发现，历史关闭标记原来需要等待 controller 消费 Quit，未完成的服务管理回调可能使退出后的历史 join 等待该回调。现由退出 handle 直接关闭共享历史输入并入队关闭标记，所有 producer 的入账和关闭使用同一短锁；已接纳区间先排空，关闭后不再入账，历史收尾不等待无关管理回调。自有私有管道/阻塞 backend 回归在释放管理回调之前断言退出收尾及已接纳 4096 字节可重读，再验证退出后的 8192 字节未入账；失败时也在 finally 路径释放回调并清理。`12-shutdown-red.log` 记录修复前真实超时，`12-shutdown-green.log`、`13-shutdown-related.log` 和 `14-recorder-after-shutdown.log` 记录修复及定向回归。此测试不运行真实 UAC/SCM，不声称原管理分支保留旧采集 lease；正式验收状态保持不变。
+
+2026-10-24 代码候选收束：995 退出修复经原两位独立审查者分别 closure PASS / 0 new findings，原 Spec PASS、补充 P2 和修复链保留。根代理在 `9950341bc2b1126034341c4fc895bee4bb597825` 完成唯一最终 gate：fmt、strict all-target Clippy 和 locked/offline 串行 all-target tests 均 exit 0，81 个外层 harness，308 passed / 0 failed / 7 existing ignored。此 308 是 995 的全 target 结果，不替换或误标原 d103 候选的 69 个针对性测试。简短证据、精确外部日志及未实测范围见 [19 代码候选证据](../evidence/19-process-history.md)。本次仅收束文档，不勾六项最终 AC、不闭 19/10、不改 Blocked by，31/48 保持不变。
+

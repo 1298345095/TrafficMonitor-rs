@@ -257,7 +257,7 @@ pub fn windows_error(error: &io::Error) -> Option<i32> {
     })
 }
 
-fn at_path(path: &Path, error: io::Error) -> io::Error {
+pub(crate) fn at_path(path: &Path, error: io::Error) -> io::Error {
     io::Error::new(
         error.kind(),
         HistoryFileError {

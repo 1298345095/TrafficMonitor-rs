@@ -13,6 +13,7 @@ pub mod network_details;
 pub mod notifications;
 pub mod process_actions;
 pub mod process_details;
+pub mod process_history;
 pub mod process_icons;
 pub mod process_monitor;
 pub mod process_ranking;

@@ -2,6 +2,8 @@
 use super::{CaptureState, ProcessSnapshot};
 use crate::monitor::NetworkSelection;
 use crate::process_details::ProcessDetailsModel;
+use crate::process_details::ProcessSort;
+use crate::process_history::{HistoryRange, ProcessHistoryHandle, ProcessHistoryView};
 use crate::process_ranking::ProcessRanking;
 use crate::service::{self, CollectionState, PIPE_NAME, PipeClient, ServiceAction, ServiceState};
 use std::{
@@ -57,8 +59,24 @@ pub struct ProcessMonitorHandle {
     commands: Sender<Command>,
     view: Arc<Mutex<Arc<ProcessMonitorView>>>,
     stopped: Arc<AtomicBool>,
+    history: Option<ProcessHistoryHandle>,
 }
 impl ProcessMonitorHandle {
+    #[must_use]
+    pub fn history_snapshot(&self) -> Option<Arc<ProcessHistoryView>> {
+        self.history.as_ref().map(ProcessHistoryHandle::snapshot)
+    }
+    pub fn query_history(&self, range: HistoryRange, sort: ProcessSort, descending: bool) {
+        if let Some(history) = &self.history {
+            history.query(range, sort, descending);
+        }
+    }
+    #[must_use]
+    pub fn history_diagnostics(&self) -> Vec<crate::process_history::HistoryDiagnostic> {
+        self.history
+            .as_ref()
+            .map_or_else(Vec::new, ProcessHistoryHandle::diagnostics)
+    }
     #[must_use]
     pub fn snapshot(&self) -> Arc<ProcessMonitorView> {
         Arc::clone(
@@ -92,9 +110,12 @@ impl ProcessMonitorHandle {
         }
         let _ = self.commands.send(Command::Manage(action));
     }
-    /// Permanently releases this desktop's collection request; later requests cannot resume it.
+    /// Closes history admission and queues collection release; later requests cannot resume it.
     pub fn shutdown(&self, reason: CollectionStopReason) {
         if !self.stopped.swap(true, Ordering::AcqRel) {
+            if let Some(history) = &self.history {
+                history.shutdown();
+            }
             let _ = self.commands.send(Command::Quit(reason));
         }
     }
@@ -113,12 +134,35 @@ impl ProcessMonitorController {
             service::manage,
         )
     }
+    /// Binds desktop-owned history to an explicit current-user directory.
+    /// # Errors
+    /// Reports failure to start its background history worker.
+    pub fn start_with_history(root: std::path::PathBuf) -> std::io::Result<Self> {
+        Self::spawn_with_history(
+            PIPE_NAME.to_owned(),
+            service::query,
+            service::request_elevation,
+            service::manage,
+            Some(root),
+        )
+    }
     fn spawn(
         pipe: String,
         query: impl Fn() -> std::io::Result<ServiceState> + Send + 'static,
         manage: impl Fn(ServiceAction) -> std::io::Result<()> + Send + 'static,
         recover: impl Fn(ServiceAction) -> std::io::Result<()> + Send + 'static,
     ) -> Self {
+        Self::spawn_with_history(pipe, query, manage, recover, None)
+            .expect("no history worker requested")
+    }
+    fn spawn_with_history(
+        pipe: String,
+        query: impl Fn() -> std::io::Result<ServiceState> + Send + 'static,
+        manage: impl Fn(ServiceAction) -> std::io::Result<()> + Send + 'static,
+        recover: impl Fn(ServiceAction) -> std::io::Result<()> + Send + 'static,
+        root: Option<std::path::PathBuf>,
+    ) -> std::io::Result<Self> {
+        let history = root.map(ProcessHistoryHandle::start).transpose()?;
         let (commands, requests) = mpsc::channel();
         let (events, receiver) = mpsc::channel();
         let view = Arc::new(Mutex::new(Arc::new(ProcessMonitorView {
@@ -133,6 +177,7 @@ impl ProcessMonitorController {
         })));
         let stopped = Arc::new(AtomicBool::new(false));
         let publisher = Publisher {
+            history: history.clone(),
             activity: RefCell::new(ProcessDetailsModel::default()),
             ranking: RefCell::new(ProcessRanking::default()),
             view: Arc::clone(&view),
@@ -142,14 +187,15 @@ impl ProcessMonitorController {
         std::thread::spawn(move || {
             worker_with_service(&requests, &publisher, &pipe, query, manage, recover);
         });
-        Self {
+        Ok(Self {
             handle: ProcessMonitorHandle {
                 commands,
                 view,
                 stopped,
+                history,
             },
             events: receiver,
-        }
+        })
     }
     #[must_use]
     pub fn handle(&self) -> ProcessMonitorHandle {
@@ -158,6 +204,19 @@ impl ProcessMonitorController {
     pub fn events(&self) -> impl Iterator<Item = ProcessMonitorView> + '_ {
         self.events.try_iter()
     }
+    /// Called after the desktop message loop has stopped; waits for queued accepted intervals.
+    /// # Errors
+    /// Reports worker failure or the final retained save error.
+    pub fn finish_history(&self) -> std::io::Result<()> {
+        self.handle.shutdown(CollectionStopReason::UserExit);
+        if let Some(history) = &self.handle.history {
+            history.finish()?;
+            if let Some(error) = &history.snapshot().error {
+                return Err(std::io::Error::other(error.clone()));
+            }
+        }
+        Ok(())
+    }
 }
 impl Drop for ProcessMonitorController {
     fn drop(&mut self) {
@@ -165,6 +224,7 @@ impl Drop for ProcessMonitorController {
     }
 }
 struct Publisher {
+    history: Option<ProcessHistoryHandle>,
     activity: RefCell<ProcessDetailsModel>,
     ranking: RefCell<ProcessRanking>,
     view: Arc<Mutex<Arc<ProcessMonitorView>>>,
@@ -186,6 +246,14 @@ impl Publisher {
         Arc::new(ranking.clone())
     }
     fn send(&self, update: Update) {
+        if let (Some(history), Some(snapshot)) = (&self.history, &update.tcp) {
+            if !self.stopped.load(Ordering::Acquire)
+                && snapshot.state == CaptureState::Available
+                && snapshot.interval_ns > 0
+            {
+                history.observe(snapshot);
+            }
+        }
         // This worker is the sole publisher. Copy the scalar request state under a
         // short read lock, then perform bounded copy-on-write work outside the view lock.
         let requested = self
@@ -964,6 +1032,268 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(server.status().requests, 0);
+    }
+
+    #[test]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one private pipe verifies unseen intervals, persistence and save-failure/query recovery"
+    )]
+    fn desktop_history_continues_without_views_and_queries_saved_rows() {
+        use crate::{
+            process_details::ProcessSort,
+            process_history::{HistoryRange, HistoryTime, ProcessHistory},
+        };
+        let root =
+            std::env::temp_dir().join(format!("tm-controller-history-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let name = format!(r"\\.\pipe\TrafficMonitor-history-{}", std::process::id());
+        let mut server = PipeServer::bind(&name).unwrap();
+        let controller = ProcessMonitorController::spawn_with_history(
+            name,
+            || {
+                Ok(ServiceState::Running {
+                    pid: std::process::id(),
+                })
+            },
+            |_| panic!("fixture must not elevate"),
+            |_| panic!("fixture must not start a service"),
+            Some(root.clone()),
+        )
+        .unwrap();
+        let handle = controller.handle();
+        handle.request_collection(true);
+        wait(&mut server, &handle, |view| {
+            view.requested && view.text.contains("应用请求数 1")
+        });
+        let mut sampler = TcpSampler::new(19001);
+        sampler.record(TcpTraffic {
+            identity: ProcessIdentity {
+                pid: 42,
+                started_at_100ns: Some(100),
+                name: "hidden.exe".into(),
+            },
+            direction: Direction::Upload,
+            bytes: 4096,
+        });
+        let now = u64::try_from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis(),
+        )
+        .unwrap();
+        server.publish_snapshot(sampler.sample(Duration::from_secs(1), now));
+        wait(&mut server, &handle, |view| {
+            view.tcp
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.sequence == 1)
+        });
+        server.publish_snapshot(sampler.sample(Duration::from_secs(2), now + 1000));
+        wait(&mut server, &handle, |view| {
+            view.tcp
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.sequence == 2)
+        });
+        handle.query_history(HistoryRange::Today, ProcessSort::UploadTotal, true);
+        wait(&mut server, &handle, |_| {
+            handle
+                .history_snapshot()
+                .is_some_and(|history| history.sort == ProcessSort::UploadTotal)
+        });
+        let history = handle.history_snapshot().unwrap();
+        assert_eq!(
+            (history.rows[0].name.as_str(), history.rows[0].upload_total),
+            ("hidden.exe", 4096)
+        );
+        assert!(history.error.is_none());
+        let saved = ProcessHistory::open(&root).unwrap();
+        assert_eq!(
+            saved.rows(
+                HistoryRange::Today,
+                HistoryTime::now().unwrap(),
+                ProcessSort::Name,
+                false
+            )[0]
+            .upload_total,
+            4096
+        );
+        let destination = root.join(crate::process_history::HISTORY_FILE);
+        std::fs::remove_file(&destination).unwrap();
+        std::fs::create_dir(&destination).unwrap();
+        sampler.record(TcpTraffic {
+            identity: ProcessIdentity {
+                pid: 42,
+                started_at_100ns: Some(100),
+                name: "hidden.exe".into(),
+            },
+            direction: Direction::Upload,
+            bytes: 100,
+        });
+        server.publish_snapshot(sampler.sample(Duration::from_secs(3), now + 2000));
+        wait(&mut server, &handle, |_| {
+            handle
+                .history_snapshot()
+                .is_some_and(|history| history.error.is_some())
+        });
+        handle.query_history(HistoryRange::Today, ProcessSort::Name, false);
+        wait(&mut server, &handle, |_| {
+            handle
+                .history_snapshot()
+                .is_some_and(|history| history.sort == ProcessSort::Name)
+        });
+        assert!(
+            handle.history_snapshot().unwrap().error.is_some(),
+            "querying pending history must not falsely report save recovery"
+        );
+        std::fs::remove_dir(&destination).unwrap();
+        wait(&mut server, &handle, |_| {
+            handle
+                .history_snapshot()
+                .is_some_and(|history| history.error.is_none())
+        });
+        let diagnostics = handle.history_diagnostics();
+        assert!(
+            diagnostics
+                .iter()
+                .any(|event| event.result == "failed" && event.windows_error.is_some())
+        );
+        assert!(diagnostics.iter().any(|event| event.result == "recovered"));
+        assert_eq!(
+            ProcessHistory::open(&root).unwrap().rows(
+                HistoryRange::Today,
+                HistoryTime::now().unwrap(),
+                ProcessSort::Name,
+                false
+            )[0]
+            .upload_total,
+            4196
+        );
+        handle.shutdown(CollectionStopReason::UserExit);
+        wait(&mut server, &handle, |view| view.operation == "user_exit");
+        controller.finish_history().unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "private pipe and blocking backend must share one lifetime, including panic-safe release"
+    )]
+    fn desktop_exit_drains_history_before_unrelated_management_is_released() {
+        use crate::{
+            process_details::ProcessSort,
+            process_history::{HistoryRange, HistoryTime, ProcessHistory},
+        };
+        let root =
+            std::env::temp_dir().join(format!("tm-history-management-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let pipe = format!(
+            r"\\.\pipe\TrafficMonitor-history-management-{}",
+            std::process::id()
+        );
+        let mut server = PipeServer::bind(&pipe).unwrap();
+        let (entered, management_entered) = mpsc::channel();
+        let (release, management_release) = mpsc::channel();
+        let controller = ProcessMonitorController::spawn_with_history(
+            pipe,
+            || {
+                Ok(ServiceState::Running {
+                    pid: std::process::id(),
+                })
+            },
+            move |_| {
+                entered.send(()).unwrap();
+                management_release.recv().unwrap();
+                Ok(())
+            },
+            |_| panic!("fixture must not start a real service"),
+            Some(root.clone()),
+        )
+        .unwrap();
+        let handle = controller.handle();
+        handle.request_collection(true);
+        wait(&mut server, &handle, |view| {
+            view.text.contains("应用请求数 1")
+        });
+        let mut sampler = TcpSampler::new(19002);
+        let identity = ProcessIdentity {
+            pid: 42,
+            started_at_100ns: Some(100),
+            name: "accepted.exe".into(),
+        };
+        sampler.record(TcpTraffic {
+            identity: identity.clone(),
+            direction: Direction::Upload,
+            bytes: 4096,
+        });
+        let now = u64::try_from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis(),
+        )
+        .unwrap();
+        server.publish_snapshot(sampler.sample(Duration::from_secs(1), now));
+        wait(&mut server, &handle, |view| {
+            view.tcp
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.sequence == 1)
+        });
+        handle.manage(ServiceAction::Install);
+        management_entered
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap();
+        handle.shutdown(CollectionStopReason::UserExit);
+        let (finished, completion) = mpsc::channel();
+        let closing = std::thread::spawn(move || {
+            let _ = finished.send(controller.finish_history());
+            controller
+        });
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            completion.recv_timeout(Duration::from_secs(2)).expect("history shutdown must complete while unrelated service management remains blocked").unwrap();
+            let saved = ProcessHistory::open(&root).unwrap();
+            assert_eq!(
+                saved.rows(
+                    HistoryRange::Today,
+                    HistoryTime::now().unwrap(),
+                    ProcessSort::Name,
+                    false
+                )[0]
+                .upload_total,
+                4096
+            );
+            sampler.record(TcpTraffic {
+                identity,
+                direction: Direction::Upload,
+                bytes: 8192,
+            });
+            server.publish_snapshot(sampler.sample(Duration::from_secs(2), now + 1000));
+            handle.request_collection(true);
+        }));
+        // Always release and join the fixture, including the deliberately failing pre-fix run.
+        release.send(()).unwrap();
+        let controller = closing.join().unwrap();
+        wait(&mut server, &handle, |view| view.operation == "user_exit");
+        if outcome.is_ok() {
+            let saved = ProcessHistory::open(&root).unwrap();
+            assert_eq!(
+                saved.rows(
+                    HistoryRange::Today,
+                    HistoryTime::now().unwrap(),
+                    ProcessSort::Name,
+                    false
+                )[0]
+                .upload_total,
+                4096,
+                "post-exit intervals must not enter durable history"
+            );
+        }
+        drop(controller);
+        std::fs::remove_dir_all(root).unwrap();
+        if let Err(panic) = outcome {
+            std::panic::resume_unwind(panic);
+        }
     }
 
     #[test]
