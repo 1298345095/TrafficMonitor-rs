@@ -137,10 +137,12 @@ pub struct DisplaySettings {
 /// Formatted taskbar rows. The taskbar owns native measurement and layout.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DisplayContent {
-    lines: Vec<String>,
-    width_hints: Vec<String>,
-    items: Vec<DisplayValue>,
-    process_parts: Vec<Option<(String, String)>>,
+    pub(crate) lines: Vec<String>,
+    pub(crate) width_hints: Vec<String>,
+    pub(crate) items: Vec<DisplayValue>,
+    pub(crate) process_parts: Vec<Option<(String, String)>>,
+    pub(crate) taskbar_frame: Option<Box<crate::taskbar_appearance::TaskbarFrame>>,
+    pub(crate) network_unit: NetworkUnit,
     ranking_area_width: u16,
 }
 /// A formatted metric with an explicit identity; views never split combined taskbar text.
@@ -151,6 +153,10 @@ pub struct DisplayValue {
     pub value: String,
 }
 impl DisplayContent {
+    #[must_use]
+    pub fn taskbar_frame(&self) -> Option<&crate::taskbar_appearance::TaskbarFrame> {
+        self.taskbar_frame.as_deref()
+    }
     /// A separate invisible entry keeps monitor rows and saved item order intact.
     #[must_use]
     pub fn with_ranking_area(mut self, logical_width: u16) -> Self {
@@ -307,6 +313,8 @@ impl DisplaySettings {
             })
             .collect();
         DisplayContent {
+            taskbar_frame: None,
+            network_unit: self.network_unit,
             ranking_area_width: 0,
             process_parts: vec![None; items.len()],
             width_hints: items
