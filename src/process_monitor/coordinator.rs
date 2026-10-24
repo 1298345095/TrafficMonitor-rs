@@ -97,7 +97,7 @@ impl CaptureCollector {
                 self.last_etw_error.clone_from(&snapshot.error);
                 self.etw = None;
                 let delay = self.etw_retry.failed(self.origin.elapsed());
-                log.record(Event { level:Level::Warning,module:"process_monitor",operation:"etw_recovery_scheduled",result:if snapshot.error.as_ref().is_some_and(|error|error.operation=="ETW consumer progress") { "capture_stalled" } else { "capture_progress_unconfirmed" },windows_error:snapshot.error.as_ref().and_then(|error|error.windows_error),details:&format!("native_attempt={}; retry_ms={}; error={:?}; no TCP frame resets ETW retry state",snapshot.session_id,delay.as_millis(),snapshot.error) })?;
+                log.record(Event { level:Level::Warning,module:"process_monitor",operation:"etw_recovery_scheduled",result:if snapshot.error.as_ref().is_some_and(|error|error.operation=="ETW consumer progress") { "capture_stalled" } else { "capture_progress_unconfirmed" },windows_error:snapshot.error.as_ref().and_then(|error|error.windows_error),details:&format!("sampling_epoch={}; retry_ms={}; error={:?}; no TCP frame resets ETW retry state",snapshot.session_id,delay.as_millis(),snapshot.error) })?;
             } else if observe_etw_health(&mut self.etw_retry, snapshot, self.origin.elapsed()) {
                 self.last_etw_error = None;
             } else if snapshot.error.is_some() {

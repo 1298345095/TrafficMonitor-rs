@@ -541,6 +541,47 @@ mod tests {
     }
 
     #[test]
+    fn connection_generation_pid_birth_and_counter_reset_each_require_a_new_baseline() {
+        let mut sampler = TcpFallbackSampler::new(42);
+        let row = |out, created, birth| {
+            let mut row = observation(out, 0);
+            row.connection.created_at_100ns = created;
+            row.connection.identity.started_at_100ns = Some(birth);
+            row
+        };
+        let cases = [
+            (1000, 200, 100, CaptureState::Starting, 0),
+            (1500, 200, 100, CaptureState::Available, 500),
+            (9000, 300, 100, CaptureState::Interrupted, 0),
+            (9500, 300, 100, CaptureState::Available, 500),
+            (10000, 400, 250, CaptureState::Interrupted, 0),
+            (10200, 400, 250, CaptureState::Available, 200),
+            (100, 400, 250, CaptureState::Interrupted, 0),
+            (200, 400, 250, CaptureState::Available, 100),
+        ];
+        for (index, (out, created, birth, state, bytes)) in cases.into_iter().enumerate() {
+            let seconds = u64::try_from(index + 1).unwrap();
+            let snapshot = sampler.sample(
+                Ok(vec![row(out, created, birth)]),
+                Duration::from_secs(seconds),
+                seconds * 1000,
+            );
+            assert_eq!(snapshot.state, state, "case {index}");
+            assert_eq!(
+                snapshot
+                    .processes
+                    .iter()
+                    .map(|process| process.upload_bytes)
+                    .sum::<u64>(),
+                bytes,
+                "case {index}"
+            );
+            if state != CaptureState::Available {
+                assert_eq!(snapshot.interval_ns, 0);
+            }
+        }
+    }
+    #[test]
     fn first_poll_only_establishes_baselines_and_later_deltas_preserve_more_than_four_gibibytes() {
         let mut sampler = TcpFallbackSampler::new(42);
         let first = sampler.sample(
