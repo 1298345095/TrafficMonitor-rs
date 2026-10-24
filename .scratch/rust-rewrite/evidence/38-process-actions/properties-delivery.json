@@ -1,0 +1,83 @@
+{
+  "source": "fc49b2301f2be5d77e7550b94c6a0b2492d1ae11",
+  "base": "9e658859adfa7cc097286035beaa9a583aae7888",
+  "branch": "codex/fix38-properties-pidl",
+  "clean": true,
+  "source_blobs": {
+    ".scratch/rust-rewrite/issues/38-process-context-actions.md": "8ea6c07750e2b26505d70ec06aa38986ec856871",
+    ".scratch/rust-rewrite/evidence/38-properties-pidl-fix.md": "e9a50312bebdfc450b6d17fab59e9c350e7d7277",
+    "src/process_actions/native.rs": "a15b29a8ffcafe3a1cd009ec5ba8c31c07cb9380"
+  },
+  "raw_files": [
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\fix38-properties-pidl-red.log",
+      "bytes": 2861,
+      "sha256": "9c7fca8ac7674ac8a46c1ded6ceea7c2249b4f05430683160259ded508dd4c6a"
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\fix38-properties-pidl-red-native.rs",
+      "bytes": 11312,
+      "sha256": "4361a6d631450174b0733bfcfeccdb214bbb46caa5977ff17ac9ffbf32766b1c"
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\fix38-properties-pidl-red.patch",
+      "bytes": 4745,
+      "sha256": "2210f03c2e4080e011db2663d0f3fbebbace6af23ec2f73594d9818ae3a47bf8"
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\fix38-properties-pidl-green.log",
+      "bytes": 568,
+      "sha256": "83116b1dcf5f6c0c1475d52deac9696f4c8543ae6379ee2b9baa018885f70639"
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\fix38-properties-pidl-actions.log",
+      "bytes": 919,
+      "sha256": "30e01a879b9a93e5aeec5d0968e65ee58ffe99a806368185050a5bdac59b570b"
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\fix38-properties-pidl-fmt.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\fix38-properties-pidl-clippy.log",
+      "bytes": 2224,
+      "sha256": "f05f8f740205e41795bc8675893da52b8708a9d4c9d53dc2ed6cd297e36f0079"
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\fix38-properties-pidl-fmt-final.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\fix38-properties-pidl-clippy-final.log",
+      "bytes": 187,
+      "sha256": "567490cb0b95523dd4c8e68c58d0acb3c3f8fda1cbbe370137be57fdeb236f5a"
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\fix38-properties-pidl-build.log",
+      "bytes": 217,
+      "sha256": "d74b0ecf0922f723ecd6f014ebf4cc6d372ec00f546acd2c4b3e3fe898df5387"
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket38-properties-gui-bcc3e84-run01-analysis\\SUMMARY.md",
+      "bytes": 3599,
+      "sha256": "1cb3098f25f0fc2ae161890ce2533019d050ea6546445cbbe7c1aabd7f8375ea"
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket38-properties-gui-bcc3e84-run01-analysis\\inventory.json",
+      "bytes": 8527,
+      "sha256": "7fbb8826c5f44d00c66a27edd1facd7ffd6c99384d76d66f707a1a1d38b133c5"
+    }
+  ],
+  "gates": {
+    "targeted": "6 passed, 0 failed",
+    "bins_build": "Exit0",
+    "strict_clippy_all_targets": "Exit0 after module-placement correction; first failure preserved",
+    "fmt": "Exit0",
+    "full_suite_rerun": false
+  },
+  "runtime_scope": "no new GUI, Shell verb, Properties, End, service or CPU action; readonly target binding native test only",
+  "actual_visible_evidence": "frozen bcc same-session baseline exact Desktop error and PIDL control correct target per user; order/cache boundary retained",
+  "ticket_closure": "not changed; original six AC review belongs to root"
+}

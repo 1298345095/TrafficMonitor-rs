@@ -55,6 +55,15 @@ impl Drop for Pidl {
     }
 }
 pub(super) fn file_action(request: &ActionRequest) -> ActionOutcome {
+    file_action_with(request, |info| {
+        // SAFETY: the builder retains its initialized info and target through this STA handoff.
+        unsafe { ShellExecuteExW(info) }
+    })
+}
+fn file_action_with(
+    request: &ActionRequest,
+    execute_properties: impl FnOnce(&mut SHELLEXECUTEINFOW) -> windows::core::Result<()>,
+) -> ActionOutcome {
     let Some(path) = request.target.path.as_ref() else {
         if let Some(error) = &request.target.path_error {
             return ActionOutcome::Failed {
@@ -96,33 +105,30 @@ pub(super) fn file_action(request: &ActionRequest) -> ActionOutcome {
         return failure("CoInitializeEx", &error);
     }
     let _apartment = Apartment;
+    let mut pidl = std::ptr::null_mut();
+    // SAFETY: owned NUL-terminated absolute path and writable PIDL pointer live through call.
+    if let Err(error) =
+        unsafe { SHParseDisplayName(PCWSTR(wide.as_ptr()), None, &raw mut pidl, 0, None) }
+    {
+        return failure("SHParseDisplayName", &error);
+    }
+    let pidl = Pidl(pidl);
     let result = match request.action {
         Action::LocateFile => {
-            let mut pidl = std::ptr::null_mut();
-            // SAFETY: owned NUL-terminated absolute path and writable PIDL pointer live through call.
-            match unsafe { SHParseDisplayName(PCWSTR(wide.as_ptr()), None, &raw mut pidl, 0, None) }
-            {
-                Ok(()) => {
-                    let pidl = Pidl(pidl);
-                    // SAFETY: valid owned absolute item PIDL; cidl=0 selects this exact item in its parent.
-                    unsafe { SHOpenFolderAndSelectItems(pidl.0, None, 0) }
-                        .map_err(|error| ("SHOpenFolderAndSelectItems", error))
-                }
-                Err(error) => Err(("SHParseDisplayName", error)),
-            }
+            // SAFETY: valid owned absolute item PIDL; cidl=0 selects this exact item in its parent.
+            unsafe { SHOpenFolderAndSelectItems(pidl.0, None, 0) }
+                .map_err(|error| ("SHOpenFolderAndSelectItems", error))
         }
         Action::Properties => {
             let mut info = SHELLEXECUTEINFOW {
                 cbSize: u32::try_from(size_of::<SHELLEXECUTEINFOW>()).expect("native struct size"),
                 fMask: SEE_MASK_INVOKEIDLIST | SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC,
                 lpVerb: w!("properties"),
-                lpFile: PCWSTR(wide.as_ptr()),
+                lpIDList: pidl.0.cast(),
                 nShow: SW_SHOWNORMAL.0,
                 ..Default::default()
             };
-            // SAFETY: info and path remain alive through synchronous Shell handoff on this STA thread.
-            unsafe { ShellExecuteExW(&raw mut info) }
-                .map_err(|error| ("ShellExecuteExW(properties)", error))
+            execute_properties(&mut info).map_err(|error| ("ShellExecuteExW(properties)", error))
         }
         Action::Terminate { .. } => unreachable!("file actions only"),
     };
@@ -131,6 +137,7 @@ pub(super) fn file_action(request: &ActionRequest) -> ActionOutcome {
         Err((operation, error)) => failure(operation, &error),
     }
 }
+
 pub(super) fn terminate(target: &ActionTarget) -> ActionOutcome {
     let Some(expected) = target.identity.started_at_100ns else {
         return ActionOutcome::IdentityUnavailable;
@@ -186,5 +193,94 @@ pub(super) fn terminate(target: &ActionTarget) -> ActionOutcome {
         WAIT_OBJECT_0 => ActionOutcome::Terminated,
         WAIT_FAILED => failure("WaitForSingleObject", &windows::core::Error::from_thread()),
         _ => ActionOutcome::TerminationRequested,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        os::windows::{ffi::OsStringExt, io::AsRawHandle},
+        path::{Path, PathBuf},
+    };
+    use windows::Win32::{
+        Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle},
+        UI::Shell::SHGetPathFromIDListW,
+    };
+
+    fn file_id(path: &Path) -> (u32, u32, u32) {
+        let file = File::open(path).unwrap();
+        let mut info = BY_HANDLE_FILE_INFORMATION::default();
+        // SAFETY: borrowed live read-only File handle and initialized writable output.
+        unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &raw mut info) }.unwrap();
+        (
+            info.dwVolumeSerialNumber,
+            info.nFileIndexHigh,
+            info.nFileIndexLow,
+        )
+    }
+    fn pidl_path(pidl: *const ITEMIDLIST) -> Option<PathBuf> {
+        if pidl.is_null() {
+            return None;
+        }
+        let mut path = [0_u16; 260];
+        // SAFETY: callback's owned PIDL or the local empty Desktop PIDL remains live; output is sized for MAX_PATH.
+        if !unsafe { SHGetPathFromIDListW(pidl, &mut path) }.as_bool() {
+            return None;
+        }
+        let end = path.iter().position(|ch| *ch == 0).unwrap();
+        Some(std::ffi::OsString::from_wide(&path[..end]).into())
+    }
+    #[test]
+    fn properties_handoff_binds_exact_filesystem_item_without_invoking_shell() {
+        let path = std::env::current_exe().unwrap();
+        let target = ActionTarget {
+            identity: crate::process_monitor::ProcessIdentity {
+                pid: std::process::id(),
+                started_at_100ns: None,
+                name: "own-test-file".into(),
+            },
+            path: Some(path.clone()),
+            path_error: None,
+        };
+        let mut captured = false;
+        let outcome = file_action_with(
+            &ActionRequest {
+                target,
+                action: Action::Properties,
+            },
+            |info| {
+                let actual = pidl_path(info.lpIDList.cast())
+                    .expect("Properties must hand off a filesystem PIDL");
+                assert_eq!(actual.canonicalize().unwrap(), path.canonicalize().unwrap());
+                assert_eq!(file_id(&actual), file_id(&path));
+                assert!(
+                    info.lpFile.is_null(),
+                    "only the explicit PIDL identifies the item"
+                );
+                assert_eq!(
+                    info.fMask,
+                    SEE_MASK_INVOKEIDLIST | SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC
+                );
+                // SAFETY: builder's static NUL-terminated verb remains live through this callback.
+                assert_eq!(unsafe { info.lpVerb.to_string() }.unwrap(), "properties");
+                assert_eq!(info.nShow, SW_SHOWNORMAL.0);
+                assert!(info.hwnd.is_invalid());
+                assert!(pidl_path(std::ptr::null()).is_none());
+                // An empty absolute PIDL identifies Desktop, which may itself have a filesystem path.
+                let desktop = ITEMIDLIST::default();
+                assert_ne!(
+                    pidl_path(&raw const desktop)
+                        .unwrap()
+                        .canonicalize()
+                        .unwrap(),
+                    path.canonicalize().unwrap()
+                );
+                captured = true;
+                Ok(())
+            },
+        );
+        assert!(captured);
+        assert_eq!(outcome, ActionOutcome::Dispatched);
     }
 }
