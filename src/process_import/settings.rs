@@ -365,7 +365,9 @@ impl ProcessSettingsImport {
                 );
                 continue;
             }
-            let detail = if key == "refresh_ms" {
+            let detail = if key == "color_mode" {
+                l10n::text("（详情与排行共用主题）")
+            } else if key == "refresh_ms" {
                 l10n::text("（视图刷新毫秒；采集节奏不变）")
             } else if key == "win_w" || key == "win_h" {
                 l10n::text("（旧物理像素按预览固定目标 DPI 转为外窗 DIP）")

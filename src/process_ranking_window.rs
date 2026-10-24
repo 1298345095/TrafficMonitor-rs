@@ -21,12 +21,11 @@ use windows::{
             BeginPaint, BitBlt, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateCompatibleBitmap,
             CreateCompatibleDC, CreateFontW, CreateSolidBrush, DEFAULT_CHARSET, DT_END_ELLIPSIS,
             DT_LEFT, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject, DrawTextW,
-            EndPaint, FillRect, GetMonitorInfoW, GetTextExtentPoint32W, HDC, HFONT, InvalidateRect,
-            MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect, MonitorFromWindow,
-            OUT_DEFAULT_PRECIS, PAINTSTRUCT, SRCCOPY, SelectObject, SetBkMode, SetTextColor,
-            TRANSPARENT,
+            EndPaint, FillRect, GetMonitorInfoW, GetTextExtentPoint32W, HBRUSH, HDC, HFONT,
+            InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect,
+            MonitorFromWindow, OUT_DEFAULT_PRECIS, PAINTSTRUCT, SRCCOPY, SelectObject, SetBkColor,
+            SetBkMode, SetTextColor, TRANSPARENT,
         },
-        System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW},
         UI::{
             HiDpi::{
                 DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
@@ -40,10 +39,10 @@ use windows::{
                 LoadCursorW, LoadIconW, MSG, PostMessageW, RegisterClassW, SW_HIDE,
                 SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
                 SendMessageW, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
-                WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_DPICHANGED,
-                WM_ERASEBKGND, WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WM_SETFONT, WM_SETTINGCHANGE,
-                WM_THEMECHANGED, WNDCLASSW, WS_CHILD, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
-                WS_TABSTOP, WS_VISIBLE,
+                WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU,
+                WM_CTLCOLORBTN, WM_DPICHANGED, WM_ERASEBKGND, WM_NCCREATE, WM_NCDESTROY, WM_PAINT,
+                WM_SETFONT, WM_SETTINGCHANGE, WM_THEMECHANGED, WNDCLASSW, WS_CHILD,
+                WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP, WS_TABSTOP, WS_VISIBLE,
             },
         },
     },
@@ -54,6 +53,7 @@ mod interactions;
 #[path = "process_ranking_window/options.rs"]
 mod options;
 pub use options::OPEN_RANKING_OPTIONS;
+pub const APPLY_PROCESS_THEME: u16 = 42403;
 
 pub const OPEN_PROCESS_RANKING: u16 = 41800;
 const SHOW_NAMES: u16 = 41801;
@@ -62,6 +62,24 @@ const DETAILS: u16 = 41803;
 const CLASS: PCWSTR = w!("TrafficMonitorRs.ProcessRanking.v1");
 
 struct Font(HFONT);
+struct Brush(HBRUSH);
+impl Brush {
+    fn new(color: u32) -> windows::core::Result<Self> {
+        // SAFETY: this owned brush outlives all HWND uses and is never left selected in a DC.
+        let brush = unsafe { CreateSolidBrush(COLORREF(color)) };
+        if brush.is_invalid() {
+            Err(windows::core::Error::from_thread())
+        } else {
+            Ok(Self(brush))
+        }
+    }
+}
+impl Drop for Brush {
+    fn drop(&mut self) {
+        // SAFETY: all owning view HWNDs have been destroyed before this resource is dropped.
+        let _ = unsafe { DeleteObject(self.0.into()) };
+    }
+}
 struct DpiContext(DPI_AWARENESS_CONTEXT);
 impl DpiContext {
     fn enter() -> windows::core::Result<Self> {
@@ -105,6 +123,7 @@ struct State {
     monitor_dpi: Cell<u32>,
     font: RefCell<Font>,
     dark: Cell<bool>,
+    theme_brushes: [Brush; 2],
     interaction: RefCell<traffic_monitor_rs::ranking_interactions::RankingInteraction>,
     anchor: Cell<Option<interactions::Anchor>>,
     avoidance: RefCell<traffic_monitor_rs::ranking_interactions::PopupAvoidance>,
@@ -167,6 +186,7 @@ impl ProcessRankingWindow {
             monitor_dpi: Cell::new(dpi),
             font: RefCell::new(font),
             dark: Cell::new(false),
+            theme_brushes: [Brush::new(0x00f9_f9f9)?, Brush::new(0x0020_2020)?],
             interaction: RefCell::new(RankingInteraction::default()),
             anchor: Cell::new(None),
             avoidance: RefCell::new(PopupAvoidance::default()),
@@ -260,6 +280,11 @@ impl ProcessRankingWindow {
             .state
             .native_tip
             .replace(Some(interactions::NativeTip::create(parent)?));
+        // SAFETY: disable visual styles only on the owned checkbox so its native
+        // CTLCOLOR text/background use this view's readable palette on Windows 10/11.
+        unsafe {
+            windows::Win32::UI::Controls::SetWindowTheme(window.state.names.get(), w!(""), w!(""))?;
+        }
         Ok(window)
     }
     pub fn show(&self) {
@@ -357,6 +382,22 @@ impl ProcessRankingWindow {
     }
     pub fn show_options(&self) -> windows::core::Result<()> {
         self.state.show_options()
+    }
+    /// Consume the shared saved preference immediately, independently of sampling/visibility.
+    pub fn apply_theme(&self) -> windows::core::Result<()> {
+        // SAFETY: retained HWND belongs to this UI thread; no state borrow crosses dispatch.
+        if !unsafe { IsWindow(Some(self.hwnd)) }.as_bool() {
+            return Err(windows::core::Error::new(
+                windows::Win32::Foundation::E_HANDLE,
+                l10n::text("进程排行主题目标窗口不可用。"),
+            ));
+        }
+        self.state.update_theme();
+        unsafe {
+            InvalidateRect(Some(self.state.names.get()), None, true).ok()?;
+            InvalidateRect(Some(self.hwnd), None, true).ok()?;
+        }
+        Ok(())
     }
 }
 impl Drop for ProcessRankingWindow {
@@ -511,28 +552,7 @@ impl State {
     }
     fn update_theme(&self) {
         let mode = self.preferences.borrow().color_mode;
-        let dark = match mode {
-            RankingColorMode::Dark => true,
-            RankingColorMode::Light => false,
-            RankingColorMode::System => {
-                let mut light = 1_u32;
-                let mut size = 4_u32;
-                // SAFETY: read-only current user's theme query into a DWORD-sized buffer.
-                let result = unsafe {
-                    RegGetValueW(
-                        HKEY_CURRENT_USER,
-                        w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
-                        w!("AppsUseLightTheme"),
-                        RRF_RT_REG_DWORD,
-                        None,
-                        Some((&raw mut light).cast()),
-                        Some(&raw mut size),
-                    )
-                };
-                result.is_ok() && light == 0
-            }
-        };
-        self.dark.set(dark);
+        self.dark.set(mode.is_dark());
     }
     fn update_icons(&self) {
         if let Some(cache) = self.icons.borrow_mut().as_mut() {
@@ -582,13 +602,8 @@ impl State {
     fn paint(&self, dc: HDC, bounds: RECT) {
         // SAFETY: caller provides a paint DC/bitmap, and all object selections are restored.
         unsafe {
-            let background = CreateSolidBrush(COLORREF(if self.dark.get() {
-                0x0020_2020
-            } else {
-                0x00f9_f9f9
-            }));
+            let background = self.theme_brushes[usize::from(self.dark.get())].0;
             FillRect(dc, &raw const bounds, background);
-            let _ = DeleteObject(background.into());
             let previous = SelectObject(dc, self.font.borrow().0.into());
             SetBkMode(dc, TRANSPARENT);
             SetTextColor(
@@ -796,6 +811,29 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
         // SAFETY: view owner keeps Box alive; handlers use short interior borrows.
         let state = unsafe { &*pointer };
         match message {
+            WM_CTLCOLORBTN => {
+                // SAFETY: the sending owned child supplies a valid paint DC for this callback.
+                unsafe {
+                    let dc = HDC(wp.0 as *mut _);
+                    SetTextColor(
+                        dc,
+                        COLORREF(if state.dark.get() {
+                            0x00f0_f0f0
+                        } else {
+                            0x001e_1e1e
+                        }),
+                    );
+                    SetBkColor(
+                        dc,
+                        COLORREF(if state.dark.get() {
+                            0x0020_2020
+                        } else {
+                            0x00f9_f9f9
+                        }),
+                    );
+                }
+                return LRESULT(state.theme_brushes[usize::from(state.dark.get())].0.0 as isize);
+            }
             WM_CONTEXTMENU => {
                 state.visible.set(false);
                 state.interaction.borrow_mut().dismiss();
@@ -828,6 +866,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
             WM_SETTINGCHANGE | WM_THEMECHANGED => {
                 state.update_theme();
                 unsafe {
+                    let _ = InvalidateRect(Some(state.names.get()), None, true);
                     let _ = InvalidateRect(Some(hwnd), None, false);
                 }
             }

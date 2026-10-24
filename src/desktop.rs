@@ -22,7 +22,7 @@ use crate::process_import_window::{
     CANCEL_PROCESS_IMPORT, OPEN_PROCESS_IMPORT, PREVIEW_PROCESS_IMPORT, ProcessImportWindow,
 };
 use crate::process_ranking_window::{
-    OPEN_PROCESS_RANKING, OPEN_RANKING_OPTIONS, ProcessRankingWindow,
+    APPLY_PROCESS_THEME, OPEN_PROCESS_RANKING, OPEN_RANKING_OPTIONS, ProcessRankingWindow,
 };
 use crate::settings_controls::{APPLY_DISPLAY_SETTINGS, SettingsControls};
 #[path = "taskbar_appearance_window.rs"]
@@ -138,11 +138,11 @@ struct WindowState {
     skin_window: RefCell<Option<SkinWindow>>,
     skin_store: SkinSettingsStore,
     skin_settings: RefCell<SkinSettings>,
-    process_ranking: RefCell<Option<ProcessRankingWindow>>,
+    process_ranking: RefCell<Option<Rc<ProcessRankingWindow>>>,
     process_ranking_model: Rc<RefCell<ProcessRanking>>,
     process_ranking_preferences: Rc<RefCell<ProcessRankingSettings>>,
     process_ranking_revision: Cell<u64>,
-    process_details: RefCell<Option<ProcessDetailsWindow>>,
+    process_details: RefCell<Option<Rc<ProcessDetailsWindow>>>,
     geo_database_window: RefCell<Option<Rc<GeoDatabaseWindow>>>,
     geo_updates: Rc<RefCell<Option<traffic_monitor_rs::geolocation::update::GeoUpdateManager>>>,
     geo_last_status: RefCell<Option<traffic_monitor_rs::geolocation::update::GeoUpdateStatus>>,
@@ -196,6 +196,35 @@ struct WindowState {
 }
 
 impl WindowState {
+    fn apply_process_theme(&self) -> Result<(), String> {
+        let mode = self.process_ranking_preferences.borrow().color_mode;
+        // Retain the owners, then release RefCell guards before native color/theme
+        // messages can synchronously reenter desktop dispatch (including dialog navigation).
+        let details = self.process_details.borrow().clone();
+        let ranking = self.process_ranking.borrow().clone();
+        let mut errors = Vec::new();
+        if let Some(window) = details.as_ref() {
+            if let Err(error) = window.apply_color_mode(mode) {
+                errors.push(localization::format(
+                    "详情主题应用失败：{0}",
+                    &[&error.to_string()],
+                ));
+            }
+        }
+        if let Some(window) = ranking.as_ref() {
+            if let Err(error) = window.apply_theme() {
+                errors.push(localization::format(
+                    "排行主题应用失败：{0}",
+                    &[&error.to_string()],
+                ));
+            }
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors.join("\r\n"))
+        }
+    }
     fn today_bytes(&self, date: LocalDate) -> Option<u64> {
         self.monitor
             .history_snapshot()
@@ -603,7 +632,7 @@ impl WindowState {
             .process_details
             .borrow()
             .as_ref()
-            .map_or(96, ProcessDetailsWindow::dpi);
+            .map_or(96, |window| window.dpi());
         if let Err(error) = window.begin_preview(&self.data_root, dpi) {
             window.set_result(&error.to_string());
             self.record_event(Event {
@@ -652,6 +681,10 @@ impl WindowState {
                     let mut summary = result.summary;
                     if let Some(settings) = result.ranking {
                         self.process_ranking_preferences.replace(settings);
+                        if let Err(error) = self.apply_process_theme() {
+                            summary.push('\n');
+                            summary.push_str(&error);
+                        }
                     }
                     if let Some(settings) = result.details {
                         if let Some(details) = self.process_details.borrow().as_ref() {
@@ -2456,12 +2489,12 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         .replace(Some(NetworkDetailsWindow::create(window.0)?));
     state
         .process_details
-        .replace(Some(ProcessDetailsWindow::create(
+        .replace(Some(Rc::new(ProcessDetailsWindow::create(
             window.0,
             data.root().to_path_buf(),
             Rc::clone(&state.process_details_model),
             state.process_monitor.handle(),
-        )?));
+        )?)));
     if let Some(details) = state.process_details.borrow().as_ref() {
         details.set_log(Rc::clone(&state.run_log));
         details.set_geo_updates(Rc::clone(&state.geo_updates));
@@ -2503,12 +2536,12 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         .replace(Some(HostSettingsWindow::create(window.0)?));
     state
         .process_ranking
-        .replace(Some(ProcessRankingWindow::create(
+        .replace(Some(Rc::new(ProcessRankingWindow::create(
             window.0,
             Rc::clone(&state.process_ranking_model),
             Rc::clone(&state.process_ranking_preferences),
             data.root().to_path_buf(),
-        )?));
+        )?)));
     if let Some(error) = ranking_preferences_error {
         state.record_event(Event {
             level: Level::Warning,
@@ -2682,6 +2715,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         let geo_navigation = geo_window
             .as_ref()
             .is_some_and(|window| window.navigate(&message));
+        let ranking_window = state.process_ranking.borrow().clone();
         if !details_navigation
             && !geo_navigation
             && !state.language_navigation(&message)
@@ -2690,9 +2724,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
                 .borrow()
                 .as_ref()
                 .is_some_and(|window| window.navigate(&message))
-            && !state
-                .process_ranking
-                .borrow()
+            && !ranking_window
                 .as_ref()
                 .is_some_and(|window| window.translate_dialog(&message))
             && !state
@@ -3109,6 +3141,13 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                         state.skin_command(u16::try_from(wp.0 & 0xffff).expect("masked command"));
                     }
                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+                    APPLY_PROCESS_THEME => {
+                        if let Err(error) = state.apply_process_theme() {
+                            state.failure("process_theme_apply", &error);
+                            return LRESULT(1);
+                        }
+                        return LRESULT(0);
+                    }
                     OPEN_RANKING_OPTIONS => {
                         if let Some(window) = state.process_ranking.borrow().as_ref() {
                             if let Err(error) = window.show_options() {

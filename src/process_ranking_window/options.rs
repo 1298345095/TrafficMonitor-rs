@@ -1,14 +1,14 @@
 //! Explicit options remain a normal keyboard-operable window; the hover popup never activates.
 use super::{
-    BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS,
-    CREATESTRUCTW, CW_USEDEFAULT, CreateFontW, CreateWindowExW, DEFAULT_CHARSET, DefWindowProcW,
-    DestroyWindow, DpiContext, Font, GWLP_USERDATA, GetDlgItem, GetDpiForWindow, GetWindowLongPtrW,
-    HMENU, HWND, IsDialogMessageW, IsWindow, LPARAM, LRESULT, MSG, OUT_DEFAULT_PRECIS, PCWSTR,
-    PathBuf, ProcessRankingSettings, RankingColorMode, Rc, RefCell, RegisterClassW, SW_HIDE,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SendMessageW, SetWindowLongPtrW, SetWindowPos,
-    SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_DPICHANGED,
-    WM_NCCREATE, WM_NCDESTROY, WM_SETFONT, WNDCLASSW, WPARAM, WS_CHILD, WS_EX_TOOLWINDOW,
-    WS_TABSTOP, WS_VISIBLE, scale, w,
+    APPLY_PROCESS_THEME, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CLEARTYPE_QUALITY,
+    CLIP_DEFAULT_PRECIS, CREATESTRUCTW, CW_USEDEFAULT, CreateFontW, CreateWindowExW,
+    DEFAULT_CHARSET, DefWindowProcW, DestroyWindow, DpiContext, Font, GWLP_USERDATA, GetDlgItem,
+    GetDpiForWindow, GetWindowLongPtrW, HMENU, HWND, IsDialogMessageW, IsWindow, LPARAM, LRESULT,
+    MSG, OUT_DEFAULT_PRECIS, PCWSTR, PathBuf, ProcessRankingSettings, RankingColorMode, Rc,
+    RefCell, RegisterClassW, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SendMessageW,
+    SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE,
+    WM_CLOSE, WM_COMMAND, WM_DPICHANGED, WM_NCCREATE, WM_NCDESTROY, WM_SETFONT, WNDCLASSW, WPARAM,
+    WS_CHILD, WS_EX_TOOLWINDOW, WS_TABSTOP, WS_VISIBLE, scale, w,
 };
 use traffic_monitor_rs::localization as l10n;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -72,12 +72,18 @@ const CONTROLS: [(u16, &str, &str, [i32; 4], u32); 12] = [
         [20, 220, 560, 28],
         BS_AUTOCHECKBOX as u32,
     ),
-    (3511, "STATIC", "排行颜色：", [20, 260, 160, 28], 0),
+    (
+        3511,
+        "STATIC",
+        "进程主题（详情与排行）：",
+        [20, 260, 260, 28],
+        0,
+    ),
     (
         THEME,
         "COMBOBOX",
         "",
-        [180, 260, 220, 180],
+        [285, 260, 220, 180],
         CBS_DROPDOWNLIST as u32,
     ),
     (STATUS, "STATIC", "", [20, 306, 560, 50], 0),
@@ -85,6 +91,7 @@ const CONTROLS: [(u16, &str, &str, [i32; 4], u32); 12] = [
     (CLOSE_OPTIONS, "BUTTON", "关闭", [470, 370, 110, 30], 0),
 ];
 struct OptionsState {
+    parent: HWND,
     preferences: Rc<RefCell<ProcessRankingSettings>>,
     root: PathBuf,
     font: RefCell<Font>,
@@ -101,6 +108,7 @@ impl RankingOptionsWindow {
     ) -> windows::core::Result<Self> {
         let _dpi_context = DpiContext::enter()?;
         let state = Box::new(OptionsState {
+            parent,
             preferences,
             root,
             font: RefCell::new(make_font(96)?),
@@ -259,7 +267,7 @@ impl OptionsState {
         Ok(())
     }
     fn load_controls(&self, hwnd: HWND) {
-        let value = self.preferences.borrow();
+        let value = self.preferences.borrow().clone();
         // SAFETY: synchronous scalar/text updates to the options window's owned controls.
         unsafe {
             for (id, checked) in [
@@ -331,6 +339,22 @@ impl OptionsState {
         }
         candidate.save(&self.root)?;
         self.preferences.replace(candidate);
+        // SAFETY: desktop owns the same-thread parent. No preferences/options borrow
+        // crosses its synchronous callback, which may dispatch child theme messages.
+        let failed = unsafe {
+            SendMessageW(
+                self.parent,
+                WM_COMMAND,
+                Some(WPARAM(usize::from(APPLY_PROCESS_THEME))),
+                None,
+            )
+        }
+        .0 != 0;
+        if failed {
+            return Err(std::io::Error::other(l10n::text(
+                "设置已保存；部分进程窗口主题应用失败，可重开窗口或重试。",
+            )));
+        }
         Ok(())
     }
 }
@@ -380,7 +404,7 @@ unsafe extern "system" fn options_proc(
         match message {
             WM_COMMAND if wp.0 & 0xffff == usize::from(APPLY) => {
                 let status = state.save(hwnd).map_or_else(
-                    |error| l10n::format("未应用：{0}", &[&error.to_string()]),
+                    |error| l10n::format("应用结果：{0}", &[&error.to_string()]),
                     |()| l10n::text("已保存并应用。宽度 0 表示不占用任务栏空间。").into(),
                 );
                 let status: Vec<_> = status.encode_utf16().chain(Some(0)).collect();
