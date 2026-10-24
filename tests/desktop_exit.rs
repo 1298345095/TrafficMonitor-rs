@@ -155,18 +155,38 @@ fn taskbar_created_during_native_reservation_change_recovers_and_exits() {
 }
 
 fn run_hidden_fixture(name: &str) {
-    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
     use windows::{
         Win32::{
-            Foundation::{CloseHandle, WAIT_OBJECT_0},
+            Foundation::{
+                CloseHandle, HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation, WAIT_OBJECT_0,
+            },
             System::Threading::{
                 CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, GetExitCodeProcess,
-                PROCESS_INFORMATION, STARTF_USESHOWWINDOW, STARTUPINFOW, TerminateProcess,
-                WaitForSingleObject,
+                PROCESS_INFORMATION, STARTF_USESHOWWINDOW, STARTF_USESTDHANDLES, STARTUPINFOW,
+                TerminateProcess, WaitForSingleObject,
             },
         },
         core::PWSTR,
     };
+    let output_directory = std::env::var_os("TM_HIDDEN_FIXTURE_LOG_DIR")
+        .map_or_else(std::env::temp_dir, std::path::PathBuf::from);
+    let output_path = output_directory.join(format!(
+        "tm-hidden-child-{}-{}.log",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let output = fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(&output_path)
+        .unwrap();
+    let input = fs::File::open("NUL").unwrap();
+    let output_handle = HANDLE(output.as_raw_handle());
+    let input_handle = HANDLE(input.as_raw_handle());
     let executable = std::env::current_exe().unwrap();
     let mut command: Vec<u16> = format!(
         "\"{}\" --exact {name} --nocapture --test-threads=1",
@@ -190,19 +210,25 @@ fn run_hidden_fixture(name: &str) {
     environment.push(0);
     let startup = STARTUPINFOW {
         cb: u32::try_from(std::mem::size_of::<STARTUPINFOW>()).unwrap(),
-        dwFlags: STARTF_USESHOWWINDOW,
+        dwFlags: STARTF_USESHOWWINDOW | STARTF_USESTDHANDLES,
         wShowWindow: u16::try_from(SW_HIDE.0).unwrap(),
+        hStdInput: input_handle,
+        hStdOutput: output_handle,
+        hStdError: output_handle,
         ..Default::default()
     };
     let mut process = PROCESS_INFORMATION::default();
     // SAFETY: buffers live through CreateProcess; only this newly-created fixture is waited/killed.
     unsafe {
+        // SAFETY: only these owned file handles are inherited; both remain live until child exit.
+        SetHandleInformation(input_handle, HANDLE_FLAG_INHERIT.0, HANDLE_FLAG_INHERIT).unwrap();
+        SetHandleInformation(output_handle, HANDLE_FLAG_INHERIT.0, HANDLE_FLAG_INHERIT).unwrap();
         CreateProcessW(
             None,
             Some(PWSTR(command.as_mut_ptr())),
             None,
             None,
-            false,
+            true,
             CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW,
             Some(environment.as_ptr().cast()),
             None,
@@ -210,6 +236,8 @@ fn run_hidden_fixture(name: &str) {
             &raw mut process,
         )
         .unwrap();
+        SetHandleInformation(input_handle, HANDLE_FLAG_INHERIT.0, Default::default()).unwrap();
+        SetHandleInformation(output_handle, HANDLE_FLAG_INHERIT.0, Default::default()).unwrap();
         let wait = WaitForSingleObject(process.hProcess, 30_000);
         if wait != WAIT_OBJECT_0 {
             let _ = TerminateProcess(process.hProcess, 1);
@@ -218,8 +246,21 @@ fn run_hidden_fixture(name: &str) {
         GetExitCodeProcess(process.hProcess, &raw mut exit).unwrap();
         CloseHandle(process.hThread).unwrap();
         CloseHandle(process.hProcess).unwrap();
-        assert_eq!(wait, WAIT_OBJECT_0, "hidden fixture timed out");
-        assert_eq!(exit, 0, "hidden-start controller fixture failed");
+        drop(output);
+        let child_output = fs::read_to_string(&output_path).unwrap();
+        assert_eq!(
+            wait,
+            WAIT_OBJECT_0,
+            "hidden fixture timed out; output={}\n{child_output}",
+            output_path.display()
+        );
+        assert_eq!(
+            exit,
+            0,
+            "hidden-start controller fixture failed; output={}\n{child_output}",
+            output_path.display()
+        );
+        fs::remove_file(output_path).unwrap();
     }
 }
 
