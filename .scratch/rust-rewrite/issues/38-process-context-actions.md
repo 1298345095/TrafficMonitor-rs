@@ -12,7 +12,7 @@
 
 **Progress:** in-progress
 
-**执行状态：** 2026-10-15 用户已授权按 implement-spec 开始实施；本票等待其阻塞任务完成后进入执行前沿。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
+**执行状态：** 2026-10-23 最终 `f1d47d9` 已合入，生产 / 测试与受测审查 `794318a` 一致；Spec P2及两轴closure通过，72 suites 252/0/6。AC1/3/5已有证据，AC2/4/6仍等具体可见Shell / 普通权限流程协调；静态manual包未launch，Progress仍in-progress，不resolve或改变26 / 48。Status和Blocked by不变。
 
 **认领：** 2026-10-23，11 / 13 / 37 已 resolved，基于集成 `e15f105049d49771caea6ebe666b9877c41ab464`，在独立 managed worktree / `codex/ticket38-actions` 实施。先沿用户已确认的公开操作边界逐项 red → green：精确成员目标在菜单 / 确认前冻结；文件定位 / 属性 / 明确确认后的单实例结束与结果；普通权限同句柄 birth 复核；保留末区间与累计。沿用 13 的 path 和 37 的 set_log，不新增服务特权接口或重复缓存。受控 inert 子进程和私有桌面 fixture 可执行；真实可见 Explorer / 属性须准备具体 fixture 后另由根协调，不自动操作用户桌面。本条仅认领与计划，不表示任何验收已完成。
 
@@ -32,4 +32,6 @@
 详见 [38实施、验收映射与原始材料](../evidence/38-process-actions.md)。受控真实 native 仅结束自己创建的 inert 子进程；取消 / birth mismatch / unknown birth 不动，另一同名子进程继续运行；提前正常退出和最后区间不重计有回归。窗口拒绝5来自受控 OS adapter，实际可见 Explorer 文件选择和系统属性尚未启动，不能以 mock Dispatched 代替。因此文件 Shell 的普通权限可见流程及三类受控可见步骤仍待根新协调，Progress 保持 in-progress，不 resolve38或增加26 /48数量。
 
 静态 EXE/PDB 与精确操作/清理说明已放在 `E:/RIIR/TrafficMonitor-rs-notes/manual-actions-794318a-20261023`，BuildID为`0.1.0-794318a98165-1792816231746`；用户仍可正常使用电脑，本次不自动打开可见 Shell。
+
+专属合并者已从clean `be4491b` ff-only合入精确final `f1d47d91dc75cb17254b769e7df5317d5eba7c8d`；15 blobs / 29 raw及LF规范化 / 2静态产物身份均核，合流后fmt与排除原始日志的源码 / MD / JSON diff check通过。10份Cargo日志EOF提示保留，不把全patch宣称无警告。仅代码交付、不闭票，未重跑suite/build/native，见 [38合流复核](../evidence/38-merger-review.md)。
 
