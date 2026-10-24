@@ -28,10 +28,7 @@ const EVENT: EVENT_DESCRIPTOR = EVENT_DESCRIPTOR {
 pub(super) struct Provider(REGHANDLE);
 impl Provider {
     pub(super) fn enable(session: CONTROLTRACE_HANDLE) -> io::Result<Self> {
-        let mut handle = REGHANDLE::default();
-        // SAFETY: static GUID, no callback/context, unique output registration handle.
-        native(unsafe { EventRegister(&PROVIDER, None, None, &raw mut handle) })?;
-        let provider = Self(handle);
+        let provider = Self::register()?;
         // SAFETY: only the collector's owned session receives this static private provider.
         unsafe {
             EnableTraceEx2(
@@ -48,6 +45,14 @@ impl Provider {
         .ok()
         .map_err(win)?;
         Ok(provider)
+    }
+
+    /// Registration/emission is not session configuration and never proves receipt.
+    pub(super) fn register() -> io::Result<Self> {
+        let mut handle = REGHANDLE::default();
+        // SAFETY: static GUID, no callback/context, unique output registration handle.
+        native(unsafe { EventRegister(&PROVIDER, None, None, &raw mut handle) })?;
+        Ok(Self(handle))
     }
 
     pub(super) fn emit(&self, session_id: u64, elapsed: Duration) -> io::Result<()> {

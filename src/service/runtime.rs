@@ -140,6 +140,7 @@ fn run() {
         let mut session_id = 0;
         let mut sampled = Instant::now();
         let mut capture_status = None;
+        let mut source_status = None;
         let mut requested_networks = Vec::new();
         while !STOP.load(Ordering::Acquire) {
             watchdog.tick(active || collector.is_some());
@@ -163,6 +164,7 @@ fn run() {
                     watchdog.tick(false);
                     pipe.publish_snapshot(ProcessSnapshot::idle());
                     capture_status = None;
+                    source_status = None;
                     log.record(Event {
                         level: Level::Info,
                         module: "process_monitor",
@@ -207,26 +209,24 @@ fn run() {
                         snapshot.state = CaptureState::Starting;
                         pipe.publish_snapshot(snapshot);
                     }
-                    Err(error) => {
+                    Err(failure) => {
+                        let error = failure.error;
                         let delay = retry.failed(origin.elapsed());
                         let mut snapshot = ProcessSnapshot::idle();
                         snapshot.session_id = session_id;
                         snapshot.state = CaptureState::Failed;
-                        snapshot.error = Some(CaptureError {
-                            operation: "StartTrace/OpenTrace".into(),
-                            windows_error: error.raw_os_error(),
-                            message: error.to_string(),
-                        });
+                        snapshot.error = Some(error.clone());
+                        snapshot.capture_source = failure.source.map(|source| *source);
                         log.record(Event {
                                 level: Level::Error,
                                 module: "process_monitor",
                                 operation: "session_start",
                                 result: "failed",
-                                windows_error: error.raw_os_error(),
+                                windows_error: error.windows_error,
                                 details: &format!(
-                                    "session_id={session_id}; attempt={attempt}; retry_ms={}; desktop_pids={:?}; {error}",
+                                    "session_id={session_id}; attempt={attempt}; retry_ms={}; desktop_pids={:?}; {error:?}; source={:?}",
                                     delay.as_millis(),
-                                    pipe.requesting_processes()
+                                    pipe.requesting_processes(), snapshot.capture_source,
                                 ),
                             })?;
                         pipe.publish_snapshot(snapshot);
@@ -237,6 +237,14 @@ fn run() {
             if sampled.elapsed() >= Duration::from_secs(1) {
                 if let Some(current_collector) = collector.as_mut() {
                     let mut snapshot = current_collector.snapshot();
+                    if snapshot.capture_source != source_status {
+                        log.record(Event {
+                            level: Level::Info, module: "process_monitor", operation: "capture_source",
+                            result: "changed", windows_error: None,
+                            details: &format!("session_id={session_id}; source={:?}; configured capabilities and observed schemas are separate; unknown owner is not inferred from provider PID", snapshot.capture_source),
+                        })?;
+                        source_status.clone_from(&snapshot.capture_source);
+                    }
                     if snapshot.state == CaptureState::Available {
                         if let Some(connections) = connections.as_ref() {
                             let identities: Vec<_> = snapshot

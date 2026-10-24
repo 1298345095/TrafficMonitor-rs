@@ -724,7 +724,7 @@ fn capture_text(snapshot: &ProcessSnapshot) -> String {
             .map_or_else(String::new, |code| format!(" (Windows {code})"));
         format!(" {}: {}{code}", error.operation, error.message)
     });
-    crate::localization::format(
+    let mut text = crate::localization::format(
         "进程网络 {0}；会话 {1}，快照 {2}。{3}",
         &[
             state,
@@ -732,7 +732,12 @@ fn capture_text(snapshot: &ProcessSnapshot) -> String {
             &snapshot.sequence.to_string(),
             &error,
         ],
-    )
+    );
+    if let Some(source) = snapshot.capture_source.as_ref() {
+        text.push(' ');
+        text.push_str(&source.description());
+    }
+    text
 }
 
 #[cfg(test)]
@@ -742,6 +747,28 @@ mod tests {
         process_monitor::{Direction, ProcessIdentity, TcpSampler, TcpTraffic},
         service::PipeServer,
     };
+    #[test]
+    fn foreign_capture_status_explains_mode_unknown_owner_and_missing_health_without_zero_rates() {
+        use crate::process_monitor::{AttachmentReason, CaptureMode, CaptureSource};
+        let mut snapshot = ProcessSnapshot::idle();
+        snapshot.state = CaptureState::Interrupted;
+        snapshot.capture_source = Some(CaptureSource {
+            mode: CaptureMode::AttachedReadOnly,
+            session_name: "controlled foreign".into(),
+            session_guid: "fixture-guid".into(),
+            owner: None,
+            configured_network: true,
+            network_schemas: vec!["TCP IPv4".into()],
+            heartbeat_verified: false,
+            unavailable: Some(AttachmentReason::HeartbeatUnverified),
+        });
+        let text = capture_text(&snapshot);
+        assert!(text.contains("只读附加"));
+        assert!(text.contains("占用者未知"));
+        assert!(text.contains("未验证同路径心跳"));
+        assert!(text.contains("controlled foreign"));
+        assert!(!text.contains("0 B/s"));
+    }
     fn wait(
         server: &mut PipeServer,
         handle: &ProcessMonitorHandle,
