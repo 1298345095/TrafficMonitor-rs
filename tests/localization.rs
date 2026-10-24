@@ -1,0 +1,215 @@
+use std::{
+    fs,
+    path::PathBuf,
+    time::{SystemTime, UNIX_EPOCH},
+};
+use traffic_monitor_rs::localization::{LanguageSession, LanguageSettings, LanguageStore};
+
+struct Fixture(PathBuf);
+impl Fixture {
+    fn new() -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "tm-language-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+}
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn saved_language_applies_on_next_start_without_changing_the_current_session() {
+    let fixture = Fixture::new();
+    let store = LanguageStore::new(&fixture.0);
+    let current = LanguageSession::start(&store, "zh-CN").unwrap();
+    assert_eq!(current.text("上传"), "上传");
+    let selected = LanguageSettings::for_language("en-US").unwrap();
+    store.save(&selected).unwrap();
+    assert_eq!(current.text("上传"), "上传");
+    let restarted = LanguageSession::start(&store, "zh-CN").unwrap();
+    assert_eq!(restarted.text("上传"), "Upload");
+    assert_eq!(store.load().unwrap(), selected);
+}
+
+#[test]
+fn missing_language_or_translation_returns_chinese_text_with_an_explicit_reason() {
+    use traffic_monitor_rs::localization::{Catalog, FallbackReason};
+    let unknown = Catalog::new("zz-ZZ");
+    let upload = unknown.lookup("上传");
+    assert_eq!(upload.text, "上传");
+    assert_eq!(upload.fallback, Some(FallbackReason::MissingLanguage));
+    let english = Catalog::new("en-GB");
+    assert_eq!(english.lookup("上传").text, "Upload");
+    let missing = english.lookup("尚未提供译文的项目");
+    assert_eq!(missing.text, "尚未提供译文的项目");
+    assert_eq!(missing.fallback, Some(FallbackReason::MissingTranslation));
+    let empty = english.lookup("");
+    assert!(!empty.text.is_empty());
+    assert_eq!(empty.fallback, Some(FallbackReason::MissingTranslation));
+}
+
+#[test]
+fn shipped_english_keeps_host_metrics_and_process_monitor_wording_available() {
+    use traffic_monitor_rs::localization::Catalog;
+    let english = Catalog::new("en-US");
+    assert_eq!(english.lookup("上传").text, "Upload");
+    assert_eq!(english.lookup("程序类别").text, "Category");
+    assert_eq!(english.lookup("协议").text, "Protocol");
+    assert_eq!(english.lookup("界面语言").text, "Language");
+}
+
+#[test]
+fn malformed_translation_resources_and_templates_have_explicit_nonblank_fallbacks() {
+    use traffic_monitor_rs::localization::{Catalog, FallbackReason};
+    assert!(Catalog::from_json("en-US", "not JSON").is_err());
+    let catalog = Catalog::from_json("en-US", r#"{"version":1,"language":"en-US","entries":{"已保存 {0}":"Saved {1}","已读取 {0}":"Read {0}","状态":""}}"#).unwrap();
+    let invalid = catalog.format("已保存 {0}", &["custom 用户路径"]);
+    assert_eq!(invalid.text, "已保存 custom 用户路径");
+    assert_eq!(invalid.fallback, Some(FallbackReason::InvalidFormat));
+    assert_eq!(
+        catalog.format("已读取 {0}", &["custom 用户路径"]).text,
+        "Read custom 用户路径"
+    );
+    assert_eq!(catalog.lookup("状态").text, "状态");
+    assert_eq!(
+        catalog.lookup("状态").fallback,
+        Some(FallbackReason::MissingTranslation)
+    );
+}
+
+#[test]
+fn host_language_tags_keep_legacy_aliases_and_unknown_language_choices() {
+    let raw = "en-US|English|Translator";
+    let english = LanguageSettings::from_legacy(raw).unwrap();
+    assert_eq!(english.requested(), "en-US");
+    assert_eq!(english.legacy_alias(), Some(raw));
+    let unknown = LanguageSettings::from_legacy("fr-FR|Français|Auteur").unwrap();
+    assert_eq!(unknown.requested(), "fr-FR");
+    assert_eq!(
+        LanguageSettings::from_legacy("").unwrap().requested(),
+        "system"
+    );
+    assert_eq!(
+        LanguageSettings::from_legacy("0").unwrap().requested(),
+        "system"
+    );
+    assert!(LanguageSettings::from_legacy("en_US|broken").is_err());
+    assert!(LanguageSettings::from_legacy("en-US\0|broken").is_err());
+}
+
+#[test]
+fn confirmed_host_import_saves_one_language_for_the_next_start_and_keeps_original_bytes() {
+    use traffic_monitor_rs::{
+        host_settings::{HostSettingsImport, HostSettingsStore, ReimportPolicy},
+        user_data::UserData,
+    };
+    let fixture = Fixture::new();
+    let source = fixture.0.join("host.ini");
+    let bytes = b"[general]\nlanguage=en-US|English|Translator\n";
+    fs::write(&source, bytes).unwrap();
+    let data = UserData::open_at(fixture.0.join("user")).unwrap();
+    let language = LanguageStore::new(data.root());
+    let current = LanguageSession::start(&language, "zh-CN").unwrap();
+    let host = HostSettingsStore::new(&data);
+    host.commit(
+        &HostSettingsImport::read(&source).unwrap(),
+        ReimportPolicy::PreserveChanges,
+    )
+    .unwrap();
+    let selected = language.load().unwrap();
+    assert_eq!(selected.requested(), "en-US");
+    assert_eq!(selected.legacy_alias(), Some("en-US|English|Translator"));
+    assert_eq!(current.text("上传"), "上传");
+    assert_eq!(
+        LanguageSession::start(&language, "zh-CN")
+            .unwrap()
+            .text("上传"),
+        "Upload"
+    );
+    assert!(
+        host.retained().unwrap().unwrap().entries[0]
+            .status
+            .contains("下次启动")
+    );
+    assert_eq!(fs::read(source).unwrap(), bytes);
+}
+
+#[test]
+fn native_language_choice_wins_until_the_user_explicitly_replaces_it_during_import() {
+    use traffic_monitor_rs::{
+        host_settings::{HostSettingsImport, HostSettingsStore, ReimportPolicy},
+        user_data::UserData,
+    };
+    let fixture = Fixture::new();
+    let source = fixture.0.join("host.ini");
+    fs::write(&source, b"[general]\nlanguage=en-US|English|Translator\n").unwrap();
+    let data = UserData::open_at(fixture.0.join("user")).unwrap();
+    let language = LanguageStore::new(data.root());
+    let chosen = LanguageSettings::for_language("zh-CN").unwrap();
+    language.save(&chosen).unwrap();
+    let host = HostSettingsStore::new(&data);
+    let import = HostSettingsImport::read(&source).unwrap();
+    host.commit(&import, ReimportPolicy::PreserveChanges)
+        .unwrap();
+    assert_eq!(language.load().unwrap(), chosen);
+    assert!(
+        host.preview(&import, ReimportPolicy::PreserveChanges)
+            .unwrap()
+            .contains("统一语言（下次启动生效）：保留新版修改")
+    );
+    host.commit(&import, ReimportPolicy::ReplaceChanges)
+        .unwrap();
+    assert_eq!(language.load().unwrap().requested(), "en-US");
+    language.save(&chosen).unwrap();
+    host.commit(&import, ReimportPolicy::PreserveChanges)
+        .unwrap();
+    assert_eq!(language.load().unwrap(), chosen);
+}
+
+#[test]
+fn retained_language_activates_without_reopening_the_source_and_preserves_native_choice() {
+    use traffic_monitor_rs::{
+        host_settings::{HostSettingsImport, HostSettingsStore, ReimportPolicy},
+        user_data::UserData,
+    };
+    for native_choice in [false, true] {
+        let fixture = Fixture::new();
+        let source = fixture.0.join("host.ini");
+        fs::write(&source, b"[general]\nlanguage=en-US|English|Translator\n").unwrap();
+        let data = UserData::open_at(fixture.0.join("user")).unwrap();
+        let host = HostSettingsStore::new(&data);
+        host.commit(
+            &HostSettingsImport::read(&source).unwrap(),
+            ReimportPolicy::PreserveChanges,
+        )
+        .unwrap();
+        let language = LanguageStore::new(data.root());
+        fs::remove_file(language.path()).unwrap();
+        let receipt_path = data.root().join("host-settings-import.json");
+        let mut receipt: serde_json::Value =
+            serde_json::from_slice(&fs::read(&receipt_path).unwrap()).unwrap();
+        receipt.as_object_mut().unwrap().remove("language_baseline");
+        fs::write(receipt_path, serde_json::to_vec(&receipt).unwrap()).unwrap();
+        fs::remove_file(source).unwrap();
+        if native_choice {
+            language
+                .save(&LanguageSettings::for_language("zh-CN").unwrap())
+                .unwrap();
+        }
+        assert_eq!(host.promote_retained_language().unwrap(), !native_choice);
+        assert_eq!(
+            language.load().unwrap().requested(),
+            if native_choice { "zh-CN" } else { "en-US" }
+        );
+        assert!(!host.promote_retained_language().unwrap());
+    }
+}

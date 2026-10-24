@@ -2,6 +2,7 @@
 use crate::{
     display_settings::{DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit, SettingsStore},
     floating::{FloatingSettings, FloatingSettingsStore},
+    localization::{LanguageSettings, LanguageStore},
     login::{LoginSettings, LoginStartup},
     notifications::{NotificationSettings, TrafficUnit},
     process_ranking::ProcessRankingSettings,
@@ -844,7 +845,27 @@ impl HostSettingsStore {
             .and_then(parse_bool);
         let login = LoginSettings::load(&self.root)?;
         let auto_run = import.get("general", "auto_run").and_then(parse_bool);
+        let language_store = LanguageStore::new(&self.root);
+        let language = language_store.load()?;
+        let has_native_language = language_store.path().try_exists()?;
+        let language_candidate = import
+            .get("general", "language")
+            .and_then(|raw| LanguageSettings::from_legacy(raw).ok());
         let groups = [
+            (
+                "统一语言（下次启动生效）",
+                "language_baseline",
+                json!(language),
+                language.requested().to_owned(),
+                language_candidate
+                    .as_ref()
+                    .unwrap_or(&language)
+                    .requested()
+                    .to_owned(),
+                language_candidate
+                    .as_ref()
+                    .map_or_else(Vec::new, |_| vec![("general", "language")]),
+            ),
             (
                 "透明排行区域与原生提示",
                 "ranking_options_baseline",
@@ -915,7 +936,7 @@ impl HostSettingsStore {
             if keys.is_empty() {
                 continue;
             }
-            let preserve = prior.is_some()
+            let preserve = (prior.is_some() || (key == "language_baseline" && has_native_language))
                 && policy == ReimportPolicy::PreserveChanges
                 && !(key == "login_baseline"
                     && prior.as_ref().and_then(|v| v.get(key)).is_none()
@@ -1104,6 +1125,17 @@ impl HostSettingsStore {
             update_keys.push(("general", "check_update_when_start"));
         }
         let prior = self.document()?;
+        let language_store = LanguageStore::new(&self.root);
+        let language = language_store.load()?;
+        let has_native_language = language_store.path().try_exists()?;
+        let language_candidate = import
+            .get("general", "language")
+            .and_then(|raw| LanguageSettings::from_legacy(raw).ok());
+        let language_keys = if language_candidate.is_some() {
+            vec![("general", "language")]
+        } else {
+            Vec::new()
+        };
         let login = LoginSettings::load(&self.root)?;
         let mut login_candidate = login;
         let mut login_keys = Vec::new();
@@ -1160,6 +1192,11 @@ impl HostSettingsStore {
             Some(baseline) => baseline.clone(),
             None if prior.is_some() && skin_store.path().try_exists()? => Value::Null,
             None => json!(skins),
+        };
+        value["language_baseline"] = match prior.as_ref().and_then(|v| v.get("language_baseline")) {
+            Some(baseline) => baseline.clone(),
+            None if has_native_language => Value::Null,
+            None => json!(language),
         };
         self.write(&value)?;
         if !preserve && !mapped.is_empty() {
@@ -1353,6 +1390,31 @@ impl HostSettingsStore {
         self.write(&value).map_err(|error| {
             at_context("透明排行区域保存已尝试，但导入状态未能保存".into(), error)
         })?;
+        let (language_applied, language_error) = if let Some(candidate) = language_candidate {
+            apply_group(
+                &mut value,
+                &mut entries,
+                "language_baseline",
+                &language_keys,
+                prior.is_some() || has_native_language,
+                policy,
+                &json!(language),
+                json!(candidate),
+                || language_store.save(&candidate),
+            )
+        } else {
+            (false, None)
+        };
+        if language_applied {
+            for entry in &mut entries {
+                if entry.effective() && entry.section == "general" && entry.key == "language" {
+                    entry.status = "已保存语言选择；下次启动生效；缺失译文使用中文回退".into();
+                }
+            }
+        }
+        value["entries"] = entries_value(&entries);
+        self.write(&value)
+            .map_err(|error| at_context("语言选择保存已尝试，但导入状态未能保存".into(), error))?;
         let has_failures = ranking_failed
             || entries
                 .iter()
@@ -1385,10 +1447,66 @@ impl HostSettingsStore {
                 .or(login_error)
                 .or(floating_error)
                 .or(ranking_error)
-                .or(skin_error),
+                .or(skin_error)
+                .or(language_error),
             has_failures,
         })
     }
+    /// Applies an already confirmed retained host language before the next UI session starts.
+    /// A newer native choice, including an explicit system choice, always wins.
+    /// # Errors
+    /// Reports invalid retained metadata or durable-write failures; never reopens the old source.
+    pub fn promote_retained_language(&self) -> io::Result<bool> {
+        let Some(mut receipt) = self.document()? else {
+            return Ok(false);
+        };
+        if receipt.get("language_baseline").is_some() {
+            return Ok(false);
+        }
+        let Some(mut import) = self.retained()? else {
+            return Ok(false);
+        };
+        let Some(raw) = import.get("general", "language") else {
+            return Ok(false);
+        };
+        let candidate = LanguageSettings::from_legacy(raw)?;
+        let store = LanguageStore::new(&self.root);
+        let has_native = store.path().try_exists()?;
+        if !has_native {
+            store.save(&candidate)?;
+        }
+        for entry in &mut import.entries {
+            if entry.effective() && entry.section == "general" && entry.key == "language" {
+                entry.status = if has_native {
+                    "未生效：保留新版语言选择；可勾选覆盖后再次导入"
+                } else {
+                    "已保存语言选择；下次启动生效；缺失译文使用中文回退"
+                }
+                .into();
+            }
+        }
+        receipt["language_baseline"] = if has_native {
+            Value::Null
+        } else {
+            json!(candidate)
+        };
+        receipt["entries"] = entries_value(&import.entries);
+        if let Err(error) = self.write(&receipt) {
+            if !has_native {
+                fs::remove_file(store.path()).map_err(|rollback| {
+                    io::Error::other(format!(
+                        "语言导入状态保存失败：{error}；恢复原值失败：{rollback}"
+                    ))
+                })?;
+            }
+            return Err(at_context(
+                "语言导入状态保存失败；原语言选择已保留".into(),
+                error,
+            ));
+        }
+        Ok(!has_native)
+    }
+
     /// Promotes an older retained `auto_run` value when no native login choice exists.
     /// This ordinary-startup path only saves the desired choice, never a Run registration.
     /// # Errors
@@ -1685,6 +1803,9 @@ fn pending_status(section: &str, key: &str, value: &str) -> &'static str {
         }
     }
     let reason = match (section, key) {
+        ("general", "language") if LanguageSettings::from_legacy(value).is_err() => {
+            Some("失败：原版语言标记格式无效；原值已保留")
+        }
         ("general", "hard_disk_name") if value != "_Total" => Some(
             "未生效：原版磁盘名称只含可复用的设备序号，不能证明硬件身份；请在磁盘设置重新选择，原值保留",
         ),

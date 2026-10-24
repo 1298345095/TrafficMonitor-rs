@@ -5,6 +5,7 @@ pub mod floating;
 pub mod history;
 pub mod history_browser;
 pub mod host_settings;
+pub mod localization;
 pub mod login;
 pub mod monitor;
 pub mod network_details;
