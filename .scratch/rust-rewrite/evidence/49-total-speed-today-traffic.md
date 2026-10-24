@@ -28,3 +28,11 @@
 实际target为 `E:/RIIR/TrafficMonitor-rs-notes/build-ticket49-target`，jobs2 /incremental0 /locked /offline /默认dev-test debug2。所有导入/历史为自有temp与fixture，原生验证使用私有非输入桌面或GDI内存DC，geo更新fixture设置禁用。未操作actual用户AppData/配置/流量、当前桌面/DPI/系统主题/Explorer、SCM/UAC、网络下载或CPU idle探针；未对真实不同OS/任务栏环境做视觉验收。32冻结树与证据不动。
 
 原依赖、六AC未勾、Progress in-progress及31/49保持；32正式仍held03，49代码先行不构成闭票。
+
+## 独立审查P3修正及正式root合流
+
+原e771候选的独立Spec为PASS0，Standards为两项非阻塞P3，原报告 `E:/RIIR/TrafficMonitor-rs-notes/ticket49-spec-review.md` /`ticket49-standards-review.md` 保留。`ad35995`只让旧磁盘保留激活/确认导入两处分支复用已有 `partial_display_entry`，保留各自状态文案及本地plugin分类；为原生fixture的 `GetWindowTextW` 补充live-owned同线程HWND、初始化bounded UTF-16 buffer的SAFETY说明。无新行为要求，按指示未机械增加测试。
+
+`cf46874578863ddd2095f3a13d1976a73ac9da8f` 无冲突合入已审正式root `75e692463350890d8a2c8a6ba43bbf0231bd2513`，增加root10的3份Markdown及7个工具/ETW/protocol/runtime/fixture文件，无49手工冲突hunk；未运行actual TUN或系统探针。该精确HEAD的必要交汇验证为 `15-review-merge-targeted.log`：5 harness /42 passed /0 failed /0 ignored（导入/桌面退出/私有管道fixture），`16-review-merge-strict-clippy.log` strict all-target exit0、`14-review-fix-fmt.log` fmtcheck exit0、diffcheck exit0。原105与编译HEAD19f55记录不被替换为本轮42；本轮检查期间HEAD为cf468。
+
+新docs尾与cf468非Markdown对象等价证明、原候选/报告与新日志指纹在 `ticket49-total-today/review-fix-manifest.json`。等待原两轴独立窄closure、根唯一fullgate；本作者不自报closure/闭票，六AC、依赖和计数不变。
