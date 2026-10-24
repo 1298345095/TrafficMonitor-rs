@@ -29,3 +29,5 @@
 
 2026-10-24：依原AC8建立[49：总网速与今日流量显示](49-total-speed-today-traffic.md)。固定Lite基准已包含两项，当前typed显示项目和旧皮肤绑定仍缺失；原05与32的具体范围不能替代这两项实际功能。本票状态 /原Blocked by /原验收均保留，49未补齐时不能给出完整Lite基准通过结论。
 
+同日固定基准入口/实现对照继续确认六组漏项，依原AC8单列[50：浮窗不透明度与越界](50-floating-opacity-bounds.md)、[51：宿主快捷动作](51-host-shortcut-actions.md)、[52：托盘定制](52-tray-icon-preferences.md)、[53：深浅主题皮肤](53-theme-dependent-skins.md)、[54：进程数据刷新](54-process-refresh-selection.md)、[55：进程统一主题](55-process-shared-theme.md)。它们只补已批准Lite/ProcessNetMonitor行为；具体源码与PNM数据发布/详情重绘的区别见[取证与责任说明](E:/RIIR/TrafficMonitor-rs-notes/lite-gap-followup-draft.md)。各票pending，原已resolved票保持原结论，本票状态、Blocked by和八项原AC不变；源码存在、旧值保留或候选准备均不能替代最终包逐项通过。
+
