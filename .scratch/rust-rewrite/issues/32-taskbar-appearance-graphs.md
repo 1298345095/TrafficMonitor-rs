@@ -23,3 +23,7 @@
 - [ ] 配置与预览保持界面响应，显示效果接近基准；不要求复制没有用户行为差异的内部渲染开关。
 - [ ] 保留主题切换、长标签、不同 DPI、图形和恢复后的视觉验证。
 
+## 实现候选（未闭票）
+
+2026-10-24 外观/图形、原生设置及16保留值激活代码已形成候选；定向自有fixture与strict all-target Clippy通过，具体源码/范围/红绿/未实测边界见 [32候选证据](../evidence/32-taskbar-appearance.md)。等待独立双审及根集成gate；六AC不勾选、依赖与Progress不改。TotalSpeed/TodayTraffic显示绑定的已确认漏项由 [49](49-total-speed-today-traffic.md) 承接，保留值未应用状态维持真实。
+
