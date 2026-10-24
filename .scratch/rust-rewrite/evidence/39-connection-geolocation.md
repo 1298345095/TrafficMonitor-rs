@@ -1,6 +1,6 @@
 # 39：离线连接归属地（作者验收完成，待合流审查）
 
-2026-10-23，13 resolved 后正常进入前沿；基线 `e15f105`，独立分支 `codex/ticket39-geolocation`，认领 `ac7c87c`，后端实现 `f0820e1`，生产 pane 切片 `3f0ef96`。已吸收 38 已审源码的 root `a52dd13`（合并 `d2ab065`），保留原 confirmed-exited overlay / `connection_details` 接缝；冲突仅为 import 和控制 ID 常量的 union。作者功能验收已执行，最终冻结门禁及独立两轴 / 专属 merger 审查仍待记录，本票未提前 resolved。
+2026-10-23，13 resolved 后正常进入前沿；基线 `e15f105`，独立分支 `codex/ticket39-geolocation`，认领 `ac7c87c`，后端实现 `f0820e1`，生产 pane 切片 `3f0ef96`。已吸收 38 已审源码的 root `a52dd13`（合并 `d2ab065`），保留原 confirmed-exited overlay / `connection_details` 接缝；冲突仅为 import 和控制 ID 常量的 union。作者原六 AC、一次完整冻结门禁、唯一 P3 窄修 / 窄门禁和独立两轴 closure 均已通过；建议专属 merger 按此证据合流并正式闭票，作者分支仍保持 in-progress 供审查。
 
 ## 行为及范围
 
@@ -67,9 +67,34 @@
 - 移除私有合成 v6 fixture 后明确显示 IPv6 数据库不可用，重复刷新只记录一次该错误；损坏私有设置后保存失败回滚 checkbox、保留原文件并记录失败。缺少保存失败事件曾得到正确 RED，补齐同一 run-log 桥后 GREEN。
 - `0|0|0|0|0` 完全未知记录按 NoMatch，避免“有效但空白”的结果；`ticket39-unknown-red.log` → `ticket39-functional-green.log`。
 
-与 38 协商精确 hunk 后在独立分支接线，没有互合未审 feature；38 合入 root 后才 merge root。组合的 geo / action / connection / DPI 四个私有 target PASS（`ticket39-merge-targeted.log`），对应 strict Clippy PASS（`ticket39-merge-clippy.log`）。后续补充功能后将运行一次最终 all-target 门禁。
+与 38 协商精确 hunk 后在独立分支接线，没有互合未审 feature；38 合入 root 后才 merge root。组合的 geo / action / connection / DPI 四个私有 target PASS（`ticket39-merge-targeted.log`），对应 strict Clippy PASS（`ticket39-merge-clippy.log`）。完整冻结门禁及唯一后续窄修如下。
 
-所有 view 只在 child 创建的新 desktop 上运行，没有 SwitchDesktop / 当前 GUI 操作。fixture 使用既有默认 disabled controller，可能进行只读 SCM 状态查询；没有服务写操作、启停、collection 请求、ETW、CPU 采样或用户进程操作。真实系统 DPI 过渡与当前桌面手工试用未执行，不把上述私有控件证据扩展为 03 / 23 / 48 的验收。
+本票所有 view 只在 child 创建的新 desktop 上运行，没有 SwitchDesktop / 当前 GUI 操作。fixture 使用既有默认 disabled controller，可能进行只读 SCM 状态查询；没有服务写操作、启停、collection 请求、ETW、CPU 采样或用户进程操作。本票真实系统 DPI 过渡与当前桌面手工试用未执行，不把上述私有控件证据扩展为 03 / 23 / 48 的验收。尾部合入 root `38937bb` 的 38 可见 Properties 失败记录仅为 docs；本票通过没有覆盖或消除那份 38 限制记录。
+
+## 冻结门禁、独立审查与实物身份
+
+完整运行候选为 **`9a4474e857c6672892236ee3c952b160ac00ec0d`**，base `a52dd1398a4846c9b0d449c248eb3bdca59f110f`，开始与结束时源码未变：
+
+- `ticket39-final-all-targets.log`：**75 suites / 270 passed / 0 failed / 7 ignored**。忽略为 6 个既有协调案例及本票 1 个显式旧安装库案例，不声称普通 suite 执行了它们。
+- `ticket39-final-clippy.log`：`cargo clippy --all-targets -- -D warnings` PASS。
+- `ticket39-final-build.log`：`cargo build --bins` PASS；没有启动这两份应用 / 服务 EXE。
+- `ticket39-final-local-db.log`：显式只读双库案例 1 passed（六个公共地址）；`ticket39-final-format.log` / `ticket39-final-diff-check.log` PASS。
+- 两份源数据库的 hash / header / size / mtime 在读取前后严格一致，见 `ticket39-local-db-identity.json` 与 `ticket39-local-db-final-identity.json`。
+
+独立静态审查（均未重跑 native / 测试）原报告：[Spec PASS 0](E:/RIIR/TrafficMonitor-rs-notes/ticket39-spec-review.md)；[Standards](E:/RIIR/TrafficMonitor-rs-notes/ticket39-standards-review.md) 为 0 硬违例及唯一非阻塞 Possible Duplicated Code P3。按该 P3 仅将两处 vector 解码 / 空桶 / FFFF sentinel / range/alignment 检查收敛为私有 `vector_bounds(prefix)`，无 public interface / 格式范围变化。
+
+最终运行时代码为 **`ed055a25af5e117940ac883c7b395c4651434c1b`**，相对 9a 只变 `src/geolocation/xdb.rs`（28+/36-）。[Standards P3 closure PASS](E:/RIIR/TrafficMonitor-rs-notes/ticket39-standards-closure.md)、[Spec narrow closure PASS 0](E:/RIIR/TrafficMonitor-rs-notes/ticket39-spec-closure.md) 独立确认 65,536 桶覆盖、短路减法安全、空桶和 inclusive / EOF 语义保持不变。
+
+因此只补必要窄验证，保留原完整门禁而不伪称再次全量运行：`ticket39-p3-targeted.log` 为 **17 合成/后端 + 1 真实双库 passed**；`ticket39-p3-clippy.log` 为 lib 及对应两个 target strict Clippy PASS；`ticket39-p3-build.log` 为 bins build PASS；fmt / diff PASS。没有因后续 docs-only 合并重跑门禁。
+
+两轮实物分别保留，不能混称：
+
+| 源码 / BuildID | GUI EXE SHA-256 | service EXE SHA-256 |
+| --- | --- | --- |
+| `9a4474e` / `0.1.0-9a4474e857c6-1792817746977` | `5f36add18cebe81509bd675393cef4d8524740493993e55a96ad66f1dddcfc69` | `394b5a15eb97d104e858ccd708bbfeeae1ee09aeb4c0c83ebf8e5f05dab94ac3` |
+| `ed055a2` / `0.1.0-ed055a25af5e-1792818155872` | `26f0f19bf07044398790331307622762fee307f6a1e5f9a94f93feff5f4f255f` | `51ec2633c4c9571885eb926e7815d898700c46125ce2174daafd931eff6db2a2` |
+
+四件 EXE/PDB 两轮均已逐件复制并校验 hash 归档于外部 `ticket39-9a4474e-artifacts/`、`ticket39-ed055a2-artifacts/`；所有大小、PDB hash、原构建路径及归档路径见对应 `ticket39-9a4474e-artifact-identity.json`、`ticket39-ed055a2-artifact-identity.json`。后续 branch tip 仅合流文档和补证据，运行时内容保持 ed055；没有把旧 BuildID 或仅私有控件运行包装成新 GUI 实机试用。
 
 ## API 格式依据
 
