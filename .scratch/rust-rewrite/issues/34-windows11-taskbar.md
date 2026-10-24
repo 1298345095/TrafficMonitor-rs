@@ -10,9 +10,9 @@
 
 **依据：** [已确认规格](../spec.md)、[领域术语](../../../GLOSSARY.md)及规格引用的现行 ADR。ADR 0004 已被 ADR 0007 替代。
 
-**Progress:** pending
+**Progress:** in-progress
 
-**执行状态：** 2026-10-15 用户已授权按 implement-spec 开始实施；本票等待其阻塞任务完成后进入执行前沿。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
+**执行状态：** 2026-10-24 按用户扩展的先行编码许可认领：05已resolved，03恢复 /DPI相关代码已实现并经独立双审，正式03通知区宽度条件保持。33的classic代码就绪性已独立双审并合入，但未取得Native10实机证据。本票只先推进Native11真实宿主差异；固定原版对XAML按钮区未预约且已知满栏重叠，不能原样复制后宣称通过。原六AC /Blocked by不改，当前StartAllBack不冒充Native11实机，31/49保持。只读来源见外部 `E:/RIIR/TrafficMonitor-rs-notes/ticket33-34-native-taskbar-source-map.md`，实际系统时段 /配置改变另行协调。
 
 ## 验收条件
 

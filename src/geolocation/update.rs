@@ -394,7 +394,7 @@ impl GeoUpdateSettings {
         value["proxy"] = self.proxy.clone().into();
         super::settings::write(root, &value)
     }
-    fn validate(&self) -> io::Result<()> {
+    pub(crate) fn validate(&self) -> io::Result<()> {
         if !(1..=365).contains(&self.update_days) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,

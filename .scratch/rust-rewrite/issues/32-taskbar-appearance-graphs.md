@@ -10,9 +10,9 @@
 
 **依据：** [已确认规格](../spec.md)、[领域术语](../../../GLOSSARY.md)及规格引用的现行 ADR。ADR 0004 已被 ADR 0007 替代。
 
-**Progress:** pending
+**Progress:** in-progress
 
-**执行状态：** 2026-10-15 用户已授权按 implement-spec 开始实施；本票等待其阻塞任务完成后进入执行前沿。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
+**执行状态：** 2026-10-24 按用户扩展的先行编码许可认领：05已resolved，03代码及恢复 /DPI修正已实现并经独立双审，正式03仍保留通知区宽度实测。先在独立工作树推进本票外观 /图形，不改变03的Blocked by、未完条件或已验证的StartAllBack资源归属 /恢复边界。本票六项原AC未完成，31/48不变。固定原版源码与当前Rust缺口的只读准备见外部 `E:/RIIR/TrafficMonitor-rs-notes/ticket32-appearance-source-map.md`；新的当前桌面视觉或系统显示操作另行协调。
 
 ## 验收条件
 
