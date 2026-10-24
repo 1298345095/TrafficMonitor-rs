@@ -1,5 +1,7 @@
 # 38：进程右键操作 — 已实现，真实可见 Shell 验收待协调
 
+2026-10-23后续状态：根已协调首次可见run，Properties出现用户报告“桌面 / 此项目的属性未知”，失败并正常清理；Locate仅dispatched未独立确认，取消 / 结束未做。以下静态未执行描述为源码交付时历史，最新见 [可见失败摘要](38-visible-failed-run-01.md)及[脱敏清单](38-process-actions/visible-failed-run-01-inventory.json)。Progress仍in-progress，26 / 48不变，没有据BOOL成功宣称属性已显示。
+
 ## 固定来源与结论
 
 - 基线 `be4491b097763d148be40d25af469d79d8fd8ce5`；功能首版 `29fe8a4667437c35314453808bd238df5a1fa32e`，审查修正 `e6010bc19833d5ac95984841b941afab1a7b0982`，最终源码 / 测试冻结 `794318a9816535313649d27d4f7763ad89ded376`。本文件之后仅收取文档与证据，没有重建或改 runtime。
