@@ -154,12 +154,17 @@ fn taskbar_created_during_native_reservation_change_recovers_and_exits() {
     run_exit_scenario(false, false, false, false, true);
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "hidden child, inherited stdio and failure capture share one scoped lifetime"
+)]
 fn run_hidden_fixture(name: &str) {
     use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
     use windows::{
         Win32::{
             Foundation::{
-                CloseHandle, HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation, WAIT_OBJECT_0,
+                CloseHandle, HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, SetHandleInformation,
+                WAIT_OBJECT_0,
             },
             System::Threading::{
                 CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, GetExitCodeProcess,
@@ -236,8 +241,13 @@ fn run_hidden_fixture(name: &str) {
             &raw mut process,
         )
         .unwrap();
-        SetHandleInformation(input_handle, HANDLE_FLAG_INHERIT.0, Default::default()).unwrap();
-        SetHandleInformation(output_handle, HANDLE_FLAG_INHERIT.0, Default::default()).unwrap();
+        SetHandleInformation(input_handle, HANDLE_FLAG_INHERIT.0, HANDLE_FLAGS::default()).unwrap();
+        SetHandleInformation(
+            output_handle,
+            HANDLE_FLAG_INHERIT.0,
+            HANDLE_FLAGS::default(),
+        )
+        .unwrap();
         let wait = WaitForSingleObject(process.hProcess, 30_000);
         if wait != WAIT_OBJECT_0 {
             let _ = TerminateProcess(process.hProcess, 1);
