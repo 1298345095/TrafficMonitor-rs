@@ -58,6 +58,202 @@ unsafe fn text(window: HWND, row: i32, column: i32) -> String {
 #[test]
 #[allow(
     clippy::too_many_lines,
+    reason = "keep the isolated desktop lifetime and historical query/action assertions together"
+)]
+fn native_history_range_queries_saved_rows_and_disables_live_process_actions() {
+    use traffic_monitor_rs::{
+        geolocation::GeoSettings,
+        process_history::{HistoryTime, ProcessHistory},
+    };
+    if std::env::var_os("TM_PROCESS_HISTORY_WINDOW_CHILD").is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "native_history_range_queries_saved_rows_and_disables_live_process_actions",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env("TM_PROCESS_HISTORY_WINDOW_CHILD", "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("tm-history-window-{}", std::process::id()));
+    fs::create_dir_all(&root).unwrap();
+    GeoSettings { enabled: false }.save(&root).unwrap();
+    let mut history = ProcessHistory::open(&root).unwrap();
+    let mut sample = ProcessSnapshot {
+        session_id: 700,
+        sequence: 1,
+        interval_ns: 1_000_000_000,
+        state: CaptureState::Available,
+        ..ProcessSnapshot::idle()
+    };
+    sample.processes = vec![ProcessTraffic {
+        identity: ProcessIdentity {
+            pid: 42,
+            started_at_100ns: Some(100),
+            name: "saved.exe".into(),
+        },
+        upload_bytes: 120,
+        download_bytes: 360,
+    }];
+    sample.processes.push(ProcessTraffic {
+        identity: ProcessIdentity {
+            pid: 43,
+            started_at_100ns: Some(200),
+            name: "before.exe".into(),
+        },
+        upload_bytes: 60,
+        download_bytes: 180,
+    });
+    sample
+        .processes
+        .extend((0..4998).map(|index| ProcessTraffic {
+            identity: ProcessIdentity {
+                pid: index + 100,
+                started_at_100ns: Some(u64::from(index) + 300),
+                name: format!("z-history-{index:04}.exe"),
+            },
+            upload_bytes: 1,
+            download_bytes: 1,
+        }));
+    history
+        .observe(&sample, HistoryTime::now().unwrap())
+        .unwrap();
+    drop(history);
+    let controller = ProcessMonitorController::start_with_history(root.clone()).unwrap();
+    let model = Rc::new(RefCell::new(ProcessDetailsModel::default()));
+    // SAFETY: child owns all HWNDs on a private, non-input desktop and never switches input desktops.
+    unsafe {
+        let name: Vec<_> = format!("TrafficMonitor.History.Test.{}", std::process::id())
+            .encode_utf16()
+            .chain(Some(0))
+            .collect();
+        let desktop = CreateDesktopW(
+            PCWSTR(name.as_ptr()),
+            None,
+            None,
+            DESKTOP_CONTROL_FLAGS(0),
+            0x01ff,
+            None,
+        )
+        .unwrap();
+        SetThreadDesktop(desktop).unwrap();
+        let owner = CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            w!("STATIC"),
+            w!("private history fixture"),
+            WS_OVERLAPPEDWINDOW,
+            0,
+            0,
+            800,
+            600,
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        let view =
+            ProcessDetailsWindow::create(owner, root.clone(), model, controller.handle()).unwrap();
+        view.show();
+        let hwnd = FindWindowW(w!("TrafficMonitorRs.ProcessDetails.v1"), None).unwrap();
+        let range = GetDlgItem(Some(hwnd), 2809).unwrap();
+        assert_eq!(SendMessageW(range, CB_GETCOUNT, None, None).0, 6);
+        SendMessageW(range, CB_SETCURSEL, Some(WPARAM(1)), None);
+        SendMessageW(
+            hwnd,
+            WM_COMMAND,
+            Some(WPARAM(0x0af9 | ((CBN_SELCHANGE as usize) << 16))),
+            Some(LPARAM(range.0 as isize)),
+        );
+        let list = GetDlgItem(Some(hwnd), 2800).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while SendMessageW(list, LVM_GETITEMCOUNT, None, None).0 != 5000
+            && Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(10));
+            view.refresh();
+        }
+        assert_eq!(text(hwnd, 0, 0), "saved.exe");
+        assert_eq!(
+            (text(hwnd, 0, 5), text(hwnd, 0, 6)),
+            ("120".into(), "360".into())
+        );
+        assert_eq!(text(hwnd, 0, 1), "—");
+        let mut sort = NMLISTVIEW {
+            hdr: NMHDR {
+                hwndFrom: list,
+                idFrom: 2800,
+                code: LVN_COLUMNCLICK,
+            },
+            iSubItem: 0,
+            ..Default::default()
+        };
+        SendMessageW(
+            hwnd,
+            WM_NOTIFY,
+            Some(WPARAM(2800)),
+            Some(LPARAM((&raw mut sort) as isize)),
+        );
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while text(hwnd, 0, 0) != "before.exe" && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+            view.refresh();
+        }
+        assert_eq!(text(hwnd, 0, 0), "before.exe");
+        let started = Instant::now();
+        for _ in 0..20 {
+            view.refresh();
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "historical rows must be ready for virtual UI dispatch"
+        );
+        assert_ne!(
+            GetWindowLongPtrW(GetDlgItem(Some(hwnd), 2804).unwrap(), GWL_STYLE)
+                & isize::try_from(WS_DISABLED.0).unwrap(),
+            0
+        );
+        // A historical row cannot dispatch a Shell action or target a reused live PID.
+        let selected = LVITEMW {
+            stateMask: LVIS_SELECTED,
+            state: LVIS_SELECTED,
+            ..Default::default()
+        };
+        SendMessageW(
+            list,
+            LVM_SETITEMSTATE,
+            Some(WPARAM(0)),
+            Some(LPARAM((&raw const selected) as isize)),
+        );
+        SendMessageW(
+            hwnd,
+            WM_CONTEXTMENU,
+            Some(WPARAM(list.0 as usize)),
+            Some(LPARAM(-1)),
+        );
+        SendMessageW(hwnd, WM_CLOSE, None, None);
+        view.show();
+        assert_eq!(text(hwnd, 0, 0), "before.exe");
+        drop(view);
+        DestroyWindow(owner).unwrap();
+    }
+    controller.finish_history().unwrap();
+    drop(controller);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[allow(
+    clippy::too_many_lines,
     reason = "keep private desktop fixture lifetime and UI assertions together"
 )]
 fn native_virtual_table_sorts_expands_scrolls_and_restores_without_owning_collection() {

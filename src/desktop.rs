@@ -459,14 +459,33 @@ impl WindowState {
         });
     }
     fn refresh_process_details(&self) {
-        let view = self.process_monitor.handle().snapshot();
+        let handle = self.process_monitor.handle();
+        self.record_process_history_events();
+        let view = handle.snapshot();
         if self.process_details_revision.replace(view.revision) != view.revision {
             self.process_details_model
                 .borrow_mut()
                 .replace_activity(view.retained_activity());
-            if let Some(window) = self.process_details.borrow().as_ref() {
-                window.refresh();
-            }
+        }
+        if let Some(window) = self.process_details.borrow().as_ref() {
+            window.refresh();
+        }
+    }
+    fn record_process_history_events(&self) {
+        let handle = self.process_monitor.handle();
+        for diagnostic in handle.history_diagnostics() {
+            self.record_event(Event {
+                level: if diagnostic.result == "failed" {
+                    Level::Error
+                } else {
+                    Level::Info
+                },
+                module: "process_history",
+                operation: diagnostic.operation,
+                result: diagnostic.result,
+                windows_error: diagnostic.windows_error,
+                details: &diagnostic.message,
+            });
         }
     }
     fn refresh_geo_updates(&self) {
@@ -2005,7 +2024,10 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             traffic_monitor_rs::process_details::ProcessDetailsModel::default(),
         )),
         process_details_revision: Cell::new(u64::MAX),
-        process_monitor: traffic_monitor_rs::process_monitor::ProcessMonitorController::start(),
+        process_monitor:
+            traffic_monitor_rs::process_monitor::ProcessMonitorController::start_with_history(
+                data.root().to_path_buf(),
+            )?,
         login_window: RefCell::new(None),
         language_window: RefCell::new(None),
         login_settings: Cell::new(login_settings),
@@ -2440,6 +2462,17 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         }
         state.poll_updates();
     }
+    if let Err(error) = state.process_monitor.finish_history() {
+        state.record_event(Event {
+            level: Level::Error,
+            module: "process_history",
+            operation: "shutdown_save",
+            result: "failed",
+            windows_error: traffic_monitor_rs::history::windows_error(&error),
+            details: &error.to_string(),
+        });
+    }
+    state.record_process_history_events();
     if let Some(error) = state.failure.borrow_mut().take() {
         return Err(error.into());
     }

@@ -23,6 +23,7 @@ use traffic_monitor_rs::{
         ProcessDetailsModel, ProcessDetailsRow, ProcessDetailsSettings, ProcessSort,
         format_process_start,
     },
+    process_history::HistoryRange,
     process_monitor::{ConnectionRow, ProcessIdentity, ProcessMonitorHandle, Protocol},
     process_signatures::{
         ProcessSignatureCache, SignatureResult, SignatureTarget, signature_group_text,
@@ -40,22 +41,25 @@ use windows::{
                 HDF_SORTDOWN, HDF_SORTUP, HDI_FORMAT, HDITEMW, HDM_GETITEMW, HDM_SETITEMW,
                 ICC_LISTVIEW_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx, LVCF_TEXT,
                 LVCF_WIDTH, LVCOLUMNW, LVHITTESTINFO, LVIF_TEXT, LVM_GETHEADER, LVM_GETNEXTITEM,
-                LVM_INSERTCOLUMNW, LVM_SETCOLUMNWIDTH, LVM_SETEXTENDEDLISTVIEWSTYLE,
-                LVM_SETITEMCOUNT, LVM_SUBITEMHITTEST, LVN_COLUMNCLICK, LVN_GETDISPINFOW,
-                LVN_ITEMCHANGED, LVN_KEYDOWN, LVN_ODSTATECHANGED, LVNI_SELECTED,
-                LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT, LVS_EX_LABELTIP, LVS_OWNERDATA,
-                LVS_REPORT, LVS_SHOWSELALWAYS, LVSICF_NOINVALIDATEALL, LVSICF_NOSCROLL, NM_DBLCLK,
-                NMHDR, NMITEMACTIVATE, NMLISTVIEW, NMLVDISPINFOW, NMLVKEYDOWN,
+                LVM_INSERTCOLUMNW, LVM_SETCOLUMNW, LVM_SETCOLUMNWIDTH,
+                LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETITEMCOUNT, LVM_SUBITEMHITTEST,
+                LVN_COLUMNCLICK, LVN_GETDISPINFOW, LVN_ITEMCHANGED, LVN_KEYDOWN,
+                LVN_ODSTATECHANGED, LVNI_SELECTED, LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT,
+                LVS_EX_LABELTIP, LVS_OWNERDATA, LVS_REPORT, LVS_SHOWSELALWAYS,
+                LVSICF_NOINVALIDATEALL, LVSICF_NOSCROLL, NM_DBLCLK, NMHDR, NMITEMACTIVATE,
+                NMLISTVIEW, NMLVDISPINFOW, NMLVKEYDOWN,
             },
             HiDpi::{
                 DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
                 SetThreadDpiAwarenessContext,
             },
+            Input::KeyboardAndMouse::EnableWindow,
             WindowsAndMessaging::{
-                AppendMenuW, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CREATESTRUCTW,
-                CW_USEDEFAULT, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
-                DestroyWindow, ES_MULTILINE, ES_READONLY, GW_OWNER, GWLP_USERDATA, GetClientRect,
-                GetDlgItem, GetWindow, GetWindowLongPtrW, GetWindowRect, HMENU, IDC_ARROW, IDYES,
+                AppendMenuW, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CB_ADDSTRING, CB_GETCURSEL,
+                CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST, CREATESTRUCTW, CW_USEDEFAULT,
+                CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
+                ES_MULTILINE, ES_READONLY, GW_OWNER, GWLP_USERDATA, GetClientRect, GetDlgItem,
+                GetWindow, GetWindowLongPtrW, GetWindowRect, HMENU, IDC_ARROW, IDYES,
                 IsDialogMessageW, IsIconic, IsWindow, IsZoomed, LoadCursorW, MB_DEFBUTTON2,
                 MB_ICONWARNING, MB_YESNO, MF_GRAYED, MF_SEPARATOR, MF_STRING, MINMAXINFO, MSG,
                 MessageBoxW, MoveWindow, PostMessageW, RegisterClassW, SW_HIDE, SW_RESTORE,
@@ -82,6 +86,7 @@ const CONNECTION_INFO: i32 = 2805;
 const CONNECTION_LIST: i32 = 2806;
 const GEO_TOGGLE: usize = 2808;
 const ACTION_STATUS: i32 = 2807;
+const HISTORY_RANGE: i32 = 2809;
 // Desktop lifecycle commands persist the user's preference before changing the shared lease.
 const ENABLE_COLLECTION: usize = 42102;
 const DISABLE_COLLECTION: usize = 42103;
@@ -200,6 +205,7 @@ impl Drop for DpiContext {
     }
 }
 struct State {
+    history_range: Cell<Option<HistoryRange>>,
     model: Rc<RefCell<ProcessDetailsModel>>,
     monitor: ProcessMonitorHandle,
     settings: RefCell<ProcessDetailsSettings>,
@@ -372,6 +378,7 @@ impl ProcessDetailsWindow {
             RegisterClassW(&raw const class);
         }
         let state = Box::new(State {
+            history_range: Cell::new(None),
             model,
             monitor,
             settings: RefCell::new(settings.clone()),
@@ -444,6 +451,25 @@ impl ProcessDetailsWindow {
                 | WS_VSCROLL
                 | WINDOW_STYLE(ES_MULTILINE as u32 | ES_READONLY as u32),
         )?);
+        let range = child(
+            hwnd,
+            "COMBOBOX",
+            "",
+            HISTORY_RANGE,
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | WINDOW_STYLE(CBS_DROPDOWNLIST as u32),
+        )?;
+        // SAFETY: this owned combo copies each live UTF-16 label synchronously.
+        unsafe {
+            for label in ["实时流量", "今日", "昨日", "近3天", "近7天", "近30天"] {
+                SendMessageW(
+                    range,
+                    CB_ADDSTRING,
+                    None,
+                    Some(LPARAM(wide(l10n::text(label)).as_ptr() as isize)),
+                );
+            }
+            SendMessageW(range, CB_SETCURSEL, Some(WPARAM(0)), None);
+        }
         child(
             hwnd,
             "BUTTON",
@@ -717,6 +743,7 @@ impl State {
                     LIST,
                     STATUS,
                     ACTION_STATUS,
+                    HISTORY_RANGE,
                     i32::try_from(ENABLE).expect("control id"),
                     i32::try_from(DISABLE).expect("control id"),
                     i32::try_from(CONNECTION_TOGGLE).expect("control id"),
@@ -770,18 +797,50 @@ impl State {
             self.action_result(&result);
         }
         let settings = self.settings.borrow();
-        let rows =
+        let historical = self.history_range.get();
+        let history = self.monitor.history_snapshot();
+        let rows = if let Some(range) = historical {
+            if history.as_ref().is_none_or(|view| {
+                view.range != range
+                    || view.sort != settings.sort
+                    || view.descending != settings.descending
+            }) {
+                self.monitor
+                    .query_history(range, settings.sort, settings.descending);
+                Vec::new()
+            } else {
+                history
+                    .as_ref()
+                    .map_or_else(Vec::new, |view| view.rows.clone())
+            }
+        } else {
             self.model
                 .borrow()
-                .rows(settings.sort, settings.descending, &self.expanded.borrow());
+                .rows(settings.sort, settings.descending, &self.expanded.borrow())
+        };
         drop(settings);
-        self.render_signatures(&rows);
+        if historical.is_none() {
+            self.render_signatures(&rows);
+        } else {
+            self.signature_text.replace(Vec::new());
+        }
         self.rows.replace(rows);
         let snapshot = self.monitor.snapshot();
-        let mut text = l10n::format(
-            "{0}\r\n有过流量的已确认身份保留于本次应用运行；身份不完整的条目只展示当前区间。",
-            &[&snapshot.text],
-        );
+        let mut text = if historical.is_some() {
+            l10n::text("进程历史流量；按进程名合计。平均速度按所选自然日跨度计算，含无采样时段。")
+                .to_owned()
+        } else {
+            l10n::format(
+                "{0}\r\n有过流量的已确认身份保留于本次应用运行；身份不完整的条目只展示当前区间。",
+                &[&snapshot.text],
+            )
+        };
+        if let Some(error) = history.as_ref().and_then(|view| view.error.as_ref()) {
+            text.push_str(&l10n::format(" 历史记录失败：{0}", &[error]));
+        }
+        if historical.is_some() && history.is_none() {
+            text.push_str(l10n::text(" 历史记录不可用。"));
+        }
         if let Some(error) = self.error.borrow().as_ref() {
             text.push_str(l10n::text(" 设置："));
             text.push_str(error);
@@ -792,6 +851,7 @@ impl State {
             .replace(false)
             .then(|| wide(&self.action_feedback.borrow()));
         let count = self.rows.borrow().len();
+        self.rate_headers(historical.is_some());
         // SAFETY: UI thread owns controls; virtual item count refers to the retained row vector.
         unsafe {
             let _ = SetWindowTextW(self.status.get(), PCWSTR(text.as_ptr()));
@@ -811,6 +871,30 @@ impl State {
         self.sort_indicator();
         self.render_connections();
         self.layout(hwnd);
+    }
+    fn rate_headers(&self, historical: bool) {
+        let labels = if historical {
+            ["平均上传 B/s", "平均下载 B/s"]
+        } else {
+            ["上传 B/s", "下载 B/s"]
+        };
+        for (index, label) in labels.into_iter().enumerate() {
+            let mut title = wide(l10n::text(label));
+            let column = LVCOLUMNW {
+                mask: LVCF_TEXT,
+                pszText: PWSTR(title.as_mut_ptr()),
+                ..Default::default()
+            };
+            // SAFETY: UI owns this list and the column text remains live for the synchronous copy.
+            unsafe {
+                SendMessageW(
+                    self.list.get(),
+                    LVM_SETCOLUMNW,
+                    Some(WPARAM(index + 3)),
+                    Some(LPARAM((&raw const column) as isize)),
+                );
+            }
+        }
     }
     fn action_result(&self, result: &ActionResult) {
         if matches!(
@@ -864,6 +948,13 @@ impl State {
         }
     }
     fn context_menu(&self, hwnd: HWND, index: i32, point: POINT) {
+        if self.history_range.get().is_some() {
+            self.action_feedback
+                .replace(l10n::text("历史流量按进程名汇总；进程操作和实时连接不可用。").into());
+            self.action_dirty.set(true);
+            self.render(hwnd);
+            return;
+        }
         let row = usize::try_from(index)
             .ok()
             .and_then(|index| self.rows.borrow().get(index).cloned());
@@ -1355,13 +1446,19 @@ impl State {
                 if let Ok(control) = GetDlgItem(Some(hwnd), i32::try_from(id).expect("id")) {
                     let width = if id == GEO_TOGGLE { 132 } else { 144 };
                     let _ = MoveWindow(control, scale(x), scale(68), scale(width), scale(28), true);
+                    if id == CONNECTION_TOGGLE {
+                        let _ = EnableWindow(control, self.history_range.get().is_none());
+                    }
                 }
+            }
+            if let Ok(control) = GetDlgItem(Some(hwnd), HISTORY_RANGE) {
+                let _ = MoveWindow(control, margin, scale(100), scale(300), scale(220), true);
             }
             let _ = MoveWindow(
                 self.action_status.get(),
-                margin,
+                scale(324),
                 scale(100),
-                rect.right - 2 * margin,
+                rect.right - scale(336),
                 scale(48),
                 true,
             );
@@ -1417,6 +1514,9 @@ impl State {
         }
     }
     fn toggle(&self, hwnd: HWND, index: i32) {
+        if self.history_range.get().is_some() {
+            return;
+        }
         let row = usize::try_from(index)
             .ok()
             .and_then(|index| self.rows.borrow().get(index).cloned());
@@ -1591,7 +1691,37 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                 return LRESULT(0);
             }
             WM_COMMAND => {
+                if wp.0 & 0xffff == HISTORY_RANGE as usize
+                    && (wp.0 >> 16) & 0xffff == CBN_SELCHANGE as usize
+                {
+                    let selected = GetDlgItem(Some(hwnd), HISTORY_RANGE).map_or(0, |control| {
+                        SendMessageW(control, CB_GETCURSEL, None, None).0
+                    });
+                    state.history_range.set(
+                        usize::try_from(selected)
+                            .ok()
+                            .and_then(|index| index.checked_sub(1))
+                            .and_then(|index| HistoryRange::ALL.get(index))
+                            .copied(),
+                    );
+                    state.connection_open.set(false);
+                    state.connection_identity.replace(None);
+                    state.action_feedback.replace(
+                        l10n::text(if state.history_range.get().is_some() {
+                            "历史流量按进程名汇总；进程操作和实时连接不可用。"
+                        } else {
+                            "右键具体成员可定位文件、查看属性或结束该进程实例。"
+                        })
+                        .into(),
+                    );
+                    state.action_dirty.set(true);
+                    state.render(hwnd);
+                    return LRESULT(0);
+                }
                 if wp.0 & 0xffff == CONNECTION_TOGGLE {
+                    if state.history_range.get().is_some() {
+                        return LRESULT(0);
+                    }
                     if state.connection_open.replace(!state.connection_open.get()) {
                         state.connection_identity.replace(None);
                         state.render_connections();
@@ -1700,7 +1830,15 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                                     .ok()
                                     .and_then(|index| state.rows.borrow().get(index).cloned())
                                 {
-                                    let text = if info.item.iSubItem == 9 {
+                                    let text = if state.history_range.get().is_some()
+                                        && matches!(info.item.iSubItem, 2 | 7 | 8 | 9)
+                                    {
+                                        if info.item.iSubItem == 7 {
+                                            l10n::text("历史流量").into()
+                                        } else {
+                                            "—".into()
+                                        }
+                                    } else if info.item.iSubItem == 9 {
                                         usize::try_from(info.item.iItem)
                                             .ok()
                                             .and_then(|index| {

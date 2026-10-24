@@ -7,6 +7,12 @@
     "ProcessNetMonitor": "45e192bad3ee275c5986f3a3194b2a8230a226a8"
   },
   "entries": {
+    "平均上传 B/s": "Average upload B/s",
+    "平均下载 B/s": "Average download B/s",
+    "进程历史流量；按进程名合计。平均速度按所选自然日跨度计算，含无采样时段。": "Process traffic history, grouped by process name. Average rates use the selected calendar range, including gaps without samples.",
+    " 历史记录失败：{0}": " History recording failed: {0}",
+    " 历史记录不可用。": " History recording is unavailable.",
+    "历史流量按进程名汇总；进程操作和实时连接不可用。": "History is grouped by process name; process actions and live connections are unavailable.",
     "更新器初始化失败：{0}": "Could not initialize the updater: {0}",
     "界面语言…": "Language…",
     "统一选择主程序、任务栏、主悬浮窗及进程监控的界面语言。": "Choose one interface language for the application, taskbar, floating window and process monitor.",
