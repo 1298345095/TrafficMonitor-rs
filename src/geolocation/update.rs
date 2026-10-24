@@ -198,7 +198,7 @@ impl GeoUpdateManager {
                         &sources,
                         &worker_epoch,
                         &worker_install_gate,
-                        job,
+                        &job,
                         &output,
                     );
                     worker_active.store(0, Ordering::Release);

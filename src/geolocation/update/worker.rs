@@ -85,7 +85,7 @@ fn download(
         .with_config()
         .limit(MAX_BYTES + 1)
         .reader();
-    let mut buffer = [0; 64 * 1024];
+    let mut buffer = [0; 16 * 1024];
     let mut received = 0_u64;
     loop {
         if !current() {
@@ -123,12 +123,16 @@ fn download(
     fs::rename(&stage.0, path).map_err(|error| UpdateFailure::io("install database", &error))?;
     Ok(())
 }
+#[allow(
+    clippy::too_many_lines,
+    reason = "keep sequential per-family validation, fallback and install transitions together"
+)]
 pub(super) fn run(
     root: &Path,
     sources: &GeoSources,
     epoch: &AtomicU64,
     install_gate: &Mutex<()>,
-    job: Job,
+    job: &Job,
     output: &SyncSender<Reply>,
 ) {
     let current = || epoch.load(Ordering::Acquire) == job.generation;

@@ -45,6 +45,10 @@ fn input(parent: HWND, id: i32, value: &str) {
 }
 
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "keep private desktop ownership and native save/feedback assertions in one fixture lifetime"
+)]
 fn private_settings_window_preserves_failed_edits_and_saves_proxy_interval_without_secret_logs() {
     assert_eq!(geolocation_settings_window::OPEN_GEO_DATABASE, 42600);
     if std::env::var_os("TM_GEODB_UI_CHILD").is_none() {

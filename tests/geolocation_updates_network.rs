@@ -198,10 +198,9 @@ impl Server {
                     .unwrap();
                 send.send(path.to_owned()).unwrap();
                 let (status, body) = match path {
-                    "/v4" => (200, xdb(false, "First")),
+                    "/v4" | "/cut" => (200, xdb(false, "First")),
                     "/v6" => (200, xdb(true, "First")),
                     "/invalid" => (200, vec![0; 524_600]),
-                    "/cut" => (200, xdb(false, "First")),
                     _ => (404, b"not found".to_vec()),
                 };
                 write!(
