@@ -1,5 +1,7 @@
 # 38 Properties：真实 GUI 对照与最小目标绑定修正
 
+2026-10-24最终：专属merger已按原六AC合入final0ab1334 / runtimefc49并正式resolve38，总29 /48；226个非scratch对象、12交付raw和17真实GUI原件对已核，见[合流闭票记录](38-properties-merger-review.md)。以下送审 / 尚不改Progress为当时历史；所有旧失败和order/cache边界不覆盖。
+
 基线为集成 `9e658859adfa7cc097286035beaa9a583aae7888`（含46本地化）。本次生产修改只涉及 `src/process_actions/native.rs` 的文件操作边界；不合入407行 debug GUI host 或旧诊断分支。
 
 ## 真实可见对照

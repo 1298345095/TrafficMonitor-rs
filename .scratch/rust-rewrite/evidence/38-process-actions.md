@@ -1,5 +1,7 @@
 # 38：进程右键操作 — 已实现，真实可见 Shell 验收待协调
 
+2026-10-24最终：本文件为794交付阶段历史；其当时待可见的项目已由bcc真实GUI对照 / fc49生产PIDL修正及原owned-child证据覆盖，专属merger按原六AC正式完成38，总29 /48，见[最终合流闭票](38-properties-merger-review.md)。下述失败、未launch或in-progress均保留其原时点，不覆盖raw或冒称bcc执行了End。
+
 2026-10-23后续状态：根已协调首次可见run，Properties出现用户报告“桌面 / 此项目的属性未知”，失败并正常清理；Locate仅dispatched未独立确认，取消 / 结束未做。以下静态未执行描述为源码交付时历史，最新见 [可见失败摘要](38-visible-failed-run-01.md)及[脱敏清单](38-process-actions/visible-failed-run-01-inventory.json)。Progress仍in-progress，26 / 48不变，没有据BOOL成功宣称属性已显示。
 
 ## 固定来源与结论
