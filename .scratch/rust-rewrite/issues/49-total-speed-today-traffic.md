@@ -8,7 +8,7 @@
 
 **阶段：** 后续功能补齐；原48票图的 Lite 基准漏项
 
-**依据：** [已确认规格](../spec.md)及[48原AC8](48-final-compatibility-acceptance.md)的范围明确后续问题规则。原 Lite 基准 `930f17533d6098989ebad62f210aa97d75ef174b` 已有 TOTAL_SPEED / TODAY_TRAFFIC；本票不新增原基准外功能。
+**依据：** [已确认规格](../spec.md)及[48原AC8](48-final-compatibility-acceptance.md)的范围明确后续问题规则。原 Lite 基准 `930f17533d6098989ebad62f210aa97d75ef174b` 已有 TDI_TOTAL_SPEED / TDI_TODAY_TRAFFIC；本票不新增原基准外功能。
 
 **Progress:** pending
 

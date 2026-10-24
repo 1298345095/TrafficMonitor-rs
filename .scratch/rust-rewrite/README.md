@@ -113,7 +113,7 @@
 
 先阅读任务正文及其阻塞任务。只有阻塞任务的验收已经完成，才进入可执行前沿；编号顺序保证阻塞项在前，但不要求顺序执行所有无关任务。
 
-依赖图的起点为 [01：普通权限桌面程序](issues/01-desktop-basic-monitor.md)，各票执行进度以正文 `Progress` 和验证记录为准。47 张任务标为 `ready-for-agent`；[23：连续 7 天日常试用](issues/23-seven-day-daily-trial.md)标为 `ready-for-human`。
+依赖图的起点为 [01：普通权限桌面程序](issues/01-desktop-basic-monitor.md)，各票执行进度以正文 `Progress` 和验证记录为准。48 张任务标为 `ready-for-agent`；[23：连续 7 天日常试用](issues/23-seven-day-daily-trial.md)标为 `ready-for-human`。
 
 ## 实施与测试边界
 
