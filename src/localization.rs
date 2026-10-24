@@ -7,6 +7,7 @@ use std::{
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
+    sync::OnceLock,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -214,43 +215,32 @@ impl Catalog {
         self.diagnostic.as_deref()
     }
     #[must_use]
-    pub fn lookup<'a>(&self, source: &'a str) -> LocalizedText<'a> {
+    pub fn lookup<'a>(&'a self, source: &'a str) -> LocalizedText<'a> {
+        let (text, fallback) = self.resolve(source);
+        LocalizedText {
+            text: Cow::Borrowed(text),
+            fallback,
+        }
+    }
+    fn resolve<'a>(&'a self, source: &'a str) -> (&'a str, Option<FallbackReason>) {
         if source.is_empty() {
-            return LocalizedText {
-                text: Cow::Borrowed("缺少界面文字"),
-                fallback: Some(FallbackReason::MissingTranslation),
-            };
+            return ("缺少界面文字", Some(FallbackReason::MissingTranslation));
         }
         if self.missing_language {
-            return LocalizedText {
-                text: Cow::Borrowed(source),
-                fallback: Some(FallbackReason::MissingLanguage),
-            };
+            return (source, Some(FallbackReason::MissingLanguage));
         }
         if self.diagnostic.is_some() {
-            return LocalizedText {
-                text: Cow::Borrowed(source),
-                fallback: Some(FallbackReason::InvalidResource),
-            };
+            return (source, Some(FallbackReason::InvalidResource));
         }
         if self.language == "zh-CN" || source.is_ascii() {
-            return LocalizedText {
-                text: Cow::Borrowed(source),
-                fallback: None,
-            };
+            return (source, None);
         }
         self.translations
             .get(source)
             .filter(|text| !text.is_empty())
             .map_or(
-                LocalizedText {
-                    text: Cow::Borrowed(source),
-                    fallback: Some(FallbackReason::MissingTranslation),
-                },
-                |translated| LocalizedText {
-                    text: Cow::Owned(translated.clone()),
-                    fallback: None,
-                },
+                (source, Some(FallbackReason::MissingTranslation)),
+                |translated| (translated.as_str(), None),
             )
     }
     #[must_use]
@@ -342,7 +332,42 @@ impl LanguageSession {
         self.catalog.language()
     }
     #[must_use]
-    pub fn text<'a>(&self, source: &'a str) -> Cow<'a, str> {
+    pub fn text<'a>(&'a self, source: &'a str) -> Cow<'a, str> {
         self.catalog.lookup(source).text
     }
+}
+
+static ACTIVE: OnceLock<LanguageSession> = OnceLock::new();
+static DEFAULT: OnceLock<Catalog> = OnceLock::new();
+
+/// Sets the immutable locale before creating any application window.
+/// # Errors
+/// Rejects a second initialization; saving a pending choice must wait for a fresh process.
+pub fn initialize(session: LanguageSession) -> io::Result<()> {
+    ACTIVE
+        .set(session)
+        .map_err(|_| io::Error::other("界面语言已经初始化；新选择将在下次启动生效。"))
+}
+fn active_catalog() -> &'static Catalog {
+    ACTIVE.get().map_or_else(
+        || DEFAULT.get_or_init(|| Catalog::new("zh-CN")),
+        |session| &session.catalog,
+    )
+}
+/// Resolves only an application-owned built-in source phrase. Never pass user/skin data here.
+#[must_use]
+pub fn text(source: &'static str) -> &'static str {
+    active_catalog().resolve(source).0
+}
+#[must_use]
+pub fn format(source: &str, arguments: &[&str]) -> String {
+    active_catalog().format(source, arguments).text.into_owned()
+}
+#[must_use]
+pub fn is_chinese() -> bool {
+    active_catalog().language() == "zh-CN"
+}
+#[must_use]
+pub fn active_language() -> &'static str {
+    active_catalog().language
 }

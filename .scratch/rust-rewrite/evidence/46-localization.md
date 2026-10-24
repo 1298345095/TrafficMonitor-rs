@@ -25,6 +25,8 @@
 
 阶段窄回归 `ticket46-import-regression.log`：8项localization + 21项既有Host导入通过；fmt已运行。尚未执行全套最终门禁或原生English窗口验证。纯会话实例测试不改变进程全局locale，不污染其它测试。
 
+第9轮 `ticket46-public-red9.log` → `ticket46-public-green9.log`：共享指标label/value/width_hints开始使用启动只读catalog。English/CN分别在独立child进程初始化，设置pending为相反语言仍不改变当前内容，English显示Upload/Download Sampling与Memory Unavailable。没有启动MonitorWorker、当前桌面或真实CPU采样。全局只允许启动时一次初始化，不提供运行期setter。
+
 ## 后续界面接线与边界
 
 38将提供Action label/outcome/native选择和结束确认文本，机器operation/result不翻；39提供结构化Region/GeoResult和纯GeoLanguage formatter。46等二者审查合root后吸收实际字符串，不互合未审查功能提交。所有Win32文字调用先取owned文本、释放RefCell；不为重启生效加入跨窗口即时刷新。

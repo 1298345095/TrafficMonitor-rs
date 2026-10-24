@@ -1,4 +1,5 @@
 //! One validated display model, shared by native settings, taskbar and persistence.
+use crate::localization::text;
 use crate::monitor::{BaseSnapshot, MemoryReading, Reading};
 use crate::process_monitor::{CaptureState, Direction};
 use crate::process_ranking::ProcessRanking;
@@ -37,8 +38,8 @@ impl MonitorItem {
         Self::ProcessDownload,
     ];
     #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
+    pub fn label(self) -> &'static str {
+        text(match self {
             Self::Upload => "上传",
             Self::Download => "下载",
             Self::Cpu => "CPU",
@@ -48,7 +49,7 @@ impl MonitorItem {
             Self::CpuFrequency => "CPU频率",
             Self::ProcessUpload => "进程上传",
             Self::ProcessDownload => "进程下载",
-        }
+        })
     }
     pub(crate) fn key(self) -> &'static str {
         match self {
@@ -80,13 +81,13 @@ impl NetworkUnit {
         Self::AutomaticBits,
     ];
     #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
+    pub fn label(self) -> &'static str {
+        text(match self {
             Self::AutomaticBytes => "自动字节 (B/KiB/MiB/s)",
             Self::Kibibytes => "KiB/s (1024 字节)",
             Self::Mibibytes => "MiB/s (1024² 字节)",
             Self::AutomaticBits => "自动比特 (bit/kbit/Mbit/s)",
-        }
+        })
     }
     fn key(self) -> &'static str {
         match self {
@@ -107,12 +108,12 @@ pub enum MemoryUnit {
 impl MemoryUnit {
     pub const ALL: [Self; 3] = [Self::Percent, Self::Mebibytes, Self::Gibibytes];
     #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
+    pub fn label(self) -> &'static str {
+        text(match self {
             Self::Percent => "使用率 (%)",
             Self::Mebibytes => "已用 / 总量 (MiB)",
             Self::Gibibytes => "已用 / 总量 (GiB)",
-        }
+        })
     }
     fn key(self) -> &'static str {
         match self {
@@ -339,7 +340,7 @@ impl DisplaySettings {
     #[must_use]
     pub fn item_value(&self, item: MonitorItem, snapshot: Option<&BaseSnapshot>) -> String {
         match item {
-            MonitorItem::ProcessUpload | MonitorItem::ProcessDownload => "不可用".into(),
+            MonitorItem::ProcessUpload | MonitorItem::ProcessDownload => text("不可用").into(),
             MonitorItem::Upload | MonitorItem::Download => match snapshot.map(|s| &s.network) {
                 Some(Reading::Available(rate)) => {
                     self.network_unit.format(if item == MonitorItem::Upload {
@@ -348,35 +349,35 @@ impl DisplaySettings {
                         rate.download_bytes_per_second
                     })
                 }
-                Some(Reading::Unavailable(_)) => "不可用".into(),
-                _ => "采样中".into(),
+                Some(Reading::Unavailable(_)) => text("不可用").into(),
+                _ => text("采样中").into(),
             },
             MonitorItem::Cpu => match snapshot.map(|s| &s.cpu_percent) {
                 Some(Reading::Available(value)) => format!("{value:.1}%"),
-                Some(Reading::Unavailable(_)) => "不可用".into(),
-                _ => "采样中".into(),
+                Some(Reading::Unavailable(_)) => text("不可用").into(),
+                _ => text("采样中").into(),
             },
             MonitorItem::Gpu => match snapshot.map(|s| &s.gpu.percent) {
                 Some(Reading::Available(value)) => format!("{value:.1}%"),
-                Some(Reading::Unavailable(_)) => "不可用".into(),
-                _ => "采样中".into(),
+                Some(Reading::Unavailable(_)) => text("不可用").into(),
+                _ => text("采样中").into(),
             },
             MonitorItem::Disk => match snapshot.map(|s| &s.disk.percent) {
                 Some(Reading::Available(value)) => format!("{value:.0}%"),
-                Some(Reading::Unavailable(_)) => "不可用".into(),
-                _ => "采样中".into(),
+                Some(Reading::Unavailable(_)) => text("不可用").into(),
+                _ => text("采样中").into(),
             },
             MonitorItem::CpuFrequency => match snapshot.map(|s| &s.cpu_frequency_ghz) {
                 Some(Reading::Available(value)) => format!("{value:.2} GHz"),
-                Some(Reading::Unavailable(_)) => "不可用".into(),
-                _ => "采样中".into(),
+                Some(Reading::Unavailable(_)) => text("不可用").into(),
+                _ => text("采样中").into(),
             },
             MonitorItem::Memory => match snapshot.map(|s| s.memory) {
                 Some(MemoryReading::Available {
                     used_bytes,
                     total_bytes,
                 }) if total_bytes > 0 => self.memory_unit.format(used_bytes, total_bytes),
-                _ => "不可用".into(),
+                _ => text("不可用").into(),
             },
         }
     }
@@ -406,15 +407,16 @@ impl DisplaySettings {
                 CaptureState::Available => self
                     .network_unit
                     .format(top.first().map_or(0.0, |row| row.rate(direction))),
-                CaptureState::Interrupted => "采样中断".into(),
-                CaptureState::Starting => "采样中".into(),
-                CaptureState::Idle => "未启用".into(),
-                CaptureState::Failed => "不可用".into(),
+                CaptureState::Interrupted => text("采样中断").into(),
+                CaptureState::Starting => text("采样中").into(),
+                CaptureState::Idle => text("未启用").into(),
+                CaptureState::Failed => text("不可用").into(),
             };
             content.lines[index] = format!("{label} {rate}");
             content.items[index].label = format!("{label} ");
             content.items[index].value.clone_from(&rate);
-            content.width_hints[index] = format!("{} 进程名称进程名 9999.9 Gbit/s", item.label());
+            content.width_hints[index] =
+                format!("{} {} 9999.9 Gbit/s", item.label(), text("进程名称进程名"));
             content.process_parts[index] = Some((label, rate));
         }
         content

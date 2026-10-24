@@ -213,3 +213,58 @@ fn retained_language_activates_without_reopening_the_source_and_preserves_native
         assert!(!host.promote_retained_language().unwrap());
     }
 }
+
+#[test]
+fn shared_monitor_content_uses_startup_language_in_isolated_processes() {
+    use traffic_monitor_rs::{display_settings::DisplaySettings, localization};
+    let Ok(language) = std::env::var("TM_LANGUAGE_CONTENT_CHILD") else {
+        for language in ["en-US", "zh-CN"] {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "shared_monitor_content_uses_startup_language_in_isolated_processes",
+                    "--test-threads=1",
+                ])
+                .env("TM_LANGUAGE_CONTENT_CHILD", language)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        return;
+    };
+    let fixture = Fixture::new();
+    let store = LanguageStore::new(&fixture.0);
+    store
+        .save(&LanguageSettings::for_language(&language).unwrap())
+        .unwrap();
+    localization::initialize(LanguageSession::start(&store, "zh-CN").unwrap()).unwrap();
+    store
+        .save(
+            &LanguageSettings::for_language(if language == "en-US" {
+                "zh-CN"
+            } else {
+                "en-US"
+            })
+            .unwrap(),
+        )
+        .unwrap();
+    let content = DisplaySettings::default().content(None).text();
+    if language == "en-US" {
+        assert!(content.starts_with("Upload Sampling"), "{content}");
+        assert!(
+            content.contains("Download Sampling") && content.contains("Memory Unavailable"),
+            "{content}"
+        );
+        assert!(!content.contains("采样") && !content.contains("内存"));
+    } else {
+        assert!(
+            content.starts_with("上传 采样中") && content.contains("内存 不可用"),
+            "{content}"
+        );
+    }
+}
