@@ -29,3 +29,7 @@
 - 只复用已有基础快照与宿主历史数据；不增加采集服务职责、第三个进程、通用指标供应方接口或原版 DLL ABI。
 - 本票已认领先行编码，尚未验收。原48张票的状态、Blocked by与验收条件均保留；新增任务使总数为49，当前已完成数仍为31。
 - 2026-10-24 固定源码复核纠正早期笼统“INI /XML”描述：`SkinFile.cpp:345–390` 的 INI reader 只读取 up/down/cpu/memory 四项 placement；total_speed /today_traffic 的真实键映射在 XML 路径。AC5据此明确 XML 接既有绑定、INI保持原布局，不删基准功能、不扩造未经授权的 INI 格式。原草案由 Git 历史保留。
+
+## 代码候选（未闭票）
+
+2026-10-24 代码内容f301a82已实现共享显示/旧设置保留激活/32外观图形/XML及本地自然日缓存投影；16组定向105 passed、strict all-target Clippy/fmt通过，等待独立双审与根唯一集成gate。详见 [49候选证据](../evidence/49-total-speed-today-traffic.md)。本记录不勾AC、不改依赖/Progress或31/49计数，不替代实机验收。
