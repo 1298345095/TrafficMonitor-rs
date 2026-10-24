@@ -47,3 +47,9 @@
 
 用户后续澄清报告包括主窗口；b44本来隐藏console且不建details主窗，根事前未讲清该预期。不将原报告缩窄为只缺属性页，也不记为产品GUI启动失败；此澄清已随最新外部SUMMARY及哈希收录。
 
+### 后续真实GUI对照及生产修正送审
+
+根新协调的bcc GUI run01已恢复真实主窗/成员选择及两个live inert children：用户确认A定位正确，实际production Properties复现原Desktop错误；同worker/同目标/同参数仅改显式owned PIDL后，用户确认正确显示目标EXE属性并正常关闭。原handle及两child EOF均Exit0。一次同session固定顺序对照的order/cache边界与17组raw/source/receipt hashes保留，不能推广为所有Windows lpFile不合法。
+
+基于含46的9e658859，生产文件操作现在共用既有绝对PIDL并向Properties明确传lpIDList / lpFile=null，其余mask/STAguard/权限/日志/本地化不改；真实构造边界只读capture回归RED→GREEN，加既有5项非UI动作共6/0；fmt、all-target strict Clippy、bins编译通过。详见[真实对照及PIDL修正](../evidence/38-properties-pidl-fix.md)。本条仅送审，不合旧debug host、不预勾原六AC或改变Progress/resolved数量；原manual Cancel/End未执行部分仍按原证据审核。
+
