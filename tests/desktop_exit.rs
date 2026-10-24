@@ -340,6 +340,11 @@ fn run_exit_scenario(
         std::path::PathBuf::from,
     );
     let data = UserData::open_at(&root).unwrap();
+    // This existing driver identifies its own confirmation by Chinese caption. Its independent
+    // preferences must pin that fixture locale instead of inheriting the machine's System choice.
+    traffic_monitor_rs::localization::LanguageStore::new(data.root())
+        .save(&traffic_monitor_rs::localization::LanguageSettings::for_language("zh-CN").unwrap())
+        .unwrap();
     let receipt_blocker = root.join(format!("host-settings-import.{}.tmp", std::process::id()));
     if matches!(retry_phase.as_deref(), Some("failed" | "choice")) {
         fs::write(&receipt_blocker, b"blocked receipt commit").unwrap();
