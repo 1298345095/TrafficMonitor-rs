@@ -1,4 +1,6 @@
-# 39：离线连接归属地（作者验收完成，待合流审查）
+# 39：离线连接归属地（已合流并完成原六AC）
+
+2026-10-23最终：专属merger从clean `38937bb` ff-only合入 `f45721c`，核对final runtime等于ed055、两轮实物及原六AC后正式resolved，总数27 / 48。详见 [合流复核](39-merger-review.md) / [身份清单](39-merger-identities.json)。下述作者等待合流的状态为当时历史；38真实Properties失败原件和限制完整保留。
 
 2026-10-23，13 resolved 后正常进入前沿；基线 `e15f105`，独立分支 `codex/ticket39-geolocation`，认领 `ac7c87c`，后端实现 `f0820e1`，生产 pane 切片 `3f0ef96`。已吸收 38 已审源码的 root `a52dd13`（合并 `d2ab065`），保留原 confirmed-exited overlay / `connection_details` 接缝；冲突仅为 import 和控制 ID 常量的 union。作者原六 AC、一次完整冻结门禁、唯一 P3 窄修 / 窄门禁和独立两轴 closure 均已通过；建议专属 merger 按此证据合流并正式闭票，作者分支仍保持 in-progress 供审查。
 

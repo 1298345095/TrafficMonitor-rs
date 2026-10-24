@@ -2,7 +2,7 @@
 
 2026-10-13，用户认可 48 张任务的粒度和阻塞关系。本索引仅导航；每张任务的交付行为、阻塞链接和验收条件分别保存在独立文件中。
 
-**当前执行状态：已恢复实施，26 / 48 resolved。** 2026-10-23 用户再次要求“go on”，从下述 2026-10-17 收尾暂停点继续；集成分支为 `codex/rust-rewrite`。本轮最终按原六AC依序完成11 / 13 / 37，当前证据及前沿见下方最终记录；之前的held / 23-of-48为过程历史。此前 2026-10-17 用户也曾要求“go on”恢复实施。新启动子代理使用 GPT-6.1 Sol。不把人工试用或缺失的实机验证标为完成。
+**当前执行状态：已恢复实施，27 / 48 resolved。** 2026-10-23 用户再次要求“go on”，从下述 2026-10-17 收尾暂停点继续；集成分支为 `codex/rust-rewrite`。本轮按原六AC完成11 / 13 / 37，随后39复核合流并完成；当前证据及前沿见下方最终记录，之前的held / 23-of-48 / 26-of-48为过程历史。此前 2026-10-17 用户也曾要求“go on”恢复实施。新启动子代理使用 GPT-6.1 Sol。不把人工试用或缺失的实机验证标为完成。
 
 `Status` 保留分流标签；各票的 `Progress` 记录 `pending`、`in-progress` 或 `resolved`，完成证据写在票内 `Answer`。勾选全部验收并记录证据后才可置为 `resolved`，仅代码编写完成不能解除阻塞。
 
@@ -64,13 +64,14 @@
 
 ## 本轮最终验收与前沿（2026-10-23）
 
-- 独立[原六AC闭票审计](evidence/11-13-37-closure-audit.md)已落盘，专属merger核raw / 产物身份并依 **11 → 13 → 37** 勾选原验收、写各票Answer、置Progress为resolved。Status仍canonical ready-for-agent，原Blocked by不改，当前 **26 / 48 resolved**。03、23及48不自动完成，未给13 / 37新增原票没有的current GUI真实ETW或七天试用门槛。
+- 独立[原六AC闭票审计](evidence/11-13-37-closure-audit.md)已落盘，专属merger核raw / 产物身份并依 **11 → 13 → 37** 完成该阶段26张；随后39按原AC复核完成，当前 **27 / 48 resolved**。Status仍canonical ready-for-agent，原Blocked by不改；03、23及48不自动完成，没有给信息展示票新增原文没有的current GUI真实ETW或七天试用门槛。
 - [v2实际DPI及像素](evidence/03-11-dpi-1216818c-v2-final.md)：源码121 / 原详情PID4060 HWND264102和任务栏PID2820 HWND528842完成120→144，capture前双144稳定43.8354475秒；四actual argv保留7位birth，四PNG由根两次独立视读接受。39 raw哈希、923详情观察 / 返回144后134211ms、原handle均exit0 / owned0 / Run及数据未变已核。当前宿主parent/buttons.right2193相等，原绝对基线不全等仍保留，不能泛称exact旧几何恢复。11剩余DPI / 保存重建条件因此补齐；03通知区宽度等本票条件仍未齐。
 - 37最终 `a82ca1e0a814bc79d1d9c6aa0eed3e05dd0ab687` 已ff-only合入，生产 / 测试 / Cargo / examples / build与受测审查 `7c2d4a0` 相同。8 EXE/PDB / 10 blobs / 18 raw / 2报告核对，默认全目标244/0/5、相同源码显式native2/0、两轴0发现，合流fmt / 工作树diff check通过，见[37合流复核](evidence/37-merger-review.md)。脱敏日志17份CRLF工作副本与Git LF的规范化差异已明确，不冒称原始SHA相同。37原AC依private UI / 受控离线native证据完成，不把121真实PNG冒称37新增列的当前桌面系统DPI / 像素；整体48仍待。
-- 48票当前扫描：in-progress为 **03 / 10 / 14 / 15 / 27 / 38 / 39 / 46**。当前实施前沿 **38 / 39 / 46**：38源码已合、等待具体可见Shell验收；39 / 46继续后端编码。此前38 / 39精确认领 `a4b2aa16` / `ac7c87cb` 均以 `e15f105` 为父，46认领 `27aeb13a` 以 `168cd5d` 为父，当时仅各自票认领；38功能本轮另行审查合流，未误合39 / 46后续代码。26 / 48 resolved保持，Status / Blocked by及各票Progress不变；19仍受10阻塞，22 / 23 / 48仍按原依赖及人工条件。
+- 48票当前扫描：in-progress为 **03 / 10 / 14 / 15 / 27 / 38 / 46**。39源码已审查合入并resolved，**40仍pending、已解除39依赖可开**；38等待Properties失败的离线诊断 / 新可见协调，46继续实现并吸收已合pane文案。此前三份claim及38功能先独立合流，39本轮按下条完成，没有误合46后续代码。27 / 48 resolved，除39外各票Progress及所有Status / Blocked by不变；19仍受10阻塞，22 / 23 / 48仍按原依赖及人工条件。
 - 46最小交付沿原host及已确认规格采用统一语言选择、明确下次启动生效，本次不扩展为live切换。只宣称实际翻译覆盖、中文fallback及现有English，不把原版18文件 / 17 tag自动当成完整支持；保留custom labels和16 retained-language导入保护。进程详情 / 操作 / 归属地在38 / 39审查合入后吸收实际字符串，未覆盖完不提前闭46，详见[46票](issues/46-interface-localization.md)。
 - 38最终 `f1d47d91dc75cb17254b769e7df5317d5eba7c8d` 已ff-only合入，runtime / tests / Cargo / build / examples与受测审查 `794318a9816535313649d27d4f7763ad89ded376` 相同。15源码blobs、29 raw及Git LF身份、2静态EXE/PDB已核；72 suites **252/0/6**、strict Clippy / bins+manual编译及fmt通过，原Spec P2经desktop replace回归及两轴closure关闭。AC1/3/5完成，AC2/4/6等待具体可见Shell文件选择 / 属性 / 普通权限流程，38仍in-progress、不增加26 / 48。旧首轮DPI断言 / 中间Clippy失败及10份Cargo日志EOF空白提示原样保留；仅源码 / MD / JSON范围diff check通过，不称whole-patch无警告。静态manual包未launch，本次没有新suite / build / native / Shell / 进程 / 服务 / CPU动作，见[38合流复核](evidence/38-merger-review.md)及[具体MANUAL](evidence/38-process-actions/MANUAL.md)。
 - 随后首次可见38 run已执行一次并失败于Properties：用户看到“桌面 / 此项目的属性未知”；Locate仅requested/dispatched、无独立Explorer选中确认。ShellExecuteExW BOOL / binding Ok(())产生Dispatched不等于属性已显示，没有观测native HRESULT / S_OK / 数值hInstApp，不猜内部根因。没有取消或结束阶段，0 terminate请求，helper/A/B原handle均Exit0、observer exit0；首次created-before-show visibility race与同实例随后可见分别保留。19组原件/副本hash及15冻结blob已核，见[失败清理摘要](evidence/38-visible-failed-run-01.md) / [脱敏清单](evidence/38-process-actions/visible-failed-run-01-inventory.json)。38仍in-progress，AC2/4/6未通过，26 / 48不变；下一步先离线诊断 / 不可见red seam再新协调。旧“静态未launch”为合流当时历史，本次记证无runtime / 测试 / GUI动作，也不合39代码。
+- 39最终 `f45721c03ebbdf2bc37b77941542f83aac3b9196` 从clean38937bb已ff-only合入，runtime等于ed055 / src树54c810a，原六AC及父13完成后正式resolve，当前27 / 48。9a完整75 suites270/0/7，唯一P3后ed055仅私有xdb helper收敛、17+1窄验证 / 对应Clippy-build及两轴closure PASS；两轮8归档EXE/PDB / 独立BuildID已核，24必要raw身份已记录，双库前后identity原记录一致、没有重新查库。合流fmt / diff通过，无重复全gate / native / UI / 数据库 / 网络 / 服务操作，见[39合流复核](evidence/39-merger-review.md)。38真实失败及其他票未完成条件保留；40仅解除依赖、本次未启动其实现，46可按已合39 pane吸收字符串。
 - 本轮DPI正常清理已结束，当前没有系统实测 / 性能窗口，继续普通代码实施。38未来真实可见Shell验收须先准备具体fixture再由根协调；39已获根允许只读 `D:/TrafficMonitor/plugins` 的两份原xdb，不下载数据库。37已闭，不再因本次认领改其代码。原三次尝试、d066实际crash、私有diagnostic停滞、121partial / DateTime参数错误与两次CPU门槛未达全部保留；本次仅claim / docs，没有suite / build / native / 当前桌面 / CPU操作。
 
 ## 范围与阅读依据
