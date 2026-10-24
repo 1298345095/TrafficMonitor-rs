@@ -34,3 +34,11 @@ cargo test --locked --offline -j 2 --test desktop_exit taskbar_created_during_na
 ## 仍未完成
 
 隐藏 fixture 的等待上限不等于真实系统的五秒恢复证据。修复后的新冻结包必须另行协调真实缩放，观察同一进程/窗口的 120 → 144 DPI，并独立核查像素与退出。03 的通知区宽度条件、11/13 的相关实机条件及其他人工验收仍按各票保留；本修复不 resolve 03/11/13，不增加 23/48 的完成数。用户已恢复 150%，原测试进程已退出；没有自动重试实际缩放或 CPU 空闲观察。
+
+## 专属合流复核（同日）
+
+从clean integration `1c3938bf2a6a4c3cbcdd54fca5806fc4de8ff9b9` 以 `git merge --ff-only f00240b59b4832c82dfc86c3a9d68825846b08df` 合入，无冲突。最终提交含该精确基线；candidate `1216818c` 后只有本证据及三份子文件，`src/`、`tests/`、Cargo文件不变。两个候选blob与上方记录完全一致。
+
+合并者逐项读取10份manifest原件的字节数及SHA256，全部匹配；重新汇总全目标日志65 suites得238 passed / 0 failed / 3 ignored，针对性final-contract red含相同RefCell / cannot-unwind、green为该精确测试1 passed / 0 failed；成功子进程输出被测试runner捕获，不将未打印的子进程诊断当缺失运行结论。两轴原始报告均0发现，Clippy日志成功。合入后 `cargo fmt --all -- --check`、工作树及本次提交范围 `git diff --check` 通过；没有重复suite、build、原生 / 系统 / CPU操作。
+
+根另行完成修复后源码 `1216818cd928c51ff3401504d3e48cd8005a7cad` 的新包构建，外部目录 `E:/RIIR/TrafficMonitor-rs-notes/manual-dpi-tools-1216818c-20261023/`，BuildID `0.1.0-1216818cd928-1792812223511`。本次记录时该包尚未launch，根正在独立核包并另协调用户；不能把该构建完成或本私有回归当真实DPI复测通过。旧d066实际crash / 原始dump及第二次私有production-hook诊断停滞记录保持，不据此声称所有原因已解决。03 / 11 / 13 / 37仍未resolve，所有Blocked by及23 / 48不变。
