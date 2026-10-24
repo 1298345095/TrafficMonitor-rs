@@ -14,6 +14,7 @@ use std::{
 };
 use traffic_monitor_rs::{
     diagnostics::{Event, Level, RunLog},
+    geolocation::update::GeoUpdateManager,
     geolocation::{GeoCache, GeoLanguage, GeoPaths, GeoResult, GeoSettings},
     process_actions::{
         Action, ActionOutcome, ActionRequest, ActionResult, ActionTarget, ActionWorker,
@@ -193,6 +194,7 @@ struct State {
     connection_list: Cell<HWND>,
     connection_info: Cell<HWND>,
     geo_settings: Cell<GeoSettings>,
+    geo_update_owner: RefCell<Option<Rc<RefCell<Option<GeoUpdateManager>>>>>,
     geolocation: RefCell<Option<GeoCache>>,
     geo_worker_error: Option<String>,
     connection_geo: RefCell<Vec<GeoResult>>,
@@ -214,6 +216,56 @@ pub struct ProcessDetailsWindow {
     state: Box<State>,
 }
 impl ProcessDetailsWindow {
+    #[allow(
+        dead_code,
+        reason = "the desktop attaches its updater; standalone fixtures may omit it"
+    )]
+    pub fn set_geo_updates(&self, owner: Rc<RefCell<Option<GeoUpdateManager>>>) {
+        self.state.geo_update_owner.replace(Some(owner));
+    }
+    /// Called by the desktop after applying settings or installing a current database generation.
+    #[allow(
+        dead_code,
+        reason = "the desktop synchronizes its updater; standalone fixtures may omit it"
+    )]
+    pub fn sync_geolocation(&self, enabled: bool, reload: bool) {
+        let changed = self.state.geo_settings.get().enabled != enabled;
+        if !changed && !reload {
+            return;
+        }
+        self.state.geo_settings.set(GeoSettings { enabled });
+        {
+            let mut cache = self.state.geolocation.borrow_mut();
+            if let Some(cache) = cache.as_mut() {
+                cache.set_enabled(enabled);
+                if reload {
+                    cache.reload(GeoPaths::in_root(&self.state.root));
+                }
+            }
+        }
+        self.state.geo_diagnostic.replace(None);
+        if !enabled {
+            self.state.connection_geo.borrow_mut().clear();
+        }
+        // SAFETY: no updater/cache/model borrow remains while the owned checkbox or layout reenters.
+        unsafe {
+            if let Ok(control) = GetDlgItem(Some(self.hwnd), i32::try_from(GEO_TOGGLE).expect("id"))
+            {
+                SendMessageW(
+                    control,
+                    BM_SETCHECK,
+                    Some(WPARAM(usize::from(enabled))),
+                    None,
+                );
+            }
+        }
+        if changed {
+            self.state.apply_dpi(self.hwnd);
+        }
+        if self.state.visible.get() {
+            self.state.render(self.hwnd);
+        }
+    }
     /// Borrowed native window handle, valid until this owner is dropped.
     #[allow(
         dead_code,
@@ -311,6 +363,7 @@ impl ProcessDetailsWindow {
             connection_list: Cell::new(HWND::default()),
             connection_info: Cell::new(HWND::default()),
             geo_settings: Cell::new(geo_settings),
+            geo_update_owner: RefCell::new(None),
             geolocation: RefCell::new(geolocation.ok()),
             geo_worker_error,
             connection_geo: RefCell::new(Vec::new()),
@@ -1122,7 +1175,20 @@ impl State {
                 .is_ok_and(|control| SendMessageW(control, BM_GETCHECK, None, None).0 == 1)
         };
         let candidate = GeoSettings { enabled };
-        match candidate.save(&self.root) {
+        let owner = self.geo_update_owner.borrow().clone();
+        let result = if let Some(owner) = owner {
+            let mut owner = owner.borrow_mut();
+            if let Some(manager) = owner.as_mut() {
+                let mut settings = manager.settings().clone();
+                settings.enabled = enabled;
+                manager.save_settings(settings)
+            } else {
+                candidate.save(&self.root)
+            }
+        } else {
+            candidate.save(&self.root)
+        };
+        match result {
             Ok(()) => {
                 self.geo_settings.set(candidate);
                 if let Some(cache) = self.geolocation.borrow_mut().as_mut() {

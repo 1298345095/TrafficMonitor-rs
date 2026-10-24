@@ -6,6 +6,8 @@
 )]
 #[path = "../src/desktop.rs"]
 mod desktop;
+#[path = "../src/geolocation_settings_window.rs"]
+mod geolocation_settings_window;
 #[path = "../src/help_window.rs"]
 mod help_window;
 #[path = "../src/history_import_window.rs"]
@@ -239,6 +241,9 @@ fn failed_retained_activation_survives_shutdown_and_applies_on_next_start() {
     }
     let root = std::env::temp_dir().join(format!("tm-floating-restart-{}", std::process::id()));
     let data = UserData::open_at(&root).unwrap();
+    traffic_monitor_rs::geolocation::GeoSettings { enabled: false }
+        .save(data.root())
+        .unwrap();
     let source = root.join("legacy.ini");
     fs::write(&source,b"[config]\nalways_on_top=false\nlock_window_pos=true\nmouse_penetrate=true\nhide_main_window=true\nshow_task_bar_wnd=false\nposition_x=120\nposition_y=200\n").unwrap();
     HostSettingsStore::new(&data)
@@ -339,6 +344,9 @@ fn run_exit_scenario(
     );
     let data = UserData::open_at(&root).unwrap();
     let receipt_blocker = root.join(format!("host-settings-import.{}.tmp", std::process::id()));
+    traffic_monitor_rs::geolocation::GeoSettings { enabled: false }
+        .save(data.root())
+        .unwrap();
     if matches!(retry_phase.as_deref(), Some("failed" | "choice")) {
         fs::write(&receipt_blocker, b"blocked receipt commit").unwrap();
     }

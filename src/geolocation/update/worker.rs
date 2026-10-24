@@ -5,6 +5,7 @@ use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
     sync::{
+        Mutex,
         atomic::{AtomicU64, Ordering},
         mpsc::SyncSender,
     },
@@ -33,6 +34,7 @@ fn download(
     source: &str,
     epoch: &AtomicU64,
     generation: u64,
+    install_gate: &Mutex<()>,
     proxy: &str,
 ) -> Result<(), UpdateFailure> {
     let current = || epoch.load(Ordering::Acquire) == generation;
@@ -112,6 +114,9 @@ fn download(
         .map_err(|error| UpdateFailure::io("flush staging file", &error))?;
     drop(file);
     valid(&stage.0, family)?;
+    let _install = install_gate
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if !current() {
         return Err(UpdateFailure::new("cancel update", "cancelled"));
     }
@@ -122,6 +127,7 @@ pub(super) fn run(
     root: &Path,
     sources: &GeoSources,
     epoch: &AtomicU64,
+    install_gate: &Mutex<()>,
     job: Job,
     output: &SyncSender<Reply>,
 ) {
@@ -185,6 +191,7 @@ pub(super) fn run(
                     source,
                     epoch,
                     job.generation,
+                    install_gate,
                     &job.settings.proxy,
                 );
                 if !current() {

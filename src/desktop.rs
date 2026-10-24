@@ -2,6 +2,7 @@
 #![allow(unsafe_code, reason = "audited native Win32 UI resource owner")]
 #![deny(unsafe_op_in_unsafe_fn)]
 
+use crate::geolocation_settings_window::{GeoDatabaseWindow, OPEN_GEO_DATABASE};
 use crate::help_window::{HelpWindow, OPEN_HELP};
 use crate::history_import_window::{
     HistoryImportWindow, OPEN_HISTORY_IMPORT, PREVIEW_HISTORY_IMPORT,
@@ -133,6 +134,9 @@ struct WindowState {
     process_ranking_preferences: Rc<RefCell<ProcessRankingSettings>>,
     process_ranking_revision: Cell<u64>,
     process_details: RefCell<Option<ProcessDetailsWindow>>,
+    geo_database_window: RefCell<Option<Rc<GeoDatabaseWindow>>>,
+    geo_updates: Rc<RefCell<Option<traffic_monitor_rs::geolocation::update::GeoUpdateManager>>>,
+    geo_last_status: RefCell<Option<traffic_monitor_rs::geolocation::update::GeoUpdateStatus>>,
     process_details_model: Rc<RefCell<traffic_monitor_rs::process_details::ProcessDetailsModel>>,
     process_details_revision: Cell<u64>,
     process_monitor: traffic_monitor_rs::process_monitor::ProcessMonitorController,
@@ -301,6 +305,9 @@ impl WindowState {
             return;
         }
         self.process_monitor.handle().shutdown(reason);
+        if let Some(manager) = self.geo_updates.borrow_mut().as_mut() {
+            manager.shutdown();
+        }
         self.monitor.request_stop();
         self.record_event(Event {level:Level::Info,module:"process_monitor",operation:match reason {CollectionStopReason::UserExit=>"user_exit",CollectionStopReason::SessionEnding=>"session_ending"},result:"stop_requested",windows_error:None,details:"desktop lifecycle ending; collection request released; automatic recovery disabled"});
     }
@@ -414,6 +421,67 @@ impl WindowState {
             if let Some(window) = self.process_details.borrow().as_ref() {
                 window.refresh();
             }
+        }
+    }
+    fn refresh_geo_updates(&self) {
+        if self.ending.get() {
+            return;
+        }
+        let snapshot = {
+            let mut owner = self.geo_updates.borrow_mut();
+            owner.as_mut().map(|manager| {
+                let installed = manager.poll();
+                manager.tick(std::time::SystemTime::now());
+                (
+                    installed,
+                    manager.settings().enabled,
+                    manager.status().clone(),
+                )
+            })
+        };
+        if let Some((installed, enabled, status)) = snapshot {
+            if let Some(details) = self.process_details.borrow().as_ref() {
+                details.sync_geolocation(enabled, installed);
+            }
+            let previous = self.geo_last_status.borrow().clone();
+            for (family, old) in [
+                (&status.ipv4, previous.as_ref().map(|status| &status.ipv4)),
+                (&status.ipv6, previous.as_ref().map(|status| &status.ipv6)),
+            ] {
+                if old == Some(family) {
+                    continue;
+                }
+                if matches!(
+                    family.phase,
+                    traffic_monitor_rs::geolocation::update::UpdatePhase::Updated
+                        | traffic_monitor_rs::geolocation::update::UpdatePhase::Failed
+                ) {
+                    let error = family.update_error.as_ref();
+                    self.record_event(Event {
+                        level: if error.is_some() {
+                            Level::Warning
+                        } else {
+                            Level::Info
+                        },
+                        module: "geolocation-updates",
+                        operation: error.map_or("install database", |error| error.operation),
+                        result: if error.is_some() { "failed" } else { "updated" },
+                        windows_error: error.and_then(|error| error.windows_error),
+                        details: &format!(
+                            "family={} available={} source={} {}",
+                            family.family.name(),
+                            family.available,
+                            family.source.as_deref().unwrap_or("none"),
+                            error.map_or_else(String::new, ToString::to_string)
+                        ),
+                    });
+                }
+            }
+            self.geo_last_status.replace(Some(status));
+        }
+        let geo_window = self.geo_database_window.borrow().clone();
+        if let Some(window) = geo_window {
+            window.refresh();
         }
     }
     fn floating_command(&self, hwnd: HWND, command: u16) {
@@ -1209,6 +1277,7 @@ impl WindowState {
         reason = "keep one snapshot refresh and its native control updates together"
     )]
     fn refresh_memory(&self, hwnd: HWND) {
+        self.refresh_geo_updates();
         self.refresh_process_ranking();
         self.refresh_history();
         let Some(snapshot) = self.monitor.snapshot() else {
@@ -1769,6 +1838,12 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         AppendMenuW(
             popup.0,
             MF_STRING,
+            usize::from(OPEN_GEO_DATABASE),
+            w!("归属地数据库管理…"),
+        )?;
+        AppendMenuW(
+            popup.0,
+            MF_STRING,
             usize::from(OPEN_PROCESS_DETAILS),
             w!("实时进程详情"),
         )?;
@@ -1825,6 +1900,17 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             Ok(settings) => (settings, None),
             Err(error) => (ProcessRankingSettings::default(), Some(error)),
         };
+    let geo_updates = traffic_monitor_rs::geolocation::update::GeoUpdateSettings::load(data.root())
+        .and_then(|settings| {
+            traffic_monitor_rs::geolocation::update::GeoUpdateManager::start(
+                data.root().to_path_buf(),
+                settings,
+            )
+        });
+    let geo_update_error = geo_updates
+        .as_ref()
+        .err()
+        .map(|error| (error.to_string(), error.raw_os_error()));
     let state = Box::new(WindowState {
         skin_window: RefCell::new(None),
         skin_store,
@@ -1834,6 +1920,9 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         process_ranking_preferences: Rc::new(RefCell::new(ranking_preferences)),
         process_ranking_revision: Cell::new(u64::MAX),
         process_details: RefCell::new(None),
+        geo_database_window: RefCell::new(None),
+        geo_updates: Rc::new(RefCell::new(geo_updates.ok())),
+        geo_last_status: RefCell::new(None),
         process_details_model: Rc::new(RefCell::new(
             traffic_monitor_rs::process_details::ProcessDetailsModel::default(),
         )),
@@ -1995,7 +2084,26 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         )?));
     if let Some(details) = state.process_details.borrow().as_ref() {
         details.set_log(Rc::clone(&state.run_log));
+        details.set_geo_updates(Rc::clone(&state.geo_updates));
     }
+    let geo_window = GeoDatabaseWindow::create(
+        window.0,
+        data.root().to_path_buf(),
+        Rc::clone(&state.geo_updates),
+    )?;
+    geo_window.set_log(Rc::clone(&state.run_log));
+    if let Some((error, code)) = geo_update_error {
+        geo_window.result(&format!("更新器初始化失败：{error}"));
+        state.record_event(Event {
+            level: Level::Warning,
+            module: "geolocation-updates",
+            operation: "start",
+            result: "failed",
+            windows_error: code,
+            details: &error,
+        });
+    }
+    state.geo_database_window.replace(Some(Rc::new(geo_window)));
     state.history.replace(Some(HistoryWindow::create_with_root(
         window.0,
         data.root().to_path_buf(),
@@ -2179,7 +2287,12 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             .borrow()
             .as_ref()
             .is_some_and(|details| details.navigate(&message));
+        let geo_window = state.geo_database_window.borrow().clone();
+        let geo_navigation = geo_window
+            .as_ref()
+            .is_some_and(|window| window.navigate(&message));
         if !details_navigation
+            && !geo_navigation
             && !state
                 .skin_window
                 .borrow()
@@ -2613,6 +2726,12 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     OPEN_HELP => {
                         if let Some(help) = state.help.borrow().as_ref() {
                             help.show();
+                        }
+                    }
+                    OPEN_GEO_DATABASE => {
+                        let geo_window = state.geo_database_window.borrow().clone();
+                        if let Some(window) = geo_window {
+                            window.show();
                         }
                     }
                     OPEN_NETWORK_DETAILS => {

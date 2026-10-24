@@ -4,7 +4,7 @@ use std::{
     io,
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicU64, Ordering},
         mpsc::{self, Receiver, SyncSender},
     },
@@ -145,10 +145,12 @@ pub struct GeoUpdateManager {
     settings: GeoUpdateSettings,
     epoch: Arc<AtomicU64>,
     active: Arc<AtomicU64>,
+    install_gate: Arc<Mutex<()>>,
     requests: SyncSender<Job>,
     replies: Receiver<Reply>,
     checked: Option<SystemTime>,
     status: GeoUpdateStatus,
+    stopped: bool,
 }
 impl GeoUpdateManager {
     /// # Errors
@@ -181,6 +183,8 @@ impl GeoUpdateManager {
         let worker_epoch = Arc::clone(&epoch);
         let active = Arc::new(AtomicU64::new(0));
         let worker_active = Arc::clone(&active);
+        let install_gate = Arc::new(Mutex::new(()));
+        let worker_install_gate = Arc::clone(&install_gate);
         let worker_root = root.clone();
         let (requests, input) = mpsc::sync_channel::<Job>(1);
         let (output, replies) = mpsc::sync_channel(16);
@@ -189,7 +193,14 @@ impl GeoUpdateManager {
             .spawn(move || {
                 while let Ok(job) = input.recv() {
                     worker_active.store(job.generation, Ordering::Release);
-                    worker::run(&worker_root, &sources, &worker_epoch, job, &output);
+                    worker::run(
+                        &worker_root,
+                        &sources,
+                        &worker_epoch,
+                        &worker_install_gate,
+                        job,
+                        &output,
+                    );
                     worker_active.store(0, Ordering::Release);
                 }
             })?;
@@ -198,10 +209,12 @@ impl GeoUpdateManager {
             settings,
             epoch,
             active,
+            install_gate,
             requests,
             replies,
             checked: None,
             status: GeoUpdateStatus::default(),
+            stopped: false,
         };
         if !manager.settings.enabled {
             manager.status.ipv4.phase = UpdatePhase::Disabled;
@@ -227,10 +240,21 @@ impl GeoUpdateManager {
     /// # Errors
     /// Reports validation/persistence failure, retaining the actual active settings.
     pub fn save_settings(&mut self, settings: GeoUpdateSettings) -> io::Result<()> {
+        if self.stopped {
+            return Err(io::Error::new(
+                io::ErrorKind::BrokenPipe,
+                "database updater has stopped",
+            ));
+        }
         settings.save(&self.root)?;
         if settings == self.settings {
             return Ok(());
         }
+        // Serialize only the final replacement with effective settings changes, never network I/O.
+        let _install = self
+            .install_gate
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.settings = settings;
         self.epoch.fetch_add(1, Ordering::AcqRel);
         self.checked = None;
@@ -258,7 +282,7 @@ impl GeoUpdateManager {
         self.enqueue(now, true)
     }
     fn enqueue(&mut self, now: SystemTime, force: bool) -> bool {
-        if !self.settings.enabled || self.status.running {
+        if self.stopped || !self.settings.enabled || self.status.running {
             return false;
         }
         let job = Job {
@@ -287,9 +311,27 @@ impl GeoUpdateManager {
         }
         installed
     }
+    /// Ends this application lifetime permanently, preserving next-start preferences on disk.
+    pub fn shutdown(&mut self) {
+        if !self.stopped {
+            let _install = self
+                .install_gate
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            self.stopped = true;
+            self.epoch.fetch_add(1, Ordering::AcqRel);
+            self.status.running = false;
+            self.status.ipv4.phase = UpdatePhase::Disabled;
+            self.status.ipv6.phase = UpdatePhase::Disabled;
+        }
+    }
 }
 impl Drop for GeoUpdateManager {
     fn drop(&mut self) {
+        let _install = self
+            .install_gate
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.epoch.fetch_add(1, Ordering::Release);
     }
 }

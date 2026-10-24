@@ -99,6 +99,23 @@ fn native_member_expansion_switches_live_connections_and_keeps_unavailable_feedb
     }
     let root = std::env::temp_dir().join(format!("tm-connections-window-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
+    let geo_settings = traffic_monitor_rs::geolocation::update::GeoUpdateSettings {
+        enabled: false,
+        update_days: 23,
+        proxy: "http://127.0.0.1:1080".into(),
+    };
+    geo_settings.save(&root).unwrap();
+    let geo_updates = Rc::new(RefCell::new(Some(
+        traffic_monitor_rs::geolocation::update::GeoUpdateManager::with_sources(
+            root.clone(),
+            geo_settings.clone(),
+            traffic_monitor_rs::geolocation::update::GeoSources {
+                ipv4: vec![],
+                ipv6: vec![],
+            },
+        )
+        .unwrap(),
+    )));
     traffic_monitor_rs::process_details::ProcessDetailsSettings {
         sort: ProcessSort::Pid,
         descending: false,
@@ -197,6 +214,7 @@ fn native_member_expansion_switches_live_connections_and_keeps_unavailable_feedb
             controller.handle(),
         )
         .unwrap();
+        view.set_geo_updates(Rc::clone(&geo_updates));
         view.show();
         let hwnd = FindWindowW(w!("TrafficMonitorRs.ProcessDetails.v1"), None).unwrap();
         let mut message = MSG::default();
@@ -287,6 +305,18 @@ fn native_member_expansion_switches_live_connections_and_keeps_unavailable_feedb
         windows::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(previous);
         SendMessageW(hwnd, WM_COMMAND, Some(WPARAM(2804)), None);
         assert!(!IsWindowVisible(connections).as_bool());
+        SendMessageW(hwnd, WM_CLOSE, None, None);
+        assert!(!IsWindowVisible(hwnd).as_bool());
+        // The desktop can synchronize a hidden detail pane after an install/settings change.
+        view.sync_geolocation(true, true);
+        let geo_toggle = GetDlgItem(Some(hwnd), 2808).unwrap();
+        assert_eq!(SendMessageW(geo_toggle, BM_GETCHECK, None, None).0, 1);
+        SendMessageW(geo_toggle, BM_SETCHECK, Some(WPARAM(0)), None);
+        SendMessageW(hwnd, WM_COMMAND, Some(WPARAM(2808)), None);
+        let saved_geo =
+            traffic_monitor_rs::geolocation::update::GeoUpdateSettings::load(&root).unwrap();
+        assert_eq!(saved_geo, geo_settings);
+        assert!(!geo_updates.borrow().as_ref().unwrap().settings().enabled);
         drop(view);
         drop(controller);
         DestroyWindow(owner).unwrap();

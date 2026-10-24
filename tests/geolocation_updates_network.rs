@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 use traffic_monitor_rs::geolocation::{
-    GeoDatabase, GeoPaths, GeoResult,
+    GeoCache, GeoDatabase, GeoPaths, GeoResult,
     update::{GeoSources, GeoUpdateManager, GeoUpdateSettings, UpdatePhase},
 };
 
@@ -413,6 +413,66 @@ fn first_download_uses_ordered_fallback_and_installs_only_readable_family_databa
     assert!(
         matches!(database.lookup("2400::1".parse().unwrap()), GeoResult::Found(region) if region.country == "First")
     );
+}
+
+#[test]
+fn successful_install_keeps_old_queries_until_reload_then_invalidates_found_and_no_match() {
+    let root = Root::new("cache-install");
+    let paths = GeoPaths::in_root(&root.0);
+    std::fs::create_dir_all(paths.ipv4.parent().unwrap()).unwrap();
+    let mut previous = xdb(false, "Previous");
+    let index = usize::try_from(u32::from_le_bytes(previous[8..12].try_into().unwrap())).unwrap();
+    previous[index + 4..index + 8].copy_from_slice(&0x0100_0001_u32.to_le_bytes());
+    std::fs::write(&paths.ipv4, previous).unwrap();
+    std::fs::write(&paths.ipv6, xdb(true, "Previous")).unwrap();
+    let found = "1.0.0.1".parse().unwrap();
+    let no_match = "1.0.0.2".parse().unwrap();
+    let mut cache = GeoCache::start(paths.clone(), true).unwrap();
+    let wait = |cache: &mut GeoCache| {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            cache.refresh(&[found, no_match]);
+            if !matches!(cache.result(found), GeoResult::Pending)
+                && !matches!(cache.result(no_match), GeoResult::Pending)
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "lookup generation did not finish"
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
+    };
+    wait(&mut cache);
+    assert!(
+        matches!(cache.result(found), GeoResult::Found(region) if region.country == "Previous")
+    );
+    assert_eq!(cache.result(no_match), GeoResult::NoMatch);
+    let server = Server::start();
+    let mut manager = GeoUpdateManager::with_sources(
+        root.0.clone(),
+        GeoUpdateSettings::default(),
+        GeoSources {
+            ipv4: vec![format!("{}/v4", server.base)],
+            ipv6: vec![format!("{}/v6", server.base)],
+        },
+    )
+    .unwrap();
+    assert!(manager.request_update(SystemTime::now()));
+    assert!(finish(&mut manager));
+    wait(&mut cache);
+    assert!(
+        matches!(cache.result(found), GeoResult::Found(region) if region.country == "Previous")
+    );
+    assert_eq!(cache.result(no_match), GeoResult::NoMatch);
+    cache.reload(paths);
+    wait(&mut cache);
+    for address in [found, no_match] {
+        assert!(
+            matches!(cache.result(address), GeoResult::Found(region) if region.country == "First")
+        );
+    }
 }
 
 #[test]

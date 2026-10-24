@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod desktop;
+mod geolocation_settings_window;
 mod help_window;
 mod history_import_window;
 mod history_window;

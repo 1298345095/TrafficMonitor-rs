@@ -38,3 +38,30 @@ fn database_settings_keep_seven_day_default_and_share_the_existing_display_switc
         bytes
     );
 }
+
+#[test]
+fn ending_the_desktop_stops_new_updates_without_changing_the_saved_enabled_preference() {
+    use traffic_monitor_rs::geolocation::update::{GeoSources, GeoUpdateManager};
+    let fixture = Fixture::new("shutdown");
+    let settings = GeoUpdateSettings::default();
+    settings.save(&fixture.0).unwrap();
+    let original = std::fs::read(fixture.0.join("geolocation-settings.json")).unwrap();
+    let mut manager = GeoUpdateManager::with_sources(
+        fixture.0.clone(),
+        settings,
+        GeoSources {
+            ipv4: vec![],
+            ipv6: vec![],
+        },
+    )
+    .unwrap();
+    manager.shutdown();
+    manager.tick(std::time::SystemTime::now());
+    assert!(!manager.request_update(std::time::SystemTime::now()));
+    assert!(!manager.status().running);
+    assert_eq!(
+        std::fs::read(fixture.0.join("geolocation-settings.json")).unwrap(),
+        original
+    );
+    assert!(GeoUpdateSettings::load(&fixture.0).unwrap().enabled);
+}

@@ -5,6 +5,8 @@
 )]
 #[path = "../src/desktop.rs"]
 mod desktop;
+#[path = "../src/geolocation_settings_window.rs"]
+mod geolocation_settings_window;
 #[path = "../src/help_window.rs"]
 mod help_window;
 #[path = "../src/history_import_window.rs"]
@@ -34,6 +36,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .nth(1)
         .ok_or("explicit independent data root required")?;
     let data = traffic_monitor_rs::user_data::UserData::open_at(std::path::Path::new(&root))?;
+    traffic_monitor_rs::geolocation::GeoSettings { enabled: false }.save(data.root())?;
     println!("pid={} data={}", std::process::id(), data.root().display());
     desktop::run_with_data(&data)
 }

@@ -5,6 +5,8 @@
 )]
 #[path = "../src/desktop.rs"]
 mod desktop;
+#[path = "../src/geolocation_settings_window.rs"]
+mod geolocation_settings_window;
 #[path = "../src/help_window.rs"]
 mod help_window;
 #[path = "../src/history_import_window.rs"]
@@ -41,6 +43,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .nth(1)
         .ok_or("supply an explicit independent data directory")?;
     let data = UserData::open_at(root)?;
+    traffic_monitor_rs::geolocation::GeoSettings { enabled: false }.save(data.root())?;
     let settings = SettingsStore::new(&data);
     if settings.load()?.used_defaults {
         settings.save(&DisplaySettings::new(
