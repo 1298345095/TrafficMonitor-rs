@@ -23,3 +23,7 @@
 - [ ] 复用已有任务栏状态与诊断约定，新增适配不破坏已验证的 StartAllBack 路径。
 - [ ] 保存实际系统版本、布局、重建耗时与结果；没有对应实机证据的版本保持未验证。
 
+## Comments
+
+- 2026-10-24 作者源码就绪性核对：现有 classic discovery/reservation/reconcile/generation cleanup 已覆盖固定原版的 Win10 机制接缝，尚未发现有依据的生产代码缺口；只新增[就绪性与六 AC 证据矩阵](../evidence/33-native-windows10-readiness.md)，不为票号新增 backend/OS gate 或镜像测试。base `d694750` 全部非 Markdown 对象与已通过根 20 gate 的 `9fbbc94` 相同，复用既有 taskbar15/0/0 和 desktop_exit8/0/0，没有重跑 build/native。未取得真实 Windows10 build/布局/数据/恢复证据，六 AC/Blocked by/Progress 与 31/49（原31/48）保持；待独立双轴审查及根后续实际环境协调。
+
