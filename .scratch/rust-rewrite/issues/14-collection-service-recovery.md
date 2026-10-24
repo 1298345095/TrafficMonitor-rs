@@ -25,6 +25,10 @@
 
 ## Comments
 
+2026-10-24 run02：新获用户配合时段，实际仅安装 / 卸载两次UAC、故障0次。普通GUI与observer双请求成立，但协调器直接ReadLines活动JSONL被Windows共享模式拒绝（0x80070020），尚未进入正式Ready / 故障调用；按约停止。GUI /observer正常exit0，最终0请求Idle，SCM1060 /固定目录gone /5记录PID gone，legacy4及Run4不变；新版四项设置JSON字节相同，host-traffic.json变化不回滚。原双审PASS的live-file seam漏测另记P2，不改成native heartbeat失败或fault pass。见[本轮失败及清理](../evidence/14-run02-live-read-failure.md)。Progress /原六AC不变，30/48；后续先完成外部snapshot adapter修正双审，再另行协调运行。
+
+同日后续：外部共享读取snapshot adapter已完成真实自有writer红绿，独立Spec /Standards各PASS0；新P2仅在准备 /夹具范围关闭，产品、R2与旧原件未改。见[修正及审查指针](../evidence/14-run02-live-read-failure.md#外部协调修正与独立双审完成)。原六AC仍未完，没有新故障运行或安装重试授权。
+
 以下实施、静态准备及等待安排段落是本批次前历史，保留来源；本文末“最新实际批次”部分取代其尚未执行状态，但不宣称整个恢复契约通过。
 
 2026-10-17：实现本机异步 controller 的断连/超时/重复快照检测及普通权限重连/已安装服务启动；真实 ETW 消费回调心跳、10 秒停滞检测、采集重试退避、独立 30 秒服务循环 watchdog、SCM 2/10/60 秒恢复动作、进程创建时间及精确会话 GUID 所有权记录。私有真实命名管道、native callback fixture、重试预算与 owner lifetime 测试已执行。生产进程未加入 crash/hang 测试命令。

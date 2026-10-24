@@ -81,6 +81,10 @@
 
 ## 范围与阅读依据
 
+2026-10-24后续14 run02已结束：用户新配合后仅实际安装 /卸载两次UAC，0 fault；活动JSONL的ReadLines共享模式错误使协调前置停止。GUI /observer正常exit0，SCM1060 /5记录PID gone /旧文件和Run不变；14仍未完、30/48不变。见[失败及清理](evidence/14-run02-live-read-failure.md)。原R2补充双审PASS作为历史保留，活动文件边界另记新P2；先修正外部snapshot adapter再独立双审，不回填产品失败或恢复通过。
+
+该snapshot adapter随后已完成自有Windows writer红绿及独立Spec /Standards各0发现，见同记录末节。只修外部验证读取，未改产品 /R2健康标准；本轮清理后没有再安装或注入故障，下一批次仍需新的用户时段。
+
 2026-10-24收尾：38 /40合并源码的唯一组合门禁为80目标、298 passed /0 failed /7 existing ignored，fmt及strict Clippy通过；完成数30 /48。39 /46 /40实现工作树及38诊断工作树已由应用归档，冻结材料保存在外部notes；当前38修正工作树暂留。14下一轮最小补充已获独立Spec /Standards各0发现，见[准备指针](evidence/10-14-f457-final-batch.md#下一轮14最小复验准备)，未执行或取得新的UAC时段。03 /10 /14 /15 /27及首版 /七天 /最终验收的缺口保持。
 
 - [已确认重写规格](spec.md)是目标和验收依据；实现遵循[领域术语](../../GLOSSARY.md)及规格引用的现行 ADR，ADR 0004 已由 ADR 0007 替代。
