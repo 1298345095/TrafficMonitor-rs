@@ -31,3 +31,5 @@
 
 2026-10-25：上述“真实probe未执行”为准备时点历史。用户禁用SAB任务栏增强并重启后，旧只读capture暴露同HWND的Win32/UIA坐标不一致；旧raw及截图原样保留。独立双审PASS0的UIA worker PMv2修正 `9166abab433c1bbb2a16044c49efa7b5cbd659b0` 已由专属merger ff-only合入，四条observer Rust路径+214/-2，16项包hash及RED→GREEN实际UIA10项、strict bin Clippy/正常build原log已核。根已执行一次授权冻结包只读capture，exit0/observed、两侧verified true、同HWND物理root `(0,1528)-(2560,1600)`；见[窄合流及观察收据](../evidence/20261025-native11-uia-dpi-acceptance.md)。Explorer仍有SAB DLL加载，不宣称未注入/卸载；原版随后由用户关闭、根只读确认0进程。工具修正与观察不完成Native11嵌入/预约/占用变化/菜单/恢复，原六AC仍全部未勾、Blocked by03/05及in-progress、35/56（主线31/48）均不变；未合另行准备实验，未重跑全suite/build或执行新桌面/几何/系统动作。
 
+2026-10-25后续：用户明确答复“现在执行”后，根仅运行一次已双审closure的冻结v2 Bridge外部实验；原Spec两P2/Standards PASS及v2两轴PASS0链保留。exit0、hold4015ms/total4137ms，同代Bridge left0→96、width2560→2464、right2560固定，finally恢复0..2560并verified，TrayNotify2092..2560不变。保存的五阶段PNG及七项inventory均已核，空闲布局中左侧空白/按钮右移而托盘时钟完整，见[实际实验与限定](../evidence/20261025-native11-bridge-experiment.md)。此必要正向证据只支持继续实现最窄NativeLease，不证明满栏/hit-test/menu/widgets/center/recovery；Native11嵌入尚未实现，实际实现已另派独立树并须交付前合最新canonical。六AC/Blocked by03/05/in-progress及35/56（主线31/48）不变；session已结束、用户可继续用电脑、未授权自动重试。本次仅docs，无生产hunk/build/test或新实机动作。
+
