@@ -2,7 +2,7 @@
 
 2026-10-13，用户认可 48 张任务的粒度和阻塞关系。本索引仅导航；每张任务的交付行为、阻塞链接和验收条件分别保存在独立文件中。
 
-**当前执行状态：已恢复实施，31 / 55 resolved（原48张主线31 /48，另有49–55号基准补漏）。** 2026-10-23 用户再次要求“go on”，从下述暂停点继续；集成分支为 `codex/rust-rewrite`。本轮依原六AC完成11 /13 /37、39 /46，2026-10-24再完成38 /40正式合流及14的run03闭票；之前held及23 /26 /27 /28 /29 /30-of-48均为过程历史。当前证据与剩余前沿见下方最终记录；不把人工试用或缺失的实机验证标完成，新启动子代理仍使用GPT-6.1 Sol。
+**当前执行状态：已恢复实施，31 / 56 resolved（原48张主线31 /48，另有49–55号基准补漏及用户明确授权的56日志迁移）。** 2026-10-23 用户再次要求“go on”，从下述暂停点继续；集成分支为 `codex/rust-rewrite`。本轮依原六AC完成11 /13 /37、39 /46，2026-10-24再完成38 /40正式合流及14的run03闭票；之前held及23 /26 /27 /28 /29 /30-of-48均为过程历史。当前证据与剩余前沿见下方最终记录；不把人工试用或缺失的实机验证标完成，新启动子代理仍使用GPT-6.1 Sol。
 
 `Status` 保留分流标签；各票的 `Progress` 记录 `pending`、`in-progress` 或 `resolved`，完成证据写在票内 `Answer`。勾选全部验收并记录证据后才可置为 `resolved`，仅代码编写完成不能解除阻塞。
 
@@ -184,6 +184,7 @@
 | [53：浮窗深浅主题皮肤](issues/53-theme-dependent-skins.md) | 26、16 | ready-for-agent |
 | [54：进程数据刷新选择](issues/54-process-refresh-selection.md) | 43、20、11、12 | ready-for-agent |
 | [55：进程详情与排行统一主题](issues/55-process-shared-theme.md) | 11、44、20 | ready-for-agent |
+| [56：迁移至tracing诊断管线](issues/56-tracing-diagnostics.md) | 06、07、08 | ready-for-agent |
 
 ## 交付检查点
 
@@ -220,4 +221,6 @@
 2026-10-25后续依用户继续指示，仅docs认领正常前沿[52](issues/52-tray-icon-preferences.md)：父01/24/16均resolved，Progress改in-progress，原Status、Blocked by及六AC未勾保持。实施限普通权限既有托盘偏好，当前输入桌面及实际Shell/Explorer、系统主题/DPI操作仍须另协调。50+55已在独立staging `0c65836ecb6cd8f8f078dc80ea6df2960a8602ae` 完成源码组合审计，尚未合入canonical，根组合门禁待执行；不把原0b/3c失败或局部GREEN改为完整通过。当前仍31/55 resolved（原主线31/48），51/53继续独立实施，54正式依赖未解除；本次不合功能代码、不闭票、不执行build或测试。
 
 2026-10-25后续依2026-10-24用户已授权的先行编码例外，仅docs认领[54](issues/54-process-refresh-selection.md)：11/12已resolved，43固定 `fbce4ca8ce85bb5ab215aae7fbc958bb2ca6435b` 两轴修正closure均PASS、20代码已双审并合流。正式43/20/10仍未闭票，54原Status、Blocked by及六AC未勾保持，Progress为in-progress。独立实现须把100/250/500/1000ms选择贯通实际发布与完整区间接纳/历史判重，而非只改重绘；当前批次组合门禁不等待54后端实施。当前仍31/55 resolved（原主线31/48）；本次只docs认领，不合43或54功能，不build/test，不新增服务、网络或当前桌面/系统操作授权。
+
+2026-10-25用户新指示日志迁移到tracing，并要求通用基础设施优先评估合适成熟crate。项目AGENTS追加依赖选择规则，规格仅追加迁移补充，新增并认领已直接授权的[56](issues/56-tracing-diagnostics.md)：父06/07/08均resolved，Status为ready-for-agent、Progress为in-progress、六AC全未勾。总数现56、完成仍31（原主线31/48）；此前31/55均为当时历史，不回写原票完成证据。52/54继续各自独立实施；第一批组合仍冻结于staging `9fd21af8bf169028a26cad90151b29753e742d31`，已有失败门禁及d91的fmt0/Clippy101/tests未运行记录保留，不改称通过。本次仅canonical四份文档，不合冻结staging或新增runtime依赖、不构建/测试、不实施56，不修改仓库外全局指令；其他工作树后续须合入新的项目AGENTS规则。
 
