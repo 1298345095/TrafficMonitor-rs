@@ -53,7 +53,10 @@ use traffic_monitor_rs::{
     notifications::Notification,
     process_monitor::{CollectionStopReason, Direction},
     process_ranking::{ProcessRanking, ProcessRankingSettings},
-    skins::{CHOOSE_SKIN, LARGE_SKIN, LegacySkin, RESET_SKIN, SkinSettings, SkinSettingsStore},
+    skins::{
+        CHOOSE_SKIN, LARGE_SKIN, LegacySkin, RESET_SKIN, SkinSettings, SkinSettingsStore,
+        SkinThemeSettings, SkinThemeStore,
+    },
     taskbar::{
         ReconcileOutcome, TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TASKBAR_PROCESS_MESSAGE,
         TaskbarDisplay,
@@ -89,8 +92,8 @@ use windows::{
                 ShowWindow, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WINDOW_EX_STYLE,
                 WINDOW_STYLE, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CREATE, WM_DESTROY,
                 WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_NCCREATE, WM_NCDESTROY, WM_NULL,
-                WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSW,
-                WS_CHILD, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+                WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_SETTINGCHANGE, WM_THEMECHANGED, WM_TIMER,
+                WNDCLASSW, WS_CHILD, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
             },
         },
     },
@@ -138,6 +141,8 @@ struct WindowState {
     skin_window: RefCell<Option<SkinWindow>>,
     skin_store: SkinSettingsStore,
     skin_settings: RefCell<SkinSettings>,
+    skin_theme: RefCell<SkinThemeSettings>,
+    skin_theme_store: SkinThemeStore,
     process_ranking: RefCell<Option<Rc<ProcessRankingWindow>>>,
     process_ranking_model: Rc<RefCell<ProcessRanking>>,
     process_ranking_preferences: Rc<RefCell<ProcessRankingSettings>>,
@@ -265,7 +270,15 @@ impl WindowState {
         }
     }
     fn apply_skin(&self, mut settings: SkinSettings, save: bool) -> Result<(), String> {
-        let model = settings
+        let effective = self
+            .skin_theme
+            .borrow()
+            .selection(
+                &settings,
+                traffic_monitor_rs::taskbar_appearance::ThemeState::read().light,
+            )
+            .map_err(|e| e.to_string())?;
+        let model = effective
             .directory
             .as_ref()
             .map(|path| LegacySkin::read(path))
@@ -275,7 +288,10 @@ impl WindowState {
             .directory
             .as_ref()
             .is_some_and(|path| path.is_relative());
-        if let Some(model) = model.as_ref().filter(|_| relative_choice) {
+        if let Some(model) = model
+            .as_ref()
+            .filter(|_| relative_choice && !self.skin_theme.borrow().auto_adapt)
+        {
             settings.directory = Some(model.directory.clone());
         }
         let warnings = model
@@ -290,16 +306,16 @@ impl WindowState {
             }
         }
         if let Some(view) = self.floating.borrow().as_ref() {
-            view.set_skin(model, settings.clone()).map_err(|e| {
+            view.set_skin(model, effective).map_err(|e| {
                 localization::format("无法载入背景或应用皮肤：{0}", &[&e.to_string()])
             })?;
         }
+        self.skin_settings.replace(settings.clone());
         if save {
             self.skin_store.save(&settings).map_err(|e| {
                 localization::format("外观已应用，但未能保存：{0}", &[&e.to_string()])
             })?;
         }
-        self.skin_settings.replace(settings);
         if let Some(view) = self.floating.borrow().as_ref() {
             view.update(self.floating_content())
                 .map_err(|e| e.to_string())?;
@@ -319,6 +335,7 @@ impl WindowState {
     fn skin_command(&self, command: u16) {
         if command == CHOOSE_SKIN {
             if let Some(window) = self.skin_window.borrow().as_ref() {
+                window.set_theme(&self.skin_theme.borrow());
                 window.show(&self.skin_settings.borrow());
             }
             return;
@@ -336,14 +353,59 @@ impl WindowState {
             RESET_SKIN => Ok(SkinSettings::default()),
             _ => return,
         };
-        if let Err(error) = candidate.and_then(|settings| self.apply_skin(settings, true)) {
+        let settings = match candidate {
+            Ok(settings) => settings,
+            Err(error) => {
+                if let Some(window) = self.skin_window.borrow().as_ref() {
+                    window.result(&error);
+                }
+                return;
+            }
+        };
+        if matches!(command, APPLY_SKIN | RESET_SKIN) {
+            let theme = if command == RESET_SKIN {
+                SkinThemeSettings::default()
+            } else {
+                let window = self.skin_window.borrow();
+                let Some(window) = window.as_ref() else {
+                    return;
+                };
+                window.theme_candidate()
+            };
+            if let Err(error) = self.skin_theme_store.save(&theme) {
+                self.failure("skin_theme_save", error.to_string());
+                if let Some(window) = self.skin_window.borrow().as_ref() {
+                    window.result(&localization::format(
+                        "主题皮肤选择未保存、未应用：{0}",
+                        &[&error.to_string()],
+                    ));
+                }
+                return;
+            }
+            self.skin_theme.replace(theme);
+        }
+        if let Err(error) = self.apply_skin(settings, true) {
             self.failure("skin_apply", &error);
             if let Some(window) = self.skin_window.borrow().as_ref() {
                 window.result(&localization::format(
-                    "皮肤未能应用：{0}\r\n仍可修改路径或恢复默认外观。",
+                    "皮肤操作未完成：{0}\r\n仍可修改路径或恢复默认外观。",
                     &[&error],
                 ));
-                window.show(&self.skin_settings.borrow());
+            }
+        }
+    }
+    fn skin_theme_changed(&self) {
+        if !self.skin_theme.borrow().auto_adapt {
+            return;
+        }
+        let settings = self.skin_settings.borrow().clone();
+        if let Err(error) = self.apply_skin(settings, false) {
+            self.failure("skin_theme_apply", &error);
+            if let Some(window) = self.skin_window.borrow().as_ref() {
+                window.result(&localization::format(
+                    "主题目标未能载入，保留当前外观：{0}。可修改目录或关闭自动适配。",
+                    &[&error],
+                ));
             }
         }
     }
@@ -1089,6 +1151,11 @@ impl WindowState {
             };
             let executable=std::env::current_exe()?;
             let mut imported = self.host_settings_store.commit_with_login_registration(&import, policy,&LoginStartup::default(),&executable)?;
+            if self.host_settings_store.promote_retained_skin_themes()? {
+                self.skin_theme.replace(self.skin_theme_store.load()?);
+                self.skin_theme_changed();
+                imported.summary.push_str(localization::text("\r\n主题皮肤选择已独立保存；载入结果见皮肤设置。"));
+            }
             if imported.appearance_applied {
                 self.taskbar_appearance.replace(AppearanceStore::new(&self.data_root).load()?);
                 if let Some(window) = self.appearance_window.borrow().as_ref() { window.set_settings(); }
@@ -2129,6 +2196,19 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         }
     };
     let skin_store = SkinSettingsStore::new(data.root());
+    let skin_theme_store = SkinThemeStore::new(data.root());
+    let skin_theme_promotion = host_settings_store.promote_retained_skin_themes();
+    let skin_theme_loaded = skin_theme_promotion.and_then(|_| skin_theme_store.load());
+    let (skin_theme, skin_theme_error) = match skin_theme_loaded {
+        Ok(settings) => (settings, None),
+        Err(error) => (
+            SkinThemeSettings::default(),
+            Some(localization::format(
+                "主题皮肤设置无法读取或激活：{0}",
+                &[&error.to_string()],
+            )),
+        ),
+    };
     let skin_initial_error = host_settings_store
         .promote_retained_skins()
         .err()
@@ -2143,6 +2223,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             )),
         ),
     };
+    let skin_initial_error = skin_initial_error.or(skin_theme_error);
     let floating_activation_pending = match host_settings_store.promote_retained_floating() {
         Ok(true) => {
             run_log.borrow_mut().record(Event {
@@ -2338,6 +2419,8 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         skin_window: RefCell::new(None),
         skin_store,
         skin_settings: RefCell::new(skin_settings),
+        skin_theme: RefCell::new(skin_theme),
+        skin_theme_store,
         process_ranking: RefCell::new(None),
         process_ranking_model: Rc::new(RefCell::new(ProcessRanking::default())),
         process_ranking_preferences: Rc::new(RefCell::new(ranking_preferences)),
@@ -2457,6 +2540,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     if let Some(error) = initial_error {
         state.failure("skin_restore", &error);
         if let Some(view) = state.skin_window.borrow().as_ref() {
+            view.set_theme(&state.skin_theme.borrow());
             view.show(&state.skin_settings.borrow());
             view.result(&localization::format(
                 "{0}\r\n使用默认外观继续运行；可重新选择皮肤目录。",
@@ -3070,7 +3154,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 state.save_floating();
                 return LRESULT(0);
             }
-            WM_DISPLAYCHANGE | WM_SETTINGCHANGE | WM_DPICHANGED => {
+            WM_DISPLAYCHANGE | WM_SETTINGCHANGE | WM_DPICHANGED | WM_THEMECHANGED => {
+                if matches!(message, WM_SETTINGCHANGE | WM_THEMECHANGED) {
+                    state.skin_theme_changed();
+                }
                 state.record_event(Event {
                     level: Level::Info,
                     module: "taskbar",
