@@ -35,9 +35,10 @@ use windows::{
         Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::Gdi::{
             COLOR_WINDOW, COLOR_WINDOWTEXT, CreateFontIndirectW, CreateSolidBrush, DEFAULT_CHARSET,
-            DEFAULT_GUI_FONT, DeleteObject, FillRect, GetStockObject, GetSysColor,
-            GetSysColorBrush, HBRUSH, HDC, HFONT, InvalidateRect, LOGFONTW, ScreenToClient,
-            SetBkColor, SetTextColor,
+            DEFAULT_GUI_FONT, DT_CALCRECT, DT_WORDBREAK, DeleteObject, DrawTextW, FillRect, GetDC,
+            GetStockObject, GetSysColor, GetSysColorBrush, HBRUSH, HDC, HFONT, HGDIOBJ,
+            InvalidateRect, LOGFONTW, ReleaseDC, ScreenToClient, SelectObject, SetBkColor,
+            SetTextColor,
         },
         UI::{
             Controls::{
@@ -62,19 +63,19 @@ use windows::{
                 CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST, CREATESTRUCTW, CW_USEDEFAULT,
                 CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
                 ES_MULTILINE, ES_READONLY, GW_OWNER, GWLP_USERDATA, GetClientRect, GetDlgItem,
-                GetWindow, GetWindowLongPtrW, GetWindowRect, HMENU, IDC_ARROW, IDYES,
-                IsDialogMessageW, IsIconic, IsWindow, IsZoomed, KillTimer, LoadCursorW,
-                MB_DEFBUTTON2, MB_ICONWARNING, MB_YESNO, MF_GRAYED, MF_SEPARATOR, MF_STRING,
-                MINMAXINFO, MSG, MessageBoxW, MoveWindow, PostMessageW, RegisterClassW, SW_HIDE,
-                SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SendMessageW,
+                GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
+                HMENU, IDC_ARROW, IDYES, IsDialogMessageW, IsIconic, IsWindow, IsZoomed, KillTimer,
+                LoadCursorW, MB_DEFBUTTON2, MB_ICONWARNING, MB_YESNO, MF_GRAYED, MF_SEPARATOR,
+                MF_STRING, MINMAXINFO, MSG, MessageBoxW, MoveWindow, PostMessageW, RegisterClassW,
+                SW_HIDE, SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SendMessageW,
                 SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos, SetWindowTextW,
                 ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WINDOW_EX_STYLE,
                 WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CTLCOLORBTN,
                 WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED,
-                WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_NCCREATE, WM_NCDESTROY,
-                WM_NOTIFY, WM_SETFONT, WM_SETTINGCHANGE, WM_SIZE, WM_THEMECHANGED, WM_TIMER,
-                WNDCLASSW, WS_BORDER, WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_TABSTOP,
-                WS_VISIBLE, WS_VSCROLL,
+                WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_GETFONT, WM_GETMINMAXINFO, WM_NCCREATE,
+                WM_NCDESTROY, WM_NOTIFY, WM_SETFONT, WM_SETTINGCHANGE, WM_SIZE, WM_THEMECHANGED,
+                WM_TIMER, WNDCLASSW, WS_BORDER, WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW,
+                WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
             },
         },
     },
@@ -1650,6 +1651,34 @@ impl State {
                 )
             }));
     }
+    fn status_height(&self, width: i32, minimum: i32) -> i32 {
+        // SAFETY: layout runs on the owning UI thread. The status buffer/font and RECT
+        // remain live through synchronous measurement; the borrowed font is restored
+        // and the acquired status DC is released before returning, with no fallible exits.
+        unsafe {
+            let status = self.status.get();
+            let mut text = vec![0; usize::try_from(GetWindowTextLengthW(status)).unwrap_or(0) + 1];
+            let count = usize::try_from(GetWindowTextW(status, &mut text)).unwrap_or(0);
+            if count == 0 {
+                return minimum;
+            }
+            text.truncate(count);
+            let dc = GetDC(Some(status));
+            if dc.is_invalid() {
+                return minimum;
+            }
+            let font = HGDIOBJ(SendMessageW(status, WM_GETFONT, None, None).0 as *mut _);
+            let previous = SelectObject(dc, font);
+            let mut bounds = RECT {
+                right: width.max(1),
+                ..Default::default()
+            };
+            let height = DrawTextW(dc, &mut text, &raw mut bounds, DT_CALCRECT | DT_WORDBREAK);
+            SelectObject(dc, previous);
+            ReleaseDC(Some(status), dc);
+            minimum.max(height)
+        }
+    }
     fn layout(&self, hwnd: HWND) {
         let Ok(_dpi_context) = DpiContext::enter() else {
             return;
@@ -1663,13 +1692,17 @@ impl State {
             let dpi = i32::try_from(GetDpiForWindow(hwnd).max(96)).unwrap_or(96);
             let scale = |value| value * dpi / 96;
             let margin = scale(12);
-            let top = scale(156);
+            let status_height = self.status_height(rect.right - 2 * margin, scale(52));
+            let status_growth = status_height - scale(52);
+            let buttons_y = scale(68) + status_growth;
+            let actions_top = scale(100) + status_growth;
+            let top = scale(156) + status_growth;
             let _ = MoveWindow(
                 self.status.get(),
                 margin,
                 margin,
                 rect.right - 2 * margin,
-                scale(52),
+                status_height,
                 true,
             );
             for (id, x) in [
@@ -1680,19 +1713,19 @@ impl State {
             ] {
                 if let Ok(control) = GetDlgItem(Some(hwnd), i32::try_from(id).expect("id")) {
                     let width = if id == GEO_TOGGLE { 132 } else { 144 };
-                    let _ = MoveWindow(control, scale(x), scale(68), scale(width), scale(28), true);
+                    let _ = MoveWindow(control, scale(x), buttons_y, scale(width), scale(28), true);
                     if id == CONNECTION_TOGGLE {
                         let _ = EnableWindow(control, self.history_range.get().is_none());
                     }
                 }
             }
             if let Ok(control) = GetDlgItem(Some(hwnd), HISTORY_RANGE) {
-                let _ = MoveWindow(control, margin, scale(100), scale(300), scale(220), true);
+                let _ = MoveWindow(control, margin, actions_top, scale(300), scale(220), true);
             }
             let _ = MoveWindow(
                 self.action_status.get(),
                 scale(324),
-                scale(100),
+                actions_top,
                 rect.right - scale(336),
                 scale(48),
                 true,
