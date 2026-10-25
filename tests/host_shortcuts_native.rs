@@ -59,6 +59,7 @@ fn native_preferences_apply_each_host_cancel_edits_and_floating_gesture_posts_on
                 "--exact",
                 "native_preferences_apply_each_host_cancel_edits_and_floating_gesture_posts_once",
                 "--test-threads=1",
+                "--nocapture",
             ])
             .env("TM_SHORTCUT_NATIVE_CHILD", "1")
             .output()
