@@ -34,6 +34,8 @@ mod process_ranking_window;
 mod service_panel;
 #[path = "../src/settings_controls.rs"]
 mod settings_controls;
+#[path = "../src/shortcut_window.rs"]
+mod shortcut_window;
 #[path = "../src/skin_window.rs"]
 mod skin_window;
 
