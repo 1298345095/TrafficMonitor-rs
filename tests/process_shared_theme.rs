@@ -24,7 +24,10 @@ use traffic_monitor_rs::{
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-        Graphics::Gdi::{GetBkColor, GetDC, GetPixel, GetTextColor, ReleaseDC, UpdateWindow},
+        Graphics::Gdi::{
+            COLOR_WINDOW, COLOR_WINDOWTEXT, GetBkColor, GetDC, GetPixel, GetSysColor, GetTextColor,
+            ReleaseDC, UpdateWindow,
+        },
         System::StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop},
         UI::{
             Controls::{
@@ -61,6 +64,26 @@ unsafe extern "system" fn pair_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
         return LRESULT(isize::from(details.is_err() || ranking.is_err()));
     }
     unsafe { DefWindowProcW(hwnd, message, wp, lp) }
+}
+
+#[test]
+fn theme_resource_failure_keeps_both_native_views_usable_and_reports_partial_apply() {
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "saved_shared_mode_colors_new_details_without_changing_details_settings",
+            "--nocapture",
+        ])
+        .env("TM_SHARED_THEME_CHILD", "1")
+        .env("TM_SHARED_THEME_FAILURE_CHILD", "1")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 #[test]
@@ -135,6 +158,114 @@ fn saved_shared_mode_colors_new_details_without_changing_details_settings() {
         )
         .unwrap();
         let preferences = Rc::new(RefCell::new(ProcessRankingSettings::load(&root).unwrap()));
+        if std::env::var_os("TM_SHARED_THEME_FAILURE_CHILD").is_some() {
+            let pair = Box::new(Pair {
+                details: process_details_window::with_theme_brush_failure_for_test(|| {
+                    process_details_window::ProcessDetailsWindow::create(
+                        parent,
+                        root.clone(),
+                        Rc::new(RefCell::new(ProcessDetailsModel::default())),
+                        controller.handle(),
+                    )
+                })
+                .expect("theme-only resource failure must preserve the details HWND"),
+                ranking: process_ranking_window::with_theme_brush_failure_for_test(|| {
+                    process_ranking_window::ProcessRankingWindow::create(
+                        parent,
+                        Rc::new(RefCell::new(ProcessRanking::default())),
+                        Rc::clone(&preferences),
+                        root.clone(),
+                    )
+                })
+                .expect("theme-only resource failure must preserve the ranking HWND"),
+                preferences,
+            });
+            SetWindowLongPtrW(parent, GWLP_USERDATA, (&raw const *pair) as isize);
+            pair.details.show();
+            pair.ranking.show();
+            let list = GetDlgItem(Some(pair.details.hwnd()), 2800).unwrap();
+            let ranking =
+                FindWindowExW(None, None, w!("TrafficMonitorRs.ProcessRanking.v1"), None).unwrap();
+            assert_eq!(
+                SendMessageW(list, LVM_GETBKCOLOR, None, None).0,
+                isize::try_from(GetSysColor(COLOR_WINDOW)).unwrap()
+            );
+            assert_eq!(
+                SendMessageW(list, LVM_GETTEXTCOLOR, None, None).0,
+                isize::try_from(GetSysColor(COLOR_WINDOWTEXT)).unwrap()
+            );
+            assert!(
+                native_text(GetDlgItem(Some(pair.details.hwnd()), 2801).unwrap())
+                    .contains("private theme brush allocation failure")
+            );
+            assert!(
+                pair.details
+                    .apply_color_mode(RankingColorMode::Dark)
+                    .is_err()
+            );
+            assert!(pair.ranking.apply_theme().is_err());
+            let _ = UpdateWindow(ranking);
+            let dc = GetDC(Some(ranking));
+            assert_eq!(GetPixel(dc, 4, 4).0, GetSysColor(COLOR_WINDOW));
+            ReleaseDC(Some(ranking), dc);
+            let checkbox = GetDlgItem(Some(ranking), 41801).unwrap();
+            let dc = GetDC(Some(checkbox));
+            assert_ne!(
+                SendMessageW(
+                    ranking,
+                    WM_CTLCOLORBTN,
+                    Some(WPARAM(dc.0 as usize)),
+                    Some(LPARAM(checkbox.0 as isize))
+                )
+                .0,
+                0
+            );
+            assert_eq!(GetTextColor(dc).0, GetSysColor(COLOR_WINDOWTEXT));
+            assert_eq!(GetBkColor(dc).0, GetSysColor(COLOR_WINDOW));
+            ReleaseDC(Some(checkbox), dc);
+            // Options and parent dispatch remain operable; saving the request must not claim application.
+            SendMessageW(ranking, WM_COMMAND, Some(WPARAM(42400)), None);
+            let options =
+                FindWindowExW(None, None, w!("TrafficMonitorRs.RankingOptions.v1"), None).unwrap();
+            let theme = GetDlgItem(Some(options), 3504).unwrap();
+            SendMessageW(theme, CB_SETCURSEL, Some(WPARAM(2)), None);
+            SendMessageW(options, WM_COMMAND, Some(WPARAM(42401)), None);
+            let status = native_text(GetDlgItem(Some(options), 3505).unwrap());
+            assert!(
+                status.contains("部分进程窗口") || status.contains("some process windows"),
+                "{status}"
+            );
+            assert_eq!(
+                pair.preferences.borrow().color_mode,
+                RankingColorMode::Light
+            );
+            assert_eq!(
+                ProcessRankingSettings::load(&root).unwrap().color_mode,
+                RankingColorMode::Light
+            );
+            for message in [WM_SETTINGCHANGE, WM_THEMECHANGED] {
+                SendMessageW(pair.details.hwnd(), message, None, None);
+                SendMessageW(ranking, message, None, None);
+            }
+            SendMessageW(pair.details.hwnd(), WM_CLOSE, None, None);
+            pair.details.show();
+            pair.details.refresh();
+            assert!(IsWindow(Some(pair.details.hwnd())).as_bool());
+            assert!(
+                native_text(GetDlgItem(Some(pair.details.hwnd()), 2801).unwrap())
+                    .contains("private theme brush allocation failure")
+            );
+            assert_eq!(
+                SendMessageW(list, LVM_GETBKCOLOR, None, None).0,
+                isize::try_from(GetSysColor(COLOR_WINDOW)).unwrap()
+            );
+            SetWindowLongPtrW(parent, GWLP_USERDATA, 0);
+            drop(pair);
+            DestroyWindow(parent).unwrap();
+            drop(controller);
+            std::fs::remove_dir_all(root).unwrap();
+            return;
+        }
         let sample = ProcessSnapshot {
             session_id: 55, sequence: 1, interval_ns: 1_000_000_000, state: CaptureState::Available,
             processes: (0..2).map(|index| ProcessTraffic {

@@ -34,9 +34,10 @@ use windows::{
     Win32::{
         Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::Gdi::{
-            COLOR_WINDOW, CreateFontIndirectW, CreateSolidBrush, DEFAULT_CHARSET, DEFAULT_GUI_FONT,
-            DeleteObject, FillRect, GetStockObject, HBRUSH, HDC, HFONT, InvalidateRect, LOGFONTW,
-            ScreenToClient, SetBkColor, SetTextColor,
+            COLOR_WINDOW, COLOR_WINDOWTEXT, CreateFontIndirectW, CreateSolidBrush, DEFAULT_CHARSET,
+            DEFAULT_GUI_FONT, DeleteObject, FillRect, GetStockObject, GetSysColor,
+            GetSysColorBrush, HBRUSH, HDC, HFONT, InvalidateRect, LOGFONTW, ScreenToClient,
+            SetBkColor, SetTextColor,
         },
         UI::{
             Controls::{
@@ -212,7 +213,8 @@ impl Drop for DpiContext {
 struct State {
     color_mode: Cell<RankingColorMode>,
     dark: Cell<bool>,
-    theme_brushes: [ThemeBrush; 2],
+    theme_brushes: Option<[ThemeBrush; 2]>,
+    theme_error: RefCell<Option<String>>,
     history_range: Cell<Option<HistoryRange>>,
     model: Rc<RefCell<ProcessDetailsModel>>,
     monitor: ProcessMonitorHandle,
@@ -248,9 +250,34 @@ struct State {
     action_dirty: Cell<bool>,
     action_status: Cell<HWND>,
 }
+#[cfg(test)]
+thread_local! { static FAIL_THEME_BRUSH: Cell<bool> = const { Cell::new(false) }; }
+/// Private native fixture seam: fail only this view's new theme-brush allocations.
+#[cfg(test)]
+#[allow(
+    dead_code,
+    reason = "only the focused theme-failure native fixture uses this seam"
+)]
+pub fn with_theme_brush_failure_for_test<T>(operation: impl FnOnce() -> T) -> T {
+    struct Reset(bool);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            FAIL_THEME_BRUSH.set(self.0);
+        }
+    }
+    let _reset = Reset(FAIL_THEME_BRUSH.replace(true));
+    operation()
+}
 struct ThemeBrush(HBRUSH);
 impl ThemeBrush {
     fn new(color: u32) -> windows::core::Result<Self> {
+        #[cfg(test)]
+        if FAIL_THEME_BRUSH.get() {
+            return Err(windows::core::Error::new(
+                windows::Win32::Foundation::E_OUTOFMEMORY,
+                "private theme brush allocation failure",
+            ));
+        }
         // SAFETY: the returned brush is uniquely owned and retained until HWND destruction.
         let brush = unsafe { CreateSolidBrush(COLORREF(color)) };
         if brush.is_invalid() {
@@ -384,6 +411,9 @@ impl ProcessDetailsWindow {
             );
         }
         let color_mode = theme_loaded.unwrap_or_default().color_mode;
+        let theme_brushes = ThemeBrush::new(0x00f9_f9f9)
+            .and_then(|light| Ok([light, ThemeBrush::new(0x0020_2020)?]));
+        let theme_error = theme_brushes.as_ref().err().map(ToString::to_string);
         let geo_loaded = GeoSettings::load(&root);
         if let Err(failure) = &geo_loaded {
             let detail = l10n::format("归属地设置读取失败：{0}", &[&failure.to_string()]);
@@ -417,7 +447,8 @@ impl ProcessDetailsWindow {
         let state = Box::new(State {
             color_mode: Cell::new(color_mode),
             dark: Cell::new(color_mode.is_dark()),
-            theme_brushes: [ThemeBrush::new(0x00f9_f9f9)?, ThemeBrush::new(0x0020_2020)?],
+            theme_brushes: theme_brushes.ok(),
+            theme_error: RefCell::new(theme_error),
             history_range: Cell::new(None),
             model,
             monitor,
@@ -472,7 +503,7 @@ impl ProcessDetailsWindow {
                 Some((&raw const *state).cast()),
             )?
         };
-        let window = Self { hwnd, state };
+        let mut window = Self { hwnd, state };
         window.state.status.set(child(
             hwnd,
             "STATIC",
@@ -553,7 +584,12 @@ impl ProcessDetailsWindow {
         unsafe {
             // An empty public theme association lets the native checkbox honor
             // CTLCOLOR colors; no undocumented dark-mode theme names are used.
-            windows::Win32::UI::Controls::SetWindowTheme(geo_toggle, w!(""), w!(""))?;
+            if let Err(error) =
+                windows::Win32::UI::Controls::SetWindowTheme(geo_toggle, w!(""), w!(""))
+            {
+                window.state.theme_brushes = None;
+                window.state.theme_error.replace(Some(error.to_string()));
+            }
             SendMessageW(
                 geo_toggle,
                 BM_SETCHECK,
@@ -678,7 +714,14 @@ impl ProcessDetailsWindow {
         }
         window.state.apply_dpi(hwnd);
         window.layout();
-        window.apply_color_mode(color_mode)?;
+        if let Err(error) = window.apply_color_mode(color_mode) {
+            if window.state.theme_error.borrow().is_none() {
+                window.state.theme_error.replace(Some(error.to_string()));
+            }
+            window.state.theme_brushes = None;
+            // Apply the readable system palette even if the requested cosmetic update failed.
+            let _ = window.apply_color_mode(color_mode);
+        }
         // SAFETY: the live window owns this periodic timer; no callback or borrowed buffer escapes.
         if unsafe { SetTimer(Some(hwnd), REFRESH_TIMER, settings.refresh_ms, None) } == 0 {
             return Err(windows::core::Error::from_thread());
@@ -813,15 +856,27 @@ fn child(
 }
 impl State {
     fn theme_colors(&self) -> (u32, u32) {
-        if self.dark.get() {
+        if self.theme_brushes.is_none() {
+            // SAFETY: reads borrowed Windows system colors; no resource is allocated.
+            unsafe { (GetSysColor(COLOR_WINDOW), GetSysColor(COLOR_WINDOWTEXT)) }
+        } else if self.dark.get() {
             (0x0020_2020, 0x00f0_f0f0)
         } else {
             (0x00f9_f9f9, 0x001e_1e1e)
         }
     }
+    fn theme_brush(&self) -> HBRUSH {
+        self.theme_brushes.as_ref().map_or_else(
+            // SAFETY: borrowed system brush is never owned or deleted by this window.
+            || unsafe { GetSysColorBrush(COLOR_WINDOW) },
+            |brushes| brushes[usize::from(self.dark.get())].0,
+        )
+    }
     fn apply_color_mode(&self, hwnd: HWND, mode: RankingColorMode) -> windows::core::Result<()> {
-        // Preflight every destination before publishing the new mode. The two brushes
-        // are already owned, so switching cannot leave controls using a dropped brush.
+        // Keep the requested preference even when only the native fallback is available.
+        self.color_mode.set(mode);
+        // Preflight every destination before publishing colors. Custom brushes, when
+        // available, are already owned; the native fallback borrows its system brush.
         if !unsafe { IsWindow(Some(hwnd)) }.as_bool()
             || [
                 self.list.get(),
@@ -838,7 +893,6 @@ impl State {
                 l10n::text("进程详情主题目标窗口不可用。"),
             ));
         }
-        self.color_mode.set(mode);
         self.dark.set(mode.is_dark());
         let (background, text) = self.theme_colors();
         let background = isize::try_from(background).expect("24-bit COLORREF fits LPARAM");
@@ -870,6 +924,12 @@ impl State {
                 InvalidateRect(Some(control), None, true).ok()?;
             }
             InvalidateRect(Some(hwnd), None, true).ok()?;
+        }
+        if let Some(error) = self.theme_error.borrow().as_ref() {
+            return Err(windows::core::Error::new(
+                windows::Win32::Foundation::E_FAIL,
+                error.clone(),
+            ));
         }
         Ok(())
     }
@@ -1004,6 +1064,9 @@ impl State {
         if let Some(error) = self.error.borrow().as_ref() {
             text.push_str(l10n::text(" 设置："));
             text.push_str(error);
+        }
+        if let Some(error) = self.theme_error.borrow().as_ref() {
+            text.push_str(&l10n::format("进程主题未应用；暂用原生颜色：{0}", &[error]));
         }
         let text = wide(&text);
         let action_text = self
@@ -1781,21 +1844,19 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
         match message {
             WM_SETTINGCHANGE | WM_THEMECHANGED => {
                 if let Err(error) = state.apply_color_mode(hwnd, state.color_mode.get()) {
-                    state.error.replace(Some(l10n::format(
-                        "进程主题应用失败：{0}",
-                        &[&error.to_string()],
-                    )));
+                    if state.theme_error.borrow().is_none() {
+                        state.error.replace(Some(l10n::format(
+                            "进程主题应用失败：{0}",
+                            &[&error.to_string()],
+                        )));
+                    }
                 }
                 return LRESULT(0);
             }
             WM_ERASEBKGND => {
                 let mut bounds = RECT::default();
                 if GetClientRect(hwnd, &raw mut bounds).is_ok() {
-                    FillRect(
-                        HDC(wp.0 as *mut _),
-                        &raw const bounds,
-                        state.theme_brushes[usize::from(state.dark.get())].0,
-                    );
+                    FillRect(HDC(wp.0 as *mut _), &raw const bounds, state.theme_brush());
                     return LRESULT(1);
                 }
             }
@@ -1804,7 +1865,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                 let dc = HDC(wp.0 as *mut _);
                 SetTextColor(dc, COLORREF(text));
                 SetBkColor(dc, COLORREF(background));
-                return LRESULT(state.theme_brushes[usize::from(state.dark.get())].0.0 as isize);
+                return LRESULT(state.theme_brush().0 as isize);
             }
             WM_TIMER if wp.0 == REFRESH_TIMER => {
                 if state.visible.get() {

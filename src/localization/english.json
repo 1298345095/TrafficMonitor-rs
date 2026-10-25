@@ -767,6 +767,7 @@
     "进程详情主题目标窗口不可用。": "The process details window is unavailable for theme application.",
     "进程排行主题目标窗口不可用。": "The process ranking window is unavailable for theme application.",
     "进程主题应用失败：{0}": "Could not apply the process theme: {0}",
+    "进程主题未应用；暂用原生颜色：{0}": "Process theme not applied; using native colors for now: {0}",
     "详情主题应用失败：{0}": "Could not apply the details theme: {0}",
     "排行主题应用失败：{0}": "Could not apply the ranking theme: {0}",
     "设置已保存；部分进程窗口主题应用失败，可重开窗口或重试。": "Settings saved; the theme could not be applied to some process windows. Reopen the windows or retry.",

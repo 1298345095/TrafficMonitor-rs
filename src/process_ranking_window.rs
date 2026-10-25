@@ -18,10 +18,11 @@ use windows::{
     Win32::{
         Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, SIZE, WPARAM},
         Graphics::Gdi::{
-            BeginPaint, BitBlt, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateCompatibleBitmap,
-            CreateCompatibleDC, CreateFontW, CreateSolidBrush, DEFAULT_CHARSET, DT_END_ELLIPSIS,
-            DT_LEFT, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject, DrawTextW,
-            EndPaint, FillRect, GetMonitorInfoW, GetTextExtentPoint32W, HBRUSH, HDC, HFONT,
+            BeginPaint, BitBlt, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, COLOR_WINDOW,
+            COLOR_WINDOWTEXT, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW,
+            CreateSolidBrush, DEFAULT_CHARSET, DT_END_ELLIPSIS, DT_LEFT, DT_RIGHT, DT_SINGLELINE,
+            DT_VCENTER, DeleteDC, DeleteObject, DrawTextW, EndPaint, FillRect, GetMonitorInfoW,
+            GetSysColor, GetSysColorBrush, GetTextExtentPoint32W, HBRUSH, HDC, HFONT,
             InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect,
             MonitorFromWindow, OUT_DEFAULT_PRECIS, PAINTSTRUCT, SRCCOPY, SelectObject, SetBkColor,
             SetBkMode, SetTextColor, TRANSPARENT,
@@ -62,9 +63,34 @@ const DETAILS: u16 = 41803;
 const CLASS: PCWSTR = w!("TrafficMonitorRs.ProcessRanking.v1");
 
 struct Font(HFONT);
+#[cfg(test)]
+thread_local! { static FAIL_THEME_BRUSH: Cell<bool> = const { Cell::new(false) }; }
+/// Private native fixture seam: fail only this view's new theme-brush allocations.
+#[cfg(test)]
+#[allow(
+    dead_code,
+    reason = "only the focused theme-failure native fixture uses this seam"
+)]
+pub fn with_theme_brush_failure_for_test<T>(operation: impl FnOnce() -> T) -> T {
+    struct Reset(bool);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            FAIL_THEME_BRUSH.set(self.0);
+        }
+    }
+    let _reset = Reset(FAIL_THEME_BRUSH.replace(true));
+    operation()
+}
 struct Brush(HBRUSH);
 impl Brush {
     fn new(color: u32) -> windows::core::Result<Self> {
+        #[cfg(test)]
+        if FAIL_THEME_BRUSH.get() {
+            return Err(windows::core::Error::new(
+                windows::Win32::Foundation::E_OUTOFMEMORY,
+                "private theme brush allocation failure",
+            ));
+        }
         // SAFETY: this owned brush outlives all HWND uses and is never left selected in a DC.
         let brush = unsafe { CreateSolidBrush(COLORREF(color)) };
         if brush.is_invalid() {
@@ -123,7 +149,8 @@ struct State {
     monitor_dpi: Cell<u32>,
     font: RefCell<Font>,
     dark: Cell<bool>,
-    theme_brushes: [Brush; 2],
+    theme_brushes: Option<[Brush; 2]>,
+    theme_error: Option<String>,
     interaction: RefCell<traffic_monitor_rs::ranking_interactions::RankingInteraction>,
     anchor: Cell<Option<interactions::Anchor>>,
     avoidance: RefCell<traffic_monitor_rs::ranking_interactions::PopupAvoidance>,
@@ -169,6 +196,9 @@ impl ProcessRankingWindow {
         if font.0.is_invalid() {
             return Err(windows::core::Error::from_thread());
         }
+        let theme_brushes =
+            Brush::new(0x00f9_f9f9).and_then(|light| Ok([light, Brush::new(0x0020_2020)?]));
+        let theme_error = theme_brushes.as_ref().err().map(ToString::to_string);
         let state = Box::new(State {
             parent,
             model,
@@ -186,7 +216,8 @@ impl ProcessRankingWindow {
             monitor_dpi: Cell::new(dpi),
             font: RefCell::new(font),
             dark: Cell::new(false),
-            theme_brushes: [Brush::new(0x00f9_f9f9)?, Brush::new(0x0020_2020)?],
+            theme_brushes: theme_brushes.ok(),
+            theme_error,
             interaction: RefCell::new(RankingInteraction::default()),
             anchor: Cell::new(None),
             avoidance: RefCell::new(PopupAvoidance::default()),
@@ -225,7 +256,7 @@ impl ProcessRankingWindow {
                 Some((&raw const *state).cast()),
             )?
         };
-        let window = Self { hwnd, state };
+        let mut window = Self { hwnd, state };
         window.state.names.set(child(
             hwnd,
             l10n::text("任务栏显示进程名"),
@@ -283,7 +314,14 @@ impl ProcessRankingWindow {
         // SAFETY: disable visual styles only on the owned checkbox so its native
         // CTLCOLOR text/background use this view's readable palette on Windows 10/11.
         unsafe {
-            windows::Win32::UI::Controls::SetWindowTheme(window.state.names.get(), w!(""), w!(""))?;
+            if let Err(error) = windows::Win32::UI::Controls::SetWindowTheme(
+                window.state.names.get(),
+                w!(""),
+                w!(""),
+            ) {
+                window.state.theme_brushes = None;
+                window.state.theme_error = Some(error.to_string());
+            }
         }
         Ok(window)
     }
@@ -396,6 +434,12 @@ impl ProcessRankingWindow {
         unsafe {
             InvalidateRect(Some(self.state.names.get()), None, true).ok()?;
             InvalidateRect(Some(self.hwnd), None, true).ok()?;
+        }
+        if let Some(error) = &self.state.theme_error {
+            return Err(windows::core::Error::new(
+                windows::Win32::Foundation::E_FAIL,
+                error.clone(),
+            ));
         }
         Ok(())
     }
@@ -554,6 +598,23 @@ impl State {
         let mode = self.preferences.borrow().color_mode;
         self.dark.set(mode.is_dark());
     }
+    fn theme_colors(&self) -> (u32, u32) {
+        if self.theme_brushes.is_none() {
+            // SAFETY: reads current Windows colors without allocating or owning resources.
+            unsafe { (GetSysColor(COLOR_WINDOW), GetSysColor(COLOR_WINDOWTEXT)) }
+        } else if self.dark.get() {
+            (0x0020_2020, 0x00f0_f0f0)
+        } else {
+            (0x00f9_f9f9, 0x001e_1e1e)
+        }
+    }
+    fn theme_brush(&self) -> HBRUSH {
+        self.theme_brushes.as_ref().map_or_else(
+            // SAFETY: Windows owns this borrowed brush; it is never deleted by the view.
+            || unsafe { GetSysColorBrush(COLOR_WINDOW) },
+            |brushes| brushes[usize::from(self.dark.get())].0,
+        )
+    }
     fn update_icons(&self) {
         if let Some(cache) = self.icons.borrow_mut().as_mut() {
             cache.poll();
@@ -602,18 +663,11 @@ impl State {
     fn paint(&self, dc: HDC, bounds: RECT) {
         // SAFETY: caller provides a paint DC/bitmap, and all object selections are restored.
         unsafe {
-            let background = self.theme_brushes[usize::from(self.dark.get())].0;
+            let background = self.theme_brush();
             FillRect(dc, &raw const bounds, background);
             let previous = SelectObject(dc, self.font.borrow().0.into());
             SetBkMode(dc, TRANSPARENT);
-            SetTextColor(
-                dc,
-                COLORREF(if self.dark.get() {
-                    0x00f0_f0f0
-                } else {
-                    0x001e_1e1e
-                }),
-            );
+            SetTextColor(dc, COLORREF(self.theme_colors().1));
             let model = self.model.borrow();
             let state_text = match model.state() {
                 CaptureState::Available => "当前有效采样；近期空闲进程显示零速率",
@@ -719,6 +773,15 @@ impl State {
                 self.dpi.get(),
                 DT_LEFT | DT_END_ELLIPSIS,
             );
+            if let Some(error) = &self.theme_error {
+                text(
+                    dc,
+                    &l10n::format("进程主题未应用；暂用原生颜色：{0}", &[error]),
+                    [18, 576, 595, 24],
+                    self.dpi.get(),
+                    DT_LEFT | DT_END_ELLIPSIS,
+                );
+            }
             SelectObject(dc, previous);
         }
     }
@@ -815,24 +878,11 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 // SAFETY: the sending owned child supplies a valid paint DC for this callback.
                 unsafe {
                     let dc = HDC(wp.0 as *mut _);
-                    SetTextColor(
-                        dc,
-                        COLORREF(if state.dark.get() {
-                            0x00f0_f0f0
-                        } else {
-                            0x001e_1e1e
-                        }),
-                    );
-                    SetBkColor(
-                        dc,
-                        COLORREF(if state.dark.get() {
-                            0x0020_2020
-                        } else {
-                            0x00f9_f9f9
-                        }),
-                    );
+                    let (background, text) = state.theme_colors();
+                    SetTextColor(dc, COLORREF(text));
+                    SetBkColor(dc, COLORREF(background));
                 }
-                return LRESULT(state.theme_brushes[usize::from(state.dark.get())].0.0 as isize);
+                return LRESULT(state.theme_brush().0 as isize);
             }
             WM_CONTEXTMENU => {
                 state.visible.set(false);
