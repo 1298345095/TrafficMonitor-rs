@@ -76,25 +76,27 @@ public sealed class NativeObserverFixture : IDisposable {
         if(!SetThreadDesktop(desktop)||!ImmDisableIME(GetCurrentThreadId()))throw new Exception("Private non-input desktop setup failed");
         var proc=GetProcAddress(GetModuleHandle("user32.dll"),"DefWindowProcW");if(proc==IntPtr.Zero)throw new Exception("Native default procedure absent");
         foreach(var name in names){var c=new Class{Instance=module,Proc=proc,Name=name};if(RegisterClass(ref c)==0)throw new Exception("RegisterClass failed");registered++;}
-        Root=Window(names[0],IntPtr.Zero,0,1528,2560);Bridge=Window(names[1],Root,96,0,2464);Parent=Window(names[2],Root,83,0,381);
-        var sw=Window(names[3],Parent,0,0,381);Window(names[4],sw,0,0,381,kind=="classic");
-        View=Window(names[5],kind=="classic"?Parent:kind=="nested"?sw:Root,0,0,72);Ranking=Window(names[6],kind=="classic"?Parent:Root,72,0,24);
-        if(kind=="duplicate")Window(names[1],Root,96,0,2464);
+        bool classic=kind.StartsWith("classic");
+        Root=Window(names[0],IntPtr.Zero,0,1528,2560);if(kind!="classic-no-bridge")Bridge=Window(names[1],Root,96,0,2464);Parent=Window(names[2],Root,83,0,381);
+        var sw=Window(names[3],Parent,0,0,381);if(kind!="ambiguous")Window(names[4],sw,0,0,381,classic);
+        View=Window(names[5],classic?Parent:kind=="nested"?sw:Root,0,0,72);Ranking=Window(names[6],classic?Parent:Root,72,0,24);
+        if(kind=="duplicate"||kind=="classic-duplicate")Window(names[1],Root,96,0,2464);
         ready.Set();while(!stop){Message m;while(PeekMessage(out m,IntPtr.Zero,0,0,1)){TranslateMessage(ref m);DispatchMessage(ref m);}Thread.Sleep(1);}
     }catch(Exception e){error=e;ready.Set();}finally{if(Root!=IntPtr.Zero&&!DestroyWindow(Root))error=new Exception("Private fixture destroy failed");for(int i=registered-1;i>=0;i--)if(!UnregisterClass(names[i],module))error=new Exception("Private class cleanup failed");}}
     public void Dispose(){stop=true;if(!thread.Join(2500))throw new Exception("Private fixture cleanup stalled");if(!CloseDesktop(desktop))throw new Exception("Private desktop cleanup failed");ready.Dispose();if(error!=null)throw error;}
 }
 '@
-foreach ($kind in @('native','classic','nested','duplicate')) {
+foreach ($kind in @('classic-duplicate','classic-no-bridge','native','classic','nested','duplicate','ambiguous')) {
     $fixture=[NativeObserverFixture]::new($kind)
     try {
-        if ($kind -eq 'duplicate') {
-            $rejected=$false;try{[void](Get-SmokeTaskbarHost $fixture.Root)}catch{$rejected=$_.Exception.Message -like '*Duplicate direct child*'}
-            if (-not $rejected) { throw 'Ambiguous native bridge discovery accepted' }
+        if ($kind -in @('duplicate','ambiguous')) {
+            $expectedError=if($kind -eq 'duplicate'){'*Duplicate direct child*'}else{'*legacy container has no task-list surface*'}
+            $rejected=$false;try{[void](Get-SmokeTaskbarHost $fixture.Root)}catch{$rejected=$_.Exception.Message -like $expectedError}
+            if (-not $rejected) { throw "Ambiguous native bridge discovery accepted: $kind" }
             continue
         }
         $hostState=Get-SmokeTaskbarHost $fixture.Root
-        $expected=if($kind -eq 'classic'){'classic'}else{'native11'}
+        $expected=if($kind -like 'classic*'){'classic'}else{'native11'}
         if ($hostState.backend -ne $expected -or $hostState.pid -ne $PID -or $hostState.birth -le 0) { throw "Wrong private host classification: $kind" }
         $observedView=Find-SmokeTaskbarView $PID $hostState
         if ($kind -eq 'nested') {
@@ -103,7 +105,7 @@ foreach ($kind in @('native','classic','nested','duplicate')) {
         if ((Find-SmokeTaskbarView ($PID+1) $hostState) -ne [IntPtr]::Zero) { throw 'Discovery accepted a different owner PID' }
         if ((Find-SmokeRankingArea $PID $hostState) -ne $fixture.Ranking) { throw 'Owned ranking entry was not discovered under the chosen host' }
         if ($kind -eq 'native' -and ($hostState.parent -ne $fixture.Root -or $hostState.surface -ne $fixture.Bridge -or $hostState.surface_role -ne 'content_bridge')) { throw 'Native bridge was reported as classic task buttons' }
-        if ($kind -eq 'classic' -and ($hostState.parent -ne $fixture.Parent -or $hostState.surface_role -ne 'task_buttons')) { throw 'Visible classic list lost priority when a bridge exists' }
+        if ($kind -like 'classic*' -and ($hostState.parent -ne $fixture.Parent -or $hostState.surface_role -ne 'task_buttons')) { throw 'Visible classic list lost priority when a bridge exists' }
         if ($kind -eq 'native') {
             $observations=[Collections.Generic.List[object]]::new()
             $snapshot=Get-StableInitialGeometry $hostState.parent $hostState.surface $observedView $observations ([DateTime]::UtcNow.AddSeconds(1)) $hostState.backend $hostState.root $fixture.Ranking

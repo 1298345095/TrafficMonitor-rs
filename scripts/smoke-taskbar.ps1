@@ -214,10 +214,10 @@ function Get-SmokeTaskbarHost([IntPtr]$Root) {
     $hostPid = [TaskbarSmokeNative]::Pid($Root)
     if ($hostPid -eq 0) { throw 'Taskbar root process is absent' }
     $birth = [TaskbarSmokeNative]::ProcessBirth($hostPid)
-    $bridge = [TaskbarSmokeNative]::FindDirect($hostPid, 'Windows.UI.Composition.DesktopWindowContentBridge', $Root, $true)
     $classicParent = [TaskbarSmokeNative]::FindWindowEx($Root, [IntPtr]::Zero, 'ReBarWindow32', [NullString]::Value)
     if ($classicParent -eq [IntPtr]::Zero) { $classicParent = [TaskbarSmokeNative]::FindWindowEx($Root, [IntPtr]::Zero, 'WorkerW', [NullString]::Value) }
     $classicButtons = [IntPtr]::Zero
+    $list = [IntPtr]::Zero
     $activeList = $false
     if ($classicParent -ne [IntPtr]::Zero) {
         $classicButtons = [TaskbarSmokeNative]::FindWindowEx($classicParent, [IntPtr]::Zero, 'MSTaskSwWClass', [NullString]::Value)
@@ -228,7 +228,12 @@ function Get-SmokeTaskbarHost([IntPtr]$Root) {
         }
     }
     # Native11 keeps visible legacy containers with a hidden task list. A genuinely active
-    # classic/SAB list takes priority even when another ContentBridge is present.
+    # classic/SAB list takes priority before irrelevant native bridge ambiguity is inspected.
+    $bridge = [IntPtr]::Zero
+    if (-not $activeList) {
+        $bridge = [TaskbarSmokeNative]::FindDirect($hostPid, 'Windows.UI.Composition.DesktopWindowContentBridge', $Root, $true)
+        if ($bridge -ne [IntPtr]::Zero -and $classicButtons -ne [IntPtr]::Zero -and $list -eq [IntPtr]::Zero) { throw 'Native/classic taskbar layout is ambiguous: legacy container has no task-list surface' }
+    }
     if ($bridge -ne [IntPtr]::Zero -and -not $activeList) {
         $backend = 'native11'; $parent = $Root; $surface = $bridge; $role = 'content_bridge'
     } else {
@@ -304,6 +309,17 @@ function Assert-NativeTaskbarReservation($Root, $Bridge, $View, $Ranking, [int]$
         $ownedRight = $Ranking.right
     }
     if ($Bridge.left -ne $ownedRight) { throw 'Native bridge does not meet the complete owned span' }
+}
+function Assert-OccupiedTaskbarRefusal([string]$Backend, $Root, $Before, $After, [IntPtr]$View, [string]$DiagnosticText, [int]$OwnedViewCount) {
+    if ($View -ne [IntPtr]::Zero -or $OwnedViewCount -ne 0) { throw 'Expected occupied-host refusal with no owned child view' }
+    Assert-SameRect $Before $After
+    if ($Backend -eq 'classic') {
+        if ($DiagnosticText -notmatch 'occupied') { throw 'Expected explicit classic occupied-host refusal' }
+        return
+    }
+    if ($Backend -ne 'native11' -or $Root.pid -le 0 -or $Root.dpi -le 0 -or $Before.hwnd -le 0 -or $Before.pid -ne $Root.pid -or $Before.dpi -ne $Root.dpi -or $After.hwnd -ne $Before.hwnd -or $After.pid -ne $Before.pid -or $After.dpi -ne $Before.dpi) { throw 'Native refused surface identity/DPI changed' }
+    if ($Root.right - $Root.left -le $Root.bottom - $Root.top -or $Root.bottom -le $Root.top -or $Before.left -le $Root.left -or $Before.left -ge $Before.right -or $Before.right -ne $Root.right -or $Before.top -ne $Root.top -or $Before.bottom -ne $Root.bottom) { throw 'Native refusal did not start with a pre-reserved full-height right-edge bridge' }
+    if ($DiagnosticText -notmatch '(?m)^(?:任务栏：未附着：|Taskbar: Not attached: )native taskbar requires an unreserved primary horizontal full-root bridge\r?$') { throw 'Expected the explicit native pre-reserved bridge refusal' }
 }
 function Open-OwnedDesktop($Process, [IntPtr]$Controller) {
     [TaskbarSmokeNative]::SendOwn($Controller, $Process.Id, 16, [UIntPtr]::Zero, [IntPtr]::Zero)
@@ -514,7 +530,8 @@ try {
     }
     if ([TaskbarSmokeNative]::Elevated($appProcess.Handle)) { throw 'Application is elevated' }
     $details = Wait-OwnedDiagnosticText $appProcess $controller $deadline $startupTrace
-    if ((Get-SmokeTaskbarHost $root).key -ne $hostState.key) { throw 'Taskbar generation changed during application startup' }
+    $startupHost = Get-SmokeTaskbarHost $root
+    if ($startupHost.key -ne $hostState.key -or $startupHost.backend -ne $hostState.backend -or $startupHost.surface -ne $surface) { throw 'Taskbar generation/surface changed during application startup' }
     $view = Find-SmokeTaskbarView $appProcess.Id $hostState
     $windowsVersion = Get-ItemProperty 'HKLM:/SOFTWARE/Microsoft/Windows NT/CurrentVersion'
     $shellProcess = Get-Process -Id ([TaskbarSmokeNative]::Pid($root))
@@ -540,8 +557,10 @@ try {
     }
     if ($detailsProcess) { $record.details_fixture = $detailsIdentity }
     if ($ExpectOccupied) {
-        if ($view -ne [IntPtr]::Zero -or $details -notmatch 'occupied') { throw 'Expected explicit occupied-host refusal with no child view' }
-        Assert-SameRect $before (Get-Geometry $surface)
+        $refusedRoot = Get-Geometry $root
+        if ($hostState.backend -eq 'native11') { Assert-SameRect $hostGeometry $refusedRoot }
+        $refusedViewCount = [TaskbarSmokeNative]::CountOwned($appProcess.Id, 'TrafficMonitorRs.Taskbar.v1', $root)
+        Assert-OccupiedTaskbarRefusal $hostState.backend $refusedRoot $before (Get-Geometry $surface) $view $details $refusedViewCount
         $record.occupied_host_refused_without_resize = $true
     } else {
         if ($view -eq [IntPtr]::Zero) { throw "Taskbar view missing: $details" }
