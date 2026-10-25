@@ -1,11 +1,13 @@
-//! Owns one native child view, its `StartAllBack` reservation and layout/recovery reconciliation.
+//! Owns one child view, its classic/native bridge lease and layout/recovery reconciliation.
 #![allow(unsafe_code, reason = "audited UI-thread Win32 taskbar boundary")]
 #![deny(unsafe_op_in_unsafe_fn)]
 
 use crate::display_settings::{DisplayContent, MonitorItem};
 use crate::taskbar_appearance::{GraphHistory, TaskbarFont};
+mod native_lease;
 mod paint;
 mod ranking_area;
+use native_lease::NativeLease;
 use std::cell::{Cell, RefCell};
 const DISPLAY_COLUMNS: usize = MonitorItem::ALL.len();
 use windows::{
@@ -123,19 +125,31 @@ pub struct TaskbarDisplay {
     state: Box<ViewState>,
     root: HWND,
     parent: HWND,
-    buttons: HWND,
     host_pid: u32,
+    reservation: Reservation,
+    dpi_context: DPI_AWARENESS_CONTEXT,
+    dpi: u32,
+}
+
+#[derive(Clone, Copy)]
+enum Reservation {
+    Classic(ClassicLease),
+    Native(NativeLease),
+}
+
+#[derive(Clone, Copy)]
+struct ClassicLease {
+    buttons: HWND,
     parent_rect: RECT,
     original_buttons: RECT,
     reserved_buttons: RECT,
     reservation_active: bool,
-    dpi_context: DPI_AWARENESS_CONTEXT,
-    dpi: u32,
     right_inset: i32,
 }
 
 impl TaskbarDisplay {
-    /// Attach once to the current classic taskbar. Failures leave the desktop UI usable.
+    /// Attach to a usable classic taskbar or the observed native full-root bridge shape.
+    /// Failures leave the desktop UI usable; native XAML occupancy needs host validation.
     ///
     /// # Errors
     /// Returns the failed operation when discovery, allocation, or geometry verification fails.
@@ -144,6 +158,12 @@ impl TaskbarDisplay {
         reason = "keep attachment allocation, reservation, and verification in lifetime order"
     )]
     pub fn attach(controller: HWND, content: DisplayContent) -> Result<Self, String> {
+        // SAFETY: root discovery reads only window metadata.
+        let root = unsafe { FindWindowW(w!("Shell_TrayWnd"), None) }
+            .map_err(|e| failure("find taskbar", e))?;
+        if let Some(lease) = NativeLease::discover(root)? {
+            return Self::attach_native(controller, content, lease);
+        }
         // SAFETY: discovery reads system-owned window metadata; it never retains foreign pointers.
         let (root, parent, buttons) = unsafe {
             let root =
@@ -268,15 +288,17 @@ impl TaskbarDisplay {
             state,
             root,
             parent,
-            buttons,
             host_pid,
-            parent_rect,
-            original_buttons,
-            reserved_buttons,
-            reservation_active: true,
+            reservation: Reservation::Classic(ClassicLease {
+                buttons,
+                parent_rect,
+                original_buttons,
+                reserved_buttons,
+                reservation_active: true,
+                right_inset: parent_rect.right - original_buttons.right,
+            }),
             dpi_context,
             dpi,
-            right_inset: parent_rect.right - original_buttons.right,
         };
         let mut display = display;
         display.layout_ranking_area((area_width > 0).then_some(RECT {
@@ -387,6 +409,7 @@ impl TaskbarDisplay {
             self.parent,
             self.state.controller,
             bounds,
+            matches!(self.reservation, Reservation::Classic(_)),
         )?);
         Ok(true)
     }
@@ -401,14 +424,17 @@ impl TaskbarDisplay {
         reason = "keep host validation, content sizing and reservation updates in lifetime order"
     )]
     pub fn reconcile(&mut self) -> Result<ReconcileOutcome, String> {
+        let Reservation::Classic(mut lease) = self.reservation else {
+            return self.reconcile_native();
+        };
         // SAFETY: these are handle/ancestry queries, without foreign pointers or mutations.
         let same_host = unsafe {
             FindWindowW(w!("Shell_TrayWnd"), None).ok() == Some(self.root)
                 && GetParent(self.parent).ok() == Some(self.root)
-                && GetParent(self.buttons).ok() == Some(self.parent)
+                && GetParent(lease.buttons).ok() == Some(self.parent)
         } && pid(self.root) == self.host_pid
             && pid(self.parent) == self.host_pid
-            && pid(self.buttons) == self.host_pid;
+            && pid(lease.buttons) == self.host_pid;
         if !same_host {
             self.cleanup()?;
             let content = self.state.content.borrow().clone();
@@ -426,7 +452,7 @@ impl TaskbarDisplay {
             !self.owns_window() || unsafe { GetParent(self.window).ok() } != Some(self.parent);
         let _dpi_context = DpiContext::enter(self.dpi_context)?;
         let parent_rect = rect(self.parent)?;
-        let current_buttons = rect(self.buttons)?;
+        let current_buttons = rect(lease.buttons)?;
         // SAFETY: the host identity was checked above; only DPI metadata is read.
         let dpi = unsafe { GetDpiForWindow(self.parent) };
         let font_spec = self
@@ -453,7 +479,7 @@ impl TaskbarDisplay {
             / 96;
         let width = visible_width + area_width;
         let baseline = RECT {
-            right: parent_rect.right - self.right_inset,
+            right: parent_rect.right - lease.right_inset,
             ..current_buttons
         };
         if baseline.left < parent_rect.left
@@ -476,7 +502,7 @@ impl TaskbarDisplay {
         // Detect an occupant even when the shell has not yet adjusted button geometry.
         ensure_exclusive(
             self.parent,
-            self.buttons,
+            lease.buttons,
             self.owns_window().then_some(self.window),
             self.ranking_area(),
         )?;
@@ -498,7 +524,7 @@ impl TaskbarDisplay {
             unsafe { SetLayeredWindowAttributes(self.window, key, 255, flags) }
                 .map_err(|e| failure("set recovered taskbar opacity", e))?;
         }
-        if parent_rect == self.parent_rect
+        if parent_rect == lease.parent_rect
             && !area_changed
             && current_buttons == reserved
             && rect(self.window)? == view
@@ -514,12 +540,13 @@ impl TaskbarDisplay {
             self.state.font = font;
             self.state.font_spec = font_spec;
         }
-        self.original_buttons = baseline;
-        self.parent_rect = parent_rect;
-        self.reserved_buttons = reserved;
+        lease.original_buttons = baseline;
+        lease.parent_rect = parent_rect;
+        lease.reserved_buttons = reserved;
         self.dpi = dpi;
+        self.reservation = Reservation::Classic(lease);
         if current_buttons != reserved {
-            set_rect(self.buttons, self.parent, reserved)?;
+            set_rect(lease.buttons, self.parent, reserved)?;
         }
         set_rect(self.window, self.parent, view)?;
         // SAFETY: our live owned view is shown without activating Explorer and then repainted.
@@ -527,7 +554,7 @@ impl TaskbarDisplay {
             let _ = ShowWindow(self.window, SW_SHOWNOACTIVATE);
             let _ = InvalidateRect(Some(self.window), None, false);
         }
-        if rect(self.buttons)? != reserved || self.status()?.view != view {
+        if rect(lease.buttons)? != reserved || self.status()?.view != view {
             return Err("taskbar layout verification failed".into());
         }
         Ok(if recreate {
@@ -556,6 +583,9 @@ impl TaskbarDisplay {
     }
 
     fn cleanup(&mut self) -> Result<DetachOutcome, String> {
+        let Reservation::Classic(mut lease) = self.reservation else {
+            return self.cleanup_native();
+        };
         let _dpi_context = DpiContext::enter(self.dpi_context)?;
         // A live child carrying this owner's unique state and the original ancestry is the
         // generation witness. HWND/PID equality alone cannot distinguish recycled shell handles.
@@ -565,24 +595,25 @@ impl TaskbarDisplay {
         // SAFETY: identity/ancestry reads do not dereference any foreign pointer.
         let same_host = unsafe {
             GetParent(self.parent).ok() == Some(self.root)
-                && GetParent(self.buttons).ok() == Some(self.parent)
+                && GetParent(lease.buttons).ok() == Some(self.parent)
         };
-        let restoration = if self.reservation_active
+        let restoration = if lease.reservation_active
             && owns_generation
             && same_host
             && pid(self.root) == self.host_pid
             && pid(self.parent) == self.host_pid
-            && pid(self.buttons) == self.host_pid
-            && rect(self.parent).ok() == Some(self.parent_rect)
-            && rect(self.buttons).ok() == Some(self.reserved_buttons)
+            && pid(lease.buttons) == self.host_pid
+            && rect(self.parent).ok() == Some(lease.parent_rect)
+            && rect(lease.buttons).ok() == Some(lease.reserved_buttons)
         {
             // Keep the owned child alive as the generation witness until after the host write.
-            set_rect(self.buttons, self.parent, self.original_buttons)
+            set_rect(lease.buttons, self.parent, lease.original_buttons)
                 .map(|()| DetachOutcome::Restored)
         } else {
             Ok(DetachOutcome::LayoutChanged)
         };
-        self.reservation_active = false;
+        lease.reservation_active = false;
+        self.reservation = Reservation::Classic(lease);
         self.ranking_area = None;
         if self.owns_window() {
             // SAFETY: destroy our own state-bearing child even if an external actor reparented it.
