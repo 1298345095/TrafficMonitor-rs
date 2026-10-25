@@ -10,9 +10,9 @@
 
 **依据：** [已确认规格](../spec.md)及[48原AC8](48-final-compatibility-acceptance.md)的范围明确后续问题规则。
 
-**Progress:** pending
+**Progress:** in-progress
 
-**执行状态：** 2026-10-24 对照固定基准确认遗漏后单列责任；尚未认领、实施或验收。原票的状态、Blocked by与验收结论保留。
+**执行状态：** 2026-10-25 父票01、24、16均已resolved，依用户继续实施指示认领到独立工作树；本次只认领，尚未合入功能或完成验收。原Status、Blocked by及六项AC保持。
 
 ## 验收条件
 
@@ -26,4 +26,8 @@
 ## 来源与责任边界
 
 固定宿主基准为930f17533d6098989ebad62f210aa97d75ef174b，进程监控基准为45e192bad3ee275c5986f3a3194b2a8230a226a8。逐项源码路径与差异取证保存在 [基准对照](E:/RIIR/TrafficMonitor-rs-notes/lite-final-source-crosswalk-draft.md)及[补漏来源与调用链](E:/RIIR/TrafficMonitor-rs-notes/lite-gap-followup-draft.md)；后者SHA256为EBC2A5C7CD29A05903591EEBAC5A98BA6485DCBD93835BE9F8843EF9F84EFA45。源码存在不等于实测通过，未通过不得计入完整替代结论。
+
+## Comments
+
+2026-10-25：依用户继续指示从正常前沿认领52，在普通权限既有应用托盘中实现图标、主题适配、显示选择及保留导入；六AC全部保持未勾。本次仅docs认领，未授予新的当前输入桌面、实际Shell/Explorer、系统主题或DPI操作权限；受控实际验收须另协调，不以fixture替代实机结果，不新增采集服务或常驻程序。
 
