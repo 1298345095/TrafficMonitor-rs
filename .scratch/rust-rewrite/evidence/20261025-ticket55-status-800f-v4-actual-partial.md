@@ -1,0 +1,11 @@
+# Ticket55 800f/V4实际验证：measured status布局有改善，完整视觉仍partial
+
+根仅执行一次reviewed V4实际coordinator，source `800f834d55f5357e8a1c3d38979a9cabc18e6fdc` / BuildID `0.1.0-800f834d55f5-1792969068968`。Spec/Standards preactual双PASS绑定packet manifest `D735C6433D2DBFA7FA3E493DEE442AC1FB511D3561623968314CD45542AB369C`、driver `7FD4473E0E938850728A915A3E6088C07F5044492B2D5935C5E71EE5924EA1DB` /coordinator `CB5114C76A39089BEC44D6203F583A39C7E35AC5CAA5F2CB486E112420951AC5`。本次不改已接受800f代码，也不重复full535 gate。
+
+raw `E:/RIIR/TrafficMonitor-rs-notes/ticket55-status-800f834-v4-20261025-run01/` 及 `-root/`；merger核对五packet、21inner及agent receipt绑定的全部28raw/outer文件size/hash。原receipt SHA256 `AFBE27FBC44F55545B3D06C36F65C5480C32F27C9DC40F8E00247E3AE5C09B41` /inner inventory `80661E75F3411166FD93292334799DE00119413AB4ADCF08A8F3BFB3BD91D717`：mechanics passed、failure/capture/report errors空、cleanup app_exit/input_pins/DPI全true。Driver10920 exit0/TerminalError null；15selected路径/两个Run名snapshot逐字节相同。first39036/birth134374439313437574与restart18356/birth134374439342631845均normal Exit0并有对应日志。
+
+merger逐stage核准Light open/Dark open/Dark reopen/Dark restart四次native readback：原始完整英文（含CRLF及末尾 `interval.`）全相同；144DPI/720DIP宽的Details为1080×960，STATUS2801 `(49,83)-(1071,173)` 高90px，四后续button均从179开始，gap6px，无记录的status/button rectangle overlap。这是实际布局证据，不等于每个glyph已绘制。
+
+独立八原图[audit](E:/RIIR/TrafficMonitor-rs-notes/ticket55-status-v4-actual-independent-evidence-audit-20261025.md) SHA256 `63FA5D8ADF4B522890048023798660B3CED5983604E04F3C1A2D33286EAE7EC1` /agent-vision receipt `B1F9EB74C9E47FF7CCDC073267211D93A056F8F7E902FA14F7360A57605380BE`：Light/Open、Dark/Open、Dark/Reopen三Details图完整显示第三行，支持measured-height fix改善旧clipping；Dark/Restart图内预期第三行区域不见 `interval.`，即使full text/90px rect一致，不能认定完整restart readability，也不能据此归为height clipping。Dark/Reopen Ranking的Close label另有空白，原因未知；其他三帧可见Close。此前显著背景混合在此restart图不明显，不证明旧opacity/animation/composition原因或已治愈。
+
+forced palettes/ListView和Ranking sampled pixels、67项identity/declared-ownership witnesses、Options实际Apply保存Light/Dark及reopen/restart Dark均有保存证据，仍限empty-data/DPI144场景。原raw `pending_independent_review`、agent/human=false不改，overall visual PARTIAL；System transitions、populated selection/connection/长文matrix、import/failure/其他范围或full55未验。后续仅read-only diagnosis准备，无进一步run。本次只docs/hash/保存证据读取，55原AC/Progress/依赖与35/56（主线31/48）不变，无新gate、source/build/test/nativequery或架构决定。
