@@ -5,6 +5,7 @@ use crate::process_details::ProcessDetailsModel;
 use crate::process_details::ProcessSort;
 use crate::process_history::{HistoryRange, ProcessHistoryHandle, ProcessHistoryView};
 use crate::process_ranking::ProcessRanking;
+use crate::process_refresh::ProcessRefreshSettings;
 use crate::service::{self, CollectionState, PIPE_NAME, PipeClient, ServiceAction, ServiceState};
 use std::{
     cell::RefCell,
@@ -21,6 +22,7 @@ enum Command {
     Request(bool),
     Refresh,
     SelectNetwork(NetworkSelection),
+    DataRefresh(Result<ProcessRefreshSettings, String>),
     Quit(CollectionStopReason),
 }
 
@@ -47,6 +49,15 @@ pub struct ProcessMonitorView {
     pub requested: bool,
     pub details: Arc<ProcessDetailsModel>,
     pub ranking: Arc<ProcessRanking>,
+    pub refresh: ProcessRefreshStatus,
+}
+#[derive(Clone, Debug)]
+pub struct ProcessRefreshStatus {
+    pub settings: Option<ProcessRefreshSettings>,
+    pub effective_ms: Option<u32>,
+    pub error: Option<String>,
+    /// Completed intervals that could not be delivered; totals cover admitted intervals only.
+    pub lost_intervals: u64,
 }
 impl ProcessMonitorView {
     #[must_use]
@@ -56,12 +67,49 @@ impl ProcessMonitorView {
 }
 #[derive(Clone)]
 pub struct ProcessMonitorHandle {
+    root: Option<std::path::PathBuf>,
     commands: Sender<Command>,
     view: Arc<Mutex<Arc<ProcessMonitorView>>>,
     stopped: Arc<AtomicBool>,
     history: Option<ProcessHistoryHandle>,
 }
 impl ProcessMonitorHandle {
+    /// Persists explicit native intent before requesting the shared collector cadence.
+    /// # Errors
+    /// Reports invalid choices, save failures or a stopped controller without false success.
+    pub fn set_refresh_ms(&self, refresh_ms: u32) -> std::io::Result<()> {
+        if self.stopped.load(Ordering::Acquire) {
+            return Err(std::io::Error::other("process monitor stopped"));
+        }
+        let root = self
+            .root
+            .as_ref()
+            .ok_or_else(|| std::io::Error::other("process settings directory unavailable"))?;
+        match ProcessRefreshSettings::save_native(root, refresh_ms) {
+            Ok(settings) => self
+                .commands
+                .send(Command::DataRefresh(Ok(settings)))
+                .map_err(|_| std::io::Error::other("process monitor worker closed")),
+            Err(error) => {
+                let mut current = self
+                    .view
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let mut next = (**current).clone();
+                next.refresh.error = Some(format!("process refresh save failed: {error}"));
+                next.revision = next.revision.wrapping_add(1);
+                *current = Arc::new(next);
+                Err(error)
+            }
+        }
+    }
+    /// Re-reads completed import results; no window owns process-data admission.
+    pub fn reload_refresh_settings(&self) {
+        if let Some(root) = &self.root {
+            let result = ProcessRefreshSettings::load(root).map_err(|error| error.to_string());
+            let _ = self.commands.send(Command::DataRefresh(result));
+        }
+    }
     pub fn import_history(&self, import: crate::process_import::ProcessHistoryImport) {
         if let Some(history) = &self.history {
             history.import(import);
@@ -173,7 +221,25 @@ impl ProcessMonitorController {
         recover: impl Fn(ServiceAction) -> std::io::Result<()> + Send + 'static,
         root: Option<std::path::PathBuf>,
     ) -> std::io::Result<Self> {
-        let history = root.map(ProcessHistoryHandle::start).transpose()?;
+        let refresh = root.as_ref().map_or_else(
+            || Ok(ProcessRefreshSettings::default()),
+            |root| ProcessRefreshSettings::load(root),
+        );
+        let refresh = match refresh {
+            Ok(settings) => ProcessRefreshStatus {
+                settings: Some(settings),
+                effective_ms: None,
+                error: None,
+                lost_intervals: 0,
+            },
+            Err(error) => ProcessRefreshStatus {
+                settings: None,
+                effective_ms: None,
+                error: Some(error.to_string()),
+                lost_intervals: 0,
+            },
+        };
+        let history = root.clone().map(ProcessHistoryHandle::start).transpose()?;
         let (commands, requests) = mpsc::channel();
         let (events, receiver) = mpsc::channel();
         let view = Arc::new(Mutex::new(Arc::new(ProcessMonitorView {
@@ -185,6 +251,7 @@ impl ProcessMonitorController {
             requested: false,
             details: Arc::new(ProcessDetailsModel::default()),
             ranking: Arc::new(ProcessRanking::default()),
+            refresh,
         })));
         let stopped = Arc::new(AtomicBool::new(false));
         let publisher = Publisher {
@@ -200,6 +267,7 @@ impl ProcessMonitorController {
         });
         Ok(Self {
             handle: ProcessMonitorHandle {
+                root,
                 commands,
                 view,
                 stopped,
@@ -243,6 +311,39 @@ struct Publisher {
     stopped: Arc<AtomicBool>,
 }
 impl Publisher {
+    fn refresh_settings(&self, settings: Result<ProcessRefreshSettings, String>) {
+        let mut current = self
+            .view
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut next = (**current).clone();
+        match settings {
+            Ok(settings) => {
+                next.refresh.settings = Some(settings);
+                next.refresh.error = None;
+            }
+            Err(error) => {
+                next.refresh.error = Some(error);
+            }
+        }
+        next.refresh.effective_ms = None;
+        next.revision = next.revision.wrapping_add(1);
+        *current = Arc::new(next);
+    }
+    fn cadence(&self, effective_ms: Option<u32>, lost: u64) {
+        let mut current = self
+            .view
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if current.refresh.effective_ms == effective_ms && lost == 0 {
+            return;
+        }
+        let mut next = (**current).clone();
+        next.refresh.effective_ms = effective_ms;
+        next.refresh.lost_intervals = next.refresh.lost_intervals.saturating_add(lost);
+        next.revision = next.revision.wrapping_add(1);
+        *current = Arc::new(next);
+    }
     fn ranked_activity(
         &self,
         snapshot: Option<&ProcessSnapshot>,
@@ -284,9 +385,16 @@ impl Publisher {
             .view
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut text = update.text;
+        if current.refresh.lost_intervals > 0 {
+            text.push_str(&crate::localization::format(
+                " 交付丢失 {0} 个区间；累计仅包含已接纳数据。",
+                &[&current.refresh.lost_intervals.to_string()],
+            ));
+        }
         let next = ProcessMonitorView {
             revision: current.revision.wrapping_add(1),
-            text: update.text,
+            text,
             operation: update.operation,
             windows_error: update.error,
             tcp: update
@@ -296,6 +404,7 @@ impl Publisher {
             requested: current.requested,
             details,
             ranking,
+            refresh: current.refresh.clone(),
         };
         if next.operation != "tcp_sample" {
             let _ = self.events.send(next.clone());
@@ -315,6 +424,7 @@ impl Publisher {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut next = (**current).clone();
         next.requested = requested;
+        next.refresh.effective_ms = None;
         next.tcp = None;
         next.details = details;
         next.ranking = ranking;
@@ -342,6 +452,16 @@ fn worker_with_service(
     let mut failed_operation = false;
     let mut awaiting_snapshot = false;
     let mut awaiting_selection = false;
+    let mut awaiting_refresh = false;
+    let mut refresh_dirty = false;
+    let mut refresh_ms = updates
+        .view
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .refresh
+        .settings
+        .as_ref()
+        .map_or(500, |settings| settings.refresh_ms);
     let mut latest_sequence = None;
     let mut latest_capture_state = None;
     let mut active_requests = 0;
@@ -355,8 +475,16 @@ fn worker_with_service(
     let mut connected_pid = None;
     let mut fresh_at = Instant::now();
     let mut retired_sessions = std::collections::VecDeque::new();
+    let mut service_state: Option<Result<ServiceState, Arc<std::io::Error>>> = None;
+    let mut checked_at = Instant::now();
+    let mut status_at = Instant::now();
     loop {
-        match requests.recv_timeout(Duration::from_millis(200)) {
+        let poll_ms = if requested && client.is_some() {
+            40
+        } else {
+            200
+        };
+        match requests.recv_timeout(Duration::from_millis(poll_ms)) {
             Ok(Command::Quit(reason)) => {
                 updates.requested(false);
                 updates.send(Update {
@@ -376,6 +504,7 @@ fn worker_with_service(
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
             Ok(Command::Request(value)) => {
+                service_state = None;
                 failed_operation = false;
                 previous.clear();
                 requested = value;
@@ -399,12 +528,21 @@ fn worker_with_service(
                     fresh_at = Instant::now();
                 }
             }
+            Ok(Command::DataRefresh(settings)) => {
+                if let Ok(settings) = &settings {
+                    refresh_ms = settings.refresh_ms;
+                    refresh_dirty = true;
+                }
+                updates.refresh_settings(settings);
+            }
             Ok(Command::Refresh) => {
+                service_state = None;
                 failed_operation = false;
                 previous.clear();
                 latest_capture_state = None;
             }
             Ok(Command::Manage(action)) => {
+                service_state = None;
                 failed_operation = false;
                 previous.clear();
                 client = None;
@@ -457,7 +595,20 @@ fn worker_with_service(
         if failed_operation {
             continue;
         }
-        let state = query();
+        if client.is_none() {
+            updates.cadence(None, 0);
+            latest_capture_state = None;
+        }
+        // Fast pipe admission must not multiply SCM reads or the base-monitor cadence.
+        let state = match &service_state {
+            Some(state) if checked_at.elapsed() < Duration::from_millis(200) => state.clone(),
+            _ => {
+                let state = query().map_err(Arc::new);
+                service_state = Some(state.clone());
+                checked_at = Instant::now();
+                state
+            }
+        };
         if updates.stopped.load(Ordering::Acquire) {
             continue;
         }
@@ -564,6 +715,21 @@ fn worker_with_service(
                 if let Some(value) = client.as_mut() {
                     if !awaiting_snapshot
                         && !awaiting_selection
+                        && !awaiting_refresh
+                        && waiting.is_none()
+                        && refresh_dirty
+                    {
+                        if value.set_refresh_ms(refresh_ms).is_err() {
+                            client = None;
+                            retry.failed(origin.elapsed());
+                            continue;
+                        }
+                        refresh_dirty = false;
+                        awaiting_refresh = true;
+                        waiting = Some(Instant::now());
+                    }
+                    if !awaiting_snapshot
+                        && !awaiting_selection
                         && waiting.is_none()
                         && selection_epoch != acknowledged_selection_epoch
                     {
@@ -577,8 +743,8 @@ fn worker_with_service(
                         waiting = Some(Instant::now());
                     }
                     if awaiting_snapshot {
-                        match value.receive_snapshot() {
-                            Ok(Some(snapshot)) => {
+                        match value.receive_intervals() {
+                            Ok(Some(batch)) => {
                                 awaiting_snapshot = false;
                                 waiting = None;
                                 if selection_epoch != acknowledged_selection_epoch {
@@ -586,61 +752,31 @@ fn worker_with_service(
                                     // Drain its frame, but never publish or retain its interval.
                                     continue;
                                 }
-                                let sequence =
-                                    (snapshot.session_id, snapshot.sequence, snapshot.state);
-                                let state =
-                                    (snapshot.session_id, snapshot.state, snapshot.error.clone());
-                                let old_session =
-                                    latest_sequence.as_ref().map(|(session, _, _)| *session);
-                                let valid = (snapshot.session_id != 0 || !requested)
-                                    && !retired_sessions.contains(&snapshot.session_id)
-                                    && latest_sequence.as_ref().is_none_or(
-                                        |(session, seq, capture)| {
-                                            *session != snapshot.session_id
-                                                || snapshot.sequence > *seq
-                                                || (snapshot.sequence == *seq
-                                                    && snapshot.state != *capture)
-                                        },
-                                    );
-                                if valid {
-                                    if let Some(old) =
-                                        old_session.filter(|old| *old != snapshot.session_id)
-                                    {
-                                        retired_sessions.push_back(old);
-                                        if retired_sessions.len() > 16 {
-                                            retired_sessions.pop_front();
-                                        }
-                                    }
-                                    fresh_at = Instant::now();
-                                    if snapshot.state == CaptureState::Available {
-                                        completed_selection_epoch = selection_epoch;
-                                        retry.healthy(origin.elapsed());
-                                    }
-                                    previous = crate::localization::format(
-                                        "服务可用（应用请求数 {0}）。{1}",
-                                        &[&active_requests.to_string(), &capture_text(&snapshot)],
-                                    );
-                                    updates.send(Update {
-                                        text: previous.clone(),
-                                        operation: if latest_capture_state.as_ref() == Some(&state)
-                                        {
-                                            "tcp_sample"
-                                        } else {
-                                            "capture_state"
-                                        },
-                                        error: snapshot
-                                            .error
-                                            .as_ref()
-                                            .and_then(|error| error.windows_error),
-                                        // Preserve typed capture state for the worker summaries;
-                                        // Publisher exposes raw rates only for Available snapshots.
-                                        tcp: Some(snapshot),
+                                updates.cadence(
+                                    (!refresh_dirty).then_some(batch.refresh_ms),
+                                    batch.lost_intervals,
+                                );
+                                if batch.lost_intervals > 0 {
+                                    let mut gap = ProcessSnapshot::idle();
+                                    gap.state = CaptureState::Interrupted;
+                                    gap.error = Some(super::CaptureError {
+                                        operation: "interval delivery".into(),
+                                        windows_error: None,
+                                        message: format!(
+                                            "{} completed intervals lost; retained totals are partial",
+                                            batch.lost_intervals
+                                        ),
                                     });
-                                    latest_sequence = Some(sequence);
-                                    latest_capture_state = Some(state);
-                                } else if requested
+                                    updates.send(Update {
+                                        text: gap.error.as_ref().unwrap().message.clone(),
+                                        operation: "interval_loss",
+                                        error: None,
+                                        tcp: Some(gap),
+                                    });
+                                }
+                                if batch.snapshots.is_empty()
+                                    && requested
                                     && fresh_at.elapsed() >= Duration::from_secs(5)
-                                    && matches!(snapshot.state, CaptureState::Available)
                                 {
                                     updates.send(Update {
                                         text: crate::localization::text(
@@ -651,9 +787,119 @@ fn worker_with_service(
                                         error: None,
                                         tcp: None,
                                     });
+                                    updates.cadence(None, 0);
                                     client = None;
-                                    latest_capture_state = None;
                                     retry.failed(origin.elapsed());
+                                    continue;
+                                }
+                                let mut stalled = false;
+                                for snapshot in batch.snapshots {
+                                    let sequence =
+                                        (snapshot.session_id, snapshot.sequence, snapshot.state);
+                                    let state = (
+                                        snapshot.session_id,
+                                        snapshot.state,
+                                        snapshot.error.clone(),
+                                    );
+                                    let old_session =
+                                        latest_sequence.as_ref().map(|(session, _, _)| *session);
+                                    let valid = (snapshot.session_id != 0 || !requested)
+                                        && !retired_sessions.contains(&snapshot.session_id)
+                                        && latest_sequence.as_ref().is_none_or(
+                                            |(session, seq, capture)| {
+                                                *session != snapshot.session_id
+                                                    || snapshot.sequence > *seq
+                                                    || (snapshot.sequence == *seq
+                                                        && snapshot.state != *capture)
+                                            },
+                                        );
+                                    if valid {
+                                        stalled = false;
+                                        if let Some(old) =
+                                            old_session.filter(|old| *old != snapshot.session_id)
+                                        {
+                                            retired_sessions.push_back(old);
+                                            if retired_sessions.len() > 16 {
+                                                retired_sessions.pop_front();
+                                            }
+                                        }
+                                        fresh_at = Instant::now();
+                                        if snapshot.state == CaptureState::Available {
+                                            completed_selection_epoch = selection_epoch;
+                                            retry.healthy(origin.elapsed());
+                                        }
+                                        previous = crate::localization::format(
+                                            "服务可用（应用请求数 {0}）。{1}",
+                                            &[
+                                                &active_requests.to_string(),
+                                                &capture_text(&snapshot),
+                                            ],
+                                        );
+                                        updates.send(Update {
+                                            text: previous.clone(),
+                                            operation: if latest_capture_state.as_ref()
+                                                == Some(&state)
+                                            {
+                                                "tcp_sample"
+                                            } else {
+                                                "capture_state"
+                                            },
+                                            error: snapshot
+                                                .error
+                                                .as_ref()
+                                                .and_then(|error| error.windows_error),
+                                            // Preserve typed capture state for the worker summaries;
+                                            // Publisher exposes raw rates only for Available snapshots.
+                                            tcp: Some(snapshot),
+                                        });
+                                        latest_sequence = Some(sequence);
+                                        latest_capture_state = Some(state);
+                                    } else if requested
+                                        && fresh_at.elapsed() >= Duration::from_secs(5)
+                                        && matches!(snapshot.state, CaptureState::Available)
+                                    {
+                                        updates.send(Update {
+                                            text: crate::localization::text(
+                                                "快照进度停滞；进程数据不可用，正在重新连接。",
+                                            )
+                                            .into(),
+                                            operation: "snapshot_stalled",
+                                            error: None,
+                                            tcp: None,
+                                        });
+                                        stalled = true;
+                                        latest_capture_state = None;
+                                        retry.failed(origin.elapsed());
+                                    }
+                                }
+                                if stalled {
+                                    client = None;
+                                } else if !refresh_dirty
+                                    && selection_epoch == acknowledged_selection_epoch
+                                    && status_at.elapsed() < Duration::from_secs(1)
+                                {
+                                    // Drain bounded frames promptly; UI readers still only see the
+                                    // latest view after every included interval has been admitted.
+                                    match value.request_intervals() {
+                                        Ok(()) => {
+                                            awaiting_snapshot = true;
+                                            waiting = Some(Instant::now());
+                                        }
+                                        Err(error) => {
+                                            updates.send(Update {
+                                                text: crate::localization::format(
+                                                    "进程快照连接失败：{0}",
+                                                    &[&error.to_string()],
+                                                ),
+                                                operation: "snapshot_failed",
+                                                error: error.raw_os_error(),
+                                                tcp: None,
+                                            });
+                                            client = None;
+                                            previous.clear();
+                                            retry.failed(origin.elapsed());
+                                        }
+                                    }
                                 }
                                 continue;
                             }
@@ -701,6 +947,17 @@ fn worker_with_service(
                                 if selection_epoch != acknowledged_selection_epoch {
                                     continue;
                                 }
+                                if value.set_refresh_ms(refresh_ms).is_err() {
+                                    client = None;
+                                    retry.failed(origin.elapsed());
+                                }
+                                refresh_dirty = false;
+                                awaiting_refresh = true;
+                                waiting = Some(Instant::now());
+                                continue;
+                            }
+                            if awaiting_refresh {
+                                awaiting_refresh = false;
                                 if value.request_collection(requested).is_err() {
                                     client = None;
                                     retry.failed(origin.elapsed());
@@ -709,11 +966,17 @@ fn worker_with_service(
                                 continue;
                             }
                             active_requests = status.requests;
+                            status_at = Instant::now();
+                            updates.cadence(
+                                (requested && !refresh_dirty && status.refresh_ms != 0)
+                                    .then_some(status.refresh_ms),
+                                0,
+                            );
                             waiting = None;
                             if selection_epoch != acknowledged_selection_epoch {
                                 continue;
                             }
-                            if requested && value.request_snapshot().is_ok() {
+                            if requested && value.request_intervals().is_ok() {
                                 awaiting_snapshot = true;
                                 waiting = Some(Instant::now());
                             }
@@ -776,6 +1039,9 @@ fn worker_with_service(
             }
         };
         if text != previous {
+            if client.is_none() {
+                updates.cadence(None, 0);
+            }
             updates.send(Update {
                 text: text.clone(),
                 operation: "state",
@@ -826,6 +1092,200 @@ mod tests {
         process_monitor::{Direction, ProcessIdentity, TcpSampler, TcpTraffic},
         service::PipeServer,
     };
+    #[test]
+    fn native_choices_save_without_service_and_save_failures_do_not_claim_application() {
+        let root =
+            std::env::temp_dir().join(format!("tm-refresh-unavailable-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let controller = ProcessMonitorController::spawn_with_history(
+            "unused-controlled-pipe".into(),
+            || Ok(ServiceState::Missing),
+            |_| panic!("settings must not elevate"),
+            |_| panic!("settings must not install/start"),
+            Some(root.clone()),
+        )
+        .unwrap();
+        let handle = controller.handle();
+        handle.request_collection(true);
+        for period in crate::process_refresh::CHOICES {
+            handle.set_refresh_ms(period).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while handle
+                .snapshot()
+                .refresh
+                .settings
+                .as_ref()
+                .is_none_or(|settings| settings.refresh_ms != period)
+                && Instant::now() < deadline
+            {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let view = handle.snapshot();
+            assert_eq!(view.refresh.settings.as_ref().unwrap().refresh_ms, period);
+            assert_eq!(view.refresh.effective_ms, None);
+            assert_eq!(
+                ProcessRefreshSettings::load(&root).unwrap().refresh_ms,
+                period
+            );
+        }
+        assert!(handle.set_refresh_ms(50).is_err());
+        assert!(
+            handle
+                .snapshot()
+                .refresh
+                .error
+                .as_deref()
+                .unwrap()
+                .contains("save failed")
+        );
+        let temporary = root
+            .join(crate::process_refresh::FILE)
+            .with_extension(format!("{}.tmp", std::process::id()));
+        std::fs::create_dir(&temporary).unwrap();
+        assert!(handle.set_refresh_ms(250).is_err());
+        assert_eq!(
+            ProcessRefreshSettings::load(&root).unwrap().refresh_ms,
+            1000
+        );
+        assert_eq!(handle.snapshot().refresh.effective_ms, None);
+        std::fs::remove_dir(temporary).unwrap();
+        controller.finish_history().unwrap();
+        drop(controller);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one private pipe/owned history lifetime verifies slow consumers, source epochs and final drain"
+    )]
+    fn fastest_batches_feed_shared_history_details_and_ranking_before_slow_ui_reads() {
+        use crate::process_details::ProcessSort;
+        use crate::process_history::{HistoryRange, HistoryTime, ProcessHistory};
+        let root =
+            std::env::temp_dir().join(format!("tm-fastest-admission-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let name = format!(r"\\.\pipe\tm-fastest-admission-{}", std::process::id());
+        let mut server = PipeServer::bind(&name).unwrap();
+        let controller = ProcessMonitorController::spawn_with_history(
+            name,
+            || {
+                Ok(ServiceState::Running {
+                    pid: std::process::id(),
+                })
+            },
+            |_| panic!("fixture must not elevate"),
+            |_| panic!("fixture must not manage SCM"),
+            Some(root.clone()),
+        )
+        .unwrap();
+        let first_window = controller.handle();
+        let second_window = first_window.clone();
+        first_window.set_refresh_ms(100).unwrap();
+        first_window.request_collection(true);
+        wait(&mut server, &first_window, |view| {
+            view.refresh.effective_ms == Some(100)
+        });
+        // Ten completed 100ms intervals wait for a deliberately slow pipe consumer.
+        // No UI reads or event draining occur between publications.
+        let identity = ProcessIdentity {
+            pid: 44,
+            started_at_100ns: Some(100),
+            name: "fastest.exe".into(),
+        };
+        let mut sampler = TcpSampler::new(991);
+        let now = u64::try_from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis(),
+        )
+        .unwrap();
+        let mut last = ProcessSnapshot::idle();
+        for sequence in 1..=10 {
+            sampler.record(TcpTraffic {
+                identity: identity.clone(),
+                direction: Direction::Upload,
+                bytes: 200,
+            });
+            last = sampler.sample(Duration::from_millis(sequence * 100), now + sequence * 100);
+            server.publish_snapshot(last.clone());
+        }
+        // Duplicate publication and retired source epoch must not re-accumulate.
+        server.publish_snapshot(last.clone());
+        // Hold the owned pipe server beyond the old 200ms poll period. The faster
+        // production IPC tick must not be the reason complete intervals survive.
+        std::thread::sleep(Duration::from_millis(250));
+        wait(&mut server, &first_window, |view| {
+            view.tcp
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.sequence == 10)
+        });
+        for window in [&first_window, &second_window] {
+            for _ in 0..10 {
+                let view = window.snapshot();
+                assert_eq!(
+                    view.details
+                        .rows(ProcessSort::Name, false, &std::collections::BTreeSet::new())[0]
+                        .upload_total,
+                    2000
+                );
+                assert!(
+                    (view.ranking.top(Direction::Upload)[0].upload_bytes_per_second - 2000.0).abs()
+                        < f64::EPSILON
+                );
+            }
+        }
+        let mut next = TcpSampler::new(992);
+        next.record(TcpTraffic {
+            identity,
+            direction: Direction::Upload,
+            bytes: 350,
+        });
+        // Scheduling delay is measured: 350 bytes / 175ms = 2000 B/s.
+        server.publish_snapshot(next.sample(Duration::from_millis(175), now + 1175));
+        server.publish_snapshot(last);
+        wait(&mut server, &first_window, |view| {
+            view.tcp
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.session_id == 992)
+        });
+        assert_eq!(
+            first_window.snapshot().details.rows(
+                ProcessSort::Name,
+                false,
+                &std::collections::BTreeSet::new()
+            )[0]
+            .upload_total,
+            2350
+        );
+        assert_eq!(
+            second_window.snapshot().tcp.as_ref().unwrap().processes[0]
+                .upload_bytes_per_second(175_000_000),
+            Some(2000.0)
+        );
+        first_window.query_history(HistoryRange::Today, ProcessSort::UploadTotal, true);
+        wait(&mut server, &first_window, |_| {
+            first_window.history_snapshot().is_some_and(|view| {
+                view.rows
+                    .first()
+                    .is_some_and(|row| row.upload_total == 2350)
+            })
+        });
+        controller.finish_history().unwrap();
+        assert_eq!(
+            ProcessHistory::open(&root).unwrap().rows(
+                HistoryRange::Today,
+                HistoryTime::now().unwrap(),
+                ProcessSort::Name,
+                false
+            )[0]
+            .upload_total,
+            2350
+        );
+        assert_eq!(ProcessRefreshSettings::load(&root).unwrap().refresh_ms, 100);
+        drop(controller);
+        std::fs::remove_dir_all(root).unwrap();
+    }
     #[test]
     fn foreign_capture_status_explains_mode_unknown_owner_and_missing_health_without_zero_rates() {
         use crate::process_monitor::{AttachmentReason, CaptureMode, CaptureSource};

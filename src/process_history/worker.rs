@@ -7,7 +7,11 @@ use crate::{
 use std::{
     collections::VecDeque,
     path::PathBuf,
-    sync::{Arc, Mutex, mpsc},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+        mpsc,
+    },
     time::Duration,
 };
 
@@ -15,7 +19,57 @@ enum Command {
     Observe(Box<ProcessSnapshot>),
     Query(HistoryRange, ProcessSort, bool),
     Import(Box<crate::process_import::ProcessHistoryImport>),
-    Shutdown,
+}
+
+#[cfg(test)]
+mod admission_tests {
+    use super::*;
+
+    #[test]
+    fn stalled_owned_history_queue_is_bounded_truthful_and_drains_admitted_data_after_close() {
+        let root =
+            std::env::temp_dir().join(format!("tm-history-admission-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let handle = ProcessHistoryHandle::start(root.clone()).unwrap();
+        // This controlled receiver stands in for a stalled worker using our own private buffer.
+        // The real worker is closed and joined before observations enter the fixture queue.
+        handle.shutdown();
+        handle.finish().unwrap();
+        let (sender, receiver) = mpsc::sync_channel(32);
+        *handle.commands.lock().unwrap() = Some(sender);
+        for sequence in 1..=40 {
+            let mut snapshot = ProcessSnapshot::idle();
+            snapshot.sequence = sequence;
+            handle.observe(&snapshot);
+        }
+        assert!(
+            handle
+                .snapshot()
+                .error
+                .as_deref()
+                .unwrap()
+                .contains("lost 8 intervals")
+        );
+        assert!(
+            handle
+                .diagnostics()
+                .iter()
+                .any(|event| event.operation == "admission" && event.result == "failed")
+        );
+        handle.shutdown();
+        let admitted = receiver
+            .iter()
+            .filter_map(|command| match command {
+                Command::Observe(snapshot) => Some(snapshot.sequence),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(admitted, (1..=32).collect::<Vec<_>>());
+        // Closing does not accept a later producer or append a marker ahead of pending data.
+        handle.observe(&ProcessSnapshot::idle());
+        assert!(receiver.try_recv().is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }
 #[derive(Clone, Debug)]
 pub struct HistoryDiagnostic {
@@ -37,7 +91,8 @@ pub struct ProcessHistoryView {
 #[derive(Clone)]
 pub struct ProcessHistoryHandle {
     // Serializes interval admission with the close marker across all producer clones.
-    commands: Arc<Mutex<Option<mpsc::Sender<Command>>>>,
+    commands: Arc<Mutex<Option<mpsc::SyncSender<Command>>>>,
+    lost_intervals: Arc<AtomicU64>,
     view: Arc<Mutex<Arc<ProcessHistoryView>>>,
     diagnostics: Arc<Mutex<VecDeque<HistoryDiagnostic>>>,
     thread: Arc<Mutex<Option<std::thread::JoinHandle<()>>>>,
@@ -48,7 +103,7 @@ impl ProcessHistoryHandle {
     /// # Errors
     /// Reports inability to start the worker.
     pub fn start(root: PathBuf) -> std::io::Result<Self> {
-        let (commands, receiver) = mpsc::channel();
+        let (commands, receiver) = mpsc::sync_channel(32);
         let view = Arc::new(Mutex::new(Arc::new(ProcessHistoryView {
             revision: 0,
             range: HistoryRange::Today,
@@ -68,6 +123,7 @@ impl ProcessHistoryHandle {
             .spawn(move || run(&root, &receiver, &output, &events, &results))?;
         Ok(Self {
             commands: Arc::new(Mutex::new(Some(commands))),
+            lost_intervals: Arc::new(AtomicU64::new(0)),
             view,
             diagnostics,
             thread: Arc::new(Mutex::new(Some(thread))),
@@ -76,12 +132,25 @@ impl ProcessHistoryHandle {
     }
     #[must_use]
     pub fn snapshot(&self) -> Arc<ProcessHistoryView> {
-        Arc::clone(
+        let current = Arc::clone(
             &self
                 .view
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
-        )
+        );
+        let lost = self.lost_intervals.load(Ordering::Acquire);
+        if lost == 0 {
+            return current;
+        }
+        let mut next = (*current).clone();
+        next.error = Some(format!(
+            "history admission lost {lost} intervals; saved totals are partial{}",
+            current
+                .error
+                .as_ref()
+                .map_or_else(String::new, |error| format!("; {error}"))
+        ));
+        Arc::new(next)
     }
     pub fn query(&self, range: HistoryRange, sort: ProcessSort, descending: bool) {
         self.send(Command::Query(range, sort, descending));
@@ -119,7 +188,34 @@ impl ProcessHistoryHandle {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(commands) = commands.as_ref() {
-            let _ = commands.send(command);
+            if let Err(error) = commands.try_send(command) {
+                let (mpsc::TrySendError::Full(command) | mpsc::TrySendError::Disconnected(command)) =
+                    error;
+                if matches!(&command, Command::Observe(_)) {
+                    self.lost_intervals.fetch_add(1, Ordering::AcqRel);
+                }
+                if matches!(&command, Command::Import(_)) {
+                    self.import_results
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .push_back(Err(
+                            "history worker queue full or closed; import not admitted".into(),
+                        ));
+                }
+                let mut diagnostics = self
+                    .diagnostics
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                diagnostics.push_back(HistoryDiagnostic {
+                    operation: "admission",
+                    result: "failed",
+                    message: "bounded history queue full or closed; operation not admitted".into(),
+                    windows_error: None,
+                });
+                while diagnostics.len() > 32 {
+                    diagnostics.pop_front();
+                }
+            }
         }
     }
     pub(crate) fn shutdown(&self) {
@@ -127,11 +223,9 @@ impl ProcessHistoryHandle {
             .commands
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(commands) = commands.take() {
-            // Every accepted interval is already ahead of this marker. No producer can
-            // admit a later interval once the shared sender is removed.
-            let _ = commands.send(Command::Shutdown);
-        }
+        // Removing the only sender closes admission atomically. The receiver drains
+        // every already accepted interval before its disconnected/final-save path.
+        commands.take();
     }
     /// Waits after closing history admission, independently of service management completion.
     pub(crate) fn finish(&self) -> std::io::Result<()> {
@@ -207,7 +301,7 @@ fn run(
                     );
                 result
             }
-            Some(Ok(Command::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected)) => {
+            Some(Err(mpsc::RecvTimeoutError::Disconnected)) => {
                 shutdown = true;
                 recorder.as_mut().map_or(Ok(()), ProcessHistory::save)
             }

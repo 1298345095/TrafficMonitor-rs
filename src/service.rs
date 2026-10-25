@@ -2,6 +2,8 @@
 #![allow(unsafe_code, reason = "owned Windows service and pipe handles")]
 #![deny(unsafe_op_in_unsafe_fn)]
 mod installation;
+mod intervals;
+pub use intervals::IntervalBatch;
 pub(crate) mod recovery;
 mod runtime;
 mod watchdog;
@@ -51,6 +53,245 @@ use windows::{
 pub const PIPE_NAME: &str = r"\\.\pipe\TrafficMonitor-rs.Collection.v1";
 const FRAME: usize = 16;
 const MAX_MESSAGE: usize = 1024 * 1024;
+
+#[cfg(test)]
+mod refresh_tests {
+    use super::*;
+    use crate::process_monitor::{Direction, ProcessIdentity, TcpSampler, TcpTraffic};
+    use std::time::Duration;
+
+    #[test]
+    fn four_periods_reach_publisher_deadline_and_multiple_leases_report_fastest() {
+        let name = format!(r"\\.\pipe\tm-refresh-periods-{}", std::process::id());
+        let mut server = PipeServer::bind(&name).unwrap();
+        let mut client = PipeClient::connect(&name, std::process::id()).unwrap();
+        client.request_collection(true).unwrap();
+        server.poll().unwrap();
+        client.receive().unwrap().unwrap();
+        for period in [100, 250, 500, 1000] {
+            client.set_refresh_ms(period).unwrap();
+            server.poll().unwrap();
+            assert_eq!(client.receive().unwrap().unwrap().refresh_ms, period);
+            assert!(!server.publication_due(Duration::from_millis(u64::from(period - 1))));
+            assert!(server.publication_due(Duration::from_millis(u64::from(period))));
+            assert!(server.publication_due(Duration::from_millis(u64::from(period + 40))));
+            let mut sampler = TcpSampler::new(u64::from(period));
+            sampler.record(TcpTraffic {
+                identity: ProcessIdentity {
+                    pid: 1,
+                    started_at_100ns: Some(1),
+                    name: "period.exe".into(),
+                },
+                direction: Direction::Download,
+                bytes: (period + 25) * 2,
+            });
+            server.publish_snapshot(
+                sampler.sample(Duration::from_millis(u64::from(period + 25)), 1000),
+            );
+            server.publish_snapshot(
+                sampler.sample(Duration::from_millis(u64::from((period + 25) * 2)), 2000),
+            );
+            let mut failed = ProcessSnapshot::idle();
+            failed.session_id = u64::from(period);
+            failed.sequence = 3;
+            failed.state = CaptureState::Failed;
+            failed.error = Some(CaptureError {
+                operation: "controlled failure".into(),
+                windows_error: Some(5),
+                message: "unavailable".into(),
+            });
+            server.publish_snapshot(failed);
+            client.request_intervals().unwrap();
+            server.poll().unwrap();
+            let batch = client.receive_intervals().unwrap().unwrap();
+            assert_eq!(batch.snapshots.len(), 3);
+            let measured = &batch.snapshots[0];
+            assert_eq!(measured.interval_ns, u64::from(period + 25) * 1_000_000);
+            assert!(
+                (measured.processes[0]
+                    .download_bytes_per_second(measured.interval_ns)
+                    .unwrap()
+                    - 2000.0)
+                    .abs()
+                    < 0.000_001
+            );
+            assert_eq!(batch.snapshots[1].state, CaptureState::Available);
+            assert!(
+                batch.snapshots[1].processes.is_empty(),
+                "complete empty interval is valid zero"
+            );
+            assert_eq!(batch.snapshots[2].state, CaptureState::Failed);
+            assert_eq!(
+                batch.snapshots[2].error.as_ref().unwrap().windows_error,
+                Some(5)
+            );
+        }
+        let mut faster = PipeClient::connect(&name, std::process::id()).unwrap();
+        faster.set_refresh_ms(250).unwrap();
+        server.poll().unwrap();
+        faster.receive().unwrap().unwrap();
+        faster.request_collection(true).unwrap();
+        server.poll().unwrap();
+        assert_eq!(faster.receive().unwrap().unwrap().refresh_ms, 250);
+        client.request_status().unwrap();
+        server.poll().unwrap();
+        assert_eq!(client.receive().unwrap().unwrap().refresh_ms, 250);
+        assert!(client.set_refresh_ms(50).is_err());
+        assert_eq!(server.refresh_ms(), 250);
+        faster.request_collection(false).unwrap();
+        server.poll().unwrap();
+        faster.receive().unwrap().unwrap();
+        assert_eq!(server.refresh_ms(), 1000);
+    }
+
+    #[test]
+    fn bounded_delivery_reports_overflow_and_does_not_turn_a_missing_interval_into_zero() {
+        let name = format!(r"\\.\pipe\tm-refresh-overflow-{}", std::process::id());
+        let mut server = PipeServer::bind(&name).unwrap();
+        let mut client = PipeClient::connect(&name, std::process::id()).unwrap();
+        client.request_collection(true).unwrap();
+        server.poll().unwrap();
+        client.receive().unwrap().unwrap();
+        let mut sampler = TcpSampler::new(92);
+        for sequence in 1..=40 {
+            server.publish_snapshot(
+                sampler.sample(Duration::from_millis(sequence * 100), sequence * 100),
+            );
+        }
+        client.request_intervals().unwrap();
+        server.poll().unwrap();
+        let batch = client.receive_intervals().unwrap().unwrap();
+        assert_eq!(batch.lost_intervals, 8);
+        assert_eq!(batch.snapshots.len(), 32);
+        assert_eq!(batch.snapshots[0].sequence, 9);
+        assert!(
+            batch
+                .snapshots
+                .iter()
+                .all(|snapshot| snapshot.state == CaptureState::Available
+                    && snapshot.processes.is_empty())
+        );
+        client.request_intervals().unwrap();
+        server.poll().unwrap();
+        let empty = client.receive_intervals().unwrap().unwrap();
+        assert!(empty.snapshots.is_empty());
+        assert_eq!(empty.lost_intervals, 0);
+    }
+
+    #[test]
+    fn delivery_byte_budget_splits_frames_and_accounts_for_every_evicted_interval() {
+        let name = format!(r"\\.\pipe\tm-refresh-byte-budget-{}", std::process::id());
+        let mut server = PipeServer::bind(&name).unwrap();
+        let mut client = PipeClient::connect(&name, std::process::id()).unwrap();
+        client.request_collection(true).unwrap();
+        server.poll().unwrap();
+        client.receive().unwrap().unwrap();
+        let mut snapshot = ProcessSnapshot::idle();
+        snapshot.state = CaptureState::Available;
+        snapshot.interval_ns = 100_000_000;
+        snapshot.session_id = 93;
+        snapshot.processes = (0..512)
+            .map(|pid| crate::process_monitor::ProcessTraffic {
+                identity: ProcessIdentity {
+                    pid,
+                    started_at_100ns: Some(1),
+                    name: "x".repeat(256),
+                },
+                upload_bytes: 200,
+                download_bytes: 0,
+            })
+            .collect();
+        for sequence in 1..=16 {
+            snapshot.sequence = sequence;
+            server.publish_snapshot(snapshot.clone());
+        }
+        let mut delivered = Vec::new();
+        let mut lost = 0;
+        loop {
+            client.request_intervals().unwrap();
+            server.poll().unwrap();
+            let batch = client.receive_intervals().unwrap().unwrap();
+            assert!(serde_json::to_vec(&batch).unwrap().len() <= MAX_MESSAGE);
+            lost += batch.lost_intervals;
+            if batch.snapshots.is_empty() {
+                break;
+            }
+            delivered.extend(batch.snapshots.iter().map(|snapshot| snapshot.sequence));
+        }
+        assert!(lost > 0 && lost < 16);
+        assert_eq!(delivered, (lost + 1..=16).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn slower_independent_pipe_consumers_receive_all_completed_intervals_once() {
+        let name = format!(r"\\.\pipe\tm-refresh-batch-{}", std::process::id());
+        let mut server = PipeServer::bind(&name).unwrap();
+        let mut first = PipeClient::connect(&name, std::process::id()).unwrap();
+        let mut second = PipeClient::connect(&name, std::process::id()).unwrap();
+        for client in [&mut first, &mut second] {
+            client.set_refresh_ms(100).unwrap();
+            server.poll().unwrap();
+            client.receive().unwrap().unwrap();
+            client.request_collection(true).unwrap();
+            server.poll().unwrap();
+            client.receive().unwrap().unwrap();
+        }
+        assert_eq!(server.refresh_ms(), 100);
+        let mut sampler = TcpSampler::new(91);
+        for sequence in 1..=5 {
+            sampler.record(TcpTraffic {
+                identity: ProcessIdentity {
+                    pid: 12,
+                    started_at_100ns: Some(40),
+                    name: "fixture.exe".into(),
+                },
+                bytes: 300,
+                direction: Direction::Upload,
+            });
+            server.publish_snapshot(
+                sampler.sample(Duration::from_millis(sequence * 100), sequence * 100),
+            );
+        }
+        for client in [&mut first, &mut second] {
+            client.request_intervals().unwrap();
+            server.poll().unwrap();
+            let batch = client.receive_intervals().unwrap().unwrap();
+            assert_eq!(batch.refresh_ms, 100);
+            assert_eq!(batch.lost_intervals, 0);
+            assert_eq!(
+                batch
+                    .snapshots
+                    .iter()
+                    .map(|s| s.sequence)
+                    .collect::<Vec<_>>(),
+                vec![1, 2, 3, 4, 5]
+            );
+            assert_eq!(
+                batch
+                    .snapshots
+                    .iter()
+                    .map(|s| s.processes[0].upload_bytes)
+                    .sum::<u64>(),
+                1500
+            );
+            assert_eq!(
+                batch.snapshots[0].processes[0]
+                    .upload_bytes_per_second(batch.snapshots[0].interval_ns),
+                Some(3000.0)
+            );
+            client.request_intervals().unwrap();
+            server.poll().unwrap();
+            assert!(
+                client
+                    .receive_intervals()
+                    .unwrap()
+                    .unwrap()
+                    .snapshots
+                    .is_empty()
+            );
+        }
+    }
+}
 
 pub(crate) fn wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(Some(0)).collect()
@@ -103,9 +344,13 @@ pub enum CollectionState {
 pub struct CollectionStatus {
     pub state: CollectionState,
     pub requests: u32,
+    /// Shared collector cadence: the fastest requested period wins among active leases.
+    pub refresh_ms: u32,
 }
 
 struct Connection {
+    intervals: intervals::Mailbox,
+    refresh_ms: u32,
     fixture_used: bool,
     pipe: Handle,
     connected: bool,
@@ -210,6 +455,8 @@ impl PipeServer {
                 return Err(win(windows::core::Error::from_thread()));
             }
             connections.push(Connection {
+                intervals: intervals::Mailbox::default(),
+                refresh_ms: 500,
                 fixture_used: false,
                 pipe: Handle(pipe),
                 connected: false,
@@ -228,10 +475,39 @@ impl PipeServer {
         })
     }
 
-    /// Publishes the most recent bounded service-side interval; no history is kept.
+    /// Queues a completed interval for each active lease before replacing the latest view.
+    /// Only bounded transient delivery is retained; user history belongs to the desktop.
     pub fn publish_snapshot(&mut self, snapshot: ProcessSnapshot) {
         self.snapshot = snapshot;
+        self.admit_intervals();
         self.seal_fixture();
+    }
+    fn admit_intervals(&mut self) {
+        for connection in self
+            .connections
+            .iter_mut()
+            .filter(|connection| connection.requested)
+        {
+            let (mut snapshot, _) =
+                connection.projection(&self.snapshot, self.topology.as_ref(), false);
+            limit_connections(&mut snapshot);
+            connection.intervals.push(snapshot);
+        }
+    }
+    /// One collector serves all active leases; no desktop window owns a collector.
+    #[must_use]
+    pub fn refresh_ms(&self) -> u32 {
+        self.connections
+            .iter()
+            .filter(|connection| connection.requested)
+            .map(|connection| connection.refresh_ms)
+            .min()
+            .unwrap_or(500)
+    }
+    /// Uses elapsed wall time; completed intervals retain their sampler's actual duration.
+    #[must_use]
+    pub fn publication_due(&self, elapsed: std::time::Duration) -> bool {
+        elapsed >= std::time::Duration::from_millis(u64::from(self.refresh_ms()))
     }
     pub(crate) fn fixture_provenance(&self) -> FixtureHandle {
         self.fixture.clone()
@@ -299,6 +575,7 @@ impl PipeServer {
             }
         }
         self.snapshot = snapshot;
+        self.admit_intervals();
         self.seal_fixture();
     }
     pub(crate) fn attribution_status(&self) -> (CaptureState, Option<CaptureError>) {
@@ -328,6 +605,7 @@ impl PipeServer {
                 CollectionState::Requested
             },
             requests,
+            refresh_ms: self.refresh_ms(),
         }
     }
 
@@ -377,6 +655,13 @@ impl PipeServer {
                             || (frame[4] == 3
                                 && frame[5] == 1
                                 && frame[6..].iter().all(|byte| *byte == 0))
+                            || (frame[4] == 6 && frame[5..].iter().all(|b| *b == 0))
+                            || (frame[4] == 5
+                                && frame[5..8].iter().all(|b| *b == 0)
+                                && (100..=2000).contains(&u32::from_le_bytes(
+                                    frame[8..12].try_into().unwrap_or_default(),
+                                ))
+                                && frame[12..].iter().all(|b| *b == 0))
                             || (frame[4] == 4
                                 && frame[5] <= 2
                                 && frame[6] <= 1
@@ -395,6 +680,20 @@ impl PipeServer {
                 continue;
             };
             connection.peer_pid = peer_pid;
+            if request[4] == 6 {
+                let refresh_ms = self.refresh_ms();
+                let connection = &mut self.connections[index];
+                let Ok((reply, count)) = connection.intervals.reply(refresh_ms) else {
+                    disconnect(connection);
+                    continue;
+                };
+                if write_message(connection.pipe.0, &reply).is_err() {
+                    disconnect(connection);
+                } else {
+                    connection.intervals.delivered(count);
+                }
+                continue;
+            }
             if request[4] == 3 {
                 let (mut snapshot, _) =
                     connection.projection(&self.snapshot, self.topology.as_ref(), request[5] == 1);
@@ -424,7 +723,8 @@ impl PipeServer {
             }
             match request[4] {
                 1 => {
-                    if !connection.requested {
+                    let new_request = !connection.requested;
+                    if new_request {
                         let session = self.snapshot.session_id;
                         let sequence = self.snapshot.sequence;
                         // Selection may be acknowledged before the lease request.
@@ -440,8 +740,20 @@ impl PipeServer {
                         connection.after_sequence = Some((session, fence));
                     }
                     connection.requested = true;
+                    if new_request && self.snapshot.session_id != 0 {
+                        let (snapshot, _) =
+                            connection.projection(&self.snapshot, self.topology.as_ref(), false);
+                        connection.intervals.push(snapshot);
+                    }
                 }
-                2 => connection.requested = false,
+                2 => {
+                    connection.requested = false;
+                    connection.intervals = intervals::Mailbox::default();
+                }
+                5 => {
+                    connection.refresh_ms =
+                        u32::from_le_bytes(request[8..12].try_into().unwrap_or_default());
+                }
                 4 => {
                     let selection = match request[5] {
                         0 => NetworkSelection::Automatic,
@@ -457,10 +769,19 @@ impl PipeServer {
                             self.fixture.invalidate("OwnerSelectionChanged");
                         }
                         connection.selection = selection;
+                        connection.intervals = intervals::Mailbox::default();
                         connection.after_sequence = Some((
                             self.snapshot.session_id,
                             self.snapshot.sequence.saturating_add(1),
                         ));
+                        if connection.requested {
+                            let (snapshot, _) = connection.projection(
+                                &self.snapshot,
+                                self.topology.as_ref(),
+                                false,
+                            );
+                            connection.intervals.push(snapshot);
+                        }
                     }
                 }
                 _ => {}
@@ -470,6 +791,7 @@ impl PipeServer {
             reply[..4].copy_from_slice(b"TMS1");
             reply[4] = u8::from(status.state == CollectionState::Requested);
             reply[8..12].copy_from_slice(&status.requests.to_le_bytes());
+            reply[12..16].copy_from_slice(&status.refresh_ms.to_le_bytes());
             if write_frame(self.connections[index].pipe.0, &reply).is_err() {
                 disconnect(&mut self.connections[index]);
             }
@@ -570,6 +892,8 @@ fn disconnect(connection: &mut Connection) {
     let _ = unsafe { DisconnectNamedPipe(connection.pipe.0) };
     connection.connected = false;
     connection.requested = false;
+    connection.intervals = intervals::Mailbox::default();
+    connection.refresh_ms = 500;
     connection.selection = NetworkSelection::Automatic;
     connection.after_sequence = None;
     connection.fixture_used = false;
@@ -614,6 +938,48 @@ pub struct PipeClient {
     pipe: Handle,
 }
 impl PipeClient {
+    /// Selects the data-completion period for this lease. The fastest active lease wins.
+    /// # Errors
+    /// Rejects periods outside the retained legacy range, or a disconnected/busy pipe.
+    pub fn set_refresh_ms(&mut self, refresh_ms: u32) -> io::Result<()> {
+        if !(100..=2000).contains(&refresh_ms) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "process refresh must be 100..2000 ms",
+            ));
+        }
+        let mut frame = [0; FRAME];
+        frame[..4].copy_from_slice(b"TMR1");
+        frame[4] = 5;
+        frame[8..12].copy_from_slice(&refresh_ms.to_le_bytes());
+        write_frame(self.pipe.0, &frame)
+    }
+    /// Requests the next bounded batch of completed intervals, including explicit delivery loss.
+    /// # Errors
+    /// Returns a disconnected or busy pipe error.
+    pub fn request_intervals(&mut self) -> io::Result<()> {
+        self.send(6)
+    }
+    /// # Errors
+    /// Rejects invalid batch framing, cadence or interval limits.
+    pub fn receive_intervals(&mut self) -> io::Result<Option<IntervalBatch>> {
+        let Some(bytes) = read_message(self.pipe.0)? else {
+            return Ok(None);
+        };
+        let batch: IntervalBatch = serde_json::from_slice(&bytes)?;
+        if !(100..=2000).contains(&batch.refresh_ms)
+            || batch.snapshots.len() > intervals::MAX_INTERVALS
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid process interval batch",
+            ));
+        }
+        for snapshot in &batch.snapshots {
+            validate_snapshot(snapshot)?;
+        }
+        Ok(Some(batch))
+    }
     /// Requests only this lease's scalar source/fence readiness; never global flows.
     /// # Errors
     /// Returns a pipe framing error without changing collection demand or arming a recorder.
@@ -768,26 +1134,7 @@ impl PipeClient {
         };
         let snapshot: ProcessSnapshot = serde_json::from_slice(&bytes)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        if snapshot.processes.len() > MAX_PROCESSES
-            || snapshot
-                .connections
-                .as_ref()
-                .is_some_and(|connections| !connections.within_limits())
-            || snapshot.flows.len() > MAX_FLOWS
-            || snapshot
-                .attribution_diagnostics
-                .as_ref()
-                .is_some_and(|evidence| !evidence.within_limits())
-            || snapshot
-                .processes
-                .iter()
-                .any(|row| row.identity.name.chars().count() > 256)
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "TCP snapshot limits exceeded",
-            ));
-        }
+        validate_snapshot(&snapshot)?;
         Ok(Some(snapshot))
     }
     fn send(&self, command: u8) -> io::Result<()> {
@@ -803,7 +1150,11 @@ impl PipeClient {
         let Some(frame) = read_frame(self.pipe.0)? else {
             return Ok(None);
         };
-        if frame[..4] != *b"TMS1" || frame[4] > 1 || frame[5..8] != [0; 3] || frame[12..] != [0; 4]
+        let refresh_ms = u32::from_le_bytes(frame[12..16].try_into().unwrap_or_default());
+        if frame[..4] != *b"TMS1"
+            || frame[4] > 1
+            || frame[5..8] != [0; 3]
+            || (refresh_ms != 0 && !(100..=2000).contains(&refresh_ms))
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -817,7 +1168,46 @@ impl PipeClient {
                 CollectionState::Requested
             },
             requests: u32::from_le_bytes([frame[8], frame[9], frame[10], frame[11]]),
+            refresh_ms,
         }))
+    }
+}
+
+fn validate_snapshot(snapshot: &ProcessSnapshot) -> io::Result<()> {
+    if snapshot.processes.len() > MAX_PROCESSES
+        || snapshot
+            .connections
+            .as_ref()
+            .is_some_and(|connections| !connections.within_limits())
+        || snapshot.flows.len() > MAX_FLOWS
+        || snapshot
+            .attribution_diagnostics
+            .as_ref()
+            .is_some_and(|evidence| !evidence.within_limits())
+        || snapshot
+            .processes
+            .iter()
+            .any(|row| row.identity.name.chars().count() > 256)
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "TCP snapshot limits exceeded",
+        ));
+    }
+    Ok(())
+}
+
+fn limit_connections(snapshot: &mut ProcessSnapshot) {
+    if let Some(mut connections) = snapshot.connections.take() {
+        if let Ok(base) = serde_json::to_vec(snapshot) {
+            let budget = MAX_MESSAGE
+                .saturating_sub(base.len() + 288)
+                .min(crate::process_monitor::connections::MAX_CONNECTION_BYTES);
+            connections.limit_bytes(budget);
+            if serde_json::to_vec(&connections).is_ok_and(|bytes| bytes.len() <= budget) {
+                snapshot.connections = Some(connections);
+            }
+        }
     }
 }
 fn read_frame(pipe: HANDLE) -> io::Result<Option<[u8; FRAME]>> {

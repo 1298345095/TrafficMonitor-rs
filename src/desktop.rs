@@ -110,6 +110,7 @@ const CRASHES_CONTROL: u16 = 1300;
 const SAMPLE_TIMER: usize = 1;
 const TASKBAR_TIMER: usize = 2;
 const RANKING_TIMER: usize = 3;
+const PROCESS_DATA_TIMER: usize = 4;
 const CONNECTION_CHOICE: u16 = 1200;
 
 struct PopupMenu(HMENU);
@@ -480,13 +481,14 @@ impl WindowState {
         let handle = self.process_monitor.handle();
         self.record_process_history_events();
         let view = handle.snapshot();
-        if self.process_details_revision.replace(view.revision) != view.revision {
+        let changed = self.process_details_revision.replace(view.revision) != view.revision;
+        if changed {
             self.process_details_model
                 .borrow_mut()
                 .replace_activity(view.retained_activity());
         }
         if let Some(window) = self.process_details.borrow().as_ref() {
-            if !timed {
+            if !timed && changed {
                 window.refresh();
             }
         }
@@ -649,6 +651,7 @@ impl WindowState {
                     window.confirm_prepared(*prepared)?;
                 }
                 Some(ImportReply::Committed(result)) => {
+                    self.process_monitor.handle().reload_refresh_settings();
                     let mut summary = result.summary;
                     if let Some(settings) = result.ranking {
                         self.process_ranking_preferences.replace(settings);
@@ -2552,6 +2555,10 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     if unsafe { SetTimer(Some(window.0), RANKING_TIMER, 100, None) } == 0 {
         return Err(windows::core::Error::from_thread().into());
     }
+    // SAFETY: observes the shared admitted process view independently of base sampling/hover.
+    if unsafe { SetTimer(Some(window.0), PROCESS_DATA_TIMER, 100, None) } == 0 {
+        return Err(windows::core::Error::from_thread().into());
+    }
     let details = wide(&localization::format(
         "诊断设置（详细调试默认关闭）\r\n数据目录：{0}\r\n本次日志：{1}\r\n每个日志最多 1 MiB，共保留 8 个文件。\r\n{2}\r\n任务栏：{3}",
         &[
@@ -2959,7 +2966,6 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
             }
             WM_TIMER if wp.0 == SAMPLE_TIMER => {
                 state.poll_process_import(hwnd);
-                state.refresh_process_details(true);
                 for update in state.process_monitor.events() {
                     state.record_event(Event {
                         level: if update.windows_error.is_some() {
@@ -2988,6 +2994,11 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                         state.windows_failure("floating_reconcile", &error);
                     }
                 }
+                return LRESULT(0);
+            }
+            WM_TIMER if wp.0 == PROCESS_DATA_TIMER => {
+                state.refresh_process_details(false);
+                state.refresh_process_ranking();
                 return LRESULT(0);
             }
             WM_TIMER if wp.0 == RANKING_TIMER => {
@@ -3303,6 +3314,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     let _ = KillTimer(Some(hwnd), SAMPLE_TIMER);
                     let _ = KillTimer(Some(hwnd), TASKBAR_TIMER);
                     let _ = KillTimer(Some(hwnd), RANKING_TIMER);
+                    let _ = KillTimer(Some(hwnd), PROCESS_DATA_TIMER);
                     PostQuitMessage(0);
                 }
                 return LRESULT(0);

@@ -18,6 +18,7 @@ pub mod process_icons;
 pub mod process_import;
 pub mod process_monitor;
 pub mod process_ranking;
+pub mod process_refresh;
 pub mod process_signatures;
 pub mod ranking_interactions;
 pub mod service;
