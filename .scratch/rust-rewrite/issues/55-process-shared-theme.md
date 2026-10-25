@@ -31,3 +31,4 @@
 
 2026-10-24：先行编码只复用已审父代码，见[20代码合流复核](../evidence/20-merger-review.md)及[本次组合收尾](../evidence/42-34-49-combined-merger-review.md)。原创建时pending记录由Git历史保留，20/19/10不因本票认领闭票；原六AC与依赖不扩展或删减。
 
+2026-10-25 已确认Details英文status clipping的局部代码fix800f834经独立Spec/Standards PASS0后ff-only接受，见[代码收据](../evidence/20261025-fix55-status-layout-code-acceptance.md)。actual font/text按planned新宽度测高、保留52DIPminimum并移动后续row；private production HWND单次宽窄宽resize证明90px所需/旧78px RED→fit GREEN。author8native/fmt/strictClippy及root exactfull103harness535/0/7、normalmain/wrapperbuild0通过，merger未重跑。actual rebuilt-app尚未验证，不将旧restart-frame外观归因opacity或宣称full55完成；原AC/Progress/Blocked by/35/56（主线31/48）不变。
