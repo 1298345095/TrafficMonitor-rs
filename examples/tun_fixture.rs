@@ -248,16 +248,47 @@ fn payload(token: &str, direction: u8, index: usize) -> [u8; CHUNK] {
             ^ u8::try_from(offset % 251).unwrap_or(0)
     })
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum PeerPlatform {
+    #[default]
+    Windows,
+    Linux,
+}
 #[derive(Debug, Serialize, Deserialize)]
 struct PeerReceipt {
+    #[serde(default)]
+    platform: PeerPlatform,
     run_token: String,
     pid: u32,
-    birth_filetime: u64,
+    #[serde(default)]
+    birth_filetime: Option<u64>,
     local: SocketAddr,
     remote: SocketAddr,
     upload_payload_bytes: usize,
     download_payload_bytes: usize,
     content_verified: bool,
+}
+impl PeerReceipt {
+    fn validate(&self, token: &str) -> io::Result<()> {
+        let identity_valid = self.pid != 0
+            && match self.platform {
+                PeerPlatform::Windows => self.birth_filetime.is_some_and(|birth| birth != 0),
+                PeerPlatform::Linux => self.birth_filetime.is_none(),
+            };
+        if !identity_valid
+            || self.run_token != token
+            || !self.content_verified
+            || self.upload_payload_bytes != UPLOAD
+            || self.download_payload_bytes != DOWNLOAD
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "peer receipt mismatch",
+            ));
+        }
+        Ok(())
+    }
 }
 struct TransferSocket {
     socket: TcpStream,
@@ -349,15 +380,17 @@ fn peer(
     read_payload(&mut stream, token, b'U', UPLOAD, deadline)?;
     write_payload(&mut stream, token, b'D', DOWNLOAD, deadline)?;
     let receipt = PeerReceipt {
+        platform: PeerPlatform::Windows,
         run_token: token.into(),
         pid: std::process::id(),
-        birth_filetime: fixture_process_birth(std::process::id())?,
+        birth_filetime: Some(fixture_process_birth(std::process::id())?),
         local: stream.local_addr()?,
         remote: stream.peer_addr()?,
         upload_payload_bytes: UPLOAD,
         download_payload_bytes: DOWNLOAD,
         content_verified: true,
     };
+    receipt.validate(token)?;
     let bytes = serde_json::to_vec(&receipt)?;
     stream.write_all(
         &u32::try_from(bytes.len())
@@ -557,16 +590,7 @@ fn client(
         let mut bytes = vec![0; size];
         stream.read_exact(&mut bytes)?;
         let peer: PeerReceipt = serde_json::from_slice(&bytes)?;
-        if peer.run_token != token
-            || !peer.content_verified
-            || peer.upload_payload_bytes != UPLOAD
-            || peer.download_payload_bytes != DOWNLOAD
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "peer receipt mismatch",
-            ));
-        }
+        peer.validate(token)?;
         if Instant::now() + Duration::from_secs(6) > deadline {
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
@@ -684,6 +708,120 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn linux_peer_receipt_has_no_fabricated_windows_birth() {
+        let value = serde_json::json!({
+            "platform":"linux", "pid":73, "birth_filetime":null,
+            "run_token":"0123456789abcdef0123456789abcdef",
+            "local":"192.0.2.2:41010", "remote":"192.0.2.1:6000",
+            "upload_payload_bytes":4096, "download_payload_bytes":2048,
+            "content_verified":true
+        });
+        let receipt: PeerReceipt = serde_json::from_value(value).unwrap();
+        receipt
+            .validate("0123456789abcdef0123456789abcdef")
+            .unwrap();
+        let wire = serde_json::to_value(receipt).unwrap();
+        assert_eq!(wire["platform"], "linux");
+        assert!(wire["birth_filetime"].is_null());
+    }
+    #[test]
+    fn fixed_protocol_matches_frozen_wire_vectors_and_worked_byte_samples() {
+        let vectors: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/fixtures/tun-protocol-vectors.json"))
+                .unwrap();
+        let decode = |key: &str| -> Vec<u8> {
+            vectors[key]
+                .as_str()
+                .unwrap()
+                .as_bytes()
+                .chunks_exact(2)
+                .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+                .collect()
+        };
+        let token = vectors["token"].as_str().unwrap();
+        let mut upload = Vec::from(MAGIC.as_slice());
+        upload.extend_from_slice(token.as_bytes());
+        upload.extend_from_slice(&4096_u32.to_le_bytes());
+        upload.extend_from_slice(&2048_u32.to_le_bytes());
+        assert_eq!(upload, decode("header_hex"));
+        let deadline = Instant::now() + Duration::from_secs(1);
+        write_payload(&mut upload, token, b'U', UPLOAD, deadline).unwrap();
+        assert_eq!(upload.len(), 4200);
+        assert_eq!(upload, decode("upload_wire_hex"));
+        assert_eq!(&upload[48..55], decode("upload_chunk0_header_hex"));
+        let mut download = Vec::new();
+        write_payload(&mut download, token, b'D', DOWNLOAD, deadline).unwrap();
+        assert_eq!(download, decode("download_chunks_hex"));
+        assert_eq!(
+            payload(token, b'U', 0)[..16],
+            decode("upload_payload0_first16_hex")
+        );
+        assert_eq!(
+            payload(token, b'U', 0)[248..258],
+            decode("upload_payload0_offsets248_257_hex")
+        );
+        assert_eq!(
+            payload(token, b'D', 0)[..16],
+            decode("download_payload0_first16_hex")
+        );
+    }
+    #[test]
+    fn peer_identity_preserves_legacy_windows_and_rejects_platform_birth_contradictions() {
+        #[derive(Deserialize)]
+        struct OldWindowsIdentity {
+            pid: u32,
+            birth_filetime: u64,
+        }
+        const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+        let legacy = serde_json::json!({
+            "pid":42, "birth_filetime":123, "run_token":TOKEN,
+            "local":"192.0.2.2:41010", "remote":"192.0.2.1:6000",
+            "upload_payload_bytes":4096, "download_payload_bytes":2048, "content_verified":true
+        });
+        let receipt: PeerReceipt = serde_json::from_value(legacy.clone()).unwrap();
+        receipt.validate(TOKEN).unwrap();
+        assert_eq!(receipt.platform, PeerPlatform::Windows);
+        let new_windows = serde_json::to_value(&receipt).unwrap();
+        let old: OldWindowsIdentity = serde_json::from_value(new_windows).unwrap();
+        assert_eq!((old.pid, old.birth_filetime), (42, 123));
+        let mut linux = legacy.clone();
+        linux["platform"] = serde_json::json!("linux");
+        linux.as_object_mut().unwrap().remove("birth_filetime");
+        serde_json::from_value::<PeerReceipt>(linux.clone())
+            .unwrap()
+            .validate(TOKEN)
+            .unwrap();
+        for (platform, birth, pid) in [
+            ("windows", serde_json::Value::Null, 42),
+            ("windows", serde_json::json!(0), 42),
+            ("windows", serde_json::json!(123), 0),
+            ("linux", serde_json::json!(0), 73),
+            ("linux", serde_json::json!(123), 73),
+            ("linux", serde_json::Value::Null, 0),
+        ] {
+            let mut invalid = legacy.clone();
+            invalid["platform"] = serde_json::json!(platform);
+            invalid["birth_filetime"] = birth;
+            invalid["pid"] = serde_json::json!(pid);
+            assert!(
+                serde_json::from_value::<PeerReceipt>(invalid)
+                    .unwrap()
+                    .validate(TOKEN)
+                    .is_err()
+            );
+        }
+        let mut unknown = legacy;
+        unknown["platform"] = serde_json::json!("unknown");
+        assert!(serde_json::from_value::<PeerReceipt>(unknown).is_err());
+        linux.as_object_mut().unwrap().remove("platform");
+        assert!(
+            serde_json::from_value::<PeerReceipt>(linux)
+                .unwrap()
+                .validate(TOKEN)
+                .is_err()
+        );
+    }
     #[test]
     fn deferred_peer_waits_for_mapping_but_retains_ordinary_and_deadline_timeouts() {
         const TOKEN: &str = "0123456789abcdef0123456789abcdef";
