@@ -1062,6 +1062,12 @@ impl State {
         if historical.is_some() && history.is_none() {
             text.push_str(l10n::text(" 历史记录不可用。"));
         }
+        if historical.is_some() && snapshot.refresh.lost_intervals > 0 {
+            text.push_str(&l10n::format(
+                " 交付丢失 {0} 个区间；累计仅包含已接纳数据。",
+                &[&snapshot.refresh.lost_intervals.to_string()],
+            ));
+        }
         if let Some(error) = self.error.borrow().as_ref() {
             text.push_str(l10n::text(" 设置："));
             text.push_str(error);

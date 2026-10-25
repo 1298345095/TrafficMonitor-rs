@@ -135,7 +135,7 @@ impl ProcessSettingsImport {
             .join("\n");
         write_json(
             &root.join("process-import-settings.json"),
-            &json!({"version":1,"source":self.source,"source_bytes":self.bytes,"values":self.values,"window_dpi":self.window_dpi,"statuses":plan.statuses,"baselines":baselines}),
+            &json!({"version":1,"source":self.source,"source_bytes":self.bytes,"values":self.values,"window_dpi":self.window_dpi,"statuses":plan.statuses,"baselines":baselines,"refresh_data_file":self.values.contains_key("refresh_ms").then_some(crate::process_refresh::FILE)}),
         )?;
         Ok(report)
     }
@@ -185,10 +185,13 @@ impl ProcessSettingsImport {
                     }),
                 )),
                 "refresh_ms" => Some((
-                    "process-details.json",
+                    "process-refresh.json",
                     bounded(value, 100, 2000).map(|n| {
-                        details.refresh_ms = u32::try_from(n).expect("bounded");
-                        json!(details)
+                        json!(crate::process_refresh::ProcessRefreshSettings {
+                            version: 1,
+                            refresh_ms: u32::try_from(n).expect("bounded"),
+                            origin: crate::process_refresh::RefreshOrigin::Imported,
+                        })
                     }),
                 )),
                 "win_w" | "win_h" => Some((
@@ -269,6 +272,11 @@ impl ProcessSettingsImport {
             let native_error = match file {
                 "process-ranking-settings.json" => ProcessRankingSettings::load(root).err(),
                 "process-details.json" => ProcessDetailsSettings::load(root).err(),
+                "process-refresh.json" => {
+                    crate::process_refresh::ProcessRefreshSettings::load(root)
+                        .err()
+                        .filter(|error| error.kind() != io::ErrorKind::NotFound)
+                }
                 "geolocation-settings.json" => {
                     crate::geolocation::update::GeoUpdateSettings::load(root).err()
                 }
@@ -304,6 +312,18 @@ impl ProcessSettingsImport {
             let changed = existing
                 .as_ref()
                 .is_some_and(|current| receipt["baselines"].get(file) != Some(current));
+            // Explicit native intent wins even when its value equals the import baseline.
+            let native_refresh = key == "refresh_ms"
+                && crate::process_refresh::ProcessRefreshSettings::load(root).is_ok_and(
+                    |settings| settings.origin == crate::process_refresh::RefreshOrigin::Native,
+                );
+            if native_refresh {
+                statuses.insert(
+                    key.clone(),
+                    l10n::text("保护：进程数据刷新已有明确原生选择；原导入值已保留").into(),
+                );
+                continue;
+            }
             if matches!(policy, SettingsPolicy::PreserveNative) && changed {
                 statuses.insert(
                     key.clone(),
@@ -316,7 +336,7 @@ impl ProcessSettingsImport {
                 "popup_enabled" => &["popup_enabled"],
                 "show_speed_items" => &["native_tooltip_enabled"],
                 "color_mode" => &["color_mode"],
-                "refresh_ms" => &["refresh_ms"],
+                "refresh_ms" => &["refresh_ms", "origin"],
                 "win_w" => &["width"],
                 "win_h" => &["height"],
                 "sort_col" => &["sort", "history_sort"],
@@ -339,6 +359,16 @@ impl ProcessSettingsImport {
             for field in fields {
                 if let Some(value) = candidate.get(*field) {
                     target[*field] = value.clone();
+                }
+            }
+            if key == "refresh_ms" {
+                // Keep the existing details repaint preference usable, while the independently
+                // saved data choice above now also reaches the actual service publisher.
+                if let Ok(existing) = ProcessDetailsSettings::load(root) {
+                    let details = writes
+                        .entry("process-details.json".into())
+                        .or_insert_with(|| json!(existing));
+                    details["refresh_ms"] = candidate["refresh_ms"].clone();
                 }
             }
             if key == "sort_col"
@@ -368,7 +398,9 @@ impl ProcessSettingsImport {
             let detail = if key == "color_mode" {
                 l10n::text("（详情与排行共用主题）")
             } else if key == "refresh_ms" {
-                l10n::text("（视图刷新毫秒；采集节奏不变）")
+                l10n::text(
+                    "（数据完成区间毫秒；保存待采集服务确认生效；旧100–2000ms原值可精确应用，原生选择提供四档）",
+                )
             } else if key == "win_w" || key == "win_h" {
                 l10n::text("（旧物理像素按预览固定目标 DPI 转为外窗 DIP）")
             } else if file == "geolocation-settings.json" || file == "language-settings.json" {

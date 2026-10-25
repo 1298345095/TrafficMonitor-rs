@@ -15,7 +15,37 @@ enum Command {
     Observe(Box<ProcessSnapshot>),
     Query(HistoryRange, ProcessSort, bool),
     Import(Box<crate::process_import::ProcessHistoryImport>),
-    Shutdown,
+}
+
+/// Owns admission for one already accepted IPC read/batch, never a UI lifetime.
+/// Blocking sends happen only on the background publisher and outside shared locks.
+pub(crate) struct ProcessHistoryAdmission {
+    commands: mpsc::SyncSender<Command>,
+}
+impl ProcessHistoryAdmission {
+    pub(crate) fn observe(
+        &self,
+        snapshot: &ProcessSnapshot,
+        on_backpressure: impl FnOnce(),
+    ) -> std::io::Result<()> {
+        let mut interval = snapshot.clone();
+        interval.connections = None;
+        interval.flows.clear();
+        interval.attribution_diagnostics = None;
+        let command = Command::Observe(Box::new(interval));
+        match self.commands.try_send(command) {
+            Ok(()) => Ok(()),
+            Err(mpsc::TrySendError::Full(command)) => {
+                on_backpressure();
+                self.commands.send(command).map_err(|_| {
+                    std::io::Error::other("history worker closed before interval admission")
+                })
+            }
+            Err(mpsc::TrySendError::Disconnected(_)) => Err(std::io::Error::other(
+                "history worker closed before interval admission",
+            )),
+        }
+    }
 }
 #[derive(Clone, Debug)]
 pub struct HistoryDiagnostic {
@@ -36,8 +66,8 @@ pub struct ProcessHistoryView {
 }
 #[derive(Clone)]
 pub struct ProcessHistoryHandle {
-    // Serializes interval admission with the close marker across all producer clones.
-    commands: Arc<Mutex<Option<mpsc::Sender<Command>>>>,
+    // UI/control admission closes promptly; current IPC-batch tokens finish independently.
+    commands: Arc<Mutex<Option<mpsc::SyncSender<Command>>>>,
     view: Arc<Mutex<Arc<ProcessHistoryView>>>,
     diagnostics: Arc<Mutex<VecDeque<HistoryDiagnostic>>>,
     thread: Arc<Mutex<Option<std::thread::JoinHandle<()>>>>,
@@ -48,7 +78,20 @@ impl ProcessHistoryHandle {
     /// # Errors
     /// Reports inability to start the worker.
     pub fn start(root: PathBuf) -> std::io::Result<Self> {
-        let (commands, receiver) = mpsc::channel();
+        Self::spawn(root, || {})
+    }
+    #[cfg(test)]
+    pub(crate) fn start_with_query_hook(
+        root: PathBuf,
+        before_query: impl FnMut() + Send + 'static,
+    ) -> std::io::Result<Self> {
+        Self::spawn(root, before_query)
+    }
+    fn spawn(
+        root: PathBuf,
+        mut before_query: impl FnMut() + Send + 'static,
+    ) -> std::io::Result<Self> {
+        let (commands, receiver) = mpsc::sync_channel(32);
         let view = Arc::new(Mutex::new(Arc::new(ProcessHistoryView {
             revision: 0,
             range: HistoryRange::Today,
@@ -65,7 +108,16 @@ impl ProcessHistoryHandle {
         let results = Arc::clone(&import_results);
         let thread = std::thread::Builder::new()
             .name("process-history".into())
-            .spawn(move || run(&root, &receiver, &output, &events, &results))?;
+            .spawn(move || {
+                run(
+                    &root,
+                    &receiver,
+                    &output,
+                    &events,
+                    &results,
+                    &mut before_query,
+                );
+            })?;
         Ok(Self {
             commands: Arc::new(Mutex::new(Some(commands))),
             view,
@@ -105,13 +157,15 @@ impl ProcessHistoryHandle {
             .drain(..)
             .collect()
     }
-    pub(crate) fn observe(&self, snapshot: &ProcessSnapshot) {
-        let mut interval = snapshot.clone();
-        // Historical totals need only accepted per-process deltas, never the live connection tables.
-        interval.connections = None;
-        interval.flows.clear();
-        interval.attribution_diagnostics = None;
-        self.send(Command::Observe(Box::new(interval)));
+    /// Acquire before a nonblocking pipe read so shutdown cannot invalidate an accepted batch.
+    pub(crate) fn begin_admission(&self) -> Option<ProcessHistoryAdmission> {
+        self.commands
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .map(|commands| ProcessHistoryAdmission {
+                commands: commands.clone(),
+            })
     }
     fn send(&self, command: Command) {
         let commands = self
@@ -119,7 +173,31 @@ impl ProcessHistoryHandle {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(commands) = commands.as_ref() {
-            let _ = commands.send(command);
+            if let Err(error) = commands.try_send(command) {
+                let (mpsc::TrySendError::Full(command) | mpsc::TrySendError::Disconnected(command)) =
+                    error;
+                if matches!(&command, Command::Import(_)) {
+                    self.import_results
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .push_back(Err(
+                            "history worker queue full or closed; import not admitted".into(),
+                        ));
+                }
+                let mut diagnostics = self
+                    .diagnostics
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                diagnostics.push_back(HistoryDiagnostic {
+                    operation: "admission",
+                    result: "failed",
+                    message: "bounded history queue full or closed; operation not admitted".into(),
+                    windows_error: None,
+                });
+                while diagnostics.len() > 32 {
+                    diagnostics.pop_front();
+                }
+            }
         }
     }
     pub(crate) fn shutdown(&self) {
@@ -127,11 +205,10 @@ impl ProcessHistoryHandle {
             .commands
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(commands) = commands.take() {
-            // Every accepted interval is already ahead of this marker. No producer can
-            // admit a later interval once the shared sender is removed.
-            let _ = commands.send(Command::Shutdown);
-        }
+        // Close UI admission without waiting for queue space. An in-flight IPC batch
+        // owns its sender until all accepted intervals are queued; only then can the
+        // receiver reach its disconnected/final-save path after draining those bytes.
+        commands.take();
     }
     /// Waits after closing history admission, independently of service management completion.
     pub(crate) fn finish(&self) -> std::io::Result<()> {
@@ -158,6 +235,7 @@ fn run(
     output: &Mutex<Arc<ProcessHistoryView>>,
     diagnostics: &Mutex<VecDeque<HistoryDiagnostic>>,
     import_results: &Mutex<VecDeque<Result<String, String>>>,
+    before_query: &mut impl FnMut(),
 ) {
     let mut recorder = ProcessHistory::open(root);
     let mut query = (HistoryRange::Today, ProcessSort::Download, true);
@@ -183,6 +261,7 @@ fn run(
                 }
             }
             Some(Ok(Command::Query(range, sort, descending))) => {
+                before_query();
                 query = (range, sort, descending);
                 recorder.as_mut().map_or(Ok(()), ProcessHistory::save)
             }
@@ -207,7 +286,7 @@ fn run(
                     );
                 result
             }
-            Some(Ok(Command::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected)) => {
+            Some(Err(mpsc::RecvTimeoutError::Disconnected)) => {
                 shutdown = true;
                 recorder.as_mut().map_or(Ok(()), ProcessHistory::save)
             }

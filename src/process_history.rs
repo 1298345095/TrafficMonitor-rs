@@ -13,6 +13,7 @@ use std::{
     path::{Path, PathBuf},
 };
 mod worker;
+pub(crate) use worker::ProcessHistoryAdmission;
 pub use worker::{HistoryDiagnostic, ProcessHistoryHandle, ProcessHistoryView};
 
 pub const HISTORY_FILE: &str = "process-traffic.json";

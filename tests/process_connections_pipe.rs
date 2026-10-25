@@ -145,6 +145,15 @@ fn connection_payload_fits_with_maximum_traffic_and_stays_unavailable_after_rele
         32
     );
     assert!(delivered.connections.as_ref().unwrap().truncated);
+    client.request_intervals().unwrap();
+    server.poll().unwrap();
+    let batch = client.receive_intervals().unwrap().unwrap();
+    assert_eq!(batch.lost_intervals, 0);
+    assert_eq!(batch.snapshots.len(), 1);
+    assert!(serde_json::to_vec(&batch).unwrap().len() <= 1024 * 1024);
+    assert_eq!(batch.snapshots[0].processes.len(), 512);
+    assert_eq!(batch.snapshots[0].flows.len(), 256);
+    assert!(batch.snapshots[0].connections.as_ref().unwrap().truncated);
     client.request_collection(false).unwrap();
     server.poll().unwrap();
     client.receive().unwrap().unwrap();
@@ -157,6 +166,16 @@ fn connection_payload_fits_with_maximum_traffic_and_stays_unavailable_after_rele
             .unwrap()
             .connections
             .is_none()
+    );
+    client.request_intervals().unwrap();
+    server.poll().unwrap();
+    assert!(
+        client
+            .receive_intervals()
+            .unwrap()
+            .unwrap()
+            .snapshots
+            .is_empty()
     );
     println!(
         "maximum traffic plus degraded connection payload delivered in {bytes} bytes; release cleared payload"

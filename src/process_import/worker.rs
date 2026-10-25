@@ -258,7 +258,11 @@ mod tests {
             }],
             ..crate::process_monitor::ProcessSnapshot::idle()
         };
-        history.observe(&sample);
+        history
+            .begin_admission()
+            .unwrap()
+            .observe(&sample, || {})
+            .unwrap();
         history.shutdown();
         let (drained, drain) = mpsc::channel();
         std::thread::spawn(move || {

@@ -140,10 +140,15 @@ fn run() {
         let mut capture_status = None;
         let mut source_status = None;
         let mut requested_networks = Vec::new();
+        let mut refresh_ms = 500;
         while !STOP.load(Ordering::Acquire) {
             watchdog.tick(active || collector.is_some());
             pipe.poll()?;
             let current = pipe.status();
+            if current.refresh_ms != refresh_ms {
+                log.record(Event {level:Level::Info,module:"process_monitor",operation:"data_refresh",result:"changed",windows_error:None,details:&format!("effective_ms={}; fastest active lease wins; rates use actual completed interval duration; no ETW event-frequency change", current.refresh_ms)})?;
+                refresh_ms = current.refresh_ms;
+            }
             let networks = pipe.requested_networks();
             if requested_networks != networks {
                 log.record(Event {level:Level::Info,module:"process_monitor",operation:"network_selection",result:"updated",windows_error:None,details:&format!("desktop_networks={networks:?}; automatic uses base-monitor route/LUID; All excludes loopback; socket transport bytes")})?;
@@ -206,7 +211,7 @@ fn run() {
                 pipe.publish_snapshot(snapshot);
                 sampled = Instant::now();
             }
-            if sampled.elapsed() >= Duration::from_secs(1) {
+            if pipe.publication_due(sampled.elapsed()) {
                 if let Some(current_collector) = collector.as_mut() {
                     let topology = NetworkTopology::query().map_err(|error| CaptureError {
                         operation: "network topology".into(),

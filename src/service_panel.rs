@@ -19,13 +19,14 @@ use windows::{
         UI::{
             Shell::ShellExecuteW,
             WindowsAndMessaging::{
-                CREATESTRUCTW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow,
-                ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, FindWindowW, GWLP_USERDATA, GetDlgItem,
+                CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBS_DROPDOWNLIST, CREATESTRUCTW,
+                CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow, ES_AUTOVSCROLL,
+                ES_MULTILINE, ES_READONLY, FindWindowW, GWLP_USERDATA, GetDlgItem,
                 GetWindowLongPtrW, HMENU, IDC_ARROW, KillTimer, LoadCursorW, PostMessageW,
-                RegisterClassW, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, SetTimer,
-                SetWindowLongPtrW, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WM_CLOSE,
-                WM_COMMAND, WM_CREATE, WM_NCCREATE, WM_NCDESTROY, WM_TIMER, WNDCLASSW, WS_CHILD,
-                WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
+                RegisterClassW, SW_RESTORE, SW_SHOWNORMAL, SendMessageW, SetForegroundWindow,
+                SetTimer, SetWindowLongPtrW, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE,
+                WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CREATE, WM_NCCREATE, WM_NCDESTROY, WM_TIMER,
+                WNDCLASSW, WS_CHILD, WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
             },
         },
     },
@@ -79,7 +80,7 @@ pub fn show(owner: HWND, monitor: ProcessMonitorHandle) -> windows::core::Result
             CW_USEDEFAULT,
             CW_USEDEFAULT,
             760,
-            650,
+            740,
             Some(owner),
             None,
             Some(instance),
@@ -98,6 +99,41 @@ pub fn show(owner: HWND, monitor: ProcessMonitorHandle) -> windows::core::Result
 }
 fn traffic_text(snapshot: Option<&ProcessSnapshot>, status: &str) -> String {
     snapshot.map_or_else(|| status.to_owned(), interval_traffic_text)
+}
+fn refresh_text(view: &traffic_monitor_rs::process_monitor::ProcessMonitorView) -> String {
+    let settings = &view.refresh;
+    let desired = settings.settings.as_ref().map_or_else(
+        || "?".to_owned(),
+        |settings| {
+            use traffic_monitor_rs::process_refresh::RefreshOrigin;
+            let origin = l10n::text(match settings.origin {
+                RefreshOrigin::Default => "未选择，默认",
+                RefreshOrigin::Native => "新版明确选择",
+                RefreshOrigin::Imported => "已导入的原值",
+                RefreshOrigin::Existing => "已有值",
+            });
+            format!("{} ms ({origin})", settings.refresh_ms)
+        },
+    );
+    let effective = settings.effective_ms.map_or_else(
+        || l10n::text("待采集请求及服务确认；基础监控继续运行").to_owned(),
+        |ms| format!("{ms} ms"),
+    );
+    let mut text = l10n::format(
+        "进程数据刷新：配置 {0}；当前生效 {1}。多个请求采用最快周期。",
+        &[&desired, &effective],
+    );
+    if let Some(error) = &settings.error {
+        text.push_str("\r\n");
+        text.push_str(error);
+    }
+    if settings.lost_intervals > 0 {
+        text.push_str(&l10n::format(
+            "\r\n交付丢失 {0} 个区间；累计仅包含已接纳数据。",
+            &[&settings.lost_intervals.to_string()],
+        ));
+    }
+    text
 }
 fn interval_traffic_text(snapshot: &ProcessSnapshot) -> String {
     let tcp = snapshot.capture_source.as_ref().is_some_and(|source| {
@@ -152,7 +188,7 @@ fn interval_traffic_text(snapshot: &ProcessSnapshot) -> String {
         }));
     }
     if !tcp {
-        text.push_str(l10n::text("统计 ETW TCP/UDP Send/Recv 的 size（IPv4/IPv6）；不叠加重传/Copy 事件。服务只保留当前区间。具体字节口径以受控实测为准。"));
+        text.push_str(l10n::text("统计 ETW TCP/UDP Send/Recv 的 size（IPv4/IPv6）；不叠加重传/Copy 事件。服务仅保留有界待交付区间。具体字节口径以受控实测为准。"));
     }
     text
 }
@@ -251,6 +287,76 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                         return LRESULT(-1);
                     }
                 }
+                let Ok(combo) = CreateWindowExW(
+                    WINDOW_EX_STYLE::default(),
+                    w!("COMBOBOX"),
+                    None,
+                    WS_CHILD | WS_VISIBLE | WINDOW_STYLE(CBS_DROPDOWNLIST as u32),
+                    20,
+                    300,
+                    200,
+                    200,
+                    Some(hwnd),
+                    Some(HMENU(1410_usize as *mut _)),
+                    None,
+                    None,
+                ) else {
+                    return LRESULT(-1);
+                };
+                let current = panel.monitor.snapshot();
+                for (index, period) in traffic_monitor_rs::process_refresh::CHOICES
+                    .iter()
+                    .enumerate()
+                {
+                    let text = wide(&format!("{period} ms"));
+                    SendMessageW(
+                        combo,
+                        CB_ADDSTRING,
+                        None,
+                        Some(LPARAM(text.as_ptr() as isize)),
+                    );
+                    if current
+                        .refresh
+                        .settings
+                        .as_ref()
+                        .is_some_and(|settings| settings.refresh_ms == *period)
+                    {
+                        SendMessageW(combo, CB_SETCURSEL, Some(WPARAM(index)), None);
+                    }
+                }
+                if CreateWindowExW(
+                    WINDOW_EX_STYLE::default(),
+                    w!("BUTTON"),
+                    PCWSTR(wide(l10n::text("保存进程数据刷新")).as_ptr()),
+                    WS_CHILD | WS_VISIBLE,
+                    240,
+                    300,
+                    210,
+                    30,
+                    Some(hwnd),
+                    Some(HMENU(1411_usize as *mut _)),
+                    None,
+                    None,
+                )
+                .is_err()
+                    || CreateWindowExW(
+                        WINDOW_EX_STYLE::default(),
+                        w!("STATIC"),
+                        None,
+                        WS_CHILD | WS_VISIBLE,
+                        20,
+                        337,
+                        700,
+                        60,
+                        Some(hwnd),
+                        Some(HMENU(1412_usize as *mut _)),
+                        None,
+                        None,
+                    )
+                    .is_err()
+                {
+                    return LRESULT(-1);
+                }
                 if CreateWindowExW(
                     WINDOW_EX_STYLE::default(),
                     w!("EDIT"),
@@ -262,9 +368,9 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                             ES_MULTILINE as u32 | ES_READONLY as u32 | ES_AUTOVSCROLL as u32,
                         ),
                     20,
-                    300,
+                    405,
                     700,
-                    260,
+                    245,
                     Some(hwnd),
                     Some(HMENU(2100_usize as *mut _)),
                     None,
@@ -285,6 +391,10 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                         let _ = SetWindowTextW(label, PCWSTR(text.as_ptr()));
                     }
                     let traffic = wide(&traffic_text(update.tcp.as_deref(), &update.text));
+                    if let Ok(label) = GetDlgItem(Some(hwnd), 1412) {
+                        let text = wide(&refresh_text(&update));
+                        let _ = SetWindowTextW(label, PCWSTR(text.as_ptr()));
+                    }
                     if let Ok(label) = GetDlgItem(Some(hwnd), 2100) {
                         let _ = SetWindowTextW(label, PCWSTR(traffic.as_ptr()));
                     }
@@ -293,6 +403,21 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
             }
             WM_COMMAND => {
                 match wp.0 & 0xffff {
+                    1411 => {
+                        if let Ok(combo) = GetDlgItem(Some(hwnd), 1410) {
+                            let selected = SendMessageW(combo, CB_GETCURSEL, None, None).0;
+                            if let Some(period) = usize::try_from(selected).ok().and_then(|index| {
+                                traffic_monitor_rs::process_refresh::CHOICES.get(index)
+                            }) {
+                                let _ = panel.monitor.set_refresh_ms(*period);
+                            } else if let Ok(label) = GetDlgItem(Some(hwnd), 1412) {
+                                let text = wide(l10n::text(
+                                    "请选择100/250/500/1000ms；未更改已保存的数据刷新。",
+                                ));
+                                let _ = SetWindowTextW(label, PCWSTR(text.as_ptr()));
+                            }
+                        }
+                    }
                     1408 => {
                         if let Ok(location) = ServiceLocation::resolve() {
                             let path = wide(&location.diagnostics.join("logs").to_string_lossy());

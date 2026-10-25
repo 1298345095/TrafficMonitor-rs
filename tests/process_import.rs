@@ -41,6 +41,57 @@ fn root() -> PathBuf {
     fs::create_dir_all(&p).unwrap();
     p
 }
+
+#[test]
+fn shared_process_theme_and_data_refresh_imports_keep_their_independent_native_choices() {
+    use traffic_monitor_rs::{
+        process_ranking::RankingColorMode,
+        process_refresh::{ProcessRefreshSettings, RefreshOrigin},
+    };
+    let root = root();
+    let source = root.join("settings.json");
+    fs::write(&source, br#"{"color_mode":1,"refresh_ms":750}"#).unwrap();
+    let imported = ProcessSettingsImport::read(&source).unwrap();
+    let report = imported
+        .commit(&root, SettingsPolicy::PreserveNative)
+        .unwrap();
+    assert!(
+        report.contains("shared theme for details and ranking"),
+        "{report}"
+    );
+    assert!(
+        report.contains("data completion period")
+            && report.contains("pending collector-service confirmation"),
+        "{report}"
+    );
+    assert_eq!(
+        ProcessRankingSettings::load(&root).unwrap().color_mode,
+        RankingColorMode::Dark
+    );
+    let refresh = ProcessRefreshSettings::load(&root).unwrap();
+    assert_eq!(
+        (refresh.refresh_ms, refresh.origin),
+        (750, RefreshOrigin::Imported)
+    );
+    assert_eq!(ProcessDetailsSettings::load(&root).unwrap().refresh_ms, 750);
+    let mut theme = ProcessRankingSettings::load(&root).unwrap();
+    theme.color_mode = RankingColorMode::Light;
+    theme.save(&root).unwrap();
+    ProcessRefreshSettings::save_native(&root, 500).unwrap();
+    fs::write(&source, br#"{"color_mode":0,"refresh_ms":100}"#).unwrap();
+    let replacement = ProcessSettingsImport::read(&source).unwrap();
+    replacement
+        .commit(&root, SettingsPolicy::PreserveNative)
+        .unwrap();
+    assert_eq!(
+        ProcessRankingSettings::load(&root).unwrap().color_mode,
+        RankingColorMode::Light
+    );
+    assert_eq!(ProcessRefreshSettings::load(&root).unwrap().refresh_ms, 500);
+    assert_eq!(fs::read(&source).unwrap(), replacement.source_bytes());
+    fs::remove_dir_all(root).unwrap();
+}
+
 fn fixture(version: u32, ticks: &[(u64, u64, u64)]) -> Vec<u8> {
     let mut b = Vec::new();
     for n in [0x504e_4d48, version, 1] {
