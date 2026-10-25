@@ -38,6 +38,10 @@ fn uia_worker_reports_private_window_in_physical_screen_pixels() {
     unsafe { CloseDesktop(HDESK(desktop as *mut _)).unwrap() };
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "keep private desktop, owned HWND, worker completion and teardown in lifetime order"
+)]
 fn private_fixture() -> usize {
     // SAFETY: fresh GUI thread owns this private desktop and its sole fixture window.
     // The input desktop is never switched, and no external windows are enumerated.
@@ -118,8 +122,8 @@ fn private_fixture() -> usize {
         let report = loop {
             let mut message = MSG::default();
             while PeekMessageW(&raw mut message, None, 0, 0, PM_REMOVE).as_bool() {
-                let _ = TranslateMessage(&message);
-                DispatchMessageW(&message);
+                let _ = TranslateMessage(&raw const message);
+                DispatchMessageW(&raw const message);
             }
             if let Ok(report) = receive.try_recv() {
                 break report.unwrap();
