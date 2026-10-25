@@ -54,6 +54,7 @@ fn native_skin_settings_and_synthetic_theme_targets_use_existing_bmp_and_png_ren
     use traffic_monitor_rs::{
         display_settings::DisplaySettings,
         floating::{FloatingSettings, FloatingWindow},
+        localization::{LanguageSession, LanguageStore, initialize},
         skins::LegacySkin,
     };
     use windows::{
@@ -73,6 +74,10 @@ fn native_skin_settings_and_synthetic_theme_targets_use_existing_bmp_and_png_ren
         );
         return;
     }
+    let language_root =
+        std::env::temp_dir().join(format!("tm-theme-locale-{}", std::process::id()));
+    initialize(LanguageSession::start(&LanguageStore::new(&language_root), "en-US").unwrap())
+        .unwrap();
     // SAFETY: fresh child owns every HWND and desktop; the input desktop is never switched.
     unsafe {
         let previous = GetThreadDesktop(GetCurrentThreadId()).unwrap();
@@ -119,6 +124,67 @@ fn native_skin_settings_and_synthetic_theme_targets_use_existing_bmp_and_png_ren
         let settings_window = skin_window::SkinWindow::create(parent).unwrap();
         settings_window.show(&manual);
         settings_window.set_theme(&preferences);
+        let hwnd = FindWindowW(w!("TrafficMonitorRs.SkinSettings.v1"), None).unwrap();
+        let read_text = |window| {
+            let mut text = vec![0; usize::try_from(GetWindowTextLengthW(window)).unwrap() + 1];
+            let length = GetWindowTextW(window, &mut text);
+            String::from_utf16_lossy(&text[..usize::try_from(length).unwrap()])
+        };
+        assert_eq!(
+            read_text(GetDlgItem(Some(hwnd), 3408).unwrap()),
+            "Follow system light/dark theme (apply the current theme immediately)"
+        );
+        for caption in [
+            "Dark theme skin folder",
+            "Light theme skin folder",
+            "The folder above is the manual choice; turning off automatic adaptation restores it. Theme changes preserve the layout and overrides.",
+        ] {
+            let caption: Vec<_> = caption.encode_utf16().chain(Some(0)).collect();
+            assert!(
+                FindWindowExW(Some(hwnd), None, w!("STATIC"), PCWSTR(caption.as_ptr())).is_ok()
+            );
+        }
+        let literal = SkinSettings {
+            directory: Some(r"C:\用户\皮肤{0}\manual".into()),
+            ..manual.clone()
+        };
+        settings_window.show(&literal);
+        assert_eq!(
+            settings_window.candidate().unwrap().directory,
+            literal.directory
+        );
+        settings_window.show(&manual);
+        for (source, expected) in [
+            (
+                "主题皮肤选择未保存、未应用：{0}",
+                "Theme skin choices were not saved or applied: C:\\用户\\皮肤{0}\\missing.bmp",
+            ),
+            (
+                "主题目标未能载入，保留当前外观：{0}。可修改目录或关闭自动适配。",
+                "The theme target could not be loaded; the current appearance is retained: C:\\用户\\皮肤{0}\\missing.bmp. Edit the folder or turn off automatic adaptation.",
+            ),
+            (
+                "皮肤操作未完成：{0}\r\n仍可修改路径或恢复默认外观。",
+                "The skin operation did not complete: C:\\用户\\皮肤{0}\\missing.bmp\r\nYou can edit the path or restore the default appearance.",
+            ),
+            (
+                "主题皮肤设置无法读取或激活：{0}",
+                "Theme skin settings could not be read or activated: C:\\用户\\皮肤{0}\\missing.bmp",
+            ),
+        ] {
+            settings_window.result(&traffic_monitor_rs::localization::format(
+                source,
+                &[r"C:\用户\皮肤{0}\missing.bmp"],
+            ));
+            assert_eq!(read_text(GetDlgItem(Some(hwnd), 3404).unwrap()), expected);
+        }
+        settings_window.result(traffic_monitor_rs::localization::text(
+            "\r\n主题皮肤选择已独立保存；载入结果见皮肤设置。",
+        ));
+        assert_eq!(
+            read_text(GetDlgItem(Some(hwnd), 3404).unwrap()),
+            "\r\nTheme skin choices were saved independently; see skin settings for the loading result."
+        );
         assert_eq!(settings_window.candidate().unwrap(), manual);
         assert_eq!(settings_window.theme_candidate(), preferences);
         settings_window.result("synthetic theme fixture");

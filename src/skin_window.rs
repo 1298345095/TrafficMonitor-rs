@@ -143,14 +143,14 @@ impl SkinWindow {
         unsafe {
             self.control(
                 w!("BUTTON"),
-                "跟随系统深浅主题（立即应用当前主题）",
+                l10n::text("跟随系统深浅主题（立即应用当前主题）"),
                 AUTO_THEME,
                 (16, 346, 690, 26),
                 WS_TABSTOP | WINDOW_STYLE(BS_AUTOCHECKBOX as u32),
             )?;
             for (label, id, y) in [
-                ("深色主题皮肤目录", DARK_PATH, 380),
-                ("浅色主题皮肤目录", LIGHT_PATH, 418),
+                (l10n::text("深色主题皮肤目录"), DARK_PATH, 380),
+                (l10n::text("浅色主题皮肤目录"), LIGHT_PATH, 418),
             ] {
                 self.control(
                     w!("STATIC"),
@@ -169,7 +169,7 @@ impl SkinWindow {
             }
             self.control(
                 w!("STATIC"),
-                "上方目录为手动选择；关闭自动适配后恢复它。自动切换保留布局及覆盖。",
+                l10n::text("上方目录为手动选择；关闭自动适配后恢复它。自动切换保留布局及覆盖。"),
                 0,
                 (16, 458, 710, 30),
                 WINDOW_STYLE::default(),

@@ -1222,6 +1222,15 @@
     "显示激活记录未保存，且原显示设置无法恢复：{0}": "Display activation receipt could not be saved and the previous display settings could not be restored: {0}",
     "显示激活记录未保存；原显示设置已恢复，可重试": "Display activation receipt could not be saved; previous display settings were restored. Retry is available.",
     "外观激活记录未保存，且原外观设置无法恢复：{0}": "Appearance activation receipt could not be saved and the previous appearance settings could not be restored: {0}",
-    "外观激活记录未保存；原外观设置已恢复，可重试": "Appearance activation receipt could not be saved; previous appearance settings were restored. Retry is available."
+    "外观激活记录未保存；原外观设置已恢复，可重试": "Appearance activation receipt could not be saved; previous appearance settings were restored. Retry is available.",
+    "跟随系统深浅主题（立即应用当前主题）": "Follow system light/dark theme (apply the current theme immediately)",
+    "深色主题皮肤目录": "Dark theme skin folder",
+    "浅色主题皮肤目录": "Light theme skin folder",
+    "上方目录为手动选择；关闭自动适配后恢复它。自动切换保留布局及覆盖。": "The folder above is the manual choice; turning off automatic adaptation restores it. Theme changes preserve the layout and overrides.",
+    "主题皮肤选择未保存、未应用：{0}": "Theme skin choices were not saved or applied: {0}",
+    "皮肤操作未完成：{0}\r\n仍可修改路径或恢复默认外观。": "The skin operation did not complete: {0}\r\nYou can edit the path or restore the default appearance.",
+    "主题目标未能载入，保留当前外观：{0}。可修改目录或关闭自动适配。": "The theme target could not be loaded; the current appearance is retained: {0}. Edit the folder or turn off automatic adaptation.",
+    "\r\n主题皮肤选择已独立保存；载入结果见皮肤设置。": "\r\nTheme skin choices were saved independently; see skin settings for the loading result.",
+    "主题皮肤设置无法读取或激活：{0}": "Theme skin settings could not be read or activated: {0}"
   }
 }

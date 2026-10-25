@@ -346,7 +346,10 @@ impl WindowState {
             if let Err(error) = self.skin_theme_store.save(&theme) {
                 self.failure("skin_theme_save", error.to_string());
                 if let Some(window) = self.skin_window.borrow().as_ref() {
-                    window.result(&format!("主题皮肤选择未保存、未应用：{error}"));
+                    window.result(&localization::format(
+                        "主题皮肤选择未保存、未应用：{0}",
+                        &[&error.to_string()],
+                    ));
                 }
                 return;
             }
@@ -370,8 +373,9 @@ impl WindowState {
         if let Err(error) = self.apply_skin(settings, false) {
             self.failure("skin_theme_apply", &error);
             if let Some(window) = self.skin_window.borrow().as_ref() {
-                window.result(&format!(
-                    "主题目标未能载入，保留当前外观：{error}。可修改目录或关闭自动适配。"
+                window.result(&localization::format(
+                    "主题目标未能载入，保留当前外观：{0}。可修改目录或关闭自动适配。",
+                    &[&error],
                 ));
             }
         }
@@ -1100,7 +1104,7 @@ impl WindowState {
             if self.host_settings_store.promote_retained_skin_themes()? {
                 self.skin_theme.replace(self.skin_theme_store.load()?);
                 self.skin_theme_changed();
-                imported.summary.push_str("\r\n主题皮肤选择已独立保存；载入结果见皮肤设置。");
+                imported.summary.push_str(localization::text("\r\n主题皮肤选择已独立保存；载入结果见皮肤设置。"));
             }
             if imported.appearance_applied {
                 self.taskbar_appearance.replace(AppearanceStore::new(&self.data_root).load()?);
@@ -2149,7 +2153,10 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         Ok(settings) => (settings, None),
         Err(error) => (
             SkinThemeSettings::default(),
-            Some(format!("主题皮肤设置无法读取或激活：{error}")),
+            Some(localization::format(
+                "主题皮肤设置无法读取或激活：{0}",
+                &[&error.to_string()],
+            )),
         ),
     };
     let skin_initial_error = host_settings_store
