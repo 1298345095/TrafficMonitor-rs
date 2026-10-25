@@ -17,14 +17,16 @@ pub(super) struct ObserverDomain {
     pub id: u64,
     pub addresses: Vec<Ipv4Addr>,
 }
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) struct Observation {
     pub packet: Datagram,
     pub interface_id: u64,
     pub received_filetime_100ns: u64,
+    /// Native input resolves ownership within its own bracketed receive batch, before queueing.
+    pub inferred: Option<Result<Option<FlowTraffic>, CaptureError>>,
 }
 pub(super) fn attribute(
-    observation: Observation,
+    observation: &Observation,
     before: &[BoundEndpoint],
     after: &[BoundEndpoint],
     domains: &[ObserverDomain],
@@ -129,6 +131,7 @@ mod tests {
             },
             interface_id: 7,
             received_filetime_100ns: 300,
+            inferred: None,
         };
         let unknown = BoundEndpoint {
             pid: 0,
@@ -137,7 +140,7 @@ mod tests {
         };
         assert!(
             attribute(
-                observation,
+                &observation,
                 std::slice::from_ref(&unknown),
                 std::slice::from_ref(&unknown),
                 std::slice::from_ref(&domain),
@@ -150,7 +153,7 @@ mod tests {
         rebound.bound_at_100ns = 250;
         assert!(
             attribute(
-                observation,
+                &observation,
                 std::slice::from_ref(&stable),
                 &[rebound],
                 std::slice::from_ref(&domain),
@@ -161,7 +164,7 @@ mod tests {
         for birth in [None, Some(0), Some(250)] {
             assert!(
                 attribute(
-                    observation,
+                    &observation,
                     std::slice::from_ref(&stable),
                     std::slice::from_ref(&stable),
                     std::slice::from_ref(&domain),
@@ -175,7 +178,7 @@ mod tests {
             );
         }
         let error = attribute(
-            observation,
+            &observation,
             std::slice::from_ref(&stable),
             std::slice::from_ref(&stable),
             &[domain],
@@ -217,8 +220,9 @@ mod tests {
             },
             interface_id: 7,
             received_filetime_100ns: 300,
+            inferred: None,
         };
-        let flow = attribute(observation, &rows, &rows, &domains, |pid, _| {
+        let flow = attribute(&observation, &rows, &rows, &domains, |pid, _| {
             assert_eq!(
                 pid, 42,
                 "a familiar source port cannot select an unrelated local owner"
@@ -240,7 +244,7 @@ mod tests {
         let ambiguous = vec![wildcard, exact];
         assert!(
             attribute(
-                observation,
+                &observation,
                 &ambiguous,
                 &ambiguous,
                 &domains,
@@ -249,7 +253,7 @@ mod tests {
             .is_err()
         );
         assert!(
-            attribute(observation, &rows, &ambiguous, &domains, |_, _| panic!(
+            attribute(&observation, &rows, &ambiguous, &domains, |_, _| panic!(
                 "new ambiguous binding must discard the interval"
             ))
             .is_err()
@@ -280,10 +284,11 @@ mod tests {
             ipv4_bytes: 44,
         };
         let flow = attribute(
-            Observation {
+            &Observation {
                 packet,
                 interface_id: 7,
                 received_filetime_100ns: 300,
+                inferred: None,
             },
             &rows,
             &rows,

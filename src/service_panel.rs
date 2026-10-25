@@ -146,7 +146,7 @@ fn interval_traffic_text(snapshot: &ProcessSnapshot) -> String {
     }
     if snapshot.processes.is_empty() {
         text.push_str(l10n::text(if tcp {
-            "本区间未观察到传统 TCP 计数增量。\r\n"
+            "本区间未观察到传统 TCP/UDP 计数增量。\r\n"
         } else {
             "本区间未观察到 TCP/UDP 数据。\r\n"
         }));
@@ -375,6 +375,8 @@ mod capture_status_tests {
                 discarded_baselines: 0,
                 counter_error: None,
                 etw_error: None,
+                udp: None,
+                fallback_reason: None,
             }),
         });
         let text = traffic_text(Some(&snapshot), "status");

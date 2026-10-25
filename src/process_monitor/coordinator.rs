@@ -1,6 +1,7 @@
 //! One published source per interval; ETW recovery evidence remains independent of TCP success.
 use super::{AttachmentReason, CaptureMode, CaptureState, ProcessSnapshot};
 use super::{CaptureError, TcpCollector, tcp_fallback::TcpFallbackCollector};
+use super::{etw::NetworkActivity, udp_fallback::FallbackReason};
 use crate::{
     diagnostics::{Event, Level, RunLog},
     service::recovery::CaptureRetry,
@@ -98,7 +99,11 @@ impl CaptureCollector {
         }
         Ok(())
     }
-    pub(crate) fn snapshot(&mut self, log: &mut RunLog) -> io::Result<ProcessSnapshot> {
+    pub(crate) fn snapshot(
+        &mut self,
+        log: &mut RunLog,
+        topology: &Result<super::NetworkTopology, CaptureError>,
+    ) -> io::Result<ProcessSnapshot> {
         if self.etw.is_none() && self.etw_retry.due(self.origin.elapsed()) {
             self.last_epoch = next_epoch(self.last_epoch);
             self.start_etw(self.last_epoch, log)?;
@@ -117,7 +122,14 @@ impl CaptureCollector {
                 self.last_etw_error.clone_from(&snapshot.error);
             }
         }
-        let decision = self.policy.select(etw.as_ref(), self.etw_started.elapsed());
+        let activity = self
+            .etw
+            .as_ref()
+            .map(TcpCollector::network_activity)
+            .unwrap_or_default();
+        let decision =
+            self.policy
+                .select_with_network(etw.as_ref(), self.etw_started.elapsed(), activity);
         match decision {
             Decision::Etw => Ok(etw.unwrap_or_else(ProcessSnapshot::idle)),
             Decision::WaitEtw => {
@@ -127,10 +139,11 @@ impl CaptureCollector {
             }
             Decision::RenewEtwEpoch => {
                 self.last_epoch = next_epoch(self.last_epoch);
+                // Stop and join the owned raw worker before opening the new ETW interval.
+                self.tcp = None;
                 if let Some(collector) = self.etw.as_mut() {
                     collector.begin_sampling_epoch(self.last_epoch);
                 }
-                self.tcp = None;
                 let mut snapshot = etw.unwrap_or_else(ProcessSnapshot::idle);
                 recovered_boundary(&mut snapshot, self.last_epoch);
                 Ok(snapshot)
@@ -145,13 +158,14 @@ impl CaptureCollector {
                     .tcp
                     .as_mut()
                     .expect("TCP source initialized above")
-                    .snapshot();
+                    .snapshot(topology);
                 if let Some(tcp) = snapshot
                     .capture_source
                     .as_mut()
                     .and_then(|source| source.tcp.as_mut())
                 {
                     tcp.etw_error.clone_from(&self.last_etw_error);
+                    tcp.fallback_reason = self.policy.reason;
                 }
                 Ok(snapshot)
             }
@@ -190,6 +204,8 @@ enum Decision {
 #[derive(Default)]
 struct SourcePolicy {
     tcp_selected: bool,
+    fallback_activity: (u64, u64),
+    reason: Option<FallbackReason>,
 }
 fn proven_etw(snapshot: &ProcessSnapshot) -> bool {
     snapshot.state == CaptureState::Available
@@ -205,10 +221,31 @@ fn proven_etw(snapshot: &ProcessSnapshot) -> bool {
         })
 }
 impl SourcePolicy {
+    #[cfg(test)]
     fn select(&mut self, etw: Option<&ProcessSnapshot>, waiting: Duration) -> Decision {
-        if etw.is_some_and(proven_etw) {
+        let activity = NetworkActivity {
+            consumer_epoch: etw.map_or(0, |snapshot| snapshot.session_id),
+            retained: etw.map_or(0, |snapshot| snapshot.sequence),
+            idle: Duration::ZERO,
+        };
+        self.select_with_network(etw, waiting, activity)
+    }
+    fn select_with_network(
+        &mut self,
+        etw: Option<&ProcessSnapshot>,
+        waiting: Duration,
+        activity: NetworkActivity,
+    ) -> Decision {
+        let has_new_network = activity.retained > 0
+            && (activity.consumer_epoch != self.fallback_activity.0
+                || activity.retained > self.fallback_activity.1);
+        if etw.is_some_and(proven_etw) && activity.idle < Duration::from_secs(15) {
             if self.tcp_selected {
+                if !has_new_network {
+                    return Decision::Tcp;
+                }
                 self.tcp_selected = false;
+                self.reason = None;
                 return Decision::RenewEtwEpoch;
             }
             return Decision::Etw;
@@ -230,8 +267,15 @@ impl SourcePolicy {
                     })
                 || (snapshot.state == CaptureState::Available && waiting >= super::heartbeat::LIMIT)
         });
-        if unavailable {
+        let network_idle = etw.is_some_and(proven_etw) && activity.idle >= Duration::from_secs(15);
+        if unavailable || network_idle {
             self.tcp_selected = true;
+            self.fallback_activity = (activity.consumer_epoch, activity.retained);
+            self.reason = Some(if network_idle {
+                FallbackReason::NetworkIdle
+            } else {
+                FallbackReason::EtwUnavailable
+            });
             return Decision::Tcp;
         }
         if etw.is_some_and(|snapshot| snapshot.state == CaptureState::Available) {
@@ -246,10 +290,59 @@ impl SourcePolicy {
 mod tests {
     use super::*;
     use crate::process_monitor::{AttachmentReason, CaptureMode, CaptureSource};
+    #[test]
+    fn healthy_idle_etw_enters_fallback_but_only_a_new_retained_network_event_recovers_it() {
+        let mut policy = SourcePolicy::default();
+        let snapshot = etw(CaptureState::Available, None);
+        let activity = |retained, seconds| super::super::etw::NetworkActivity {
+            consumer_epoch: 101,
+            retained,
+            idle: Duration::from_secs(seconds),
+        };
+        assert_eq!(
+            policy.select_with_network(Some(&snapshot), Duration::from_secs(14), activity(5, 14)),
+            Decision::Etw
+        );
+        assert_eq!(
+            policy.select_with_network(Some(&snapshot), Duration::from_secs(15), activity(5, 15)),
+            Decision::Tcp
+        );
+        assert_eq!(policy.reason, Some(FallbackReason::NetworkIdle));
+        assert_eq!(
+            policy.select_with_network(Some(&snapshot), Duration::from_secs(16), activity(5, 16)),
+            Decision::Tcp
+        );
+        assert_eq!(
+            policy.select_with_network(Some(&snapshot), Duration::from_secs(17), activity(6, 0)),
+            Decision::RenewEtwEpoch
+        );
+        assert_eq!(
+            policy.select_with_network(Some(&snapshot), Duration::from_secs(18), activity(6, 1)),
+            Decision::Etw
+        );
+        assert_eq!(
+            policy.select_with_network(Some(&snapshot), Duration::from_secs(32), activity(6, 15)),
+            Decision::Tcp
+        );
+        let mut unhealthy = snapshot.clone();
+        unhealthy.consumer_heartbeat_age_ms = Some(10_000);
+        assert_eq!(
+            policy.select_with_network(Some(&unhealthy), Duration::from_secs(33), activity(7, 0)),
+            Decision::Tcp
+        );
+        assert_eq!(
+            policy.select_with_network(Some(&snapshot), Duration::from_secs(34), activity(7, 1)),
+            Decision::RenewEtwEpoch
+        );
+    }
     fn etw(state: CaptureState, unavailable: Option<AttachmentReason>) -> ProcessSnapshot {
         let mut snapshot = ProcessSnapshot::idle();
         snapshot.session_id = 101;
-        snapshot.sequence = 1;
+        snapshot.sequence = if state == CaptureState::Available {
+            2
+        } else {
+            1
+        };
         snapshot.state = state;
         snapshot.consumer_heartbeat_age_ms = (state == CaptureState::Available).then_some(0);
         snapshot.capture_source = Some(CaptureSource {

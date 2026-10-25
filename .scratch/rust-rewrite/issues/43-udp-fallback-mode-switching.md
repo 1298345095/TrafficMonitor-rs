@@ -28,3 +28,5 @@
 
 2026-10-24：先行编码依据及父代码门禁见[42/34/49组合合流复核](../evidence/42-34-49-combined-merger-review.md)。2026-10-15的等待阻塞任务记录由Git历史保留；本次编码例外不改原依赖、七AC或正式验收顺序。
 
+2026-10-25：作者完成 UDP4 raw adapter、同一发布区间内 TCP/UDP 合并、15 秒网络静默/新增事件恢复策略及能力说明的离线代码候选；见[作者离线记录](../evidence/43-udp-fallback-author-offline.md)。仅进入独立审查前沿，原 Blocked by、七 AC、Status 和 Progress 保留；无实际 raw/ETW/SCM/UAC/网络负载或当前桌面验收。
+

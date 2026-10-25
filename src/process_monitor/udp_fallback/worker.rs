@@ -52,7 +52,7 @@ impl RawWorker {
         let progress = Arc::clone(&status);
         let thread = thread::Builder::new()
             .name("udp-raw-observer".into())
-            .spawn(move || run(input, send, &control, &progress))?;
+            .spawn(move || run(input, &send, &control, &progress))?;
         Ok(Self {
             pending,
             stop,
@@ -110,7 +110,7 @@ impl Drop for RawWorker {
 }
 fn run(
     mut input: impl RawInput,
-    send: SyncSender<Observation>,
+    send: &SyncSender<Observation>,
     stop: &AtomicBool,
     status: &Mutex<Status>,
 ) {
@@ -197,6 +197,7 @@ mod tests {
             },
             interface_id: 7,
             received_filetime_100ns: 300,
+            inferred: None,
         };
         send.send(Ok(InputBatch {
             observations: vec![event; MAX_PENDING + 1],
@@ -253,9 +254,10 @@ mod tests {
             },
             interface_id: 7,
             received_filetime_100ns: 300,
+            inferred: None,
         };
         send.send(Ok(InputBatch {
-            observations: vec![event],
+            observations: vec![event.clone()],
             error: None,
         }))
         .unwrap();
