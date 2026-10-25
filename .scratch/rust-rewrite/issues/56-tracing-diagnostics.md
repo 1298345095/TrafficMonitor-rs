@@ -26,3 +26,5 @@
 ## Comments
 
 2026-10-25：用户直接要求“迁移日志到tracing”，并要求其他通用基础设施优先评估合适的成熟crate、避免重复造轮子。此票是该具体已授权迁移的实现记录；通用依赖选择规则已写入项目AGENTS，领域兼容/Win32策略仍须由薄适配层保留。06/07/08原Answer、AC、构建与raw证据不改写；新的实现及验证须有独立身份。本次只有docs认领，没有runtime、构建、测试、服务或当前桌面操作；正式完成仍待本票六AC。
+
+2026-10-25实施更新：独立 `codex/ticket56-tracing` 已完成真实 per-instance tracing/subscriber 管线，固定采用 MSRV 兼容的 flexi_logger 0.31.8 执行文件写入/显式大小轮转。保留 key=value 诊断消费及四角色语义；自有部分仅为 schema、严格预算、角色跨运行/进程内活跃路径目录和 marker。定向文件/并发/真实轮转失败、测试注入 write/flush、崩溃材料及不可见私有退出 fixture 已执行，详见[本次实施验证与明确边界](../evidence/56-tracing/verification.md)和[运行契约/组件缺口](../../../docs/diagnostics.md)。独立双审、最新根候选合并及根组合门禁仍待父任务完成；不提前标记 resolved，不更新原06/07/08历史结论。

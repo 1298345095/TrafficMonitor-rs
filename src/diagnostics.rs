@@ -5,14 +5,18 @@
 )]
 
 use crate::user_data::UserData;
+mod pipeline;
+use pipeline::{RunLayer, Sink};
 use std::{
-    fs::{self, File, OpenOptions},
-    io::{self, Write},
+    fs, io,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
     time::{SystemTime, UNIX_EPOCH},
 };
-use windows::Win32::System::Threading::GetCurrentThreadId;
+use tracing_subscriber::{Layer, layer::SubscriberExt};
 
 pub const BUILD_ID: &str = env!("TRAFFICMONITOR_BUILD_ID");
 
@@ -53,14 +57,12 @@ impl Default for LogLimits {
 
 pub struct RunLog {
     role: &'static str,
-    file: Option<File>,
+    dispatch: tracing::Dispatch,
+    sink: Arc<Mutex<Sink>>,
     path: PathBuf,
     run_id: String,
     settings_path: PathBuf,
-    debug_enabled: bool,
-    limits: LogLimits,
-    bytes: u64,
-    segment: u64,
+    debug_enabled: Arc<AtomicBool>,
     marker_path: PathBuf,
     previous_unfinished_run: Option<String>,
 }
@@ -111,11 +113,9 @@ impl RunLog {
             std::process::id(),
             SEQUENCE.fetch_add(1, Ordering::Relaxed)
         );
-        let path = root.join("logs").join(format!("{role}-{run_id}.log"));
-        let file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)?;
+        let sink = Sink::open(root, role, &run_id, limits)?;
+        let path = sink.path().to_owned();
+        let sink = Arc::new(Mutex::new(sink));
         let settings_path = root.join("diagnostics.conf");
         let settings = fs::read_to_string(&settings_path).and_then(|text| match text.trim() {
             "debug=true" => Ok(true),
@@ -133,20 +133,29 @@ impl RunLog {
             Err(error) if error.kind() == io::ErrorKind::NotFound => None,
             Err(error) => return Err(error),
         };
+        let debug_enabled = Arc::new(AtomicBool::new(settings.as_ref().copied().unwrap_or(false)));
+        let debug_filter = Arc::clone(&debug_enabled);
+        let layer = RunLayer {
+            sink: Arc::clone(&sink),
+            run_id: run_id.clone(),
+        }
+        .with_filter(tracing_subscriber::filter::dynamic_filter_fn(
+            move |metadata, _| {
+                *metadata.level() <= tracing::Level::INFO || debug_filter.load(Ordering::Relaxed)
+            },
+        ));
+        let dispatch = tracing::Dispatch::new(tracing_subscriber::registry().with(layer));
         let mut run = Self {
             role,
-            file: Some(file),
+            dispatch,
+            sink,
             path,
             run_id,
             settings_path,
-            debug_enabled: settings.as_ref().copied().unwrap_or(false),
-            limits,
-            bytes: 0,
-            segment: 0,
+            debug_enabled,
             marker_path,
             previous_unfinished_run,
         };
-        run.retain_files()?;
         run.record(Event {
             level: Level::Info,
             module: role,
@@ -216,7 +225,7 @@ impl RunLog {
 
     #[must_use]
     pub fn debug_enabled(&self) -> bool {
-        self.debug_enabled
+        self.debug_enabled.load(Ordering::Relaxed)
     }
 
     /// The last started run without a recorded orderly exit; this does not identify its cause.
@@ -240,7 +249,7 @@ impl RunLog {
             self.configuration_event("save", "failed", error.raw_os_error(), &error.to_string())?;
             return Err(error);
         }
-        self.debug_enabled = enabled;
+        self.debug_enabled.store(enabled, Ordering::Relaxed);
         self.configuration_event(
             "save",
             "ok",
@@ -270,97 +279,45 @@ impl RunLog {
         })
     }
 
-    /// Writes and flushes a correlated event. Never supply packet contents or credentials.
+    /// Dispatches, writes and flushes one correlated tracing event synchronously.
+    /// No queue or worker can accept and then silently lose a critical event.
+    /// `flush` acknowledges an OS write, not power-loss durability (`sync_all`).
     /// # Errors
-    /// Returns the filesystem error if the event cannot be persisted.
+    /// Returns the actual write, rotation, cleanup or flush error. After an I/O
+    /// failure the writer rejects later events because its byte state is uncertain.
     pub fn record(&mut self, event: Event<'_>) -> io::Result<()> {
-        if event.level == Level::Debug && !self.debug_enabled {
-            return Ok(());
+        let debug_filtered = event.level == Level::Debug && !self.debug_enabled();
+        self.sink
+            .lock()
+            .map_err(|_| io::Error::other("diagnostic sink poisoned"))?
+            .receipt = None;
+        tracing::dispatcher::with_default(&self.dispatch, || {
+            macro_rules! emit {
+                ($level:expr) => {
+                    tracing::event!(target: "traffic_monitor::diagnostics", $level,
+                        module = event.module, operation = event.operation,
+                        result = event.result, windows_error = event.windows_error,
+                        details = event.details)
+                };
+            }
+            match event.level {
+                Level::Debug => emit!(tracing::Level::DEBUG),
+                Level::Info => emit!(tracing::Level::INFO),
+                Level::Warning => emit!(tracing::Level::WARN),
+                Level::Error => emit!(tracing::Level::ERROR),
+            }
+        });
+        let receipt = self
+            .sink
+            .lock()
+            .map_err(|_| io::Error::other("diagnostic sink poisoned"))?
+            .receipt
+            .take();
+        match receipt {
+            Some(result) => result,
+            None if debug_filtered => Ok(()),
+            None => Err(io::Error::other("tracing event had no persistence receipt")),
         }
-        let level = match event.level {
-            Level::Debug => "DEBUG",
-            Level::Info => "INFO",
-            Level::Warning => "WARN",
-            Level::Error => "ERROR",
-        };
-        // SAFETY: queries only the calling thread's numeric ID.
-        let thread_id = unsafe { GetCurrentThreadId() };
-        let details: String = event.details.chars().take(256).collect();
-        let line = format!(
-            "timestamp_unix_ms={} level={level} version={} build={BUILD_ID} run_id={} pid={} tid={thread_id} module={} operation={} event={} result={} windows_error={} details={:?} truncated={}\n",
-            timestamp_millis(),
-            env!("CARGO_PKG_VERSION"),
-            self.run_id,
-            std::process::id(),
-            token(event.module),
-            token(event.operation),
-            token(event.operation),
-            token(event.result),
-            event
-                .windows_error
-                .map_or_else(|| "none".to_owned(), |code| code.to_string()),
-            details,
-            details.len() < event.details.len()
-        );
-        let length = line.len() as u64;
-        if self.bytes + length > self.limits.max_bytes {
-            self.rotate()?;
-        }
-        let file = self
-            .file
-            .as_mut()
-            .ok_or_else(|| io::Error::other("log file is unavailable after rotation failure"))?;
-        file.write_all(line.as_bytes())?;
-        file.flush()?;
-        self.bytes += length;
-        Ok(())
-    }
-
-    fn rotate(&mut self) -> io::Result<()> {
-        self.file.take();
-        self.segment += 1;
-        let archive = self.path.with_file_name(format!(
-            "{}-{}.{:06}.log",
-            self.role, self.run_id, self.segment
-        ));
-        if let Err(error) = fs::rename(&self.path, archive) {
-            self.file = Some(OpenOptions::new().append(true).open(&self.path)?);
-            return Err(error);
-        }
-        self.file = Some(
-            OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&self.path)?,
-        );
-        self.bytes = 0;
-        self.retain_files()
-    }
-
-    fn retain_files(&self) -> io::Result<()> {
-        let directory = self.path.parent().expect("run log has a parent directory");
-        let mut files = fs::read_dir(directory)?
-            .filter_map(Result::ok)
-            .filter(|entry| {
-                entry.file_name().to_str().is_some_and(|name| {
-                    name.starts_with(&format!("{}-", self.role))
-                        && Path::new(name)
-                            .extension()
-                            .is_some_and(|ext| ext.eq_ignore_ascii_case("log"))
-                })
-            })
-            .map(|entry| Ok((entry.metadata()?.modified()?, entry.path())))
-            .collect::<io::Result<Vec<_>>>()?;
-        files.sort();
-        let remove = files.len().saturating_sub(self.limits.max_files);
-        for (_, path) in files
-            .into_iter()
-            .filter(|(_, path)| path != &self.path)
-            .take(remove)
-        {
-            fs::remove_file(path)?;
-        }
-        Ok(())
     }
 }
 
@@ -383,4 +340,89 @@ fn timestamp_millis() -> u128 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Directory(PathBuf);
+    impl Directory {
+        fn new() -> Self {
+            static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+            Self(std::env::temp_dir().join(format!(
+                "tm-tracing-failure-{}-{}",
+                std::process::id(),
+                SEQUENCE.fetch_add(1, Ordering::Relaxed)
+            )))
+        }
+    }
+    impl Drop for Directory {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+
+    #[test]
+    fn tracing_write_and_flush_failures_reach_caller_and_keep_running_marker() {
+        for step in [pipeline::FailurePoint::Write, pipeline::FailurePoint::Flush] {
+            let directory = Directory::new();
+            let data = UserData::open_at(&directory.0).unwrap();
+            let mut log = RunLog::start(&data).unwrap();
+            log.sink.lock().unwrap().fail_at = Some(step);
+            let error = log
+                .record(Event {
+                    level: Level::Error,
+                    module: "test",
+                    operation: "failure",
+                    result: "failed",
+                    windows_error: None,
+                    details: "critical event",
+                })
+                .unwrap_err();
+            assert_eq!(error.raw_os_error(), Some(112));
+            assert!(log.normal_exit().is_err());
+            assert_eq!(
+                fs::read_to_string(directory.0.join("last-desktop-run")).unwrap(),
+                format!("running {}\n", log.run_id())
+            );
+        }
+    }
+
+    #[test]
+    fn missing_tracing_receipt_cannot_acknowledge_a_critical_event() {
+        let directory = Directory::new();
+        let data = UserData::open_at(&directory.0).unwrap();
+        let mut log = RunLog::start(&data).unwrap();
+        log.dispatch = tracing::Dispatch::none();
+        let error = log.normal_exit().unwrap_err();
+        assert!(error.to_string().contains("no persistence receipt"));
+        assert_eq!(
+            fs::read_to_string(directory.0.join("last-desktop-run")).unwrap(),
+            format!("running {}\n", log.run_id())
+        );
+    }
+
+    #[test]
+    fn machine_roles_keep_independent_logs_and_exit_markers() {
+        let directory = Directory::new();
+        let mut service = RunLog::start_service(&directory.0).unwrap();
+        let mut watchdog = RunLog::start_watchdog(&directory.0).unwrap();
+        let mut maintenance = RunLog::start_maintenance(&directory.0).unwrap();
+        for (role, log) in [
+            ("service", &mut service),
+            ("service_watchdog", &mut watchdog),
+            ("maintenance", &mut maintenance),
+        ] {
+            log.normal_exit().unwrap();
+            let text = fs::read_to_string(log.path()).unwrap();
+            assert!(text.contains(&format!("module={role} operation=start ")));
+            assert!(text.contains(&format!("module={role} operation=normal_exit ")));
+            assert_eq!(
+                fs::read_to_string(directory.0.join(format!("last-{role}-run"))).unwrap(),
+                format!("normal {}\n", log.run_id())
+            );
+        }
+        assert!(!directory.0.join("settings.json").exists());
+    }
 }

@@ -1,0 +1,23 @@
+    Blocking waiting for file lock on artifact directory
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket56-tracing\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 16.01s
+     Running unittests src\lib.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket41-target\debug\deps\traffic_monitor_rs-e972303071b7a188.exe)
+
+running 1 test
+test diagnostics::tests::tracing_write_and_flush_failures_reach_caller_and_keep_running_marker ... FAILED
+
+failures:
+
+---- diagnostics::tests::tracing_write_and_flush_failures_reach_caller_and_keep_running_marker stdout ----
+
+thread 'diagnostics::tests::tracing_write_and_flush_failures_reach_caller_and_keep_running_marker' (37180) panicked at src\diagnostics.rs:367:171:
+called `Result::unwrap_err()` on an `Ok` value: ()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    diagnostics::tests::tracing_write_and_flush_failures_reach_caller_and_keep_running_marker
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 75 filtered out; finished in 0.04s
+
+error: test failed, to rerun pass `--lib`

@@ -330,6 +330,10 @@ fn write_artifact(shared: &Shared, request: &mut Request) -> io::Result<()> {
         .directory
         .join("dumps")
         .join(format!("{event_id}.dmp"));
+    // This is an emergency artifact manifest, independent of the normal tracing
+    // dispatch: the faulting/panicking thread may own its sink lock or have
+    // poisoned it. The prestarted dump worker must not wait for that lock, and
+    // must persist the actual dump result even when ordinary diagnostics failed.
     // Exclusive open also prevents retention from removing an in-progress record.
     let mut record = OpenOptions::new()
         .create_new(true)
