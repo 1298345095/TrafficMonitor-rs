@@ -18,7 +18,12 @@ pub(super) struct RankingArea {
     state: Box<State>,
 }
 impl RankingArea {
-    pub(super) fn create(parent: HWND, controller: HWND, bounds: RECT) -> Result<Self, String> {
+    pub(super) fn create(
+        parent: HWND,
+        controller: HWND,
+        bounds: RECT,
+        show: bool,
+    ) -> Result<Self, String> {
         let state = Box::new(State { controller });
         let class = WNDCLASSW {
             lpfnWndProc: Some(area_proc),
@@ -53,7 +58,9 @@ impl RankingArea {
         unsafe {
             SetLayeredWindowAttributes(window, COLORREF(0), 1, LWA_ALPHA)
                 .map_err(|error| failure("ranking area opacity", error))?;
-            let _ = ShowWindow(window, SW_SHOWNOACTIVATE);
+            if show {
+                let _ = ShowWindow(window, SW_SHOWNOACTIVATE);
+            }
         }
         Ok(area)
     }

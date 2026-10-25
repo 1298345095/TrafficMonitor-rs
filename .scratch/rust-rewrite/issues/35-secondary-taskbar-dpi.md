@@ -10,7 +10,7 @@
 
 **依据：** [已确认规格](../spec.md)、[领域术语](../../../GLOSSARY.md)及规格引用的现行 ADR。ADR 0004 已被 ADR 0007 替代。
 
-**Progress:** pending
+**Progress:** in-progress
 
 **执行状态：** 2026-10-15 用户已授权按 implement-spec 开始实施；本票等待其阻塞任务完成后进入执行前沿。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
 
@@ -22,4 +22,8 @@
 - [ ] 跨显示器 DPI 变化后布局、文字和命中区域一致，已有显示与恢复要求继续满足。
 - [ ] 验证原生 Windows 10/11 路径并记录适用版本；StartAllBack 的相关布局按实际可用环境验证。
 - [ ] 保留双屏选择、不同 DPI、副屏拔除及任务栏重建证据；设备不足时不把模拟结果表述为实机通过。
+
+## Comments
+
+2026-10-25：依用户2026-10-24已授权、父票代码已实现且经独立双审即可先行编码的例外认领35。33现有classic机制已有[独立双审的代码就绪性](../evidence/33-merger-review.md)，merger重读原两轴PASS0/audit并复核历史四blob、1075非MD对象摘要及9f→112非MD零差异；这是当时源码等价，不宣称当前taskbar与旧33逐字相同。当前34 NativeLease core已于 `42c5eb01aa5d7b381230fac634ebeac343eec184` 经两轴closure PASS0及精确根503-pass全门禁接受，保留classic priority/geometry policy，见[34代码合流收据](../evidence/20261025-native11-core-code-acceptance.md)。因此只先推进35的一处主屏/一个副屏目标选择、保存/切换/失效回退与目标DPI实施；不将33/34视为正式resolved，不改变原Blocked by、Status或六AC，当前仍35/56 resolved（原主线31/48）。只读基准与接缝准备为外部 `E:/RIIR/TrafficMonitor-rs-notes/ticket35-36-source-preparation-20261025.md`，SHA256 `DA7F8259BD245ADB8BD91458261A5730613F2B19C8E0A63CD4947CE523A50616`；须以已合34具体接口继续核对，不复制其lease算法。现有历史只见主屏，未确认真实第二设备，不把fixture当双屏/不同DPI/拔除或Native10/11/SAB实机通过。36仍等待35已实现双审，不在此次认领。此提交仅docs claim，无实现/build/test/当前机器枚举或系统/桌面操作授权。
 
