@@ -8,6 +8,7 @@ mod etw;
 pub mod fixture_provenance;
 mod heartbeat;
 pub(crate) mod tcp_fallback;
+pub(crate) mod udp_fallback;
 pub(crate) use attribution::select_snapshot_with_diagnostics;
 pub use attribution::{
     AttributionDiagnostics, AttributionFailure, NetworkInterface, NetworkTopology, RejectedFlow,
@@ -21,6 +22,7 @@ pub use etw::{
     NetworkEventBytes, TcpCollector, TcpEventBytes, decode_network_event, decode_tcp_event,
 };
 pub use tcp_fallback::{TcpCoverage, TcpFamily};
+pub use udp_fallback::{FallbackReason, UdpCoverage};
 
 use crate::monitor::NetworkSelection;
 use serde::{Deserialize, Serialize};
@@ -279,14 +281,22 @@ impl ProcessSnapshot {
     }
 }
 
-/// The TCP event-to-snapshot boundary used by the service collector.
+type FlowKey = (
+    ProcessIdentity,
+    Protocol,
+    SocketAddr,
+    SocketAddr,
+    Option<u64>,
+);
+
+/// The network event-to-snapshot boundary used by the service collector.
 pub struct TcpSampler {
     session_id: u64,
     sequence: u64,
     previous: Duration,
     rows: BTreeMap<ProcessIdentity, (u64, u64)>,
     overflowed: bool,
-    flows: BTreeMap<(ProcessIdentity, Protocol, SocketAddr, SocketAddr), (u64, u64)>,
+    flows: BTreeMap<FlowKey, (u64, u64)>,
 }
 impl TcpSampler {
     #[must_use]
@@ -317,6 +327,7 @@ impl TcpSampler {
             event.protocol,
             event.source,
             event.destination,
+            None,
         );
         if self.flows.len() >= MAX_FLOWS && !self.flows.contains_key(&key) {
             self.overflowed = true;
@@ -340,6 +351,7 @@ impl TcpSampler {
             traffic.protocol,
             traffic.source,
             traffic.destination,
+            traffic.interface_id,
         );
         if (self.flows.len() >= MAX_FLOWS && !self.flows.contains_key(&key))
             || (self.rows.len() >= MAX_PROCESSES && !self.rows.contains_key(&traffic.identity))
@@ -392,14 +404,14 @@ impl TcpSampler {
                 .into_iter()
                 .map(
                     |(
-                        (identity, protocol, source, destination),
+                        (identity, protocol, source, destination, interface_id),
                         (upload_bytes, download_bytes),
                     )| FlowTraffic {
                         identity,
                         protocol,
                         source,
                         destination,
-                        interface_id: None,
+                        interface_id,
                         upload_bytes,
                         download_bytes,
                     },
