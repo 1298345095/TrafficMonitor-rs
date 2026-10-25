@@ -1,0 +1,48 @@
+{
+  "ticket": "52",
+  "kind": "implementation-candidate-not-formal-acceptance",
+  "base_commit": "21d587a0cbf780c366e72896387efaa0fc7b2b2c",
+  "fixed_host_commit": "930f17533d6098989ebad62f210aa97d75ef174b",
+  "worktree": "C:/Users/ctrls/.codex/worktrees/ticket52-tray-preferences/TrafficMonitor-rs",
+  "branch": "codex/ticket52-tray-preferences",
+  "test_host_reported_version": "10.0.26200.0",
+  "rustc": "1.98.1 (48a229cea 2026-09-01)",
+  "cargo": "1.98.1 (797e8a9bc 2026-08-05)",
+  "build_target": "E:/RIIR/TrafficMonitor-rs-notes/build-ticket20-target",
+  "cargo_incremental": false,
+  "build_jobs": 2,
+  "targeted_tests": {
+    "command": "cargo test --test tray_preferences --test host_settings_import --test floating_import --test localization --test notifications",
+    "log": "E:/RIIR/TrafficMonitor-rs-notes/ticket52-tray-preferences-final-targeted.log",
+    "sha256": "5102C724DF695A8411E96DEB5AC6AEFE4B9E32C8D5210D65A5132D36DE8DDCFE",
+    "passed": 46,
+    "failed": 0,
+    "ignored": 0,
+    "counts": {"tray_preferences":8,"host_settings_import":21,"floating_import":4,"localization":9,"notifications":4}
+  },
+  "final_tray_after_layout_and_native_read_validation": {
+    "command": "cargo test --test tray_preferences",
+    "log": "E:/RIIR/TrafficMonitor-rs-notes/ticket52-tray-preferences-final-tray.log",
+    "sha256": "E44BE1B46A6CB28ED1EA6C7645E987C0937668EECC27953942F1DA204FAE95D2",
+    "passed": 8,
+    "failed": 0,
+    "ignored": 0
+  },
+  "strict": {
+    "command": "cargo clippy --bin TrafficMonitor-rs --test tray_preferences -- -D warnings",
+    "log": "E:/RIIR/TrafficMonitor-rs-notes/ticket52-tray-preferences-final-strict.log",
+    "sha256": "CEDC061B840170F6E7353B4BE8039D5823BC527791E11953CB24B1629A1B54B1",
+    "passed": true
+  },
+  "format": {
+    "command": "cargo fmt --check",
+    "log": "E:/RIIR/TrafficMonitor-rs-notes/ticket52-tray-preferences-final-fmt.log",
+    "passed": true
+  },
+  "native_actual": ["CreateIconFromResourceEx decoded all six embedded resources; owned HICON teardown completed"],
+  "injected_shell_fixture": ["ADD", "MODIFY", "DELETE", "SETVERSION", "reconstruction invalidation", "no duplicate add after accepted registration"],
+  "physical_shell_and_desktop_acceptance": "pending; no Shell_NotifyIconW or current-desktop interaction executed by the author",
+  "independent_spec_and_standards_review": "pending coordinating agent",
+  "full_suite": "not run by author",
+  "ticket_original_acceptance_boxes": "all six unchanged and unchecked"
+}

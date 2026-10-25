@@ -1222,6 +1222,27 @@
     "显示激活记录未保存，且原显示设置无法恢复：{0}": "Display activation receipt could not be saved and the previous display settings could not be restored: {0}",
     "显示激活记录未保存；原显示设置已恢复，可重试": "Display activation receipt could not be saved; previous display settings were restored. Retry is available.",
     "外观激活记录未保存，且原外观设置无法恢复：{0}": "Appearance activation receipt could not be saved and the previous appearance settings could not be restored: {0}",
-    "外观激活记录未保存；原外观设置已恢复，可重试": "Appearance activation receipt could not be saved; previous appearance settings were restored. Retry is available."
+    "外观激活记录未保存；原外观设置已恢复，可重试": "Appearance activation receipt could not be saved; previous appearance settings were restored. Retry is available.",
+    "默认托盘图标（白色）": "Default tray icon (white)",
+    "托盘图标 1（白色）": "Tray icon 1 (white)",
+    "托盘图标 2（蓝色）": "Tray icon 2 (blue)",
+    "托盘图标 3（应用图标）": "Tray icon 3 (application icon)",
+    "托盘图标 4（黑色）": "Tray icon 4 (black)",
+    "托盘图标 5（黑色）": "Tray icon 5 (black)",
+    "托盘图标自动适配系统主题": "Adapt tray icon to system theme",
+    "显示托盘图标": "Show tray icon",
+    "托盘图标设置": "Tray icon settings",
+    "无效的托盘图标序号（须为 0–5）": "Invalid tray icon index (must be 0–5)",
+    "无效的托盘设置版本": "Invalid tray settings version",
+    "托盘保持显示：任务栏入口不可用，且悬浮窗已隐藏或鼠标穿透。请先恢复一个可操作入口。": "The tray stays visible because the taskbar entry is unavailable and the floating window is hidden or click-through. Restore an operable entry first.",
+    "托盘图标资源不可用；基础监控和设置仍可使用。": "Tray icon resources are unavailable; basic monitoring and settings remain available.",
+    "托盘选择已应用，但未能保存：{0}": "Tray choice applied, but could not be saved: {0}",
+    "托盘请求未完成；保留实际状态：{0}": "Tray request incomplete; actual state retained: {0}",
+    "\r\n托盘选择已保存，但当前 Shell 应用未完成：{0}": "\r\nTray choice saved, but the current Shell request is incomplete: {0}",
+    "\r\n托盘设置读取失败；使用默认值，原文件保留：{0}": "\r\nTray settings could not be read; using defaults and preserving the original file: {0}",
+    "未生效：已有新版托盘选择；原值保留": "Not applied: a native tray choice already exists; original value retained",
+    "已保存选择：托盘；实际显示受恢复入口保护，Shell结果见运行诊断": "Tray choice saved; visibility is subject to recovery protection, with Shell results in runtime diagnostics",
+    "失败：托盘序号须为 0–5，开关须为布尔值；原值保留": "Failed: tray index must be 0–5 and switches must be boolean; original value retained",
+    "\r\n托盘图标资源读取失败：{0}": "\r\nTray icon resources could not be loaded: {0}"
   }
 }

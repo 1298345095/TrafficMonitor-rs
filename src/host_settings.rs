@@ -8,6 +8,7 @@ use crate::{
     process_ranking::ProcessRankingSettings,
     skins::{SkinSettings, SkinSettingsStore, import_candidate as skin_candidate},
     taskbar_appearance::{Appearance, AppearanceStore, import_candidate as appearance_candidate},
+    tray::{TraySettings, TrayStore},
     updates::UpdateSettings,
     user_data::UserData,
 };
@@ -110,6 +111,8 @@ pub struct SettingsImportResult {
     pub ranking_options_applied: bool,
     pub skins_applied: bool,
     pub floating_applied: bool,
+    /// Preference file saved; the desktop separately reports resource/Shell application.
+    pub tray_applied: bool,
     pub summary: String,
     pub display: Option<DisplaySettings>,
     pub notifications_applied: bool,
@@ -715,6 +718,96 @@ impl HostSettingsStore {
         }
         Ok(true)
     }
+    /// Activates only the confirmed snapshot's exact fixed-Lite tray ordinals. A native file wins.
+    /// # Errors
+    /// Reports durable native/receipt failures; never reopens or writes the original source path.
+    pub fn promote_retained_tray(&self) -> io::Result<bool> {
+        let native = TrayStore::new(&self.root);
+        let native_exists = native.path().try_exists()?;
+        if native_exists {
+            native.load()?;
+        }
+        let Some(mut import) = self.retained()? else {
+            return Ok(false);
+        };
+        let mut candidate = TraySettings::default();
+        let mut mapped = false;
+        let mut changed = false;
+        for entry in &mut import.entries {
+            if !entry.effective()
+                || entry.section != "config"
+                || !matches!(
+                    entry.key.as_str(),
+                    "notify_icon_selected" | "notify_icon_auto_adapt" | "show_notify_icon"
+                )
+            {
+                continue;
+            }
+            if native_exists {
+                if !entry.status.starts_with("已保存选择：托盘") {
+                    let status = "未生效：已有新版托盘选择；原值保留";
+                    changed |= entry.status != status;
+                    entry.status = status.into();
+                }
+                continue;
+            }
+            let valid = match entry.key.as_str() {
+                "notify_icon_selected" => entry
+                    .value
+                    .parse::<u8>()
+                    .ok()
+                    .filter(|index| *index < 6)
+                    .is_some_and(|index| {
+                        if let Ok(selected) =
+                            TraySettings::new(index, candidate.auto_adapt, candidate.show)
+                        {
+                            candidate = selected;
+                            true
+                        } else {
+                            false
+                        }
+                    }),
+                "notify_icon_auto_adapt" => parse_bool(&entry.value).is_some_and(|value| {
+                    candidate.auto_adapt = value;
+                    true
+                }),
+                "show_notify_icon" => parse_bool(&entry.value).is_some_and(|value| {
+                    candidate.show = value;
+                    true
+                }),
+                _ => false,
+            };
+            mapped |= valid;
+            let status = if valid {
+                "已保存选择：托盘；实际显示受恢复入口保护，Shell结果见运行诊断"
+            } else {
+                "失败：托盘序号须为 0–5，开关须为布尔值；原值保留"
+            };
+            changed |= entry.status != status;
+            entry.status = status.into();
+        }
+        if !changed {
+            return Ok(false);
+        }
+        let mut receipt = self
+            .document()?
+            .ok_or_else(|| io::Error::other("保留的配置导入记录不存在"))?;
+        if mapped {
+            native.save(candidate)?;
+            receipt["tray_baseline"] = json!(candidate);
+        }
+        receipt["entries"] = entries_value(&import.entries);
+        if let Err(error) = self.write(&receipt) {
+            if mapped {
+                fs::remove_file(native.path()).map_err(|rollback| {
+                    io::Error::other(format!("{error}; tray rollback: {rollback}"))
+                })?;
+            }
+            return Err(error);
+        }
+        Ok(mapped)
+    }
+
     /// Activates ticket16's retained floating preferences once this feature is available.
     /// An existing native file takes precedence, including newer user choices. The original
     /// source path is never reopened; only the previously authorized import snapshot is used.
@@ -1756,6 +1849,10 @@ impl HostSettingsStore {
                 error,
             )
         })?;
+        let tray_applied = self.promote_retained_tray()?;
+        if let Some(retained) = self.retained()? {
+            entries = retained.entries;
+        }
         let has_failures = ranking_failed
             || entries
                 .iter()
@@ -1765,6 +1862,7 @@ impl HostSettingsStore {
             ranking_options_applied,
             skins_applied,
             floating_applied,
+            tray_applied,
             summary: l10n::format(
                 "{0}\r\n{1}\r\n{2}",
                 &[

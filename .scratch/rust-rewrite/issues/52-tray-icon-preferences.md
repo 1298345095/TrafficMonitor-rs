@@ -31,3 +31,5 @@
 
 2026-10-25：依用户继续指示从正常前沿认领52，在普通权限既有应用托盘中实现图标、主题适配、显示选择及保留导入；六AC全部保持未勾。本次仅docs认领，未授予新的当前输入桌面、实际Shell/Explorer、系统主题或DPI操作权限；受控实际验收须另协调，不以fixture替代实机结果，不新增采集服务或常驻程序。
 
+2026-10-25：独立工作树形成52实现候选，复用现有桌面托盘与原生菜单，嵌入固定Lite六项资源原序，接入SystemUsesLightTheme的0↔4/1↔5适配、独立显示偏好及实际恢复入口保护、Shell请求实际状态、保留快照导入与新版原生选择保护。作者定向46项自动化检查通过，包含真实HICON资源解码与注入Shell边界fixture；未执行当前输入桌面、实际托盘Shell注册/删除、Explorer重启或系统主题/DPI变化。源资源及许可、精确测试数/外部日志、待执行实机包见[候选验收记录](../evidence/52-tray-icon-preferences/acceptance.md)及[manifest](../evidence/52-tray-icon-preferences/manifest.json)。Status/Progress、Blocked by及六项原AC不变；独立Spec/Standards双审与受控实机验收由根代理继续协调，不在此宣告resolved或兼容完成。
+

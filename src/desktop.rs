@@ -59,6 +59,9 @@ use traffic_monitor_rs::{
         TaskbarDisplay,
     },
     taskbar_appearance::{Appearance, AppearanceStore, ThemeState},
+    tray::{
+        RecoveryAccess, TrayOperation, TrayRegistration, TraySettings, TrayStore, native::TrayIcons,
+    },
     updates::UpdateStatus,
     user_data::{RunLog, UserData},
 };
@@ -82,15 +85,16 @@ use windows::{
                 CW_USEDEFAULT, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
                 DestroyWindow, DispatchMessageW, ES_AUTOHSCROLL, ES_READONLY, GWLP_USERDATA,
                 GetCursorPos, GetMessageW, GetWindowLongPtrW, HICON, HMENU, IDC_ARROW,
-                IDI_APPLICATION, IsDialogMessageW, IsWindow, KillTimer, LoadCursorW, LoadIconW,
-                MB_ICONERROR, MB_OK, MF_STRING, MSG, MessageBoxW, PostMessageW, PostQuitMessage,
-                RegisterClassW, RegisterWindowMessageW, SW_HIDE, SW_RESTORE, SW_SHOWNORMAL,
-                SendMessageW, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowTextW,
-                ShowWindow, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WINDOW_EX_STYLE,
-                WINDOW_STYLE, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CREATE, WM_DESTROY,
-                WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_NCCREATE, WM_NCDESTROY, WM_NULL,
-                WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSW,
-                WS_CHILD, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+                IDI_APPLICATION, IsDialogMessageW, IsWindow, IsWindowVisible, KillTimer,
+                LoadCursorW, LoadIconW, MB_ICONERROR, MB_OK, MF_POPUP, MF_STRING, MSG, MessageBoxW,
+                PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SW_HIDE,
+                SW_RESTORE, SW_SHOWNORMAL, SendMessageW, SetForegroundWindow, SetTimer,
+                SetWindowLongPtrW, SetWindowTextW, ShowWindow, TPM_RIGHTBUTTON, TrackPopupMenu,
+                TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CLOSE, WM_COMMAND,
+                WM_CONTEXTMENU, WM_CREATE, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED,
+                WM_ENDSESSION, WM_NCCREATE, WM_NCDESTROY, WM_NULL, WM_POWERBROADCAST,
+                WM_QUERYENDSESSION, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSW, WS_CHILD,
+                WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
             },
         },
     },
@@ -111,6 +115,11 @@ const SAMPLE_TIMER: usize = 1;
 const TASKBAR_TIMER: usize = 2;
 const RANKING_TIMER: usize = 3;
 const CONNECTION_CHOICE: u16 = 1200;
+const TRAY_SETTINGS: u16 = 43500;
+const TRAY_AUTO: u16 = 43501;
+const TRAY_SHOW: u16 = 43502;
+const TRAY_ICON_FIRST: u16 = 43510;
+const TRAY_ICON_LAST: u16 = 43515;
 
 struct PopupMenu(HMENU);
 
@@ -185,7 +194,12 @@ struct WindowState {
     connection_choice: Cell<HWND>,
     connection_items: RefCell<Vec<(NetworkSelection, String)>>,
     metric_labels: Cell<[HWND; 4]>,
-    tray_present: Cell<bool>,
+    tray: Cell<TrayRegistration>,
+    tray_settings: Cell<TraySettings>,
+    tray_icons: Option<TrayIcons>,
+    tray_menu: HMENU,
+    tray_error: RefCell<Option<String>>,
+    shell_revision: Cell<u64>,
     failure: RefCell<Option<String>>,
     popup: HMENU,
     icon: HICON,
@@ -758,6 +772,7 @@ impl WindowState {
             }
         }
         self.save_floating();
+        self.reconcile_tray(hwnd);
     }
     fn apply_floating_taskbar_visibility(&self, hwnd: HWND) -> Result<(), String> {
         let enabled = self
@@ -814,6 +829,244 @@ impl WindowState {
                 }
             }
         }
+        self.update_tray_menu();
+    }
+
+    fn recovery_access(&self) -> RecoveryAccess {
+        let taskbar_operable = self.taskbar.borrow().as_ref().is_some_and(|view| {
+            view.status()
+                .is_ok_and(|status| status.visible && status.is_child)
+        });
+        let floating_operable = self.floating.borrow().as_ref().is_some_and(|view| {
+            // Locked windows still expose their context menu; click-through and hidden windows do not.
+            // SAFETY: this is the floating view's live HWND; the query does not mutate the view.
+            !view.settings().click_through && unsafe { IsWindowVisible(view.hwnd()).as_bool() }
+        });
+        RecoveryAccess {
+            taskbar_operable,
+            floating_operable,
+        }
+    }
+
+    fn update_tray_menu(&self) {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CheckMenuItem, EnableMenuItem, MF_BYCOMMAND, MF_CHECKED, MF_ENABLED, MF_GRAYED,
+            MF_UNCHECKED,
+        };
+        let settings = self.tray_settings.get();
+        let access = self.recovery_access();
+        let protected =
+            self.tray.get().present() && !access.taskbar_operable && !access.floating_operable;
+        let selected = self.tray.get().icon().unwrap_or_else(|| {
+            settings.effective_icon(traffic_monitor_rs::tray::native::system_light())
+        });
+        // SAFETY: these menus and value-only item IDs belong to this UI thread.
+        unsafe {
+            for index in 0..6u16 {
+                CheckMenuItem(
+                    self.tray_menu,
+                    u32::from(TRAY_ICON_FIRST + index),
+                    (MF_BYCOMMAND
+                        | if selected == u8::try_from(index).expect("six icons") {
+                            MF_CHECKED
+                        } else {
+                            MF_UNCHECKED
+                        })
+                    .0,
+                );
+            }
+            CheckMenuItem(
+                self.tray_menu,
+                u32::from(TRAY_AUTO),
+                (MF_BYCOMMAND
+                    | if settings.auto_adapt {
+                        MF_CHECKED
+                    } else {
+                        MF_UNCHECKED
+                    })
+                .0,
+            );
+            CheckMenuItem(
+                self.tray_menu,
+                u32::from(TRAY_SHOW),
+                (MF_BYCOMMAND
+                    | if self.tray.get().present() {
+                        MF_CHECKED
+                    } else {
+                        MF_UNCHECKED
+                    })
+                .0,
+            );
+            let _ = EnableMenuItem(
+                self.tray_menu,
+                u32::from(TRAY_SHOW),
+                MF_BYCOMMAND | if protected { MF_GRAYED } else { MF_ENABLED },
+            );
+        }
+    }
+
+    fn tray_command(&self, hwnd: HWND, command: u16) {
+        if command == TRAY_SETTINGS {
+            self.update_tray_menu();
+            show_popup(hwnd, self.tray_menu, None);
+            return;
+        }
+        let mut candidate = self.tray_settings.get();
+        match command {
+            TRAY_AUTO => {
+                if candidate.auto_adapt {
+                    candidate = TraySettings::new(self.tray.get().icon().unwrap_or_else(|| candidate.effective_icon(traffic_monitor_rs::tray::native::system_light())), false, candidate.show).expect("effective icon is valid");
+                } else {
+                    candidate.auto_adapt = true;
+                }
+            }
+            TRAY_SHOW => candidate.show = !self.tray.get().present(),
+            TRAY_ICON_FIRST..=TRAY_ICON_LAST => {
+                candidate = TraySettings::new(
+                    u8::try_from(command - TRAY_ICON_FIRST).expect("six icons"),
+                    candidate.auto_adapt,
+                    candidate.show,
+                )
+                .expect("menu icon is valid");
+            }
+            _ => return,
+        }
+        if command == TRAY_SHOW
+            && !candidate.show
+            && candidate.effective_visible(self.recovery_access())
+        {
+            show_error(localization::text(
+                "托盘保持显示：任务栏入口不可用，且悬浮窗已隐藏或鼠标穿透。请先恢复一个可操作入口。",
+            ));
+            return;
+        }
+        match self.reconcile_tray_choice(hwnd, candidate) {
+            Ok(()) => {
+                self.tray_settings.set(candidate);
+                if let Err(error) = TrayStore::new(&self.data_root).save(candidate) {
+                    self.record_event(Event {
+                        level: Level::Error,
+                        module: "tray",
+                        operation: "save",
+                        result: "failed",
+                        windows_error: error.raw_os_error(),
+                        details: &error.to_string(),
+                    });
+                    show_error(&localization::format(
+                        "托盘选择已应用，但未能保存：{0}",
+                        &[&error.to_string()],
+                    ));
+                } else {
+                    self.record_event(Event {
+                        level: Level::Info,
+                        module: "tray",
+                        operation: "save",
+                        result: "saved",
+                        windows_error: None,
+                        details: &format!("{} selected={} auto_adapt={} requested_show={} actual_icon={:?} actual_show={}", TrayStore::new(&self.data_root).path().display(), candidate.selected(), candidate.auto_adapt, candidate.show, self.tray.get().icon(), self.tray.get().present()),
+                    });
+                }
+            }
+            Err(error) => {
+                self.record_tray_error(&error);
+                show_error(&localization::format(
+                    "托盘请求未完成；保留实际状态：{0}",
+                    &[&error],
+                ));
+            }
+        }
+        self.update_tray_menu();
+    }
+
+    fn record_tray_error(&self, error: &str) {
+        if self.tray_error.borrow().as_deref() != Some(error) {
+            self.record_event(Event {
+                level: Level::Error,
+                module: "tray",
+                operation: "reconcile",
+                result: "failed",
+                windows_error: None,
+                details: error,
+            });
+            self.tray_error.replace(Some(error.to_owned()));
+        }
+    }
+
+    fn reconcile_tray_choice(&self, hwnd: HWND, settings: TraySettings) -> Result<(), String> {
+        let selected = settings.effective_icon(traffic_monitor_rs::tray::native::system_light());
+        let visible = settings.effective_visible(self.recovery_access());
+        if visible && self.tray_icons.is_none() {
+            return Err(localization::text("托盘图标资源不可用；基础监控和设置仍可使用。").into());
+        }
+        let revision = self.shell_revision.get();
+        let mut registration = self.tray.get();
+        let result = registration.reconcile(selected, visible, |operation| {
+            let mut data = self.tray_data(hwnd);
+            let (action, name) = match operation {
+                TrayOperation::Add(index) => {
+                    data.hIcon = self
+                        .tray_icons
+                        .as_ref()
+                        .and_then(|icons| icons.get(index))
+                        .ok_or_else(|| "Tray icon resource unavailable".to_owned())?;
+                    (NIM_ADD, "NIM_ADD")
+                }
+                TrayOperation::Modify(index) => {
+                    data.hIcon = self
+                        .tray_icons
+                        .as_ref()
+                        .and_then(|icons| icons.get(index))
+                        .ok_or_else(|| "Tray icon resource unavailable".to_owned())?;
+                    (NIM_MODIFY, "NIM_MODIFY")
+                }
+                TrayOperation::Delete => (NIM_DELETE, "NIM_DELETE"),
+                TrayOperation::SetVersion => {
+                    data.Anonymous.uVersion = NOTIFYICON_VERSION_4;
+                    (NIM_SETVERSION, "NIM_SETVERSION")
+                }
+            };
+            // SAFETY: this initialized notification references our live owner and owned icon; the
+            // buffers and resources outlive Shell's synchronous request. ID is stable across retries.
+            if unsafe { Shell_NotifyIconW(action, &raw const data) }.as_bool() {
+                Ok(())
+            } else {
+                Err(format!("Shell_NotifyIconW({name}) returned false"))
+            }
+        });
+        // A nested reconstruction notification invalidates any observation from the previous Shell.
+        if revision == self.shell_revision.get() {
+            self.tray.set(registration);
+        } else {
+            return Err("Shell reconstruction interrupted the tray request".into());
+        }
+        result
+    }
+
+    fn reconcile_tray(&self, hwnd: HWND) {
+        match self.reconcile_tray_choice(hwnd, self.tray_settings.get()) {
+            Ok(()) => {
+                if self.tray_error.borrow_mut().take().is_some() {
+                    self.record_event(Event {
+                        level: Level::Info,
+                        module: "tray",
+                        operation: "reconcile",
+                        result: "recovered",
+                        windows_error: None,
+                        details: "notification icon state reconciled",
+                    });
+                }
+            }
+            Err(error) => {
+                self.record_tray_error(&error);
+                if !self.tray.get().present()
+                    && !self.recovery_access().taskbar_operable
+                    && !self.recovery_access().floating_operable
+                {
+                    // SAFETY: when Shell itself is unavailable, retain a visible ordinary settings owner.
+                    let _ = unsafe { ShowWindow(hwnd, SW_SHOWNORMAL) };
+                }
+            }
+        }
     }
     fn refresh_notifications(&self, hwnd: HWND) {
         let Some(window) = self.notifications.borrow().as_ref().map(|window| {
@@ -850,7 +1103,7 @@ impl WindowState {
     }
 
     fn deliver_notification(&self, hwnd: HWND, notification: &Notification) {
-        let result = if self.tray_present.get() {
+        let result = if self.tray.get().present() {
             traffic_monitor_rs::notifications::submit_to_tray(hwnd, TRAY_ID, notification)
         } else {
             Err(std::io::Error::other("tray icon unavailable"))
@@ -1039,6 +1292,14 @@ impl WindowState {
             };
             let executable=std::env::current_exe()?;
             let mut imported = self.host_settings_store.commit_with_login_registration(&import, policy,&LoginStartup::default(),&executable)?;
+            if imported.tray_applied {
+                self.tray_settings.set(TrayStore::new(&self.data_root).load()?);
+                if let Err(error) = self.reconcile_tray_choice(hwnd, self.tray_settings.get()) {
+                    imported.has_failures = true;
+                    self.record_tray_error(&error);
+                    imported.summary.push_str(&localization::format("\r\n托盘选择已保存，但当前 Shell 应用未完成：{0}", &[&error]));
+                }
+            }
             if imported.appearance_applied {
                 self.taskbar_appearance.replace(AppearanceStore::new(&self.data_root).load()?);
                 if let Some(window) = self.appearance_window.borrow().as_ref() { window.set_settings(); }
@@ -1281,20 +1542,7 @@ impl WindowState {
                 }
             }
         }
-        if !self.tray_present.get() {
-            // Explorer may announce its root before the notification area is ready. Retry on the
-            // same bounded UI timer; a temporary shell outage is not a desktop-process failure.
-            if self.add_tray(hwnd).is_ok() {
-                self.record_event(Event {
-                    level: Level::Info,
-                    module: "desktop",
-                    operation: "tray_recovery",
-                    result: "ok",
-                    windows_error: None,
-                    details: "notification icon registered after shell reconstruction",
-                });
-            }
-        }
+        self.reconcile_tray(hwnd);
     }
 
     fn poll_updates(&self) {
@@ -1733,7 +1981,7 @@ impl WindowState {
         {
             self.windows_failure("SetWindowTextW", &error);
         }
-        if self.tray_present.get() {
+        if self.tray.get().present() {
             let data = self.tray_data(hwnd);
             // SAFETY: updates only this window's registered icon with an owned UTF-16 tooltip.
             if !unsafe { Shell_NotifyIconW(NIM_MODIFY, &raw const data) }.as_bool() {
@@ -1759,7 +2007,12 @@ impl WindowState {
             uID: TRAY_ID,
             uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP,
             uCallbackMessage: TRAY_MESSAGE,
-            hIcon: self.icon,
+            hIcon: self
+                .tray
+                .get()
+                .icon()
+                .and_then(|index| self.tray_icons.as_ref().and_then(|icons| icons.get(index)))
+                .unwrap_or(self.icon),
             ..Default::default()
         };
         let tip = wide(&format!(
@@ -1780,26 +2033,17 @@ impl WindowState {
         data
     }
 
-    fn add_tray(&self, hwnd: HWND) -> Result<(), String> {
-        let mut data = self.tray_data(hwnd);
-        // SAFETY: the initialized icon data references this live window and a shared icon.
-        if !unsafe { Shell_NotifyIconW(NIM_ADD, &raw const data) }.as_bool() {
-            return Err("Shell_NotifyIconW(NIM_ADD) returned false".to_owned());
-        }
-        self.tray_present.set(true);
-        data.Anonymous.uVersion = NOTIFYICON_VERSION_4;
-        // SAFETY: NIM_ADD just registered this icon; data contains the requested version.
-        if !unsafe { Shell_NotifyIconW(NIM_SETVERSION, &raw const data) }.as_bool() {
-            return Err("Shell_NotifyIconW(NIM_SETVERSION) returned false".to_owned());
-        }
-        Ok(())
-    }
-
     fn remove_tray(&self, hwnd: HWND) {
-        if self.tray_present.replace(false) {
+        if self.tray.get().present() {
             let data = self.tray_data(hwnd);
             // SAFETY: only the notification icon registered for this window/ID is removed.
-            let _ = unsafe { Shell_NotifyIconW(NIM_DELETE, &raw const data) };
+            if unsafe { Shell_NotifyIconW(NIM_DELETE, &raw const data) }.as_bool() {
+                self.tray.set(TrayRegistration::default());
+            } else {
+                self.record_tray_error(
+                    "Shell_NotifyIconW(NIM_DELETE) returned false during shutdown",
+                );
+            }
         }
     }
 }
@@ -2220,6 +2464,34 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     };
     // SAFETY: menu construction is synchronous and occurs on its owning UI thread.
     let popup = PopupMenu(unsafe { CreatePopupMenu()? });
+    // SAFETY: submenu is created on this thread and transferred to popup by AppendMenuW below.
+    let tray_menu = unsafe { CreatePopupMenu()? };
+    unsafe {
+        for (command, label) in [
+            (TRAY_ICON_FIRST, "默认托盘图标（白色）"),
+            (TRAY_ICON_FIRST + 1, "托盘图标 1（白色）"),
+            (TRAY_ICON_FIRST + 2, "托盘图标 2（蓝色）"),
+            (TRAY_ICON_FIRST + 3, "托盘图标 3（应用图标）"),
+            (TRAY_ICON_FIRST + 4, "托盘图标 4（黑色）"),
+            (TRAY_ICON_FIRST + 5, "托盘图标 5（黑色）"),
+            (TRAY_AUTO, "托盘图标自动适配系统主题"),
+            (TRAY_SHOW, "显示托盘图标"),
+        ] {
+            let label = wide(localization::text(label));
+            AppendMenuW(
+                tray_menu,
+                MF_STRING,
+                usize::from(command),
+                PCWSTR(label.as_ptr()),
+            )?;
+        }
+        AppendMenuW(
+            popup.0,
+            MF_POPUP,
+            tray_menu.0 as usize,
+            PCWSTR(wide(localization::text("托盘图标设置")).as_ptr()),
+        )?;
+    }
     // SAFETY: popup is valid and each owned translated UTF-16 buffer survives AppendMenuW.
     unsafe {
         for (command, label) in [
@@ -2279,6 +2551,45 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         .as_ref()
         .err()
         .map(|error| (error.to_string(), error.raw_os_error()));
+    let tray_initial = host_settings_store
+        .promote_retained_tray()
+        .and_then(|_| TrayStore::new(data.root()).load());
+    let tray_settings = match tray_initial {
+        Ok(settings) => settings,
+        Err(error) => {
+            run_log.borrow_mut().record(Event {
+                level: Level::Error,
+                module: "tray",
+                operation: "load_preferences",
+                result: "failed",
+                windows_error: error.raw_os_error(),
+                details: &error.to_string(),
+            })?;
+            settings_status.push_str(&localization::format(
+                "\r\n托盘设置读取失败；使用默认值，原文件保留：{0}",
+                &[&error.to_string()],
+            ));
+            TraySettings::default()
+        }
+    };
+    let tray_icons = match TrayIcons::load() {
+        Ok(icons) => Some(icons),
+        Err(error) => {
+            let _ = run_log.borrow_mut().record(Event {
+                level: Level::Error,
+                module: "tray",
+                operation: "load_icons",
+                result: "failed",
+                windows_error: None,
+                details: &error,
+            });
+            settings_status.push_str(&localization::format(
+                "\r\n托盘图标资源读取失败：{0}",
+                &[&error],
+            ));
+            None
+        }
+    };
     let state = Box::new(WindowState {
         skin_window: RefCell::new(None),
         skin_store,
@@ -2334,7 +2645,12 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         connection_choice: Cell::new(HWND::default()),
         connection_items: RefCell::new(Vec::new()),
         metric_labels: Cell::new([HWND::default(); 4]),
-        tray_present: Cell::new(false),
+        tray: Cell::new(TrayRegistration::default()),
+        tray_settings: Cell::new(tray_settings),
+        tray_icons,
+        tray_menu,
+        tray_error: RefCell::new(None),
+        shell_revision: Cell::new(0),
         failure: RefCell::new(None),
         popup: popup.0,
         icon,
@@ -2375,7 +2691,6 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             Some((&raw const *state).cast()),
         )?
     });
-    state.add_tray(window.0)?;
     state
         .process_monitor
         .handle()
@@ -2532,13 +2847,33 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             )),
         }
     }
+    state.reconcile_tray(window.0);
     state.record_event(Event {
-        level: Level::Info,
-        module: "desktop",
-        operation: "tray_register",
-        result: "ok",
+        level: if state.tray_error.borrow().is_some() {
+            Level::Error
+        } else {
+            Level::Info
+        },
+        module: "tray",
+        operation: "initial_state",
+        result: if state.tray_error.borrow().is_some() {
+            "failed"
+        } else if state.tray.get().present() {
+            "visible"
+        } else {
+            "hidden"
+        },
         windows_error: None,
-        details: "notification icon registered",
+        details: &format!(
+            "requested_show={} actual_icon={:?} recovery_protected={}",
+            state.tray_settings.get().show,
+            state.tray.get().icon(),
+            !state.tray_settings.get().show
+                && state
+                    .tray_settings
+                    .get()
+                    .effective_visible(state.recovery_access())
+        ),
     });
     // SAFETY: window is live, timer ID is private to this window, and no callback is supplied.
     if unsafe { SetTimer(Some(window.0), SAMPLE_TIMER, 250, None) } == 0 {
@@ -2813,6 +3148,20 @@ fn create_metric_controls(hwnd: HWND, state: &WindowState) -> windows::core::Res
             )?;
         }
         state.metric_labels.set(labels);
+        CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            w!("BUTTON"),
+            PCWSTR(wide(localization::text("托盘图标设置")).as_ptr()),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+            20,
+            485,
+            220,
+            30,
+            Some(hwnd),
+            Some(HMENU(usize::from(TRAY_SETTINGS) as *mut _)),
+            None,
+            None,
+        )?;
     }
     Ok(())
 }
@@ -2856,7 +3205,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
         // interior mutable borrows are not retained across calls that pump window messages.
         let state = unsafe { &*pointer };
         if message == state.taskbar_created {
-            state.tray_present.set(false);
+            state
+                .shell_revision
+                .set(state.shell_revision.get().wrapping_add(1));
+            state.tray.set(TrayRegistration::default());
             state.record_event(Event {
                 level: Level::Info,
                 module: "desktop",
@@ -3059,7 +3411,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
             WM_CLOSE => {
                 // SAFETY: hiding keeps the window and its tray callback alive; no ownership transfer.
                 unsafe {
-                    if state.tray_present.get() {
+                    if state.tray.get().present()
+                        || state.recovery_access().taskbar_operable
+                        || state.recovery_access().floating_operable
+                    {
                         let _ = ShowWindow(hwnd, SW_HIDE);
                     } else {
                         let _ = DestroyWindow(hwnd);
@@ -3068,6 +3423,22 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 return LRESULT(0);
             }
             TRAY_MESSAGE => {
+                if !state.tray.get().version4() {
+                    // Version negotiation can fail after a successful ADD. Legacy callbacks carry
+                    // the icon ID in WPARAM and the un-packed event in LPARAM.
+                    if wp.0 == TRAY_ID as usize {
+                        let event = u32::try_from(lp.0).unwrap_or(0);
+                        if event == windows::Win32::UI::WindowsAndMessaging::WM_LBUTTONUP
+                            || event == NIN_BALLOONUSERCLICK
+                        {
+                            restore(hwnd);
+                        } else if event == windows::Win32::UI::WindowsAndMessaging::WM_RBUTTONUP {
+                            state.floating_menu();
+                            show_popup(hwnd, state.popup, None);
+                        }
+                    }
+                    return LRESULT(0);
+                }
                 let event =
                     u32::try_from(lp.0 & 0xffff).expect("callback event is masked to 16 bits");
                 if u32::try_from((lp.0 >> 16) & 0xffff).expect("icon ID is masked to 16 bits")
@@ -3104,6 +3475,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     return LRESULT(0);
                 }
                 match u16::try_from(wp.0 & 0xffff).expect("command ID is masked to 16 bits") {
+                    command @ (TRAY_SETTINGS
+                    | TRAY_AUTO
+                    | TRAY_SHOW
+                    | TRAY_ICON_FIRST..=TRAY_ICON_LAST) => state.tray_command(hwnd, command),
                     OPEN_LANGUAGE => state.open_language(hwnd),
                     CHOOSE_SKIN | APPLY_SKIN | LARGE_SKIN | RESET_SKIN => {
                         state.skin_command(u16::try_from(wp.0 & 0xffff).expect("masked command"));
