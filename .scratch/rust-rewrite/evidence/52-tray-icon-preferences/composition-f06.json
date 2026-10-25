@@ -1,0 +1,59 @@
+{
+  "kind": "ticket52-tracing-canonical-composition-not-physical-acceptance",
+  "preserved_candidate": "2d30e29f877fa20de4f9394e69f93df5fb10de96",
+  "merged_canonical": "f06d18a6f40ab066702941912de208c412663402",
+  "clean_merge_commit": "21e730c0433a4f228dfb7750169786c3a1ff1fee",
+  "new_manual_conflicts": 0,
+  "ticket52_source_edits": 0,
+  "exact_git_objects_identical_to_preserved_candidate": {
+    "src/desktop.rs": "62cf26f1f9a4e200ac5ef1dcb91ffc64031e16f8",
+    "src/host_settings.rs": "7308cd3da85a4da589081d2c1369de1b46422d54",
+    "src/lib.rs": "17518f7fc337ac2ab65b97fbc8b91b9c04cfd8e7",
+    "src/localization/english.json": "33355a661215fe02165c4a72f34b3ed2d4e8f822",
+    "src/tray.rs": "e598b3410c3304beaebf3d7964525c49e0d34d1e",
+    "src/tray/native.rs": "f478aae84a4d0d490fd66b6df771764f4ba975fc",
+    "tests/tray_preferences.rs": "8e327a9dc2105771538eff82b95cbe94f14d65ad",
+    "tests/desktop_exit.rs": "35a3b4a3940c36477692d9541e7727b42dd7269e",
+    "assets/tray": "4235c202d7342bb24db929dc316ef9abc82a262e"
+  },
+  "unchanged_prior52_evidence_tree_before_adding_this_manifest": "20941ac502a8abaf1cf0b4898d8b0b7aba6f23ab",
+  "incoming_src_delta_only": ["src/crashes.rs", "src/diagnostics.rs", "src/diagnostics/pipeline.rs"],
+  "incoming_test_delta_only": ["tests/crash_artifacts.rs", "tests/diagnostics.rs"],
+  "prior_ab9_manual_blocks_still_explicit_and_unchanged": {
+    "inventory": "composition-ab9.json",
+    "count": 8,
+    "desktop_6": [
+      "Union WM_THEMECHANGED and tray imports.",
+      "Union tray and task-manager command IDs.",
+      "Canonical single floating apply/save, then tray reconciliation without duplicate save.",
+      "Both tray runtime and skin-theme confirmed import blocks.",
+      "Both tray and shortcut startup promotion.",
+      "Both tray and shortcut command dispatch."
+    ],
+    "host_settings_1": "Canonical shortcut receipts finish before fresh tray promotion/reload; retained metadata remains protected.",
+    "english_1": "Union tray and skin-theme catalog entries without duplicate keys."
+  },
+  "unchanged_fixes": "Stable registration/recovery completion, invalid-index restart diagnosis and native priority, transient error clearing, revision/version/callback checks and submenu HMENU ownership are byte-identical to the preserved candidate.",
+  "integration_reason": "RunLog/Event API remains compatible, but its accepted tracing backend changed. Recheck one selected tray state case and the exact private production recovery/exit path, plus strict compilation; do not repeat the unchanged 42-test composition matrix.",
+  "build": {"target":"E:/RIIR/TrafficMonitor-rs-notes/build-ticket20-target","incremental":false,"jobs":2,"cargo_network":"offline"},
+  "selected_tray": {
+    "command":"cargo test --offline --test tray_preferences shell_failures_keep_observed_registration_and_reconstruction_never_duplicates -- --exact --nocapture",
+    "passed":1,"failed":0,"ignored":0,"filtered":7,
+    "log":"E:/RIIR/TrafficMonitor-rs-notes/ticket52-f06-composition-selected-tray.log",
+    "sha256":"B8010C83A09FC910CEBD01DF0086FC2BCC836ADC6FD7DBE103CB16306AE58B96"
+  },
+  "private_recovery_exit": {
+    "command":"cargo test --offline --test desktop_exit menu_exit_succeeds_after_notification_icon_recovers -- --exact --nocapture --test-threads=1",
+    "passed":1,"failed":0,"ignored":0,"filtered":9,
+    "log":"E:/RIIR/TrafficMonitor-rs-notes/ticket52-f06-composition-private-exit.log",
+    "sha256":"DF86BA3B9761694A451C93A5B3490410CBDE652C7C46DD30EBEEC393E83D90AB"
+  },
+  "strict": {
+    "command":"cargo clippy --offline --bin TrafficMonitor-rs --test tray_preferences --test desktop_exit -- -D warnings",
+    "passed":true,"log":"E:/RIIR/TrafficMonitor-rs-notes/ticket52-f06-composition-strict.log","sha256":"15C7DA74B7A88C70D0EE5619B8F877A5538FCCF0E933AF0453BF4C5E999A76B4"
+  },
+  "format": {"command":"cargo fmt --check","passed":true,"log":"E:/RIIR/TrafficMonitor-rs-notes/ticket52-f06-composition-fmt.log","sha256":"E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"},
+  "selected_total": {"passed":2,"failed":0,"ignored":0},
+  "scope": "Original candidates, metadata, code receipts, review reports and prior logs remain unchanged. No 42-test matrix or full suite rerun; no current input desktop, physical Shell/Explorer, Linux, SCM, system theme/DPI or actual network operations.",
+  "ticket52_formal_status_and_six_AC": "unchanged; physical acceptance remains pending"
+}
