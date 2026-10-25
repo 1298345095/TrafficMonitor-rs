@@ -3,9 +3,9 @@ use super::{DpiContext, HWND, PCWSTR, failure, rect, w};
 use crate::taskbar_target::{TaskbarTarget, TaskbarTargetPreference};
 use windows::Win32::{
     Graphics::Gdi::{
-        DISPLAY_DEVICE_ACTIVE, DISPLAY_DEVICE_ATTACHED_TO_DESKTOP, DISPLAY_DEVICEW,
-        EnumDisplayDevicesW, GetMonitorInfoW, MONITOR_DEFAULTTONULL, MONITORINFOEXW,
-        MonitorFromWindow,
+        DISPLAY_DEVICE_ACTIVE, DISPLAY_DEVICE_ATTACHED_TO_DESKTOP, DISPLAY_DEVICE_PRIMARY_DEVICE,
+        DISPLAY_DEVICEW, EnumDisplayDevicesW, GetMonitorInfoW, MONITOR_DEFAULTTONULL,
+        MONITORINFOEXW, MonitorFromWindow,
     },
     UI::{
         HiDpi::GetWindowDpiAwarenessContext,
@@ -21,7 +21,8 @@ pub struct TaskbarTargets {
     primary: HWND,
     primary_device: Option<TaskbarTarget>,
     secondary: Vec<(TaskbarTarget, HWND)>,
-    active_devices: Vec<String>,
+    // Only adapters with one active monitor interface contribute a proved role; true is primary.
+    active_devices: Vec<(String, bool)>,
 }
 impl TaskbarTargets {
     #[must_use]
@@ -56,16 +57,24 @@ impl TaskbarTargets {
         else {
             return resolved;
         };
+        let mut roles = self
+            .active_devices
+            .iter()
+            .filter(|(active, _)| active.eq_ignore_ascii_case(device));
+        let secondary_role = matches!(roles.next(), Some((_, false))) && roles.next().is_none();
+        let primary_count = self
+            .active_devices
+            .iter()
+            .filter(|(_, primary)| *primary)
+            .count();
         if resolved == self.primary
             && !self
                 .primary_device
                 .as_ref()
                 .is_some_and(|primary| primary.device.eq_ignore_ascii_case(device))
             && known.device.eq_ignore_ascii_case(device)
-            && self
-                .active_devices
-                .iter()
-                .any(|active| active.eq_ignore_ascii_case(device))
+            && secondary_role
+            && primary_count == 1
             && self
                 .secondary
                 .iter()
@@ -138,7 +147,7 @@ pub(super) fn monitor_identity(root: HWND) -> Option<TaskbarTarget> {
     (identities.len() == 1).then(|| identities.remove(0))
 }
 
-fn active_devices() -> Vec<String> {
+fn active_devices() -> Vec<(String, bool)> {
     let mut result = Vec::new();
     let mut index = 0;
     loop {
@@ -151,11 +160,13 @@ fn active_devices() -> Vec<String> {
             break;
         }
         if adapter.StateFlags.0 & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP.0 != 0 {
-            result.extend(
-                device_identities(&adapter.DeviceName)
-                    .into_iter()
-                    .map(|target| target.device),
-            );
+            let mut identities = device_identities(&adapter.DeviceName);
+            if identities.len() == 1 {
+                result.push((
+                    identities.remove(0).device,
+                    adapter.StateFlags.0 & DISPLAY_DEVICE_PRIMARY_DEVICE.0 != 0,
+                ));
+            }
         }
         index += 1;
     }
@@ -233,6 +244,338 @@ pub(super) fn root_is_current(root: HWND) -> bool {
 mod tests {
     use super::*;
 
+    unsafe extern "system" fn resolver_fixture_proc(
+        hwnd: HWND,
+        message: u32,
+        wp: windows::Win32::Foundation::WPARAM,
+        lp: windows::Win32::Foundation::LPARAM,
+    ) -> windows::Win32::Foundation::LRESULT {
+        // SAFETY: forwards OS-supplied scalar arguments for private-desktop fixture windows.
+        unsafe { super::super::DefWindowProcW(hwnd, message, wp, lp) }
+    }
+
+    #[allow(
+        clippy::too_many_lines,
+        reason = "keep private desktop creation, real lease witness, DPI mismatch and resource disposal in one fixture scope"
+    )]
+    fn resolver_in_different_caller_context(native: bool) {
+        use super::super::{
+            Axis, ClassicLease, Reservation, TaskbarFont, create_font, measure,
+            native_lease::NativeLease, pid, set_rect, view_state,
+        };
+        use crate::{display_settings::DisplaySettings, taskbar::TaskbarDisplay};
+        use windows::Win32::{
+            Foundation::HINSTANCE,
+            System::{
+                LibraryLoader::GetModuleHandleW,
+                StationsAndDesktops::{
+                    CloseDesktop, CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop,
+                },
+            },
+            UI::{
+                HiDpi::{
+                    AreDpiAwarenessContextsEqual, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+                    DPI_AWARENESS_CONTEXT_UNAWARE, GetDpiForWindow, GetThreadDpiAwarenessContext,
+                    SetThreadDpiAwarenessContext,
+                },
+                WindowsAndMessaging::{
+                    CreateWindowExW, DestroyWindow, RegisterClassW, WINDOW_EX_STYLE, WNDCLASSW,
+                    WS_CHILD, WS_POPUP, WS_VISIBLE,
+                },
+            },
+        };
+        struct ResolverHost {
+            desktop: windows::Win32::System::StationsAndDesktops::HDESK,
+            primary: Option<HWND>,
+            root: Option<HWND>,
+        }
+        impl Drop for ResolverHost {
+            fn drop(&mut self) {
+                // SAFETY: these handles belong only to this isolated child-process fixture.
+                // Dispose windows before releasing its desktop handle, including on panic.
+                unsafe {
+                    if let Some(root) = self.root {
+                        let _ = DestroyWindow(root);
+                    }
+                    if let Some(primary) = self.primary {
+                        let _ = DestroyWindow(primary);
+                    }
+                    let _ = CloseDesktop(self.desktop);
+                }
+            }
+        }
+        if std::env::var_os("TM_TASKBAR_RESOLVER_FIXTURE_CHILD").is_none() {
+            let current = std::thread::current();
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    current.name().unwrap(),
+                    "--nocapture",
+                    "--test-threads=1",
+                ])
+                .env("TM_TASKBAR_RESOLVER_FIXTURE_CHILD", "1")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+        // SAFETY: every HWND below is created on a new invisible desktop. No SwitchDesktop,
+        // user input, display topology edit or input-desktop window is involved.
+        unsafe {
+            let name = super::super::wide(&format!(
+                "TrafficMonitorRs.ResolverDpi.{}",
+                std::process::id()
+            ));
+            let desktop = CreateDesktopW(
+                PCWSTR(name.as_ptr()),
+                None,
+                None,
+                DESKTOP_CONTROL_FLAGS(0),
+                0x01ff,
+                None,
+            )
+            .unwrap();
+            let mut host = ResolverHost {
+                desktop,
+                primary: None,
+                root: None,
+            };
+            SetThreadDesktop(desktop).unwrap();
+            let _creation_context =
+                super::super::DpiContext::enter(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
+                    .unwrap();
+            let instance = HINSTANCE(GetModuleHandleW(None).unwrap().0);
+            for class in [
+                w!("Shell_TrayWnd"),
+                w!("Shell_SecondaryTrayWnd"),
+                w!("ReBarWindow32"),
+                w!("MSTaskSwWClass"),
+                w!("MSTaskListWClass"),
+                w!("Windows.UI.Composition.DesktopWindowContentBridge"),
+            ] {
+                RegisterClassW(&WNDCLASSW {
+                    lpfnWndProc: Some(resolver_fixture_proc),
+                    hInstance: instance,
+                    lpszClassName: class,
+                    ..Default::default()
+                });
+            }
+            let primary = CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                w!("Shell_TrayWnd"),
+                None,
+                WS_POPUP | WS_VISIBLE,
+                100,
+                200,
+                1000,
+                60,
+                None,
+                None,
+                Some(instance),
+                None,
+            )
+            .unwrap();
+            host.primary = Some(primary);
+            let root = CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                w!("Shell_SecondaryTrayWnd"),
+                None,
+                WS_POPUP | WS_VISIBLE,
+                100,
+                200,
+                1000,
+                60,
+                None,
+                None,
+                Some(instance),
+                None,
+            )
+            .unwrap();
+            host.root = Some(root);
+            let parent = CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                w!("ReBarWindow32"),
+                None,
+                WS_CHILD | WS_VISIBLE,
+                0,
+                0,
+                1000,
+                60,
+                Some(root),
+                None,
+                Some(instance),
+                None,
+            )
+            .unwrap();
+            let buttons = CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                w!("MSTaskSwWClass"),
+                None,
+                WS_CHILD | WS_VISIBLE,
+                0,
+                0,
+                1000,
+                60,
+                Some(parent),
+                None,
+                Some(instance),
+                None,
+            )
+            .unwrap();
+            if native {
+                CreateWindowExW(
+                    WINDOW_EX_STYLE::default(),
+                    w!("MSTaskListWClass"),
+                    None,
+                    WS_CHILD,
+                    0,
+                    0,
+                    1000,
+                    60,
+                    Some(buttons),
+                    None,
+                    Some(instance),
+                    None,
+                )
+                .unwrap();
+                CreateWindowExW(
+                    WINDOW_EX_STYLE::default(),
+                    w!("Windows.UI.Composition.DesktopWindowContentBridge"),
+                    None,
+                    WS_CHILD | WS_VISIBLE,
+                    0,
+                    0,
+                    1000,
+                    60,
+                    Some(root),
+                    None,
+                    Some(instance),
+                    None,
+                )
+                .unwrap();
+            }
+            // This is an already-attached resolver fixture. A regular owned child supplies the
+            // real live state witness; the resolver does not depend on layered-window painting.
+            // Integration tests cover the public layered attachment path with its test manifest.
+            let native_lease = native.then(|| NativeLease::discover(root).unwrap().unwrap());
+            let view_parent = if native { root } else { parent };
+            let dpi_context = GetWindowDpiAwarenessContext(view_parent);
+            let dpi = GetDpiForWindow(view_parent);
+            let font_spec = TaskbarFont::default();
+            let font = create_font(dpi, &font_spec).unwrap();
+            let content = DisplaySettings::default().content(None);
+            let layout = measure(view_parent, font.0, dpi, &content, Axis::Horizontal, 60).unwrap();
+            let state = view_state(primary, font, font_spec, content, layout);
+            let window = CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                w!("STATIC"),
+                None,
+                WS_CHILD | WS_VISIBLE,
+                900,
+                0,
+                100,
+                60,
+                Some(view_parent),
+                None,
+                Some(instance),
+                None,
+            )
+            .unwrap();
+            windows::Win32::UI::WindowsAndMessaging::SetWindowLongPtrW(
+                window,
+                windows::Win32::UI::WindowsAndMessaging::GWLP_USERDATA,
+                (&raw const *state) as isize,
+            );
+            let reservation = if let Some(mut lease) = native_lease {
+                let (_, _, reserved) = lease.bounds(100, 0).unwrap();
+                lease.apply(reserved).unwrap();
+                Reservation::Native(lease)
+            } else {
+                let original_buttons = rect(buttons).unwrap();
+                let parent_rect = rect(parent).unwrap();
+                let reserved_buttons =
+                    Axis::Horizontal.with_end(original_buttons, original_buttons.right - 100);
+                set_rect(buttons, parent, reserved_buttons).unwrap();
+                Reservation::Classic(ClassicLease {
+                    buttons,
+                    parent_rect,
+                    original_buttons,
+                    reserved_buttons,
+                    reservation_active: true,
+                    trailing_inset: 0,
+                    axis: Axis::Horizontal,
+                })
+            };
+            let selected = TaskbarTarget {
+                device: "fixture-secondary".into(),
+                label: "secondary".into(),
+            };
+            let display = TaskbarDisplay {
+                window,
+                ranking_area: None,
+                state,
+                root,
+                parent: view_parent,
+                host_pid: pid(root),
+                reservation,
+                dpi_context,
+                dpi,
+                target_device: Some(selected.clone()),
+            };
+            // Controlled external topology isolates the coordinate proof from physical
+            // second-monitor availability. Both host leases and ownership reads are real Win32.
+            let inventory = TaskbarTargets {
+                primary,
+                primary_device: Some(TaskbarTarget {
+                    device: "fixture-primary".into(),
+                    label: "primary".into(),
+                }),
+                secondary: vec![(
+                    TaskbarTarget {
+                        device: String::new(),
+                        label: String::new(),
+                    },
+                    root,
+                )],
+                active_devices: vec![
+                    ("fixture-primary".into(), true),
+                    (selected.device.clone(), false),
+                ],
+            };
+            let requested = TaskbarTargetPreference::Device(selected.device);
+            SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE);
+            let caller = GetThreadDpiAwarenessContext();
+            assert!(
+                !AreDpiAwarenessContextsEqual(caller, GetWindowDpiAwarenessContext(root)).as_bool()
+            );
+            eprintln!(
+                "private_resolver_fixture=true; native={native}; host_dpi={}",
+                GetDpiForWindow(root)
+            );
+            assert_eq!(display.resolve_root(&inventory, &requested), root);
+            assert!(
+                AreDpiAwarenessContextsEqual(caller, GetThreadDpiAwarenessContext()).as_bool(),
+                "resolver must restore the caller's DPI context"
+            );
+            display.detach().unwrap();
+        }
+    }
+
+    #[test]
+    fn classic_resolver_retains_the_host_in_a_different_caller_dpi_context() {
+        resolver_in_different_caller_context(false);
+    }
+
+    #[test]
+    fn native_resolver_retains_the_host_in_a_different_caller_dpi_context() {
+        resolver_in_different_caller_context(true);
+    }
+
     #[test]
     fn same_count_replacement_and_primary_reassignment_keep_the_requested_device() {
         // These scalar fixture handles are only compared, never passed to Win32.
@@ -248,7 +591,7 @@ mod tests {
             primary,
             primary_device: Some(target("P")),
             secondary: vec![(target("A"), second)],
-            active_devices: vec!["P".into(), "A".into()],
+            active_devices: vec![("P".into(), true), ("A".into(), false)],
         };
         assert_eq!(inventory.root_for(&requested), second);
         inventory.secondary = vec![(target("B"), replacement)];
@@ -280,7 +623,7 @@ mod tests {
                 },
                 hidden,
             )],
-            active_devices: vec!["A".into()],
+            active_devices: vec![("P".into(), true), ("A".into(), false)],
         };
         assert_eq!(
             inventory.root_for_existing(&requested, Some((&selected, hidden))),
@@ -297,6 +640,52 @@ mod tests {
         assert_eq!(
             inventory.root_for_existing(&requested, Some((&selected, hidden))),
             primary
+        );
+    }
+
+    #[test]
+    fn unmapped_root_does_not_override_primary_reassignment_or_unknown_device_role() {
+        let primary = HWND(std::ptr::without_provenance_mut(1));
+        let old_secondary = HWND(std::ptr::without_provenance_mut(2));
+        let selected = TaskbarTarget {
+            device: "A".into(),
+            label: "A".into(),
+        };
+        let requested = TaskbarTargetPreference::Device("A".into());
+        let mut inventory = TaskbarTargets {
+            primary,
+            primary_device: None,
+            secondary: vec![(
+                TaskbarTarget {
+                    device: String::new(),
+                    label: String::new(),
+                },
+                old_secondary,
+            )],
+            active_devices: vec![("A".into(), true), ("P".into(), false)],
+        };
+        assert_eq!(
+            inventory.root_for_existing(&requested, Some((&selected, old_secondary))),
+            primary,
+            "missing root mapping must not hide the selected device's current primary role"
+        );
+        inventory.active_devices = vec![("A".into(), false)];
+        assert_eq!(
+            inventory.root_for_existing(&requested, Some((&selected, old_secondary))),
+            primary,
+            "without an unambiguous current primary role, presence alone is insufficient"
+        );
+        inventory.active_devices =
+            vec![("P".into(), true), ("A".into(), false), ("A".into(), true)];
+        assert_eq!(
+            inventory.root_for_existing(&requested, Some((&selected, old_secondary))),
+            primary
+        );
+        inventory.active_devices = vec![("P".into(), true), ("A".into(), false)];
+        assert_eq!(
+            inventory.root_for_existing(&requested, Some((&selected, old_secondary))),
+            old_secondary,
+            "a known connected secondary role still permits the proved temporarily hidden host"
         );
     }
 }

@@ -57,6 +57,11 @@ pub(super) fn measure_layout(
         for (index, value) in content.items().iter().enumerate() {
             let label = text_size(dc, &value.label)?.cx;
             let numeric = text_size(dc, &value.value)?.cx;
+            if numeric > cross - padding {
+                return Err(
+                    "vertical taskbar thickness cannot fit the selected numeric value".into(),
+                );
+            }
             let split = label + numeric + padding > cross;
             let height = line * if split { 2 } else { 1 };
             result.items[index] = RECT {

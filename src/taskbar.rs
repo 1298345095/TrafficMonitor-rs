@@ -497,9 +497,13 @@ impl TaskbarDisplay {
         inventory: &TaskbarTargets,
         requested: &crate::taskbar_target::TaskbarTargetPreference,
     ) -> HWND {
+        // Lease rectangles were captured in the selected host's coordinate context. A
+        // controller with another awareness must not compare DPI-virtualized bounds to them.
+        let context = DpiContext::enter(self.dpi_context);
         // SAFETY: only metadata and the owned child's state identity are checked.
-        let witness =
-            self.owns_window() && unsafe { GetParent(self.window).ok() } == Some(self.parent);
+        let witness = context.is_ok()
+            && self.owns_window()
+            && unsafe { GetParent(self.window).ok() } == Some(self.parent);
         let proven = witness
             && match self.reservation {
                 Reservation::Native(lease) => lease.geometry_owned(),
@@ -585,14 +589,20 @@ impl TaskbarDisplay {
         } else {
             Some(create_font(dpi, &font_spec)?)
         };
-        let layout = measure(
+        let layout = match measure(
             self.parent,
             font.as_ref().unwrap_or(&self.state.font).0,
             dpi,
             &self.state.content.borrow(),
             lease.axis,
             lease.axis.cross(current_buttons),
-        )?;
+        ) {
+            Ok(layout) => layout,
+            Err(error) => {
+                self.show_owned(false);
+                return Err(error);
+            }
+        };
         self.state.layout.set(layout);
         let area_width = i32::from(self.state.content.borrow().ranking_area_width())
             * i32::try_from(dpi).unwrap_or(96)

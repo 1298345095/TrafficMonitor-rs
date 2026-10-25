@@ -300,7 +300,7 @@ impl TaskbarDisplay {
             lease.apply(reserved)?;
         }
         display.verify_native(view, area)?;
-        display.show_native(true);
+        display.show_owned(true);
         Ok(display)
     }
 
@@ -315,14 +315,14 @@ impl TaskbarDisplay {
         let _context = DpiContext::enter(lease.context)?;
         // SAFETY: reads the selected root's DPI; a new font/layout is built in its current context.
         if !lease.geometry_owned() || unsafe { GetDpiForWindow(self.root) } != lease.dpi {
-            self.show_native(false);
+            self.show_owned(false);
             return self.rebuild_on(self.root);
         }
         if let Err(error) = lease.exclusive(
             self.owns_window().then_some(self.window),
             self.ranking_area(),
         ) {
-            self.show_native(false);
+            self.show_owned(false);
             return Err(error);
         }
         // Clone all content needed for layout before synchronous native calls can dispatch paint.
@@ -333,20 +333,26 @@ impl TaskbarDisplay {
         let font = (font_spec != self.state.font_spec)
             .then(|| create_font(lease.dpi, &font_spec))
             .transpose()?;
-        let columns = measure(
+        let columns = match measure(
             self.parent,
             font.as_ref().unwrap_or(&self.state.font).0,
             lease.dpi,
             &content,
             lease.axis,
             lease.axis.cross(lease.original),
-        )?;
+        ) {
+            Ok(columns) => columns,
+            Err(error) => {
+                self.show_owned(false);
+                return Err(error);
+            }
+        };
         let ranking =
             i32::from(content.ranking_area_width()) * i32::try_from(lease.dpi).unwrap_or(96) / 96;
         let (view, area, reserved) = match lease.bounds(columns.extent, ranking) {
             Ok(bounds) => bounds,
             Err(error) => {
-                self.show_native(false);
+                self.show_owned(false);
                 return Err(error);
             }
         };
@@ -373,7 +379,7 @@ impl TaskbarDisplay {
         {
             return Ok(ReconcileOutcome::Unchanged);
         }
-        self.show_native(false);
+        self.show_owned(false);
         if let Some(font) = font {
             self.state.font = font;
             self.state.font_spec = font_spec;
@@ -398,7 +404,7 @@ impl TaskbarDisplay {
         }
         set_rect(self.window, self.parent, view)?;
         self.verify_native(view, area)?;
-        self.show_native(true);
+        self.show_owned(true);
         Ok(if recreate {
             ReconcileOutcome::Recovered
         } else {
@@ -429,7 +435,7 @@ impl TaskbarDisplay {
         Ok(())
     }
 
-    fn show_native(&self, show: bool) {
+    pub(super) fn show_owned(&self, show: bool) {
         let command = if show {
             SW_SHOWNOACTIVATE
         } else {

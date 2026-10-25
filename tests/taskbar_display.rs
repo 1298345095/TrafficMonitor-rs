@@ -105,10 +105,17 @@ fn native_target_combo_retains_missing_choice_and_accepts_explicit_primary() {
 }
 
 fn memory_content(memory: MemoryReading) -> traffic_monitor_rs::display_settings::DisplayContent {
+    memory_content_with_unit(memory, MemoryUnit::Percent)
+}
+
+fn memory_content_with_unit(
+    memory: MemoryReading,
+    unit: MemoryUnit,
+) -> traffic_monitor_rs::display_settings::DisplayContent {
     let settings = DisplaySettings::new(
         vec![MonitorItem::Memory],
         NetworkUnit::Kibibytes,
-        MemoryUnit::Percent,
+        unit,
         1000,
     )
     .unwrap();
@@ -126,6 +133,115 @@ fn memory_content(memory: MemoryReading) -> traffic_monitor_rs::display_settings
         effective_interfaces: vec![],
         interval: None,
     }))
+}
+
+fn rejects_vertical_numeric_clipping(native: bool) {
+    use traffic_monitor_rs::taskbar::DetachOutcome;
+    use traffic_monitor_rs::taskbar_appearance::{Appearance, ThemeState};
+    on_host(|host| {
+        // SAFETY: configure only this fixture's private vertical hierarchy.
+        unsafe {
+            let parent = GetParent(host.buttons).unwrap();
+            SetWindowPos(
+                host.root,
+                None,
+                -200,
+                -200,
+                200,
+                1000,
+                SWP_NOACTIVATE | SWP_NOZORDER,
+            )
+            .unwrap();
+            SetWindowPos(parent, None, 0, 40, 200, 800, SWP_NOACTIVATE | SWP_NOZORDER).unwrap();
+            SetWindowPos(
+                host.buttons,
+                None,
+                0,
+                2,
+                200,
+                798,
+                SWP_NOACTIVATE | SWP_NOZORDER,
+            )
+            .unwrap();
+        }
+        let surface = if native {
+            host.native_bridge()
+        } else {
+            host.buttons
+        };
+        let original = window_rect(surface);
+        let mut appearance = Appearance::default();
+        appearance.font.points = 20;
+        let memory = MemoryReading::Available {
+            used_bytes: 131_072_000_000,
+            total_bytes: 262_144_000_000,
+        };
+        let wide = appearance.content(
+            memory_content_with_unit(memory, MemoryUnit::Mebibytes),
+            None,
+            1,
+            ThemeState::default(),
+        );
+        assert!(wide.text().contains("125000/250000 MiB"));
+        let failure = match TaskbarDisplay::attach(host.root, wide.clone()) {
+            Ok(display) => {
+                drop(display);
+                panic!("wide numeric text must not be clipped after splitting");
+            }
+            Err(error) => error,
+        };
+        assert!(
+            failure.contains("vertical taskbar thickness cannot fit the selected numeric value"),
+            "{failure}"
+        );
+        assert_eq!(
+            window_rect(surface),
+            original,
+            "unsupported thickness must be diagnosed before a foreign reservation"
+        );
+        let mut display = TaskbarDisplay::attach(
+            host.root,
+            appearance.content(
+                memory_content_with_unit(memory, MemoryUnit::Percent),
+                None,
+                1,
+                ThemeState::default(),
+            ),
+        )
+        .unwrap();
+        let before = display.status().unwrap();
+        let reserved = window_rect(surface);
+        display.update(wide).unwrap();
+        assert!(
+            display
+                .reconcile()
+                .unwrap_err()
+                .contains("vertical taskbar thickness cannot fit the selected numeric value")
+        );
+        assert_eq!(display.status().unwrap().window, before.window);
+        assert!(
+            !display.status().unwrap().visible,
+            "an unsupported reading must not remain displayed with clipped digits"
+        );
+        assert_eq!(
+            window_rect(surface),
+            reserved,
+            "failed layout must not change the existing reservation"
+        );
+        assert_eq!(display.try_detach().unwrap(), DetachOutcome::Restored);
+        assert_eq!(window_rect(surface), original);
+        assert_eq!(appearance.font.points, 20);
+    });
+}
+
+#[test]
+fn classic_vertical_rejects_overwide_actual_mib_value_before_reserving() {
+    rejects_vertical_numeric_clipping(false);
+}
+
+#[test]
+fn native_vertical_rejects_overwide_actual_mib_value_before_reserving() {
+    rejects_vertical_numeric_clipping(true);
 }
 
 #[test]
