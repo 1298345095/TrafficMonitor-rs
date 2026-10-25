@@ -1,0 +1,15 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket56-tracing\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.42s
+     Running tests\crash_artifacts.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket41-target\debug\deps\crash_artifacts-6625dadfa03c0cb4.exe)
+
+running 7 tests
+test crash_probe ... ignored, only launched in a disposable child by the artifact tests
+test dump_destination_failure_is_recorded_without_claiming_success ... ok
+test panic_artifact_identifies_run_build_and_successful_dump ... ok
+test service_panic_links_machine_log_and_dump_without_desktop_user_data ... ok
+test native_exception_artifact_preserves_fault_code_and_thread ... ok
+test healthy_startup_marks_interrupted_and_missing_dumps_explicitly ... ok
+test subsequent_runs_preserve_artifacts_and_retention_removes_whole_old_events ... ok
+
+test result: ok. 6 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 1.14s
+

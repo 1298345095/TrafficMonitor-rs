@@ -1,0 +1,163 @@
+{
+  "schema": 1,
+  "ticket": 56,
+  "baseline": "0bab05d6d85eadee8bcd150b4e676927bf881775",
+  "branch": "codex/ticket56-tracing",
+  "source_kind": "isolated working-tree source snapshot before candidate commit; final sources exactly hashed below",
+  "target": "E:/RIIR/TrafficMonitor-rs-notes/build-ticket41-target",
+  "cargo_incremental": 0,
+  "jobs": 2,
+  "code_sources": [
+    {
+      "path": "Cargo.toml",
+      "sha256": "6aa20304a97b794490f756f259474f494350baa5de9971f97b3950866c1e84e1"
+    },
+    {
+      "path": "Cargo.lock",
+      "sha256": "1e7b97bb35d84095df3e7dd39733c84d24108beff03f8ed242b35ef23856ce44"
+    },
+    {
+      "path": "src/diagnostics.rs",
+      "sha256": "b0a1f91dcb203efc5cc6e82d78ac69f4dd1becadbe801cc368ed9cdcb608c293"
+    },
+    {
+      "path": "src/diagnostics/pipeline.rs",
+      "sha256": "c79d95a5dba25d28a8f29f91a3e9941f3754dbbce974c440d21d4417c4f2481b"
+    },
+    {
+      "path": "src/crashes.rs",
+      "sha256": "9656b3e8fb95f3312e706bf169335e12109324e19200dcbd79b23608187490ad"
+    },
+    {
+      "path": "tests/diagnostics.rs",
+      "sha256": "a1d6f877406171aa3750fa25e1d7380b13a0afb6340d726eb287ee6f2177a0ed"
+    },
+    {
+      "path": "tests/crash_artifacts.rs",
+      "sha256": "4e84bef27dff3ed506a3611b8f242b6b351941299a75f3db72c97506d7208d5f"
+    },
+    {
+      "path": "docs/diagnostics.md",
+      "sha256": "c2d8e6578bf19c8b59bbec1e96d38bf90182887c3de45761d33f2697d8abcb1b"
+    }
+  ],
+  "evidence": [
+    {
+      "path": "clippy-final.log",
+      "sha256": "fe7ce6202e5cea2be51597240e43d6a5f0b64d0badbeafed157c42332845c155"
+    },
+    {
+      "path": "clippy.log",
+      "sha256": "22767545293a9275d6cc955a004d07ddf5123b61286f93e49b7e7856d85d16b3"
+    },
+    {
+      "path": "crashes-final.log",
+      "sha256": "cfaef353f30ad72eea33fb65c4c4591fdc06f74e88f5cfbb618f9fbb1c508fd4"
+    },
+    {
+      "path": "crashes.log",
+      "sha256": "e3a4bea1d1d7555d0c654d68461f4196ba2266a303d74b3db258c29bb8cc4381"
+    },
+    {
+      "path": "diagnostics-final.log",
+      "sha256": "96c642c89bd352333707c538f845e7dbfc38c55f4d77f8d79747af2dd748e91f"
+    },
+    {
+      "path": "diagnostics-final2.log",
+      "sha256": "ce4e33de5d74ac9ad655f589e5b114505adc77b696044cded51f3807a2bb159b"
+    },
+    {
+      "path": "diagnostics.log",
+      "sha256": "92bcd12da629e313aa587a832cf4d2169caab363d5e1a5ad5dd673ce5248533f"
+    },
+    {
+      "path": "failure-final.log",
+      "sha256": "44eeec5d84bf7f99976e46034d7b9e3189eeb93af209a7c71126e6d5b273d1a0"
+    },
+    {
+      "path": "failure-green.log",
+      "sha256": "fb20313d52f20c63229f4a4527c66f292ed2e10429ea413d49a9507e2872b5b7"
+    },
+    {
+      "path": "failure-red.log",
+      "sha256": "e379333e3dce9c2a7b24dfd8c2eeb3d2aec3ab8a71bb1bdf855abab461e6866e"
+    },
+    {
+      "path": "failure-roles-final.log",
+      "sha256": "142eec6c38b65b6d1b42fafb522e0647863ad4b0a1fd19cd768203285465c8b1"
+    },
+    {
+      "path": "fmt-final.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "green1.log",
+      "sha256": "239f9a149d14f54a4f6051cd1b559e8e41ad221c937e08a241e4b151f52603e1"
+    },
+    {
+      "path": "green2.log",
+      "sha256": "1ee5ea4a410a82437fa8312c821835288b01bf59595e9c94a85f78862a28de31"
+    },
+    {
+      "path": "live-retention-green.log",
+      "sha256": "b56bddca314431171d628212128e57fe9c4e051dd8959d0be50412fba38ebebd"
+    },
+    {
+      "path": "live-retention-red.log",
+      "sha256": "1fe94516409b307835df10e4f2e29a96469643bc32e4249d7b0ae0138abd996a"
+    },
+    {
+      "path": "machine-final.log",
+      "sha256": "a733c4163e409bdabf209b1586f6d663dbecbe4f5d77b3d937d8d7fbb845df98"
+    },
+    {
+      "path": "machine.log",
+      "sha256": "3e190ff871eedffe7041144fb7286054817c10a97a6249dd74e241d6628a9fc6"
+    },
+    {
+      "path": "msrv-final.log",
+      "sha256": "7932aa975235f3fd8013767be023e159a161df7771cefe610e9236bcffcc859d"
+    },
+    {
+      "path": "msrv.log",
+      "sha256": "22a95a19fe18c3925c2c52e93ce46db67f3a0d7b95334460c57f9f75fad1a3a9"
+    },
+    {
+      "path": "private-exit-final.log",
+      "sha256": "652c6b6e4baa87b2a218d1a545afba339709ed18a23c777836a28872315651e4"
+    },
+    {
+      "path": "private-exit.log",
+      "sha256": "8aa828ad82c3102e90c71b156d31cd7874272e3bf5578ac1774d88299adfb304"
+    },
+    {
+      "path": "red.log",
+      "sha256": "85e8beaaaf6b13905e70890793ad9cf20d53ef34cd9829b0bce7df4e0c56398e"
+    },
+    {
+      "path": "dependency-audit-windows.json",
+      "sha256": "4e76efc2d36055f49ef5db3cb6d10f84e1ebf28935978afcb066314a97aab878"
+    },
+    {
+      "path": "dependency-audit-all-targets.json",
+      "sha256": "52b7e0ca0a31dba1ea8d6b6f09c5ed6c7060abe0af768bd2341e406547b8e0a2"
+    }
+  ],
+  "actual_checks": [
+    "fmt --check",
+    "selected strict clippy",
+    "diagnostics 10",
+    "diagnostics unit 3",
+    "machine log 1",
+    "crash artifacts 6 plus ignored child probe",
+    "private invisible desktop menu_exit 2",
+    "Rust 1.85.0 locked lib and bins check"
+  ],
+  "limitations": [
+    "write/flush disk-full receipt failures are test-only injection with real isolated files; not physical disk-full or actual OS flush failure",
+    "live path catalogue is in-process, not a cross-process lease",
+    "no new SCM/UAC/current-desktop/SSH/network/TUN/routes tests",
+    "no duplicate target, frozen EXE/PDB copies, release archive or publication",
+    "independent dual review, latest canonical merge and root combined gate pending"
+  ]
+}

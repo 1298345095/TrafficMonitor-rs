@@ -1,0 +1,11 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket56-tracing\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.00s
+     Running unittests src\lib.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket41-target\debug\deps\traffic_monitor_rs-e972303071b7a188.exe)
+
+running 3 tests
+test diagnostics::tests::missing_tracing_receipt_cannot_acknowledge_a_critical_event ... ok
+test diagnostics::tests::tracing_write_and_flush_failures_reach_caller_and_keep_running_marker ... ok
+test diagnostics::tests::machine_roles_keep_independent_logs_and_exit_markers ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 74 filtered out; finished in 0.04s
+

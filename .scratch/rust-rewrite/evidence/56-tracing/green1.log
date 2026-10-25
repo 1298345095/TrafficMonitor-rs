@@ -1,0 +1,62 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket56-tracing\TrafficMonitor-rs)
+error: trailing semicolon in macro used in expression position
+   --> src\diagnostics.rs:300:49
+    |
+300 |                         details = event.details);
+    |                                                 ^
+...
+304 |                 Level::Debug => emit!(tracing::Level::DEBUG),
+    |                                 ---------------------------- in this macro invocation
+    |
+    = warning: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+    = note: for more information, see issue #79813 <https://github.com/rust-lang/rust/issues/79813>
+    = note: `#[deny(semicolon_in_expressions_from_macros)]` (part of `#[deny(future_incompatible)]`) on by default
+    = note: this error originates in the macro `emit` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: trailing semicolon in macro used in expression position
+   --> src\diagnostics.rs:300:49
+    |
+300 |                         details = event.details);
+    |                                                 ^
+...
+305 |                 Level::Info => emit!(tracing::Level::INFO),
+    |                                --------------------------- in this macro invocation
+    |
+    = warning: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+    = note: for more information, see issue #79813 <https://github.com/rust-lang/rust/issues/79813>
+    = note: this error originates in the macro `emit` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: trailing semicolon in macro used in expression position
+   --> src\diagnostics.rs:300:49
+    |
+300 |                         details = event.details);
+    |                                                 ^
+...
+306 |                 Level::Warning => emit!(tracing::Level::WARN),
+    |                                   --------------------------- in this macro invocation
+    |
+    = warning: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+    = note: for more information, see issue #79813 <https://github.com/rust-lang/rust/issues/79813>
+    = note: this error originates in the macro `emit` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: trailing semicolon in macro used in expression position
+   --> src\diagnostics.rs:300:49
+    |
+300 |                         details = event.details);
+    |                                                 ^
+...
+307 |                 Level::Error => emit!(tracing::Level::ERROR),
+    |                                 ---------------------------- in this macro invocation
+    |
+    = warning: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+    = note: for more information, see issue #79813 <https://github.com/rust-lang/rust/issues/79813>
+    = note: this error originates in the macro `emit` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0599]: no variant, associated function, or constant named `Io` found for enum `FlexiLoggerError` in the current scope
+   --> src\diagnostics\pipeline.rs:137:27
+    |
+137 |         FlexiLoggerError::Io(error) => error,
+    |                           ^^ variant, associated function, or constant not found in `FlexiLoggerError`
+
+For more information about this error, try `rustc --explain E0599`.
+error: could not compile `TrafficMonitor-rs` (lib) due to 9 previous errors
