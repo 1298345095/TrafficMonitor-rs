@@ -1,7 +1,7 @@
 param(
     [string]$OutputRoot = ('E:/RIIR/TrafficMonitor-rs-notes/taskbar-startup-private-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss-fff')),
     [switch]$PrivateChild,
-    [ValidateSet('delayed','matching','pending','unavailable','raced','mismatch','wrong-owner','hung','exited')][string]$Case = 'delayed',
+    [ValidateSet('delayed','matching','pending','unavailable','raced','mismatch','wrong-owner','hung','exited','content-relayout','content-pending','layout-delayed')][string]$Case = 'delayed',
     [int]$FixtureProcessId,
     [long]$ControllerHandle,
     [int]$BeforeRight
@@ -37,7 +37,7 @@ if ($PrivateChild) {
     $watch=[Diagnostics.Stopwatch]::StartNew()
     $result=[ordered]@{case=$Case;private_desktop=$true;input_desktop_switched=$false;outcome='failed';error=$null;text=$null;elapsed_ms=0;trace=@();samples=@();geometry=@()}
     try {
-        $budget=if ($Case -eq 'hung') { 400 } elseif ($Case -in @('pending','unavailable','raced')) { 550 } else { 6000 }
+        $budget=if ($Case -eq 'hung') { 400 } elseif ($Case -in @('pending','unavailable','raced','content-pending')) { 550 } else { 6000 }
         $deadline=[DateTime]::UtcNow.AddMilliseconds($budget)
         $result.text=Wait-OwnedDiagnosticText $expectedProcess ([IntPtr]$ControllerHandle) $deadline $trace
         Assert-IndependentDataRoot $result.text 'E:\private'
@@ -153,20 +153,27 @@ public sealed class StartupPrivateFixture : IDisposable {
         var initial=(kind=="delayed"||kind=="pending");
         var memory=CreateWindowEx(0,"STATIC",initial?"内存：采样中…":kind=="unavailable"?"内存：不可用":"内存：(50%)",0x50000000,20,20,300,30,Parent,(IntPtr)1001,instance,IntPtr.Zero);
         var buttons=CreateWindowEx(0,"STATIC","private buttons",0x50000000,20,400,400,30,Parent,(IntPtr)1005,instance,IntPtr.Zero);Rect before;GetWindowRect(buttons,out before);BeforeRight=before.Right;SetWindowPos(buttons,IntPtr.Zero,0,0,300,30,0x16);
-        var view=CreateWindowEx(0,viewClass.Name,initial||kind=="unavailable"?"内存 不可用":kind=="mismatch"?"内存 49%":"内存 50%",0x50000000,320,400,100,30,Parent,(IntPtr)1004,instance,IntPtr.Zero);
+        var viewText=kind=="content-relayout"?"Memory 50% CPU Sampling Upload Sampling":kind=="content-pending"?"内存 50% CPU 采样中 上传 采样中":initial||kind=="unavailable"?"内存 不可用":kind=="mismatch"?"内存 49%":"内存 50%";
+        var view=CreateWindowEx(0,viewClass.Name,viewText,0x50000000,320,400,100,30,Parent,(IntPtr)1004,instance,IntPtr.Zero);
         ready.Set();
         if(kind=="delayed"){while(!stop&&!File.Exists(Path.Combine(root,"observer-ready"))){Pump();Thread.Sleep(2);}Thread.Sleep(700);}
         var child=CreateWindowEx(0,"STATIC","本次日志：E:/private/owned.log",0x50000000,20,230,620,150,Parent,(IntPtr)1002,instance,IntPtr.Zero);if(child==IntPtr.Zero)throw new Exception("Child creation failed");
         if(kind=="hung"){while(!stop&&!File.Exists(Path.Combine(root,"observer-ready"))){Pump();Thread.Sleep(2);}File.WriteAllText(Path.Combine(root,"ui-hung"),"bounded2000ms");Thread.Sleep(2000);}
+        if(kind=="content-relayout"||kind=="layout-delayed"){while(!stop&&!File.Exists(Path.Combine(root,"observer-ready"))){Pump();Thread.Sleep(2);}}
         var memoryDelay=Stopwatch.StartNew();bool updated=false;
-        while(!stop){if(kind=="delayed"&&!updated&&memoryDelay.ElapsedMilliseconds>=350){SetWindowText(memory,"内存：(50%)");SetWindowText(view,"内存 50%");updated=true;}Pump();Thread.Sleep(1);}
+        while(!stop){
+            if(kind=="delayed"&&!updated&&memoryDelay.ElapsedMilliseconds>=350){SetWindowText(memory,"内存：(50%)");SetWindowText(view,"内存 50%");updated=true;}
+            if(kind=="content-relayout"&&!updated&&memoryDelay.ElapsedMilliseconds>=3000){SetWindowText(view,"Memory 50% CPU 10.0% Upload 1.0 KiB/s");SetWindowPos(view,IntPtr.Zero,0,0,99,30,0x16);updated=true;}
+            if(kind=="layout-delayed"&&!updated&&memoryDelay.ElapsedMilliseconds>=1500){SetWindowPos(view,IntPtr.Zero,0,0,99,30,0x16);updated=true;}
+            Pump();Thread.Sleep(1);
+        }
     }catch(Exception ex){Error=ex;ready.Set();}finally{if(connection!=IntPtr.Zero)DestroyWindow(connection);if(Parent!=IntPtr.Zero)DestroyWindow(Parent);if(registered){UnregisterClass("TrafficMonitorRs.Taskbar.v1",instance);UnregisterClass("TrafficMonitorRs.Desktop.v1",instance);}}}
     public uint RunChild(string exe,string command){var startup=new Startup{Size=Marshal.SizeOf<Startup>(),Desktop=DesktopName};ProcessInfo info;if(!CreateProcess(exe,new StringBuilder(command),IntPtr.Zero,IntPtr.Zero,false,0x08000000,IntPtr.Zero,null,ref startup,out info))throw new Exception("CreateProcess private child failed "+Marshal.GetLastWin32Error());try{if(WaitForSingleObject(info.Process,8000)!=0){TerminateProcess(info.Process,99);throw new Exception("Private child exceeded eight seconds");}uint code;GetExitCodeProcess(info.Process,out code);return code;}finally{CloseHandle(info.Thread);CloseHandle(info.Process);}}
     public void Dispose(){stop=true;if(!thread.Join(2500))throw new Exception("Private UI cleanup exceeded bound");CloseDesktop(desktop);ready.Dispose();}
 }
 '@
 $results=@()
-foreach ($testCase in @('delayed','matching','pending','unavailable','raced','mismatch','wrong-owner','hung','exited')) {
+foreach ($testCase in @('content-relayout','content-pending','layout-delayed','delayed','matching','pending','unavailable','raced','mismatch','wrong-owner','hung','exited')) {
     $caseRoot=Join-Path $OutputRoot $testCase
     New-Item -ItemType Directory -Path $caseRoot | Out-Null
     $fixture=[StartupPrivateFixture]::new($caseRoot,$testCase)
@@ -178,6 +185,9 @@ foreach ($testCase in @('delayed','matching','pending','unavailable','raced','mi
         $result=Get-Content -LiteralPath (Join-Path $caseRoot 'result.json') -Raw -Encoding UTF8 | ConvertFrom-Json
         if ($testCase -in @('delayed','matching') -and ($result.outcome -ne 'ready' -or $result.samples.Count -ne 3 -or $result.elapsed_ms -lt 2100 -or -not $result.open_command_opens_desktop)) { throw "Three spaced exact numeric samples and public controller Open failed: $testCase" }
         if ($testCase -in @('delayed','matching')) { for($sampleIndex=1;$sampleIndex -lt 3;$sampleIndex++){if((([DateTime]$result.samples[$sampleIndex].at)-([DateTime]$result.samples[$sampleIndex-1].at)).TotalMilliseconds -lt 1100){throw 'Original numeric sample spacing was shortened'}} }
+        if ($testCase -eq 'content-relayout' -and ($result.outcome -ne 'ready' -or $result.elapsed_ms -lt 5100 -or @($result.trace | Where-Object phase -eq 'await_taskbar_content').Count -lt 1 -or $result.samples[-1].view_geometry.right-$result.samples[-1].view_geometry.left -ne 99)) { throw 'Numeric memory was accepted before CPU/network sampling and the controlled1px relayout completed' }
+        if ($testCase -eq 'content-pending' -and ($result.outcome -ne 'failed' -or $result.elapsed_ms -gt 1100 -or @($result.trace | Where-Object phase -eq 'await_taskbar_content').Count -lt 1 -or $result.samples.Count -ne 0)) { throw 'Memory-ready but other content still sampling bypassed the original startup budget' }
+        if ($testCase -eq 'layout-delayed' -and ($result.outcome -ne 'ready' -or $result.elapsed_ms -lt 4300 -or @($result.trace | Where-Object phase -eq 'startup_layout_changed').Count -lt 1 -or $result.samples.Count -ne 3)) { throw 'Changed numeric view geometry did not restart the three-sample readiness window' }
         if ($testCase -eq 'delayed' -and (@($result.trace | Where-Object phase -eq 'diagnostic_child_pending').Count -ne 1 -or @($result.trace | Where-Object phase -eq 'await_numeric').Count -lt 1)) { throw 'Actual delayed diagnostic/numeric states were not observed' }
         if ($testCase -in @('pending','unavailable') -and ($result.outcome -ne 'failed' -or $result.elapsed_ms -gt 1100 -or @($result.trace | Where-Object phase -eq 'await_numeric').Count -lt 1)) { throw "Persistent nonnumeric state did not fail within budget: $testCase" }
         if ($testCase -eq 'raced' -and ($result.outcome -ne 'failed' -or $result.elapsed_ms -gt 1100 -or @($result.trace | Where-Object phase -eq 'read_race').Count -lt 1 -or $result.samples.Count -ne 0)) { throw 'Persistent actual native bracket races did not fail within budget' }
@@ -189,4 +199,4 @@ foreach ($testCase in @('delayed','matching','pending','unavailable','raced','mi
     } finally { $fixture.Dispose() }
 }
 $results | ConvertTo-Json -Depth 7 | Set-Content -LiteralPath (Join-Path $OutputRoot 'summary.json') -Encoding UTF8
-Write-Output "PASS: pure bracket/DataRoot/reservation guards and nine private real-window preflight cases; $OutputRoot"
+Write-Output "PASS: pure bracket/DataRoot/reservation guards and twelve private real-window preflight cases; $OutputRoot"
