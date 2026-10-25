@@ -141,7 +141,23 @@ public static class TaskbarSmokeNative {
     [DllImport("advapi32.dll", SetLastError=true)] private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
     [DllImport("advapi32.dll", SetLastError=true)] private static extern bool GetTokenInformation(IntPtr token, int cls, out int value, int length, out int returned);
     [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
+    [DllImport("kernel32.dll", SetLastError=true)] private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll", SetLastError=true)] private static extern bool GetProcessTimes(IntPtr process, out long birth, out long exit, out long kernel, out long user);
     public static uint Pid(IntPtr window) { uint pid; GetWindowThreadProcessId(window, out pid); return pid; }
+    public static long ProcessBirth(uint pid) {
+        var process=OpenProcess(0x1000,false,pid); if(process==IntPtr.Zero)throw new Exception("Cannot pin shell process identity");
+        try {long birth,exit,kernel,user;if(!GetProcessTimes(process,out birth,out exit,out kernel,out user))throw new Exception("Cannot read shell process birth");return birth;}
+        finally {CloseHandle(process);}
+    }
+    public static string Class(IntPtr window) {var name=new StringBuilder(256);if(GetClassName(window,name,name.Capacity)==0)throw new Exception("Window class query failed");return name.ToString();}
+    public static IntPtr FindDirect(int pid,string cls,IntPtr parent,bool visibleOnly) {
+        IntPtr found=IntPtr.Zero;int count=0;
+        EnumChildWindows(parent,(window,parameter)=>{
+            if(GetParent(window)==parent&&Pid(window)==pid&&Class(window)==cls&&(!visibleOnly||IsWindowVisible(window))){found=window;count++;}
+            return true;
+        },IntPtr.Zero);
+        if(count>1)throw new Exception("Duplicate direct child: "+cls);return found;
+    }
     public static Rect Bounds(IntPtr window) { Rect rect; if (!GetWindowRect(window, out rect)) throw new Exception("Window rectangle failed"); return rect; }
     public static string Text(IntPtr window) {
         return TextWithin(window,2000);
@@ -193,6 +209,42 @@ function Get-Geometry([IntPtr]$Window) {
     $bounds = [TaskbarSmokeNative]::Bounds($Window)
     [ordered]@{ hwnd = $Window.ToInt64(); pid = [TaskbarSmokeNative]::Pid($Window); left = $bounds.Left; top = $bounds.Top; right = $bounds.Right; bottom = $bounds.Bottom; dpi = [TaskbarSmokeNative]::GetDpiForWindow($Window) }
 }
+function Get-SmokeTaskbarHost([IntPtr]$Root) {
+    if ($Root -eq [IntPtr]::Zero) { throw 'Current taskbar root not found' }
+    $hostPid = [TaskbarSmokeNative]::Pid($Root)
+    if ($hostPid -eq 0) { throw 'Taskbar root process is absent' }
+    $birth = [TaskbarSmokeNative]::ProcessBirth($hostPid)
+    $bridge = [TaskbarSmokeNative]::FindDirect($hostPid, 'Windows.UI.Composition.DesktopWindowContentBridge', $Root, $true)
+    $classicParent = [TaskbarSmokeNative]::FindWindowEx($Root, [IntPtr]::Zero, 'ReBarWindow32', [NullString]::Value)
+    if ($classicParent -eq [IntPtr]::Zero) { $classicParent = [TaskbarSmokeNative]::FindWindowEx($Root, [IntPtr]::Zero, 'WorkerW', [NullString]::Value) }
+    $classicButtons = [IntPtr]::Zero
+    $activeList = $false
+    if ($classicParent -ne [IntPtr]::Zero) {
+        $classicButtons = [TaskbarSmokeNative]::FindWindowEx($classicParent, [IntPtr]::Zero, 'MSTaskSwWClass', [NullString]::Value)
+        if ($classicButtons -eq [IntPtr]::Zero) { $classicButtons = [TaskbarSmokeNative]::FindWindowEx($classicParent, [IntPtr]::Zero, 'MSTaskListWClass', [NullString]::Value) }
+        if ($classicButtons -ne [IntPtr]::Zero) {
+            $list = if ([TaskbarSmokeNative]::Class($classicButtons) -eq 'MSTaskListWClass') { $classicButtons } else { [TaskbarSmokeNative]::FindWindowEx($classicButtons, [IntPtr]::Zero, 'MSTaskListWClass', [NullString]::Value) }
+            $activeList = $list -ne [IntPtr]::Zero -and [TaskbarSmokeNative]::IsWindowVisible($list)
+        }
+    }
+    # Native11 keeps visible legacy containers with a hidden task list. A genuinely active
+    # classic/SAB list takes priority even when another ContentBridge is present.
+    if ($bridge -ne [IntPtr]::Zero -and -not $activeList) {
+        $backend = 'native11'; $parent = $Root; $surface = $bridge; $role = 'content_bridge'
+    } else {
+        if ($classicParent -eq [IntPtr]::Zero -or $classicButtons -eq [IntPtr]::Zero) { throw 'Current classic taskbar hierarchy not found' }
+        $backend = 'classic'; $parent = $classicParent; $surface = $classicButtons; $role = 'task_buttons'
+    }
+    if ([TaskbarSmokeNative]::Pid($parent) -ne $hostPid -or [TaskbarSmokeNative]::Pid($surface) -ne $hostPid -or [TaskbarSmokeNative]::GetParent($surface) -ne $parent -or ($backend -eq 'classic' -and [TaskbarSmokeNative]::GetParent($parent) -ne $Root)) { throw 'Taskbar surface ancestry/process differs from root' }
+    [ordered]@{backend=$backend;surface_role=$role;root=$Root;parent=$parent;surface=$surface;pid=$hostPid;birth=$birth;key="$($Root.ToInt64()):${hostPid}:$birth"}
+}
+function Find-SmokeTaskbarView([int]$OwnerPid, $HostState) {
+    if ($HostState.backend -eq 'native11') { return [TaskbarSmokeNative]::FindDirect($OwnerPid, 'TrafficMonitorRs.Taskbar.v1', $HostState.root, $false) }
+    return [TaskbarSmokeNative]::FindOwned($OwnerPid, 'TrafficMonitorRs.Taskbar.v1', $HostState.root)
+}
+function Find-SmokeRankingArea([int]$OwnerPid, $HostState) {
+    [TaskbarSmokeNative]::FindDirect($OwnerPid, 'TrafficMonitorRs.RankingArea.v1', $HostState.parent, $true)
+}
 function Wait-OwnedDiagnosticText($Process, [IntPtr]$Controller, [DateTime]$Deadline, $Trace) {
     $lastPhase = ''
     $elapsed = [Diagnostics.Stopwatch]::StartNew()
@@ -241,6 +293,17 @@ function Assert-IndependentDataRoot([string]$DiagnosticText, [string]$Root) {
 function Assert-TaskbarReservation($Parent, $Buttons, $View, $Before) {
     if ($View.left -lt $Parent.left -or $View.right -gt $Parent.right -or $View.top -lt $Parent.top -or $View.bottom -gt $Parent.bottom) { throw 'View escapes taskbar host' }
     if ($Buttons.right -ne $View.left -or $View.right -ne $Before.right) { throw 'Reserved region does not meet view bounds' }
+}
+function Assert-NativeTaskbarReservation($Root, $Bridge, $View, $Ranking, [int]$OwnerPid) {
+    if ($Root.pid -le 0 -or $Root.dpi -le 0 -or $Bridge.pid -ne $Root.pid -or $Bridge.dpi -ne $Root.dpi -or $View.pid -ne $OwnerPid -or $View.dpi -ne $Root.dpi) { throw 'Native reservation owner/DPI differs from pinned host' }
+    if ($Root.right -le $Root.left -or $Root.bottom -le $Root.top -or $View.right -le $View.left -or $View.left -ne $Root.left -or $View.top -ne $Root.top -or $View.bottom -ne $Root.bottom) { throw 'Native view does not fill the left host strip' }
+    if ($Bridge.right -ne $Root.right -or $Bridge.top -ne $Root.top -or $Bridge.bottom -ne $Root.bottom -or $Bridge.right -le $Bridge.left) { throw 'Native bridge does not retain the host right edge and height' }
+    $ownedRight = $View.right
+    if ($null -ne $Ranking) {
+        if ($Ranking.pid -ne $OwnerPid -or $Ranking.dpi -ne $Root.dpi -or $Ranking.left -ne $View.right -or $Ranking.right -le $Ranking.left -or $Ranking.top -ne $Root.top -or $Ranking.bottom -ne $Root.bottom) { throw 'Native ranking entry is not the adjacent owned strip' }
+        $ownedRight = $Ranking.right
+    }
+    if ($Bridge.left -ne $ownedRight) { throw 'Native bridge does not meet the complete owned span' }
 }
 function Open-OwnedDesktop($Process, [IntPtr]$Controller) {
     [TaskbarSmokeNative]::SendOwn($Controller, $Process.Id, 16, [UIntPtr]::Zero, [IntPtr]::Zero)
@@ -338,18 +401,29 @@ function Wait-OwnedNumericSamples($Process, [IntPtr]$Controller, [IntPtr]$View, 
 function Assert-SameRect($First, $Second) {
     foreach ($key in @('left', 'top', 'right', 'bottom')) { if ($First[$key] -ne $Second[$key]) { throw "Geometry changed at $key" } }
 }
-function Get-StableInitialGeometry([IntPtr]$Parent, [IntPtr]$Buttons, [IntPtr]$View, $Observations, [DateTime]$Deadline = [DateTime]::MaxValue) {
+function Get-StableInitialGeometry([IntPtr]$Parent, [IntPtr]$Buttons, [IntPtr]$View, $Observations, [DateTime]$Deadline = [DateTime]::MaxValue, [string]$Backend = 'classic', [IntPtr]$Root = [IntPtr]::Zero, [IntPtr]$Ranking = [IntPtr]::Zero) {
     # Window queries are separate calls. Read in both orders and retain every
     # attempt so a changing shell layout is distinguishable from a stable failure.
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
         if ([DateTime]::UtcNow -ge $Deadline) { break }
         try {
-            $first = [ordered]@{ parent = Get-Geometry $Parent; buttons = Get-Geometry $Buttons; view = Get-Geometry $View }
+            $surfaceKey = if ($Backend -eq 'native11') { 'bridge' } else { 'buttons' }
+            $first = [ordered]@{ parent = Get-Geometry $Parent }
+            $first[$surfaceKey] = Get-Geometry $Buttons
+            $first.view = Get-Geometry $View
+            if ($Root -ne [IntPtr]::Zero) { $first.root = Get-Geometry $Root }
+            if ($Backend -eq 'native11') { $first.ranking = if ($Ranking -ne [IntPtr]::Zero) { Get-Geometry $Ranking } else { $null } }
+            $lastRanking = if ($Backend -eq 'native11' -and $Ranking -ne [IntPtr]::Zero) { Get-Geometry $Ranking } else { $null }
+            $lastRoot = if ($Root -ne [IntPtr]::Zero) { Get-Geometry $Root } else { $null }
             $lastView = Get-Geometry $View
             $lastButtons = Get-Geometry $Buttons
             $lastParent = Get-Geometry $Parent
-            $last = [ordered]@{ parent = $lastParent; buttons = $lastButtons; view = $lastView }
+            $last = [ordered]@{ parent = $lastParent }
+            $last[$surfaceKey] = $lastButtons
+            $last.view = $lastView
+            if ($Root -ne [IntPtr]::Zero) { $last.root = $lastRoot }
+            if ($Backend -eq 'native11') { $last.ranking = $lastRanking }
             $stable = ($first | ConvertTo-Json -Compress -Depth 4) -ceq ($last | ConvertTo-Json -Compress -Depth 4)
             $Observations.Add([ordered]@{ elapsed_ms = $timer.ElapsedMilliseconds; first = $first; last = $last; stable = $stable })
             if ($stable -and $timer.ElapsedMilliseconds -le 1000 -and [DateTime]::UtcNow -lt $Deadline) { return $last }
@@ -406,11 +480,11 @@ $detailsWindow = [IntPtr]::Zero
 $startupTrace = [Collections.Generic.List[object]]::new()
 try {
     $root = [TaskbarSmokeNative]::FindWindow('Shell_TrayWnd', [NullString]::Value)
-    $parent = [TaskbarSmokeNative]::FindWindowEx($root, [IntPtr]::Zero, 'ReBarWindow32', [NullString]::Value)
-    $buttons = [TaskbarSmokeNative]::FindWindowEx($parent, [IntPtr]::Zero, 'MSTaskSwWClass', [NullString]::Value)
-    if ($root -eq [IntPtr]::Zero -or $parent -eq [IntPtr]::Zero -or $buttons -eq [IntPtr]::Zero) { throw 'Current classic taskbar hierarchy not found' }
-    $before = Get-Geometry $buttons
+    $hostState = Get-SmokeTaskbarHost $root
+    $parent = $hostState.parent; $surface = $hostState.surface
+    $before = Get-Geometry $surface
     $hostGeometry = Get-Geometry $parent
+    if ($hostState.backend -eq 'native11' -and -not $ExpectOccupied) { Assert-SameRect (Get-Geometry $root) $before }
     if ($DetailsProcessId -gt 0) {
         $detailsProcess = Get-Process -Id $DetailsProcessId
         $null = $detailsProcess.Handle # Pin the original lifetime, not a future reuse of its PID.
@@ -440,20 +514,23 @@ try {
     }
     if ([TaskbarSmokeNative]::Elevated($appProcess.Handle)) { throw 'Application is elevated' }
     $details = Wait-OwnedDiagnosticText $appProcess $controller $deadline $startupTrace
-    $view = [TaskbarSmokeNative]::FindOwned($appProcess.Id, 'TrafficMonitorRs.Taskbar.v1', $root)
+    if ((Get-SmokeTaskbarHost $root).key -ne $hostState.key) { throw 'Taskbar generation changed during application startup' }
+    $view = Find-SmokeTaskbarView $appProcess.Id $hostState
     $windowsVersion = Get-ItemProperty 'HKLM:/SOFTWARE/Microsoft/Windows NT/CurrentVersion'
     $shellProcess = Get-Process -Id ([TaskbarSmokeNative]::Pid($root))
     $loadedStartAllBack = $shellProcess.Modules | Where-Object { $_.ModuleName -eq 'StartAllBackX64.dll' } | Select-Object -First 1
-    if ($null -eq $loadedStartAllBack) { throw 'StartAllBack is not loaded in the actual taskbar process' }
+    if ($hostState.backend -eq 'classic' -and $null -eq $loadedStartAllBack) { throw 'StartAllBack is not loaded in the actual classic taskbar process' }
+    $startAllBackPath = "$env:LOCALAPPDATA/StartAllBack/StartAllBackX64.dll"
     $record = [ordered]@{
         observed_utc = [DateTime]::UtcNow.ToString('o'); executable = (Resolve-Path $Executable).Path
         binary_sha256 = (Get-FileHash $Executable -Algorithm SHA256).Hash; startup_observations=$startupTrace.ToArray()
         process_id = $appProcess.Id; elevated = $false; platform = [Environment]::OSVersion.Version.ToString()
         windows_build = "$($windowsVersion.CurrentBuildNumber).$($windowsVersion.UBR)"; process_architecture = [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString()
-        startallback = (Get-Item "$env:LOCALAPPDATA/StartAllBack/StartAllBackX64.dll").VersionInfo.FileVersion
-        loaded_startallback = $loadedStartAllBack.FileName; loaded_startallback_version = $loadedStartAllBack.FileVersionInfo.FileVersion
+        startallback = $(if (Test-Path -LiteralPath $startAllBackPath) { (Get-Item -LiteralPath $startAllBackPath).VersionInfo.FileVersion } else { $null })
+        loaded_startallback = $(if ($loadedStartAllBack) { $loadedStartAllBack.FileName } else { $null }); loaded_startallback_version = $(if ($loadedStartAllBack) { $loadedStartAllBack.FileVersionInfo.FileVersion } else { $null })
         scale_percent = [TaskbarSmokeNative]::GetDpiForWindow($parent) * 100 / 96
-        taskbar = Get-Geometry $root; parent = $hostGeometry; task_buttons_before = $before; desktop_details = $details
+        backend = $hostState.backend; reservation_surface_role = $hostState.surface_role; shell_process_birth = $hostState.birth
+        taskbar = Get-Geometry $root; parent = $hostGeometry; reservation_surface_before = $before; task_buttons_before = $(if ($hostState.backend -eq 'classic') { $before } else { $null }); desktop_details = $details
         physical_mouse_click_tested = $false; shortcut_double_click_tested = $false
         notification_width_evidence = Get-NotificationWidthEvidence @()
     }
@@ -464,22 +541,26 @@ try {
     if ($detailsProcess) { $record.details_fixture = $detailsIdentity }
     if ($ExpectOccupied) {
         if ($view -ne [IntPtr]::Zero -or $details -notmatch 'occupied') { throw 'Expected explicit occupied-host refusal with no child view' }
-        Assert-SameRect $before (Get-Geometry $buttons)
+        Assert-SameRect $before (Get-Geometry $surface)
         $record.occupied_host_refused_without_resize = $true
     } else {
         if ($view -eq [IntPtr]::Zero) { throw "Taskbar view missing: $details" }
         $record.initial_geometry_observations = [Collections.Generic.List[object]]::new()
-        $initial = Get-StableInitialGeometry $parent $buttons $view $record.initial_geometry_observations $deadline
+        $ranking = Find-SmokeRankingArea $appProcess.Id $hostState
+        $initial = Get-StableInitialGeometry $parent $surface $view $record.initial_geometry_observations $deadline $hostState.backend $root $ranking
         $viewGeometry = $initial.view
-        $during = $initial.buttons
+        $during = if ($hostState.backend -eq 'native11') { $initial.bridge } else { $initial.buttons }
         $hostGeometry = $initial.parent
         $record.initial_parent = $hostGeometry
         $record.initial_view = $viewGeometry
-        $record.initial_buttons = $during
+        $record.initial_reservation_surface = $during
+        $record.initial_buttons = if ($hostState.backend -eq 'classic') { $during } else { $null }
+        if ($hostState.backend -eq 'native11') { $record.initial_ranking_area = $initial.ranking }
         if ([TaskbarSmokeNative]::GetParent($view) -ne $parent -or -not [TaskbarSmokeNative]::IsChild($parent, $view)) { throw 'View is not a direct taskbar child' }
         if (([TaskbarSmokeNative]::GetStyle($view, -16).ToInt64() -band 0x40000000) -eq 0) { throw 'Taskbar view lacks WS_CHILD' }
         if (-not [TaskbarSmokeNative]::IsWindowVisible($view)) { throw 'Taskbar child is not visible' }
-        Assert-TaskbarReservation $hostGeometry $during $viewGeometry $before
+        if ($hostState.backend -eq 'native11') { Assert-NativeTaskbarReservation $initial.root $during $viewGeometry $initial.ranking $appProcess.Id }
+        else { Assert-TaskbarReservation $hostGeometry $during $viewGeometry $before }
         # A second instance exercises real occupied-host failure without changing the original program.
         if (-not $SkipOccupiedProbe) {
             $occupiedReport = [IO.Path]::ChangeExtension([IO.Path]::GetFullPath($Report), '.occupied.json')
@@ -496,7 +577,7 @@ try {
             # A synthetic TaskbarCreated message is never sent or counted as a shell reconstruction.
             $watch = [Diagnostics.Stopwatch]::StartNew()
             $events = [Collections.Generic.List[object]]::new()
-            $hostKey = "$($root.ToInt64()):$([TaskbarSmokeNative]::Pid($root))"
+            $hostKey = $hostState.key
             $pendingAt = $null
             $lastLayout = ''
             $absent = $false
@@ -541,17 +622,36 @@ try {
                     Start-Sleep -Milliseconds 25
                     continue
                 }
-                $observedKey = "$($observedRoot.ToInt64()):$([TaskbarSmokeNative]::Pid($observedRoot))"
+                try {
+                    $observedPid = [TaskbarSmokeNative]::Pid($observedRoot)
+                    $observedKey = "$($observedRoot.ToInt64()):${observedPid}:$([TaskbarSmokeNative]::ProcessBirth($observedPid))"
+                } catch {
+                    $events.Add([ordered]@{ event='root_identity_query_raced_destruction';utc=[DateTime]::UtcNow.ToString('o');elapsed_ms=$watch.ElapsedMilliseconds;reason=$_.Exception.Message })
+                    if ($null -ne $pendingAt -and $watch.ElapsedMilliseconds - $pendingAt -gt 5000) { throw 'Taskbar root identity queries exceeded recovery deadline' }
+                    if ($null -eq $invalidSince) { $invalidSince = $watch.ElapsedMilliseconds }
+                    if ($null -eq $pendingAt -and $watch.ElapsedMilliseconds - $invalidSince -gt 1000) { throw 'Taskbar root identity queries failed for more than 1 second' }
+                    Start-Sleep -Milliseconds 25
+                    continue
+                }
                 if ($observedKey -ne $hostKey -or $absent) {
                     $pendingAt = $watch.ElapsedMilliseconds
                     $events.Add([ordered]@{ event = 'root_first_observed'; utc = [DateTime]::UtcNow.ToString('o'); elapsed_ms = $pendingAt; previous_host = $hostKey; current_host = $observedKey })
                     $hostKey = $observedKey
                     $absent = $false
                 }
-                $observedParent = [TaskbarSmokeNative]::FindWindowEx($observedRoot, [IntPtr]::Zero, 'ReBarWindow32', [NullString]::Value)
-                $observedButtons = [TaskbarSmokeNative]::FindWindowEx($observedParent, [IntPtr]::Zero, 'MSTaskSwWClass', [NullString]::Value)
-                $observedView = [TaskbarSmokeNative]::FindOwned($appProcess.Id, 'TrafficMonitorRs.Taskbar.v1', $observedRoot)
-                if ($observedParent -eq [IntPtr]::Zero -or $observedButtons -eq [IntPtr]::Zero -or $observedView -eq [IntPtr]::Zero) {
+                try { $observedHost = Get-SmokeTaskbarHost $observedRoot }
+                catch {
+                    $events.Add([ordered]@{ event='host_discovery_pending';utc=[DateTime]::UtcNow.ToString('o');elapsed_ms=$watch.ElapsedMilliseconds;reason=$_.Exception.Message })
+                    if ($null -eq $invalidSince) { $invalidSince = $watch.ElapsedMilliseconds }
+                    if ($null -ne $pendingAt -and $watch.ElapsedMilliseconds - $pendingAt -gt 5000) { throw 'Taskbar host discovery exceeded recovery deadline' }
+                    if ($null -eq $pendingAt -and $watch.ElapsedMilliseconds - $invalidSince -gt 1000) { throw 'Taskbar host discovery failed for more than 1 second' }
+                    Start-Sleep -Milliseconds 25
+                    continue
+                }
+                if ($observedHost.key -ne $observedKey) { continue } # Root changed during separate metadata queries.
+                $observedParent = $observedHost.parent; $observedSurface = $observedHost.surface
+                $observedView = Find-SmokeTaskbarView $appProcess.Id $observedHost
+                if ($observedParent -eq [IntPtr]::Zero -or $observedSurface -eq [IntPtr]::Zero -or $observedView -eq [IntPtr]::Zero) {
                     if ($null -ne $pendingAt -and $watch.ElapsedMilliseconds - $pendingAt -gt 5000) { throw 'Taskbar recovery exceeded 5 seconds from first observed root' }
                     if ($null -eq $invalidSince) { $invalidSince = $watch.ElapsedMilliseconds }
                     if ($null -eq $pendingAt -and $watch.ElapsedMilliseconds - $invalidSince -gt 1000) { throw 'Existing taskbar lost its visible monitor for more than 1 second' }
@@ -561,8 +661,10 @@ try {
                 try {
                     $actualView = Get-Geometry $observedView
                     $actualParent = Get-Geometry $observedParent
-                    $actualButtons = Get-Geometry $observedButtons
+                    $actualSurface = Get-Geometry $observedSurface
                     $actualRoot = Get-Geometry $observedRoot
+                    $observedRanking = Find-SmokeRankingArea $appProcess.Id $observedHost
+                    $actualRanking = if ($observedRanking -ne [IntPtr]::Zero) { Get-Geometry $observedRanking } else { $null }
                 } catch {
                     # Destruction can race enumeration. Preserve the observation and rediscover;
                     # the same finite recovery/layout deadline still applies on the next pass.
@@ -577,15 +679,18 @@ try {
                 $valid = $count -eq 1 -and [TaskbarSmokeNative]::IsWindowVisible($observedView) -and
                     [TaskbarSmokeNative]::GetParent($observedView) -eq $observedParent -and
                     $actualView.left -ge $actualParent.left -and $actualView.right -le $actualParent.right -and
-                    $actualView.top -ge $actualParent.top -and $actualView.bottom -le $actualParent.bottom -and
-                    $actualButtons.right -eq $actualView.left
+                    $actualView.top -ge $actualParent.top -and $actualView.bottom -le $actualParent.bottom
+                if ($observedHost.backend -eq 'native11') {
+                    try { Assert-NativeTaskbarReservation $actualRoot $actualSurface $actualView $actualRanking $appProcess.Id }
+                    catch { $valid = $false }
+                } else { $valid = $valid -and $actualSurface.right -eq $actualView.left }
                 if ($count -gt 1) { throw 'Duplicate taskbar views detected' }
                 if ($valid) {
                     $invalidSince = $null
                     if ($null -ne $pendingAt) {
                         $recoveryMs = $watch.ElapsedMilliseconds - $pendingAt
                         if ($recoveryMs -gt 5000) { throw "Taskbar recovery exceeded deadline: $recoveryMs ms" }
-                        $events.Add([ordered]@{ event = 'visible_recovered'; utc = [DateTime]::UtcNow.ToString('o'); elapsed_ms = $watch.ElapsedMilliseconds; recovery_ms = $recoveryMs; taskbar = (Get-Geometry $observedRoot); parent = $actualParent; view = $actualView; text = [TaskbarSmokeNative]::Text($observedView); child_count = $count })
+                        $events.Add([ordered]@{ event = 'visible_recovered'; utc = [DateTime]::UtcNow.ToString('o'); elapsed_ms = $watch.ElapsedMilliseconds; recovery_ms = $recoveryMs; backend=$observedHost.backend; taskbar = (Get-Geometry $observedRoot); parent = $actualParent; view = $actualView; reservation_surface=$actualSurface; ranking_area=$actualRanking; text = [TaskbarSmokeNative]::Text($observedView); child_count = $count })
                         $pendingAt = $null
                     }
                     $notify = [TaskbarSmokeNative]::FindWindowEx($observedRoot, [IntPtr]::Zero, 'TrayNotifyWnd', [NullString]::Value)
@@ -595,20 +700,22 @@ try {
                             $events.Add([ordered]@{ event = 'notification_query_raced_destruction'; utc = [DateTime]::UtcNow.ToString('o'); elapsed_ms = $watch.ElapsedMilliseconds; reason = $_.Exception.Message })
                         }
                     }
-                    $layout = [ordered]@{taskbar=$actualRoot;parent=$actualParent;view=$actualView;buttons=$actualButtons;notification_area=$notifyGeometry} | ConvertTo-Json -Compress
+                    $layout = [ordered]@{backend=$observedHost.backend;taskbar=$actualRoot;parent=$actualParent;view=$actualView;surface=$actualSurface;ranking=$actualRanking;notification_area=$notifyGeometry} | ConvertTo-Json -Compress
                     if ($layout -ne $lastLayout) {
-                        $events.Add([ordered]@{ event = 'visible_layout'; utc = [DateTime]::UtcNow.ToString('o'); elapsed_ms = $watch.ElapsedMilliseconds; taskbar = $actualRoot; parent = $actualParent; view = $actualView; task_buttons = $actualButtons; notification_area = $notifyGeometry; text = [TaskbarSmokeNative]::Text($observedView) })
+                        $events.Add([ordered]@{ event = 'visible_layout'; utc = [DateTime]::UtcNow.ToString('o'); elapsed_ms = $watch.ElapsedMilliseconds; backend=$observedHost.backend;reservation_surface_role=$observedHost.surface_role;taskbar = $actualRoot; parent = $actualParent; view = $actualView; reservation_surface=$actualSurface;ranking_area=$actualRanking;task_buttons = $(if($observedHost.backend -eq 'classic'){$actualSurface}else{$null}); notification_area = $notifyGeometry; text = [TaskbarSmokeNative]::Text($observedView) })
                         if ($ExerciseOccupancy) {
                             $phaseScreenshot = [IO.Path]::ChangeExtension([IO.Path]::GetFullPath($Report), ".phase-$occupancyPhase.png")
                             Save-TaskbarScreenshot $observedRoot $phaseScreenshot
                         }
                         $lastLayout = $layout
                     }
-                    $root = $observedRoot; $parent = $observedParent; $buttons = $observedButtons; $view = $observedView
-                    $hostGeometry = $actualParent; $viewGeometry = $actualView; $during = $actualButtons
+                    $root = $observedRoot; $parent = $observedParent; $surface = $observedSurface; $view = $observedView
+                    $hostState = $observedHost
+                    $hostGeometry = $actualParent; $viewGeometry = $actualView; $during = $actualSurface
                     # Cleanup must restore the current generation/layout, not the pre-restart HWND.
-                    $before = [ordered]@{}; foreach ($key in $actualButtons.Keys) { $before[$key] = $actualButtons[$key] }
-                    $before.right = $actualView.right
+                    $before = [ordered]@{}; foreach ($key in $actualSurface.Keys) { $before[$key] = $actualSurface[$key] }
+                    if ($hostState.backend -eq 'native11') { $before.left=$actualRoot.left;$before.right=$actualRoot.right;$before.top=$actualRoot.top;$before.bottom=$actualRoot.bottom }
+                    else { $before.right = $actualView.right }
                 } elseif ($null -ne $pendingAt -and $watch.ElapsedMilliseconds - $pendingAt -gt 5000) {
                     throw 'Rebuilt taskbar child remained clipped or overlapped beyond the deadline'
                 } else {
@@ -642,16 +749,21 @@ try {
             Start-Sleep -Milliseconds 50
         }
         if ($menu -eq [IntPtr]::Zero) { throw 'Taskbar native context menu did not open' }
-        $record.view = $viewGeometry; $record.task_buttons_during = $during; $record.samples = $samples
+        $record.backend=$hostState.backend;$record.reservation_surface_role=$hostState.surface_role
+        $record.view = $viewGeometry; $record.reservation_surface_during=$during;$record.task_buttons_during = $(if($hostState.backend -eq 'classic'){$during}else{$null}); $record.samples = $samples
         $record.native_context_menu_shown = $true
         $record.physical_mouse_click_tested = $false; $record.screenshot = $screenshot
     }
     [TaskbarSmokeNative]::SendOwn($controller, $appProcess.Id, 273, [UIntPtr]40002, [IntPtr]::Zero)
     if (-not $appProcess.WaitForExit(5000) -or $appProcess.ExitCode -ne 0) { throw 'Menu Exit did not terminate successfully' }
     if ($view -ne [IntPtr]::Zero -and [TaskbarSmokeNative]::IsWindow($view)) { throw 'Taskbar child remains after exit' }
-    $after = Get-Geometry $buttons
+    $after = Get-Geometry $surface
+    $closedHost = Get-SmokeTaskbarHost $root
+    if ($closedHost.key -ne $hostState.key -or $closedHost.surface -ne $surface -or $closedHost.backend -ne $hostState.backend) { throw 'Taskbar generation/surface changed across application exit' }
     Assert-SameRect $before $after
-    $record.task_buttons_after_exit = $after; $record.exit_code = $appProcess.ExitCode; $record.child_removed = $true
+    $record.reservation_surface_after_exit=$after;$record.task_buttons_after_exit = $(if($hostState.backend -eq 'classic'){$after}else{$null}); $record.exit_code = $appProcess.ExitCode; $record.child_removed = $true
+    $record.reservation_closure = if ($ExpectOccupied) { 'occupied_surface_unchanged' } elseif ($hostState.backend -eq 'native11') { 'native_bridge_full_root_restored' } else { 'classic_task_buttons_restored' }
+    if ($hostState.backend -eq 'native11' -and -not $ExpectOccupied) { Assert-SameRect (Get-Geometry $root) $after }
     $logPath = Get-DiagnosticLogPath $details
     $logRecords = @(Get-Content -LiteralPath $logPath -Encoding UTF8)
     $attachResult = if ($ExpectOccupied) { 'failed' } else { 'ok' }
