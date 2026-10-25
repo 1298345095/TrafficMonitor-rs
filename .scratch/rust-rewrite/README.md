@@ -219,3 +219,5 @@
 
 2026-10-25后续依用户继续指示，仅docs认领正常前沿[52](issues/52-tray-icon-preferences.md)：父01/24/16均resolved，Progress改in-progress，原Status、Blocked by及六AC未勾保持。实施限普通权限既有托盘偏好，当前输入桌面及实际Shell/Explorer、系统主题/DPI操作仍须另协调。50+55已在独立staging `0c65836ecb6cd8f8f078dc80ea6df2960a8602ae` 完成源码组合审计，尚未合入canonical，根组合门禁待执行；不把原0b/3c失败或局部GREEN改为完整通过。当前仍31/55 resolved（原主线31/48），51/53继续独立实施，54正式依赖未解除；本次不合功能代码、不闭票、不执行build或测试。
 
+2026-10-25后续依2026-10-24用户已授权的先行编码例外，仅docs认领[54](issues/54-process-refresh-selection.md)：11/12已resolved，43固定 `fbce4ca8ce85bb5ab215aae7fbc958bb2ca6435b` 两轴修正closure均PASS、20代码已双审并合流。正式43/20/10仍未闭票，54原Status、Blocked by及六AC未勾保持，Progress为in-progress。独立实现须把100/250/500/1000ms选择贯通实际发布与完整区间接纳/历史判重，而非只改重绘；当前批次组合门禁不等待54后端实施。当前仍31/55 resolved（原主线31/48）；本次只docs认领，不合43或54功能，不build/test，不新增服务、网络或当前桌面/系统操作授权。
+
