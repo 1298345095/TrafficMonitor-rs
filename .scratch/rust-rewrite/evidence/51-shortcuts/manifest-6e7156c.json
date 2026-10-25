@@ -1,0 +1,308 @@
+{
+  "recorded_utc": "2026-10-25T08:59:08.3660851Z",
+  "source_commit": "6e7156c6a4201fa277a1c00c43c0f48ab430e714",
+  "canonical_merged": "21d587a0cbf780c366e72896387efaa0fc7b2b2c",
+  "initial_base": "e3925f81fea1600b04e54e0a2cce33f5cafaa609",
+  "worktree": "C:\\Users\\ctrls\\.codex\\worktrees\\ticket51-shortcut-actions\\TrafficMonitor-rs",
+  "branch": "codex/ticket51-shortcut-actions",
+  "host_baseline": "930f17533d6098989ebad62f210aa97d75ef174b",
+  "rustc": [
+    "rustc 1.98.1 (48a229cea 2026-09-01)",
+    "binary: rustc",
+    "commit-hash: 48a229ceaefd4985c50990b14116b6d856af0985",
+    "commit-date: 2026-09-01",
+    "host: x86_64-pc-windows-msvc",
+    "release: 1.98.1",
+    "LLVM version: 22.1.8"
+  ],
+  "environment": {
+    "display_version": "25H2",
+    "registry_product_name": "Windows 10 Enterprise",
+    "current_build": "26200",
+    "architecture": "AMD64",
+    "private_settings_dpi": 96,
+    "actual_input_desktop": false,
+    "cargo_incremental": "0",
+    "task_manager_launch": false,
+    "physical_mouse": false,
+    "cargo_build_jobs": "2",
+    "target_dir": "E:/RIIR/TrafficMonitor-rs-notes/build-ticket32-target",
+    "public_ip_lookup": false,
+    "private_floating_dpi": 144,
+    "ubr": 9457
+  },
+  "source_files": [
+    {
+      "path": "src/desktop.rs",
+      "git_blob": "81eff075695c627e9428bed1780e820f36d4cdec",
+      "working_bytes_sha256": "17FF9F4D7FFFA0440ACC769DD094E5CF9CCAD20A9BE347A4423CA7183A99CCCE",
+      "bytes": 146566
+    },
+    {
+      "path": "src/floating/native.rs",
+      "git_blob": "2fa8796c25d5b00812eb6f481148bd225fecd50d",
+      "working_bytes_sha256": "C447966D206264FEB79976256D0CAF4CDB350C3B02E51F5F128F08BF70AD6E28",
+      "bytes": 25720
+    },
+    {
+      "path": "src/host_settings.rs",
+      "git_blob": "93c91a9d16e5c9040778b0419824937652cbd073",
+      "working_bytes_sha256": "A685F21D815F9D27A36CD5CA885B4C556785D7EEBA5AA6953F09B3EF4882FFA0",
+      "bytes": 102332
+    },
+    {
+      "path": "src/host_shortcuts.rs",
+      "git_blob": "ecaf73ba488092c7370870afdb73ccb9711c0233",
+      "working_bytes_sha256": "17CEF9441C1E5AA23B72FE7AD95B7615D6445A3B1EC58414189D4AEA44EF6420",
+      "bytes": 11454
+    },
+    {
+      "path": "src/lib.rs",
+      "git_blob": "2feb2b81ad83919ae883be3e6725acef61c02e6d",
+      "working_bytes_sha256": "7372A5747CDFD0C36464B355992660B7BEECA0C7738F298D9E3202F214865DFD",
+      "bytes": 666
+    },
+    {
+      "path": "src/localization/english.json",
+      "git_blob": "6db691ebd65ed76f60338ab4f01174c3aa9d79e7",
+      "working_bytes_sha256": "C4DB28E2E2AF28517BAA6E3BD1C016EC1E6BAEBC562B2D090CB9CC68A0D7D607",
+      "bytes": 113321
+    },
+    {
+      "path": "src/main.rs",
+      "git_blob": "7b2659ccebb2c7d96f3a6d4cb780682a7c0dd51f",
+      "working_bytes_sha256": "8151FD9DB6F443E1313E43E80C6B1D0CB2986130E661F8F43B62854AFB4829B8",
+      "bytes": 594
+    },
+    {
+      "path": "src/shortcut_window.rs",
+      "git_blob": "ed594d067dc32e71a59ce300b687f4f1979eb4dd",
+      "working_bytes_sha256": "E9136D833FA2BEC8DF37535A073EEB3D8C0ACF084ED64361F326CFA6AF37F469",
+      "bytes": 9878
+    },
+    {
+      "path": "src/taskbar.rs",
+      "git_blob": "ab3f7dd9c41e09ce2f23cc0d61eb0047a9e9a413",
+      "working_bytes_sha256": "84EF9F570D88AE848D92676374371C415D69887F4E901AA1C589F7D54DD876DC",
+      "bytes": 37311
+    },
+    {
+      "path": "src/taskbar/ranking_area.rs",
+      "git_blob": "234da0db7db6a20467c39bc22298d2cfa33d7c44",
+      "working_bytes_sha256": "1FB53DB63EF3498155E1C41960D9CB7452E91C1B489CCF4E0C46E018AC502808",
+      "bytes": 5284
+    },
+    {
+      "path": "tests/host_shortcuts.rs",
+      "git_blob": "e04fb97ffd084bd7445bcd72e4d766ce70bae25f",
+      "working_bytes_sha256": "48EB4B4EF468442D67D5CBB7D89A89F0B03A13B468154B2FC8E209AD4F22C9F6",
+      "bytes": 14959
+    },
+    {
+      "path": "tests/host_shortcuts_native.rs",
+      "git_blob": "5de21804a054ab2e498583b3510537f960150309",
+      "working_bytes_sha256": "66E0994CF305B72C45B32FFC06084A49EFFDB3BB0A7D2711CFF027E895C5786D",
+      "bytes": 12716
+    },
+    {
+      "path": "tests/taskbar_display.rs",
+      "git_blob": "e675b41e6e914c4fad4aa6e195135ea6b01823db",
+      "working_bytes_sha256": "F60F8618CE45EA135DCE384D03DCA8A9BC6294D3132BF64FA151D3DE66A8E6B4",
+      "bytes": 38724
+    }
+  ],
+  "logs": [
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket51-shortcut-actions-clippy-final.log",
+      "sha256": "A5BB86019B5F0A73F75C581ABD42A2A2F9E3358885E1084968BC792269D5D8D2",
+      "bytes": 1696
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket51-shortcut-actions-clippy-final2.log",
+      "sha256": "D0170DAA0E1CD5C3BC0971B0CBA989AA53C593123CD5C5D880286980BE824673",
+      "bytes": 190
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket51-shortcut-actions-clippy.log",
+      "sha256": "02608A7D1B29E6D2CA40F222ED08122C2801410F2F784B01481FB2FD70CF94A0",
+      "bytes": 1932
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket51-shortcut-actions-green-dispatch.log",
+      "sha256": "8EFCDF09F2C8FF4B71FA147FE0FB3395B3E68DEE310B7924B6746A78040FB26B",
+      "bytes": 1113
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket51-shortcut-actions-green-guard.log",
+      "sha256": "45EBC4FCC3BDAF4876B55FE57871FAD15ECA357B6A4BD46F59BD58E438A2A25A",
+      "bytes": 984
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket51-shortcut-actions-green-import.log",
+      "sha256": "DB7AF940596BC174B7BE42FBD6480E5EE67008D18AC6CE4F721D687F9876A2E9",
+      "bytes": 610
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket51-shortcut-actions-green-model.log",
+      "sha256": "3C7D715E67EE991709ECCA7544DC6F306E4104FBAF5F68EE722CD28B265A40CE",
+      "bytes": 515
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket51-shortcut-actions-green-moreinfo-native.log",
+      "sha256": "F42AFCF739ECE94985417E9E73EE46C3CE53568E3FFBF87907F835DF526A7481",
+      "bytes": 1305
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket51-shortcut-actions-green-native.log",
+      "sha256": "53F4081D2D4E6942781892ADE35B50A0117B017EB2544CE3487BCDB636243953",
+      "bytes": 1664
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket51-shortcut-actions-green-priority-import.log",
+      "sha256": "8C50CD48177AC8785C7D639A6EDB39CF1FFE9F7F5E13918D87474490CF98255D",
+      "bytes": 3586
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket51-shortcut-actions-green-real-windows.log",
+      "sha256": "B538FE1D32A31DC2607762FBBF78C03C378843AFD6D3769A37F4D65B3B4D2860",
+      "bytes": 1802
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket51-shortcut-actions-red-dispatch.log",
+      "sha256": "CDCBD08B211AFFF70C66BA983AA0458061BA18FCC294079038116433BC19F1DB",
+      "bytes": 1065
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket51-shortcut-actions-red-floating-process-runtime.log",
+      "sha256": "3E23B8BB4973BF9BC28604DC26E22BAAD39ADD58EBE53F5E5CB9C6C8085F0AD7",
+      "bytes": 1059
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket51-shortcut-actions-red-floating-process.log",
+      "sha256": "F97D2DF611B3AEF8DFBFD17880E09E41C0D6B225140DDFDA7C2C08EB7544B5A8",
+      "bytes": 1279
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket51-shortcut-actions-red-guard-runtime.log",
+      "sha256": "EB7CE8D32D3FAC99363469A9543AD7447564A64E00A2BF6C81C394E1FA8BE943",
+      "bytes": 1687
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket51-shortcut-actions-red-guard.log",
+      "sha256": "9C74B6A31D997167482B6829F42BAD324E105178F7B1105D10B06BCB55A85C16",
+      "bytes": 1701
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket51-shortcut-actions-red-import.log",
+      "sha256": "176CDBEB019995C92690777883407AB2527F1ACA4D790A80888F643BFD64FA0D",
+      "bytes": 1341
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket51-shortcut-actions-red-model.log",
+      "sha256": "427154878879B92E85B82F8FF1F2FFFA8D61D5751AFFFCB14D5B088A4663041F",
+      "bytes": 661
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket51-shortcut-actions-red-moreinfo.log",
+      "sha256": "2EEDD45AFB973C5B0D83CFC87659AB8748A9A3CE821AD9E3FF398BA42621371C",
+      "bytes": 1919
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket51-shortcut-actions-red-native-priority.log",
+      "sha256": "4A400EE8D10C90DF41F8F2A79A274CF7844135D53AD3DD5F3F4766BA5FD660E1",
+      "bytes": 1097
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket51-shortcut-actions-source4d5c45b-clippy.log",
+      "sha256": "0919BE6E6A5418DA17415EA144605956A9518906A55B5E0E14598735C6D4CD25",
+      "bytes": 190
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket51-shortcut-actions-source4d5c45b-native.log",
+      "sha256": "2585DECD53D94B99A8480DC67336DF878325AAB00EF6D3F5563EC15448A127CC",
+      "bytes": 931
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket51-shortcut-actions-source6e7156c-clippy.log",
+      "sha256": "567BA40E2F0C4B9C3069724DB94B7C1C688CBB6A1249828CAE348289E240BC5E",
+      "bytes": 190
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket51-shortcut-actions-source6e7156c-fmt.log",
+      "sha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855",
+      "bytes": 0
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket51-shortcut-actions-source6e7156c-tests.log",
+      "sha256": "FDEB34B28B635A95D251F603D0E6380AA4C6BAE47DC32D91DA381B98C1FE9DC1",
+      "bytes": 5988
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket51-shortcut-actions-source7d51181-clippy.log",
+      "sha256": "9D5446FA98D1B8A04AD0AA3E84F494206B164AA19F6EC6AEC3204C53796BF8B9",
+      "bytes": 190
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket51-shortcut-actions-source7d51181-fmt.log",
+      "sha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855",
+      "bytes": 0
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket51-shortcut-actions-source7d51181-tests.log",
+      "sha256": "274DCEC3E38B608935344CBCC0696622F6DBE21BD7C52AE60374F2BC9B7C4321",
+      "bytes": 5741
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket51-shortcut-actions-sourcee4160c5-tests.log",
+      "sha256": "B74811E180335F31311B79FFD21A2EDE60EFA54EE4613C9369CD866882A58458",
+      "bytes": 3846
+    },
+    {
+      "path": "E:\\RIIR\\TrafficMonitor-rs-notes\\ticket51-shortcut-actions-targeted-final.log",
+      "sha256": "2355CC6855479E4031562D3C153152B61CE82905CB1FF0C6A3B92A8876410CB9",
+      "bytes": 5531
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "E:/RIIR/TrafficMonitor-rs-notes/build-ticket32-target/debug/TrafficMonitor-rs.exe",
+      "compiled_source_commit": "6e7156c6a4201fa277a1c00c43c0f48ab430e714",
+      "sha256": "B218D50DC3F4A679ADB7DFEFEE1AAC3C46E57D6109556301B2E7D31301D34797",
+      "bytes": 13380096
+    },
+    {
+      "path": "E:/RIIR/TrafficMonitor-rs-notes/build-ticket32-target/debug/deps/host_shortcuts_native-443836a3345d0a5f.exe",
+      "compiled_source_commit": "6e7156c6a4201fa277a1c00c43c0f48ab430e714",
+      "sha256": "66A0EAB3F162DB509CE50B20BFEFF973C48D5421A3A5E71BDA6932FE25B51E17",
+      "bytes": 6851584
+    },
+    {
+      "path": "E:/RIIR/TrafficMonitor-rs-notes/build-ticket32-target/debug/deps/host_shortcuts-656d45ff4ade825e.exe",
+      "compiled_source_commit": "6e7156c6a4201fa277a1c00c43c0f48ab430e714",
+      "sha256": "F5D7CCB047B35BE168E9F216227701D92FA3259972C7758AE80DF0B59FC55F23",
+      "bytes": 3175936
+    },
+    {
+      "path": "E:/RIIR/TrafficMonitor-rs-notes/build-ticket32-target/debug/deps/host_settings_import-c3f977b823955acc.exe",
+      "compiled_source_commit": "6e7156c6a4201fa277a1c00c43c0f48ab430e714",
+      "sha256": "A3E202F72ED2EC7B60C76076854EF7368BEADC9608F1C007534F4429EFEE75B0",
+      "bytes": 3194368
+    },
+    {
+      "path": "E:/RIIR/TrafficMonitor-rs-notes/build-ticket32-target/debug/deps/taskbar_display-6b252f8d97d492ac.exe",
+      "compiled_source_commit": "6e7156c6a4201fa277a1c00c43c0f48ab430e714",
+      "sha256": "6176E60DE9071891C3F203BA7F22344069750BB154D7757B9C4B96EB9D1975B5",
+      "bytes": 2442240
+    }
+  ],
+  "artifact_storage_note": "Existing mutable exclusive target paths; SHA256 is a snapshot at recording time. No binary/cache copies were created.",
+  "results": {
+    "fmt": "passed",
+    "full_target_suite": "not run; root owns combined gate",
+    "focused_tests": "50 top-level tests passed: 21 import +9 shortcuts +1 native +19 taskbar",
+    "source_log_prefix": "ticket51-shortcut-actions-source6e7156c-",
+    "spec_standards_review": "pending root coordination",
+    "strict_clippy": "passed",
+    "formal_ticket_status": "unchanged; root owns final AC audit"
+  }
+}

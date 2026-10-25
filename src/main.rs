@@ -15,6 +15,7 @@ mod process_import_window;
 mod process_ranking_window;
 mod service_panel;
 mod settings_controls;
+mod shortcut_window;
 mod skin_window;
 
 fn main() {
