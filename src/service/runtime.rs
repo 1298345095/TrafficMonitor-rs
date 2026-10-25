@@ -208,7 +208,12 @@ fn run() {
             }
             if sampled.elapsed() >= Duration::from_secs(1) {
                 if let Some(current_collector) = collector.as_mut() {
-                    let mut snapshot = current_collector.snapshot(log)?;
+                    let topology = NetworkTopology::query().map_err(|error| CaptureError {
+                        operation: "network topology".into(),
+                        windows_error: error.raw_os_error(),
+                        message: error.to_string(),
+                    });
+                    let mut snapshot = current_collector.snapshot(log, &topology)?;
                     if snapshot.session_id != session_id {
                         session_id = snapshot.session_id;
                         connections = Some(ConnectionMonitor::start(session_id));
@@ -255,11 +260,6 @@ fn run() {
                     }
                     let events_lost = snapshot.events_lost;
                     let consumer_thread_id = snapshot.consumer_thread_id;
-                    let topology = NetworkTopology::query().map_err(|error| CaptureError {
-                        operation: "network topology".into(),
-                        windows_error: error.raw_os_error(),
-                        message: error.to_string(),
-                    });
                     pipe.publish_network_snapshot(snapshot, topology);
                     let status = pipe.attribution_status();
                     if capture_status.as_ref() != Some(&status) {

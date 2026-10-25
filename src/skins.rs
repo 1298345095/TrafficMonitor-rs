@@ -1,6 +1,7 @@
 //! Read-only compatibility with `CSkinFile` at Lite baseline 930f1753.
 pub(crate) mod image;
 mod render;
+mod theme;
 mod xml;
 use crate::{
     display_settings::{DisplayContent, MonitorItem},
@@ -16,6 +17,8 @@ use std::{
     io::{self, Write},
     path::{Path, PathBuf},
 };
+pub(crate) use theme::imported_directory;
+pub use theme::{SkinThemeSettings, SkinThemeStore};
 
 pub const CHOOSE_SKIN: u16 = 42300;
 pub const LARGE_SKIN: u16 = 42301;

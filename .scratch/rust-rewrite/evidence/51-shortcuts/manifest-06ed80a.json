@@ -1,0 +1,45 @@
+{
+  "recorded_utc": "2026-10-25T09:23:49.4611123Z",
+  "source_commit": "06ed80a5f7ea1f4a40d47db1e3545b930a4bfbe4",
+  "parent_commit": "db79d3f341ff77106965e5cab0d50d51859b2b55",
+  "source_diff": [
+    "2\t0\ttests/desktop_exit.rs"
+  ],
+  "source_file": {
+    "sha256": "320DA9CD67DF1DC8758B7390A251A13E00C13B74DB1E06EC033FCF5A05D099A2",
+    "path": "tests/desktop_exit.rs",
+    "git_blob": "a0df5ff3e1add034b7498808943db86a0e4b3c7f"
+  },
+  "new_logs": [
+    {
+      "path": "E:/RIIR/TrafficMonitor-rs-notes/ticket51-shortcut-actions-source06ed80a-desktop-exit-clippy.log",
+      "sha256": "D012027A281D86AB8BB5FB5F8E1A8CCF901BD1CBA025AC46AEB2A7A5AFF9304C",
+      "bytes": 190
+    },
+    {
+      "path": "E:/RIIR/TrafficMonitor-rs-notes/ticket51-shortcut-actions-source06ed80a-fmt.log",
+      "sha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855",
+      "bytes": 0
+    }
+  ],
+  "original_root_failure": {
+    "sha256": "8DEAD708D19471E4B142FDC9C66432658DCFC1837DF3BEC36BF6970321D017DB",
+    "preserved": true,
+    "path": "E:/RIIR/TrafficMonitor-rs-notes/first-batch-root-d91e0b3-clippy.log",
+    "original_outcome": "fmt 0; all-target Clippy 101; tests not run"
+  },
+  "checks": {
+    "desktop_exit_strict_clippy": "cargo clippy --locked --offline --test desktop_exit -- -D warnings: passed",
+    "fmt": "cargo fmt --all -- --check: passed",
+    "full_target_suite": false,
+    "native_matrix_replayed": false,
+    "tests_executed": false
+  },
+  "environment": {
+    "target": "E:/RIIR/TrafficMonitor-rs-notes/build-ticket32-target",
+    "cargo_build_jobs": "2",
+    "cargo_incremental": "0"
+  },
+  "integration_and_independent_closure": "pending root coordination",
+  "formal_ticket_status": "unchanged"
+}

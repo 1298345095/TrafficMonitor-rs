@@ -1,0 +1,55 @@
+{
+  "kind": "ticket52-canonical-composition-evidence-not-physical-acceptance",
+  "input_ticket52": "8f8b13f2c24d5510de5197f50991f5cc4d384412",
+  "merged_canonical": "ab9f30bedcfa3e2db7b9b0279f6b3dede49d12ef",
+  "manual_conflicts": {
+    "files": 3,
+    "blocks": 8,
+    "desktop.rs": [
+      "Union tray IsWindowVisible/MF_POPUP imports with canonical WM_THEMECHANGED.",
+      "Retain both tray command IDs and canonical OPEN_TASK_MANAGER.",
+      "Retain canonical single native apply/save floating sequence; reconcile tray afterward, without restoring the removed duplicate save_floating call.",
+      "Retain both confirmed tray runtime application and retained skin-theme promotion blocks.",
+      "Retain both tray preference/icon initialization and retained shortcut startup promotion.",
+      "Retain both tray command dispatch and canonical shortcut/task-manager dispatch."
+    ],
+    "host_settings.rs": "Finish canonical per-host shortcut import loop and receipt write first, then promote tray from the fresh receipt and reload entries; stale value must not overwrite tray metadata.",
+    "localization/english.json": "Retain both tray and skin-theme entries with correct comma; parsed successfully with zero duplicate keys."
+  },
+  "preserved_canonical_behavior": [
+    "Rc process detail/ranking owners, apply_process_theme clones before native dispatch, and existing theme-resource fallback.",
+    "Skin automatic/dark/light choices, native render rollback, and WM_THEMECHANGED handling.",
+    "Floating opacity, outside-screen bounds, recover/fullscreen reset, and native apply before durable save.",
+    "Host shortcut methods, MoreInfo process-name/rate payload, and all three Host::ALL retained/preview/commit loops.",
+    "Existing TrayRegistration accepted-state/version/revision behavior, stable recovery diagnostics, and protected invalid retained-index diagnosis."
+  ],
+  "shortcut_module_declarations_verified_and_strict_compiled": [
+    "src/main.rs", "tests/desktop_exit.rs", "examples/disk_desktop_probe.rs", "examples/ranking_acceptance.rs", "examples/skin_desktop_probe.rs"
+  ],
+  "prior_evidence_unchanged": {
+    "original_manifest_sha256": "F24EDB30D1D5398ED0D65B0D0F43C91773E700342673596F3DA60A3CDAEB2AD2",
+    "review_fixes_manifest_sha256": "45BBCABE1982B23F08C9079C32BD6F356C3B5D8C63FA1211DBC96484FC13C983",
+    "spec_closure": "E:/RIIR/TrafficMonitor-rs-notes/ticket52-spec-closure.md",
+    "spec_closure_sha256": "C40EC3C6C6D1A6D5F9D239F91B18E2B1DEBBA12FB21C498BA3951C5F0DE38E13",
+    "standards_closure": "E:/RIIR/TrafficMonitor-rs-notes/ticket52-standards-closure.md",
+    "standards_closure_sha256": "F028A5B497B00BE827DC1C50139ECFFB3897ABCAF42F678036B3311E0A6404C6",
+    "scope": "Closure reports PASS for 8f8b13f; this composition does not relabel them as physical acceptance or an independent composition review. Original issue metadata, code receipts, review reports and logs were not rewritten."
+  },
+  "build": {"target":"E:/RIIR/TrafficMonitor-rs-notes/build-ticket20-target","incremental":false,"jobs":2},
+  "tests": [
+    {"command":"cargo test --test tray_preferences --test host_settings_import --test floating_import","counts":{"tray_preferences":8,"host_settings_import":21,"floating_import":7},"passed":36,"failed":0,"ignored":0,"log":"E:/RIIR/TrafficMonitor-rs-notes/ticket52-ab9-composition-core-tests.log","sha256":"FE9865F8F0535BE9B5F2B680E2FC2E1C250079E909BC469CF609B71DD47FC577"},
+    {"command":"cargo test --test host_shortcuts import -- --nocapture","passed":3,"failed":0,"ignored":0,"filtered":6,"log":"E:/RIIR/TrafficMonitor-rs-notes/ticket52-ab9-composition-shortcut-import.log","sha256":"496E86B049F7439170EA303A51012041B6936A0C7E3DC29AC71FB11BA266A860"},
+    {"command":"cargo test --test theme_skins retained_theme_names_activate_without_reopening_source_and_native_choices_win -- --exact --nocapture","passed":1,"failed":0,"ignored":0,"filtered":3,"log":"E:/RIIR/TrafficMonitor-rs-notes/ticket52-ab9-composition-skin-import.log","sha256":"6FF53892194BAD8E0BDC06FBDBDB9E8F7529F1A3C3C8A9035AB6088C6778A867"},
+    {"command":"cargo test --test desktop_exit tray_submenu_attachment_failure_releases_its_native_menu_resource -- --exact --nocapture --test-threads=1","passed":1,"failed":0,"ignored":0,"filtered":9,"log":"E:/RIIR/TrafficMonitor-rs-notes/ticket52-ab9-composition-menu-owner.log","sha256":"C8A47FE1E1ED31B4FBCCB31FDA706566B0CED3AE6AA1DBECEAE5DC7C9ADBCFC9"},
+    {"command":"cargo test --test desktop_exit menu_exit_succeeds_after_notification_icon_recovers -- --exact --nocapture --test-threads=1","passed":1,"failed":0,"ignored":0,"filtered":9,"log":"E:/RIIR/TrafficMonitor-rs-notes/ticket52-ab9-composition-private-recovery.log","sha256":"FB8690E7E09E75EBAA16C9488A6A18E7F0F7D28BFA0F3E4DF15BA202EDCD1009"}
+  ],
+  "focused_total": {"passed":42,"failed":0,"ignored":0},
+  "strict": {
+    "command": "cargo clippy --bin TrafficMonitor-rs --test tray_preferences --test host_settings_import --test floating_import --test host_shortcuts --test theme_skins --test desktop_exit --example disk_desktop_probe --example ranking_acceptance --example skin_desktop_probe -- -D warnings",
+    "passed":true,"log":"E:/RIIR/TrafficMonitor-rs-notes/ticket52-ab9-composition-strict-five-roots.log","sha256":"6ECE5F39E343186217B4F6FA10ADF4BCCAD1806D893016934F44B8F3EF65E298"
+  },
+  "format": {"command":"cargo fmt --check","passed":true,"log":"E:/RIIR/TrafficMonitor-rs-notes/ticket52-ab9-composition-fmt.log","sha256":"E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"},
+  "whitespace_and_conflict_markers": "passed; no remaining unmerged files or markers",
+  "execution_limits": "Only focused temporary-data tests, native HICON decode and owned invisible-desktop/fake-Shell cases executed. Examples were strict-compiled only. No full suite, current input desktop, physical Shell/Explorer, system-theme/DPI changes, service/UAC, external network, owned executable launch scenario or additional matrix was run.",
+  "ticket52_formal_status_and_six_AC": "unchanged; physical acceptance remains pending"
+}

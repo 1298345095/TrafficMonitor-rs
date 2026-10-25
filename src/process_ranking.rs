@@ -20,6 +20,41 @@ pub enum RankingColorMode {
     Dark,
     Light,
 }
+impl RankingColorMode {
+    /// Resolve the shared process-details/ranking preference. Forced modes never
+    /// consult the system; an unavailable app-theme preference falls back to light.
+    #[must_use]
+    pub fn is_dark(self) -> bool {
+        match self {
+            Self::Dark => true,
+            Self::Light => false,
+            Self::System => system_app_dark(),
+        }
+    }
+}
+#[allow(unsafe_code, reason = "read-only current-user app-theme DWORD query")]
+fn system_app_dark() -> bool {
+    use windows::{
+        Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW},
+        core::w,
+    };
+    let mut light = 1_u32;
+    let mut size = 4_u32;
+    // SAFETY: static names and initialized DWORD output of the exact declared size.
+    unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+            w!("AppsUseLightTheme"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&raw mut light).cast()),
+            Some(&raw mut size),
+        )
+        .is_ok()
+            && light == 0
+    }
+}
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[allow(
     clippy::struct_excessive_bools,
@@ -41,6 +76,7 @@ pub struct ProcessRankingSettings {
     #[serde(default = "default_true")]
     pub floating_tooltip_enabled: bool,
     #[serde(default)]
+    /// One saved theme for both process details and ranking (legacy name retained on disk).
     pub color_mode: RankingColorMode,
 }
 const fn default_area_width() -> u16 {
