@@ -293,8 +293,12 @@ impl Write for TransferSocket {
         self.socket.flush()
     }
 }
-fn peer(address: SocketAddr, token: &str, deadline: Instant) -> io::Result<serde_json::Value> {
-    let listener = TcpListener::bind(address)?;
+fn peer(
+    listener: &TcpListener,
+    token: &str,
+    deadline: Instant,
+    wait_for_mapping: bool,
+) -> io::Result<serde_json::Value> {
     listener.set_nonblocking(true)?;
     let stream = loop {
         match listener.accept() {
@@ -311,12 +315,27 @@ fn peer(address: SocketAddr, token: &str, deadline: Instant) -> io::Result<serde
             Err(error) => return Err(error),
         }
     };
+    // Windows accepted sockets inherit the listener's nonblocking mode; timeout-based
+    // protocol I/O must block until data or its explicitly bounded read/write timeout.
+    stream.set_nonblocking(false)?;
     let mut stream = TransferSocket {
         socket: stream,
         deadline,
     };
     let mut header = [0_u8; 48];
-    stream.read_exact(&mut header)?;
+    if wait_for_mapping {
+        // Only the first byte may wait for deferred mapping/Arm. No deadline renewal;
+        // all remaining handshake/transfer reads keep the ordinary 3-second cap.
+        let remaining = deadline
+            .checked_duration_since(Instant::now())
+            .filter(|remaining| !remaining.is_zero())
+            .ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "fixture deadline"))?;
+        stream.socket.set_read_timeout(Some(remaining))?;
+        stream.socket.read_exact(&mut header[..1])?;
+        stream.read_exact(&mut header[1..])?;
+    } else {
+        stream.read_exact(&mut header)?;
+    }
     if &header[..8] != MAGIC
         || &header[8..40] != token.as_bytes()
         || header[40..44] != u32::try_from(UPLOAD).unwrap_or(0).to_le_bytes()
@@ -590,7 +609,7 @@ fn client(
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().collect();
     if args.len() < 5 {
-        return Err("peer <nonloopback-bind:port> <32hex-token> <new-output> | client <peer:port> <token> <automatic|all|luid:N> <service-pid> <new-output> [isolated-mapping-targets.json | --deferred-mapping <new-ready.json> <new-reply.json>]. Deferred mode connects without payload, publishes ready, then waits once for a proven mapping before Arm. Sniffing may prevent an outer socket: timeout/fail without prelude or fallback.".into());
+        return Err("peer <nonloopback-bind:port> <32hex-token> <new-output> [--deferred-client] | client <peer:port> <token> <automatic|all|luid:N> <service-pid> <new-output> [isolated-mapping-targets.json | --deferred-mapping <new-ready.json> <new-reply.json>]. Pair deferred client with peer --deferred-client, which waits for the first byte only within its original 45s deadline. Deferred client connects without payload, publishes ready, then waits once for a proven mapping before Arm. Sniffing may prevent an outer socket: timeout/fail without prelude or fallback.".into());
     }
     let address: SocketAddr = args[2].parse()?;
     let token = &args[3];
@@ -600,7 +619,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("explicit nonloopback unicast socket and 32hex token required".into());
     }
     let (output, selection, service_pid, mappings) = match args[1].as_str() {
-        "peer" if args.len() == 5 => (
+        "peer" if args.len() == 5 || (args.len() == 6 && args[5] == "--deferred-client") => (
             &args[4],
             NetworkSelection::Automatic,
             0,
@@ -636,7 +655,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .open(output)?;
     let deadline = Instant::now() + Duration::from_secs(45);
     let outcome = if args[1] == "peer" {
-        peer(address, token, deadline)
+        TcpListener::bind(address)
+            .and_then(|listener| peer(&listener, token, deadline, args.len() == 6))
     } else {
         client(address, token, selection, service_pid, mappings, deadline)
     };
@@ -664,6 +684,101 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn deferred_peer_waits_for_mapping_but_retains_ordinary_and_deadline_timeouts() {
+        const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+        let spawn = |deferred, budget| {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let address = listener.local_addr().unwrap();
+            let worker = std::thread::spawn(move || {
+                let started = Instant::now();
+                let outcome = peer(&listener, TOKEN, started + budget, deferred);
+                (started.elapsed(), outcome)
+            });
+            let stream = TcpStream::connect(address).unwrap();
+            (stream, worker)
+        };
+        let (_ordinary, ordinary) = spawn(false, Duration::from_secs(7));
+        let (deferred_stream, deferred) = spawn(true, Duration::from_secs(7));
+        let (_expired, expired) = spawn(true, Duration::from_millis(150));
+        let (mut partial, partial_worker) = spawn(true, Duration::from_secs(7));
+        partial.write_all(&MAGIC[..1]).unwrap();
+        // Model a valid independently supplied mapping later than the ordinary 3s peer wait.
+        std::thread::sleep(Duration::from_millis(3300));
+        for (label, worker, minimum, maximum) in [
+            (
+                "ordinary",
+                ordinary,
+                Duration::from_secs(2),
+                Duration::from_millis(4500),
+            ),
+            (
+                "partial handshake",
+                partial_worker,
+                Duration::from_secs(2),
+                Duration::from_millis(4500),
+            ),
+            (
+                "original deadline",
+                expired,
+                Duration::from_millis(50),
+                Duration::from_secs(1),
+            ),
+        ] {
+            let (elapsed, outcome) = worker.join().unwrap();
+            let error = outcome.unwrap_err();
+            eprintln!(
+                "self-owned loopback {label}: {elapsed:?}, {:?}",
+                error.kind()
+            );
+            assert!(
+                matches!(
+                    error.kind(),
+                    io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+                ),
+                "{label}: {error}"
+            );
+            assert!(
+                elapsed >= minimum,
+                "{label} did not actually wait: {elapsed:?}"
+            );
+            assert!(
+                elapsed < maximum,
+                "{label} renewed or extended its timeout: {elapsed:?}"
+            );
+        }
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut stream = TransferSocket {
+            socket: deferred_stream,
+            deadline,
+        };
+        let transfer = (|| -> io::Result<()> {
+            stream.write_all(MAGIC)?;
+            stream.write_all(TOKEN.as_bytes())?;
+            stream.write_all(&u32::try_from(UPLOAD).unwrap().to_le_bytes())?;
+            stream.write_all(&u32::try_from(DOWNLOAD).unwrap().to_le_bytes())?;
+            write_payload(&mut stream, TOKEN, b'U', UPLOAD, deadline)?;
+            read_payload(&mut stream, TOKEN, b'D', DOWNLOAD, deadline)?;
+            let mut size = [0; 4];
+            stream.read_exact(&mut size)?;
+            let size = usize::try_from(u32::from_le_bytes(size)).unwrap();
+            assert!(size <= 2048);
+            let mut receipt = vec![0; size];
+            stream.read_exact(&mut receipt)?;
+            let receipt: PeerReceipt = serde_json::from_slice(&receipt)?;
+            assert!(receipt.content_verified);
+            assert_eq!(receipt.run_token, TOKEN);
+            Ok(())
+        })();
+        let (elapsed, outcome) = deferred.join().unwrap();
+        eprintln!("self-owned loopback deferred peer: {elapsed:?}, {outcome:?}");
+        assert!(
+            outcome.is_ok(),
+            "deferred peer rejected a delayed mapped client: {outcome:?}"
+        );
+        assert!(elapsed >= Duration::from_secs(3));
+        transfer.unwrap();
+    }
     #[test]
     fn deferred_reply_is_bound_to_the_live_connection_and_receipt() {
         let ready = ConnectionReady {

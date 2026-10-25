@@ -42,13 +42,15 @@ $fixture = 'E:/RIIR/TrafficMonitor-rs-notes/build-ticket10-tun-target/debug/exam
 & $fixture client $authorizedPeer $freshRunToken automatic $knownServicePid $newReport --deferred-mapping $newReady $newReply
 ```
 
-peer 仍使用同一工具的原入口：`peer <authorized-nonloopback-bind:port> <same-token> <new-peer-output>`。两个入口均未在本轮实际启动。mapping 协调器不属于本变更：它只能在另行获准范围内，用实际唯一 `metadata.type=Tun` 的 inner 行、现有 DIRECT 路径、native pinned core PID+birth / full outer tuple，以及同 controlled peer / socket / token 的端点回执，形成可审关联。若存在 NAT、目的重写或共享 multiplexed outer，须有独立、仅针对本 fixture 的实际解释；无法证明则不发布回复。
+延迟 mapping 必须配对显式 peer 入口：`peer <authorized-nonloopback-bind:port> <same-token> <new-peer-output> --deferred-client`。该标志仅将第一个 handshake byte 的等待放在 peer 自己原有的 45 秒 deadline 内，之后剩余 header / payload / receipt 继续使用原 3 秒读写上限；不发送 prelude、不续期。无该标志的旧 peer 仍按原 3 秒起始读取上限处理。两个 CLI 入口均未在本轮作为实际 TUN / 外部网络运行启动；之后独立复核的自有 loopback protocol test 范围见[peer wait 修复记录](10-tun-deferred-peer-wait-fix.md)。
+
+mapping 协调器不属于本变更：它只能在另行获准范围内，用实际唯一 `metadata.type=Tun` 的 inner 行、现有 DIRECT 路径、native pinned core PID+birth / full outer tuple，以及同 controlled peer / socket / token 的端点回执，形成可审关联。若存在 NAT、目的重写或共享 multiplexed outer，须有独立、仅针对本 fixture 的实际解释；无法证明则不发布回复。
 
 连接而不发 payload **可能不能触发 Mihomo sniff 之后的 dial / tracker / outer socket**。这时工具必然等到 cutoff 失败且不 Arm；本变更没有解决该环境限制，不准悄悄发送 Arm 前 prelude 或用 broad traffic 补证。controller GET `/connections` 可能瞬时返回全 active 集合，本轮未调用，也没有新增 token / config / API 自动查找；未来若未授权这种瞬时 metadata 读取，不能假装该 API 支持单 fixture 过滤。旧 policy 拒绝的 Cloudflare 下载未重试，也未换端点或工具绕过。
 
-## 离线验证与交接
+## 首轮离线验证与交接（be7d06e）
 
-目标目录独占使用 `E:/RIIR/TrafficMonitor-rs-notes/build-ticket10-tun-target`，`CARGO_INCREMENTAL=0`、jobs2、locked / offline。只执行 example 的纯内存 JSON / transfer protocol 测试、strict example Clippy、example build 和 fmt；没有 full suite、真实 socket（包括 loopback）、ETW session、服务安装 / 启停、UAC、鼠标、输入桌面或系统修改。
+首轮目标目录独占使用 `E:/RIIR/TrafficMonitor-rs-notes/build-ticket10-tun-target`，`CARGO_INCREMENTAL=0`、jobs2、locked / offline。该轮只执行 example 的纯内存 JSON / transfer protocol 测试、strict example Clippy、example build 和 fmt；没有 full suite、真实 socket（包括 loopback）、ETW session、服务安装 / 启停、UAC、鼠标、输入桌面或系统修改。以下原始材料保留，不将后续授权的自有 loopback 验证回填为首轮已执行。
 
 - `ticket10-tun-barrier-red.log`：typed barrier 尚不存在时编译失败，保留原 RED。
 - `ticket10-tun-barrier-green.log`：初始绑定验证 GREEN；没有把它冒称完整最终结果。
