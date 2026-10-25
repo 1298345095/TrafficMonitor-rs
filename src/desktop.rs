@@ -25,6 +25,7 @@ use crate::process_ranking_window::{
     OPEN_PROCESS_RANKING, OPEN_RANKING_OPTIONS, ProcessRankingWindow,
 };
 use crate::settings_controls::{APPLY_DISPLAY_SETTINGS, SettingsControls};
+use crate::shortcut_window::{APPLY_FLOATING, APPLY_TASKBAR, OPEN_SHORTCUTS, ShortcutWindow};
 #[path = "taskbar_appearance_window.rs"]
 mod taskbar_appearance_window;
 use crate::skin_window::{APPLY_SKIN, SkinWindow};
@@ -47,6 +48,7 @@ use traffic_monitor_rs::{
     },
     history::LocalDate,
     host_settings::HostSettingsStore,
+    host_shortcuts::{self, ExistingWindow, Host as ShortcutHost, ShortcutStore, ShortcutTargets},
     localization::{self, LanguageSession, LanguageStore},
     login::{LoginSettings, LoginStartup},
     monitor::{BaseSnapshot, MemoryReading, MonitorWorker, NetworkSelection, Reading},
@@ -111,6 +113,7 @@ const SAMPLE_TIMER: usize = 1;
 const TASKBAR_TIMER: usize = 2;
 const RANKING_TIMER: usize = 3;
 const CONNECTION_CHOICE: u16 = 1200;
+const OPEN_TASK_MANAGER: u16 = 45104;
 
 struct PopupMenu(HMENU);
 
@@ -135,6 +138,7 @@ impl Drop for DesktopWindow {
 }
 
 struct WindowState {
+    shortcut_window: RefCell<Option<ShortcutWindow>>,
     skin_window: RefCell<Option<SkinWindow>>,
     skin_store: SkinSettingsStore,
     skin_settings: RefCell<SkinSettings>,
@@ -195,7 +199,181 @@ struct WindowState {
     taskbar_unavailable_since: Cell<Option<std::time::Instant>>,
 }
 
+struct DesktopShortcutTargets<'a> {
+    state: &'a WindowState,
+    hwnd: HWND,
+}
+impl ShortcutTargets for DesktopShortcutTargets<'_> {
+    fn open(&mut self, target: ExistingWindow) {
+        let command = match target {
+            ExistingWindow::Connection => OPEN_NETWORK_DETAILS,
+            ExistingWindow::History => OPEN_HISTORY,
+            ExistingWindow::Settings => OPEN_COMMAND,
+            ExistingWindow::Skin => CHOOSE_SKIN,
+        };
+        // SAFETY: value-only command reuses this controller's existing native targets.
+        unsafe {
+            SendMessageW(
+                self.hwnd,
+                WM_COMMAND,
+                Some(WPARAM(usize::from(command))),
+                None,
+            );
+        }
+    }
+    fn more_info(&mut self, host: ShortcutHost) {
+        if host == ShortcutHost::Floating {
+            self.state.skin_command(LARGE_SKIN);
+        } else {
+            self.state.toggle_taskbar_more_info(self.hwnd);
+        }
+    }
+    fn task_manager(&mut self) {
+        self.state.task_manager();
+    }
+    fn program(&mut self, path: &std::path::Path) {
+        self.state.launch_shortcut_program(path);
+    }
+}
+
 impl WindowState {
+    fn open_shortcuts(&self, hwnd: HWND) {
+        if self.shortcut_window.borrow().is_none() {
+            match ShortcutWindow::create(hwnd, self.data_root.clone()) {
+                Ok(window) => {
+                    self.shortcut_window.replace(Some(window));
+                }
+                Err(error) => {
+                    self.windows_failure("shortcut_settings", &error);
+                    return;
+                }
+            }
+        }
+        if let Some(window) = self.shortcut_window.borrow().as_ref() {
+            if let Err(error) = window.show() {
+                show_error(&localization::format(
+                    "无法读取双击动作；原文件保留：{0}",
+                    &[&error.to_string()],
+                ));
+            }
+        }
+    }
+    fn apply_shortcut(&self, host: ShortcutHost) {
+        if let Some(window) = self.shortcut_window.borrow().as_ref() {
+            let result = window.apply(host);
+            self.record_event(Event {
+                level: if result.is_ok() {
+                    Level::Info
+                } else {
+                    Level::Error
+                },
+                module: "host_shortcuts",
+                operation: "save",
+                result: if result.is_ok() { "saved" } else { "failed" },
+                windows_error: result.as_ref().err().and_then(std::io::Error::raw_os_error),
+                details: &result.as_ref().map_or_else(ToString::to_string, |()| {
+                    ShortcutStore::new(&self.data_root)
+                        .path(host)
+                        .display()
+                        .to_string()
+                }),
+            });
+            match result {
+                Ok(()) => window.result(localization::text(
+                    "已应用并保存；下一次双击执行。另一窗口的选择保持不变。",
+                )),
+                Err(error) => window.result(&localization::format(
+                    "保存失败，原选择保持，未执行动作：{0}",
+                    &[&error.to_string()],
+                )),
+            }
+        }
+    }
+    fn launch_shortcut_program(&self, program: &std::path::Path) {
+        match host_shortcuts::launch_program(program) {
+            Ok(mut child) => {
+                // Reap only this explicitly launched child on an ordinary short-lived waiter.
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
+                self.record_event(Event {
+                    level: Level::Info,
+                    module: "host_shortcuts",
+                    operation: "launch",
+                    result: "process_created",
+                    windows_error: None,
+                    details: &program.display().to_string(),
+                });
+            }
+            Err(error) => {
+                self.record_event(Event {
+                    level: Level::Error,
+                    module: "host_shortcuts",
+                    operation: "launch",
+                    result: "failed",
+                    windows_error: error.raw_os_error(),
+                    details: &error.to_string(),
+                });
+                show_error(&localization::format(
+                    "无法启动所选程序 {0}；没有执行其他目标：{1}",
+                    &[&program.display().to_string(), &error.to_string()],
+                ));
+            }
+        }
+    }
+    fn task_manager(&self) {
+        match host_shortcuts::task_manager_path() {
+            Ok(path) => self.launch_shortcut_program(&path),
+            Err(error) => show_error(&localization::format(
+                "无法定位任务管理器：{0}",
+                &[&error.to_string()],
+            )),
+        }
+    }
+    fn host_shortcut(&self, hwnd: HWND, host: ShortcutHost) {
+        let choice = match ShortcutStore::new(&self.data_root).load(host) {
+            Ok(choice) => choice,
+            Err(error) => {
+                self.failure("load_host_shortcut", &error);
+                show_error(&localization::format(
+                    "无法执行双击动作；请在宿主双击设置中修复：{0}",
+                    &[&error.to_string()],
+                ));
+                return;
+            }
+        };
+        if let Err(error) = host_shortcuts::dispatch(
+            host,
+            &choice,
+            &mut DesktopShortcutTargets { state: self, hwnd },
+        ) {
+            self.failure("dispatch_host_shortcut", &error);
+            show_error(&localization::format(
+                "双击动作未执行：{0}",
+                &[&error.to_string()],
+            ));
+        }
+    }
+    fn toggle_taskbar_more_info(&self, hwnd: HWND) {
+        let current = self.display_settings.borrow().clone();
+        let result = host_shortcuts::toggle_taskbar_more_info(&current).and_then(|candidate| {
+            self.settings_store
+                .save(&candidate)
+                .map_err(|error| error.to_string())?;
+            Ok(candidate)
+        });
+        match result {
+            Ok(candidate) => {
+                if let Some(controls) = self.settings_controls.borrow().as_ref() {
+                    controls.set_settings(&candidate);
+                }
+                self.display_settings.replace(candidate);
+                self.refresh_memory(hwnd);
+                self.reconcile_taskbar(hwnd);
+            }
+            Err(error) => show_error(&localization::format("更多信息显示未更改：{0}", &[&error])),
+        }
+    }
     fn today_bytes(&self, date: LocalDate) -> Option<u64> {
         self.monitor
             .history_snapshot()
@@ -232,7 +410,13 @@ impl WindowState {
                 .content_for_items(self.snapshot.borrow().as_ref(), &items)
                 .with_today_traffic(self.today_bytes(LocalDate::now()))
         } else {
-            self.display_content()
+            let settings = self.display_settings.borrow();
+            settings
+                .content_for_items(
+                    self.snapshot.borrow().as_ref(),
+                    &host_shortcuts::floating_items(&settings, self.skin_settings.borrow().large),
+                )
+                .with_today_traffic(self.today_bytes(LocalDate::now()))
         }
     }
     fn apply_skin(&self, mut settings: SkinSettings, save: bool) -> Result<(), String> {
@@ -2224,6 +2408,8 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     unsafe {
         for (command, label) in [
             (OPEN_COMMAND, "打开主界面"),
+            (OPEN_SHORTCUTS, "宿主双击动作…"),
+            (OPEN_TASK_MANAGER, "任务管理器"),
             (EXIT_COMMAND, "退出"),
             (OPEN_LANGUAGE, "界面语言…"),
             (SHOW_FLOATING, "显示主悬浮窗"),
@@ -2279,7 +2465,14 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         .as_ref()
         .err()
         .map(|error| (error.to_string(), error.raw_os_error()));
+    if let Err(error) = host_settings_store.promote_retained_shortcuts() {
+        show_error(&localization::format(
+            "已保留的双击动作未能应用：{0}",
+            &[&error.to_string()],
+        ));
+    }
     let state = Box::new(WindowState {
+        shortcut_window: RefCell::new(None),
         skin_window: RefCell::new(None),
         skin_store,
         skin_settings: RefCell::new(skin_settings),
@@ -2639,6 +2832,20 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         let build = wide(&localization::format("构建：{0}", &[BUILD_ID]));
         CreateWindowExW(
             WINDOW_EX_STYLE::default(),
+            w!("BUTTON"),
+            PCWSTR(wide(localization::text("宿主双击动作…")).as_ptr()),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+            20,
+            490,
+            240,
+            32,
+            Some(window.0),
+            Some(HMENU(usize::from(OPEN_SHORTCUTS) as *mut _)),
+            Some(instance),
+            None,
+        )?;
+        CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
             w!("STATIC"),
             PCWSTR(build.as_ptr()),
             WS_CHILD | WS_VISIBLE,
@@ -2684,6 +2891,11 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             .is_some_and(|window| window.navigate(&message));
         if !details_navigation
             && !geo_navigation
+            && !state
+                .shortcut_window
+                .borrow()
+                .as_ref()
+                .is_some_and(|window| window.navigate(&message))
             && !state.language_navigation(&message)
             && !state
                 .skin_window
@@ -2890,7 +3102,11 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 return LRESULT(0);
             }
             TASKBAR_OPEN_MESSAGE => {
-                restore(hwnd);
+                state.host_shortcut(hwnd, ShortcutHost::Taskbar);
+                return LRESULT(0);
+            }
+            traffic_monitor_rs::host_shortcuts::FLOATING_SHORTCUT_MESSAGE => {
+                state.host_shortcut(hwnd, ShortcutHost::Floating);
                 return LRESULT(0);
             }
             TASKBAR_MENU_MESSAGE => {
@@ -3104,6 +3320,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     return LRESULT(0);
                 }
                 match u16::try_from(wp.0 & 0xffff).expect("command ID is masked to 16 bits") {
+                    OPEN_SHORTCUTS => state.open_shortcuts(hwnd),
+                    APPLY_FLOATING => state.apply_shortcut(ShortcutHost::Floating),
+                    APPLY_TASKBAR => state.apply_shortcut(ShortcutHost::Taskbar),
+                    OPEN_TASK_MANAGER => state.task_manager(),
                     OPEN_LANGUAGE => state.open_language(hwnd),
                     CHOOSE_SKIN | APPLY_SKIN | LARGE_SKIN | RESET_SKIN => {
                         state.skin_command(u16::try_from(wp.0 & 0xffff).expect("masked command"));

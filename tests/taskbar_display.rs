@@ -36,6 +36,46 @@ fn memory_content(memory: MemoryReading) -> traffic_monitor_rs::display_settings
 }
 
 #[test]
+fn process_rows_and_ranking_area_double_clicks_never_post_a_host_shortcut() {
+    on_host(|host| {
+        let settings = DisplaySettings::new(
+            vec![MonitorItem::ProcessUpload, MonitorItem::ProcessDownload],
+            NetworkUnit::Kibibytes,
+            MemoryUnit::Percent,
+            1000,
+        )
+        .unwrap();
+        let display =
+            TaskbarDisplay::attach(host.root, settings.content(None).with_ranking_area(100))
+                .unwrap();
+        let status = display.status().unwrap();
+        // SAFETY: these messages target only fixture-owned windows on the invisible desktop.
+        unsafe {
+            for view in [status.window, display.ranking_area().unwrap()] {
+                SendMessageW(
+                    view,
+                    WM_LBUTTONDBLCLK,
+                    Some(WPARAM(0)),
+                    Some(LPARAM(1 | (1 << 16))),
+                );
+                let mut message = MSG::default();
+                assert!(
+                    !PeekMessageW(
+                        &raw mut message,
+                        Some(host.root),
+                        TASKBAR_OPEN_MESSAGE,
+                        TASKBAR_OPEN_MESSAGE,
+                        PM_REMOVE
+                    )
+                    .as_bool()
+                );
+            }
+        }
+        display.detach().unwrap();
+    });
+}
+
+#[test]
 fn all_monitor_items_fit_without_panicking_when_frequency_adds_a_third_column() {
     on_host(|host| {
         let original = host.buttons_rect();

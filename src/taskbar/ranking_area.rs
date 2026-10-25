@@ -4,9 +4,9 @@ use super::{
     DestroyWindow, EndPaint, FillRect, GWLP_USERDATA, GetStockObject, GetWindowLongPtrW, HBRUSH,
     HWND, IsWindow, LPARAM, LRESULT, LWA_ALPHA, PAINTSTRUCT, PCWSTR, PostMessageW, RECT,
     RegisterClassW, SW_SHOWNOACTIVATE, SetLayeredWindowAttributes, SetWindowLongPtrW, ShowWindow,
-    TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TASKBAR_PROCESS_MESSAGE, WM_CONTEXTMENU,
-    WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WNDCLASSW, WPARAM,
-    WS_CHILD, WS_EX_LAYERED, WS_EX_NOACTIVATE, client_origin, failure, w,
+    TASKBAR_MENU_MESSAGE, TASKBAR_PROCESS_MESSAGE, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP,
+    WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WNDCLASSW, WPARAM, WS_CHILD, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, client_origin, failure, w,
 };
 
 const AREA_CLASS: PCWSTR = w!("TrafficMonitorRs.RankingArea.v1");
@@ -87,11 +87,15 @@ unsafe extern "system" fn area_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
     let pointer = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const State;
     if !pointer.is_null() {
         let state = unsafe { &*pointer };
-        if matches!(message, WM_LBUTTONUP | WM_CONTEXTMENU | WM_LBUTTONDBLCLK) {
+        if message == WM_LBUTTONDBLCLK {
+            // The surrounding click/up sequence belongs to ranking interaction only.
+            return LRESULT(0);
+        }
+        if matches!(message, WM_LBUTTONUP | WM_CONTEXTMENU) {
             let action = match message {
                 WM_LBUTTONUP => TASKBAR_PROCESS_MESSAGE,
                 WM_CONTEXTMENU => TASKBAR_MENU_MESSAGE,
-                _ => TASKBAR_OPEN_MESSAGE,
+                _ => unreachable!("two messages filtered above"),
             };
             // SAFETY: scalar messages carry no borrowed pointer.
             let _ = unsafe {

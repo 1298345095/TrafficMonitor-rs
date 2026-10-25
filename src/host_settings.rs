@@ -2,6 +2,7 @@
 use crate::{
     display_settings::{DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit, SettingsStore},
     floating::{FloatingSettings, FloatingSettingsStore},
+    host_shortcuts::{Host, ShortcutChoice, ShortcutStore},
     localization::{self as l10n, LanguageSettings, LanguageStore},
     login::{LoginSettings, LoginStartup},
     notifications::{NotificationSettings, TrafficUnit},
@@ -530,6 +531,59 @@ pub struct HostSettingsStore {
     root: PathBuf,
 }
 impl HostSettingsStore {
+    /// Activates only the already confirmed retained snapshot. A native choice on either host
+    /// protects that host independently; reading preferences never executes a shortcut.
+    /// # Errors
+    /// Reports persistence failures; the original source is never reopened.
+    pub fn promote_retained_shortcuts(&self) -> io::Result<bool> {
+        let Some(mut receipt) = self.document()? else {
+            return Ok(false);
+        };
+        let Some(import) = self.retained()? else {
+            return Ok(false);
+        };
+        let mut entries = import.entries.clone();
+        let store = ShortcutStore::new(&self.root);
+        let mut applied = false;
+        for host in Host::ALL {
+            if receipt.get(host.baseline()).is_some() || store.path(host).try_exists()? {
+                continue;
+            }
+            let (candidate, keys) =
+                shortcut_candidate(&import, host, &store.load(host)?, &mut entries);
+            if keys.is_empty() {
+                continue;
+            }
+            store.save_imported(host, &candidate)?;
+            for entry in &mut entries {
+                if entry.effective() && keys.contains(&(entry.section.as_str(), entry.key.as_str()))
+                {
+                    entry.status = "已保存：双击动作（保留快照）；仅显式双击时执行".into();
+                }
+            }
+            receipt[host.baseline()] = json!(candidate);
+            receipt["entries"] = entries_value(&entries);
+            if let Err(error) = self.write(&receipt) {
+                if let Err(rollback) = fs::remove_file(store.path(host)) {
+                    return Err(at_context(
+                        format!("双击动作状态保存失败且无法恢复：{rollback}"),
+                        error,
+                    ));
+                }
+                return Err(at_context(
+                    "双击动作导入状态未保存；已恢复，可重试".into(),
+                    error,
+                ));
+            }
+            applied = true;
+        }
+        let updated = entries_value(&entries);
+        if receipt["entries"] != updated {
+            receipt["entries"] = updated;
+            self.write(&receipt)?;
+        }
+        Ok(applied)
+    }
     /// Activate exact retained host `TransparentArea` and native tooltip switches. Native ticket 44
     /// choices win; no original source or future plugin-settings receipt is reopened.
     /// # Errors
@@ -1263,6 +1317,37 @@ impl HostSettingsStore {
                 }
             }
         }
+        let shortcuts = ShortcutStore::new(&self.root);
+        for host in Host::ALL {
+            let current = shortcuts.load(host)?;
+            let (candidate, keys) = shortcut_candidate(import, host, &current, &mut entries);
+            if keys.is_empty() {
+                continue;
+            }
+            let preserve = policy == ReimportPolicy::PreserveChanges
+                && (shortcuts.has_native_choice(host)?
+                    || (shortcuts.path(host).try_exists()?
+                        && prior.as_ref().and_then(|value| value.get(host.baseline()))
+                            != Some(&json!(current))));
+            lines.push(format!(
+                "[{}] 双击动作：{} → {}；{}",
+                host.section(),
+                current.action.label(),
+                candidate.action.label(),
+                if preserve {
+                    "保留新版修改"
+                } else {
+                    "确认后保存；仅显式双击时执行"
+                }
+            ));
+            if preserve {
+                for entry in &mut entries {
+                    if keys.contains(&(entry.section.as_str(), entry.key.as_str())) {
+                        entry.status = "未生效：保留新版双击动作选择".into();
+                    }
+                }
+            }
+        }
         if policy == ReimportPolicy::ReplaceChanges {
             lines.push(l10n::text("已选择覆盖：再次导入将替换上述新版修改。").into());
         }
@@ -1756,6 +1841,46 @@ impl HostSettingsStore {
                 error,
             )
         })?;
+        let shortcuts = ShortcutStore::new(&self.root);
+        let mut shortcut_error = None;
+        for host in Host::ALL {
+            let current = shortcuts.load(host)?;
+            let (candidate, keys) = shortcut_candidate(import, host, &current, &mut entries);
+            if keys.is_empty() {
+                continue;
+            }
+            value[host.baseline()] = prior
+                .as_ref()
+                .and_then(|value| value.get(host.baseline()))
+                .cloned()
+                .unwrap_or_else(|| {
+                    if shortcuts.path(host).exists() {
+                        Value::Null
+                    } else {
+                        json!(current)
+                    }
+                });
+            if shortcuts.has_native_choice(host)? && policy == ReimportPolicy::PreserveChanges {
+                value[host.baseline()] = Value::Null;
+            }
+            let (_, error) = apply_group(
+                &mut value,
+                &mut entries,
+                host.baseline(),
+                &keys,
+                prior.is_some() || shortcuts.path(host).try_exists()?,
+                policy,
+                &json!(current),
+                json!(candidate),
+                || shortcuts.save_imported(host, &candidate),
+            );
+            shortcut_error = shortcut_error.or(error);
+            self.write(&value).map_err(|error| {
+                at_context("双击动作保存已尝试，但导入状态未能保存".into(), error)
+            })?;
+        }
+        value["entries"] = entries_value(&entries);
+        self.write(&value)?;
         let has_failures = ranking_failed
             || entries
                 .iter()
@@ -1801,7 +1926,8 @@ impl HostSettingsStore {
                 .or(ranking_error)
                 .or(skin_error)
                 .or(language_error)
-                .or(appearance_error),
+                .or(appearance_error)
+                .or(shortcut_error),
             has_failures,
         })
     }
@@ -2193,6 +2319,48 @@ fn notification_description(value: &NotificationSettings) -> String {
             &value.memory_tip_value.to_string(),
         ],
     )
+}
+
+fn shortcut_candidate<'a>(
+    import: &HostSettingsImport,
+    host: Host,
+    current: &ShortcutChoice,
+    entries: &mut [ImportedPreference],
+) -> (ShortcutChoice, Vec<(&'a str, &'a str)>) {
+    let mut choice = current.clone();
+    let mut keys = Vec::new();
+    let section = host.section();
+    let mut invalid = None;
+    if let Some(raw) = import.get(section, "double_click_action") {
+        if let Some(action) = host.from_legacy(raw) {
+            choice.action = action;
+            keys.push((section, "double_click_action"));
+        } else {
+            invalid = Some("未生效：未知双击动作序号；原值保留，不执行其他目标");
+        }
+    }
+    if let Some(raw) = import.get(section, "double_click_exe") {
+        choice.program = PathBuf::from(raw);
+        keys.push((section, "double_click_exe"));
+    }
+    if crate::host_shortcuts::validate(host, &choice).is_err() {
+        invalid = Some("未生效：指定程序须为完整 .exe 路径；原值保留，请重新选择");
+    }
+    if let Some(reason) = invalid {
+        for entry in entries {
+            if entry.effective()
+                && entry.section == section
+                && matches!(
+                    entry.key.as_str(),
+                    "double_click_action" | "double_click_exe"
+                )
+            {
+                entry.status = reason.into();
+            }
+        }
+        return (current.clone(), Vec::new());
+    }
+    (choice, keys)
 }
 
 fn entries_value(entries: &[ImportedPreference]) -> Value {

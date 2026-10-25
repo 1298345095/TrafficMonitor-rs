@@ -7,8 +7,8 @@ use super::skin::NativeSkin;
 use super::{FLOATING_CHANGED, FloatingSettings, SHOW_FLOATING, fit_position};
 use crate::skins::{LegacySkin, SkinSettings};
 use crate::{
-    display_settings::DisplayContent,
-    taskbar::{TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE},
+    display_settings::DisplayContent, host_shortcuts::FLOATING_SHORTCUT_MESSAGE,
+    taskbar::TASKBAR_MENU_MESSAGE,
 };
 use std::cell::{Cell, RefCell};
 use windows::{
@@ -536,7 +536,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 unsafe {
                     let _ = PostMessageW(
                         Some(s.controller),
-                        TASKBAR_OPEN_MESSAGE,
+                        FLOATING_SHORTCUT_MESSAGE,
                         WPARAM(0),
                         LPARAM(0),
                     );
