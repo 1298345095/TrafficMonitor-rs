@@ -1,5 +1,9 @@
 //! Ordinary-user host shortcuts. Loading preferences never dispatches or starts a process.
-use crate::display_settings::{DisplaySettings, MonitorItem};
+use crate::{
+    display_settings::{DisplayContent, DisplaySettings, MonitorItem},
+    monitor::BaseSnapshot,
+    process_ranking::ProcessRanking,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -23,6 +27,22 @@ pub fn floating_items(settings: &DisplaySettings, large: bool) -> Vec<MonitorIte
         items.extend([MonitorItem::Cpu, MonitorItem::Memory]);
     }
     items
+}
+#[must_use]
+pub fn floating_content(
+    settings: &DisplaySettings,
+    snapshot: Option<&BaseSnapshot>,
+    ranking: &ProcessRanking,
+    show_name: bool,
+    large: bool,
+) -> DisplayContent {
+    let items = floating_items(settings, large);
+    match settings.with_items(items.clone()) {
+        Ok(view) => view.content_with_processes(snapshot, ranking, show_name),
+        // The taskbar requires a nonempty saved selection. A compact floating projection can
+        // temporarily have no rows when the taskbar contains only CPU/memory.
+        Err(_) => settings.content_for_items(snapshot, &items),
+    }
 }
 /// # Errors
 /// Keeps the existing display invariant that at least one taskbar item remains selected.

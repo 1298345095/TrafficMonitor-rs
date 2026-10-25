@@ -164,6 +164,65 @@ fn more_info_changes_cpu_memory_without_losing_process_rows_or_device_choices() 
 }
 
 #[test]
+fn floating_more_info_preserves_the_shared_process_name_and_rate_payload() {
+    use traffic_monitor_rs::{
+        display_settings::{DisplaySettings, MonitorItem},
+        process_monitor::{CaptureState, ProcessIdentity, ProcessSnapshot, ProcessTraffic},
+        process_ranking::ProcessRanking,
+    };
+    let settings = DisplaySettings::default()
+        .with_items(vec![
+            MonitorItem::Upload,
+            MonitorItem::ProcessUpload,
+            MonitorItem::Cpu,
+            MonitorItem::Memory,
+        ])
+        .unwrap();
+    let mut snapshot = ProcessSnapshot::idle();
+    snapshot.session_id = 1;
+    snapshot.sequence = 1;
+    snapshot.interval_ns = 1_000_000_000;
+    snapshot.state = CaptureState::Available;
+    snapshot.processes.push(ProcessTraffic {
+        identity: ProcessIdentity {
+            pid: 10,
+            started_at_100ns: Some(1),
+            name: "owned.exe".into(),
+        },
+        upload_bytes: 4096,
+        download_bytes: 8192,
+    });
+    let mut ranking = ProcessRanking::default();
+    ranking.observe(Some(&snapshot));
+    for large in [false, true] {
+        let content = traffic_monitor_rs::host_shortcuts::floating_content(
+            &settings, None, &ranking, true, large,
+        );
+        let process = content
+            .items()
+            .iter()
+            .find(|item| item.item == MonitorItem::ProcessUpload)
+            .unwrap();
+        assert!(process.label.contains("owned.exe"));
+        assert_eq!(process.value, "4.00 KiB/s");
+        assert_eq!(
+            content
+                .items()
+                .iter()
+                .any(|item| item.item == MonitorItem::Cpu),
+            large
+        );
+        assert_eq!(
+            content
+                .items()
+                .iter()
+                .any(|item| item.item == MonitorItem::Memory),
+            large
+        );
+    }
+}
+
+#[test]
 fn separate_choices_survive_reopen_import_and_retained_activation_without_execution() {
     let root = fixture();
     let data = UserData::open_at(root.join("user")).unwrap();

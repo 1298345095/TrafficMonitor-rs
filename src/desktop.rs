@@ -411,12 +411,21 @@ impl WindowState {
                 .with_today_traffic(self.today_bytes(LocalDate::now()))
         } else {
             let settings = self.display_settings.borrow();
-            settings
-                .content_for_items(
-                    self.snapshot.borrow().as_ref(),
-                    &host_shortcuts::floating_items(&settings, self.skin_settings.borrow().large),
-                )
-                .with_today_traffic(self.today_bytes(LocalDate::now()))
+            let preferences = self.process_ranking_preferences.borrow();
+            let content = host_shortcuts::floating_content(
+                &settings,
+                self.snapshot.borrow().as_ref(),
+                &self.process_ranking_model.borrow(),
+                preferences.show_process_name,
+                self.skin_settings.borrow().large,
+            )
+            .with_today_traffic(self.today_bytes(LocalDate::now()));
+            self.taskbar_appearance.borrow().content(
+                content,
+                self.snapshot.borrow().as_ref(),
+                self.display_observation.get(),
+                ThemeState::read(),
+            )
         }
     }
     fn apply_skin(&self, mut settings: SkinSettings, save: bool) -> Result<(), String> {
