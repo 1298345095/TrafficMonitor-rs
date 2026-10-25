@@ -245,6 +245,104 @@ fn native_vertical_rejects_overwide_actual_mib_value_before_reserving() {
 }
 
 #[test]
+fn classic_ranking_entry_recovers_visibility_and_input_after_numeric_fit_returns() {
+    use traffic_monitor_rs::taskbar::DetachOutcome;
+    use traffic_monitor_rs::taskbar_appearance::{Appearance, ThemeState};
+    on_host(|host| {
+        // SAFETY: only this isolated fixture's classic hierarchy is changed.
+        unsafe {
+            let parent = GetParent(host.buttons).unwrap();
+            SetWindowPos(
+                host.root,
+                None,
+                -200,
+                -200,
+                200,
+                1000,
+                SWP_NOACTIVATE | SWP_NOZORDER,
+            )
+            .unwrap();
+            SetWindowPos(parent, None, 0, 40, 200, 800, SWP_NOACTIVATE | SWP_NOZORDER).unwrap();
+            SetWindowPos(
+                host.buttons,
+                None,
+                0,
+                2,
+                200,
+                798,
+                SWP_NOACTIVATE | SWP_NOZORDER,
+            )
+            .unwrap();
+        }
+        let original = host.buttons_rect();
+        let mut appearance = Appearance::default();
+        appearance.font.points = 20;
+        let memory = MemoryReading::Available {
+            used_bytes: 131_072_000_000,
+            total_bytes: 262_144_000_000,
+        };
+        let narrow = appearance.content(
+            memory_content_with_unit(memory, MemoryUnit::Percent).with_ranking_area(40),
+            None,
+            1,
+            ThemeState::default(),
+        );
+        let wide = appearance.content(
+            memory_content_with_unit(memory, MemoryUnit::Mebibytes).with_ranking_area(40),
+            None,
+            1,
+            ThemeState::default(),
+        );
+        let mut display = TaskbarDisplay::attach(host.root, narrow.clone()).unwrap();
+        let view = display.status().unwrap().window;
+        let ranking = display.ranking_area().unwrap();
+        assert!(unsafe { IsWindowVisible(ranking) }.as_bool());
+        display.update(wide).unwrap();
+        assert!(
+            display
+                .reconcile()
+                .unwrap_err()
+                .contains("vertical taskbar thickness cannot fit the selected numeric value")
+        );
+        assert!(!display.status().unwrap().visible);
+        assert!(!unsafe { IsWindowVisible(ranking) }.as_bool());
+        display.update(narrow).unwrap();
+        display.reconcile().unwrap();
+        assert_eq!(display.status().unwrap().window, view);
+        assert_eq!(display.ranking_area(), Some(ranking));
+        assert!(display.status().unwrap().visible);
+        assert!(
+            unsafe { IsWindowVisible(ranking) }.as_bool(),
+            "the existing ranking entry must be shown with the recovered view"
+        );
+        // SAFETY: only the recovered fixture-owned ranking entry receives this scalar message.
+        unsafe {
+            SendMessageW(
+                ranking,
+                WM_LBUTTONUP,
+                Some(WPARAM(0)),
+                Some(LPARAM(1 | (1 << 16))),
+            );
+            let mut message = MSG::default();
+            assert!(
+                PeekMessageW(
+                    &raw mut message,
+                    Some(host.root),
+                    TASKBAR_PROCESS_MESSAGE,
+                    TASKBAR_PROCESS_MESSAGE,
+                    PM_REMOVE
+                )
+                .as_bool()
+            );
+            assert_eq!(message.wParam, WPARAM(2));
+        }
+        assert_eq!(display.detach().unwrap(), DetachOutcome::Restored);
+        assert_eq!(host.buttons_rect(), original);
+        assert!(!unsafe { IsWindow(Some(ranking)) }.as_bool());
+    });
+}
+
+#[test]
 fn secondary_target_switch_releases_old_classic_strip_before_new_reservation() {
     on_host(|host| {
         let secondary = secondary_host(host);

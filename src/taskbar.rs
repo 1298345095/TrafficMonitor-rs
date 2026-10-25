@@ -669,7 +669,7 @@ impl TaskbarDisplay {
         set_rect(self.window, self.parent, view)?;
         // SAFETY: our live owned view is shown without activating Explorer and then repainted.
         unsafe {
-            let _ = ShowWindow(self.window, SW_SHOWNOACTIVATE);
+            self.show_owned(true);
             let _ = InvalidateRect(Some(self.window), None, false);
         }
         if rect(lease.buttons)? != reserved || self.status()?.view != view {
