@@ -8,7 +8,7 @@ use crate::process_ranking::ProcessRanking;
 use crate::process_refresh::ProcessRefreshSettings;
 use crate::service::{self, CollectionState, PIPE_NAME, PipeClient, ServiceAction, ServiceState};
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -16,6 +16,11 @@ use std::{
     },
     time::{Duration, Instant},
 };
+
+const FRESHNESS_LIMIT: Duration = Duration::from_secs(5);
+const HISTORY_WAIT_TEXT: &str =
+    "历史区间接纳正在等待；实时速率已暂停，已接纳累计保留。服务健康尚未重新确认。";
+const HISTORY_STALE_TEXT: &str = "历史延迟区间已接纳；实时速率仍不可用，等待新的采集区间。";
 
 enum Command {
     Manage(ServiceAction),
@@ -267,6 +272,7 @@ impl ProcessMonitorController {
         })));
         let stopped = Arc::new(AtomicBool::new(false));
         let publisher = Publisher {
+            history_paused: Cell::new(false),
             history: history.clone(),
             activity: RefCell::new(ProcessDetailsModel::default()),
             ranking: RefCell::new(ProcessRanking::default()),
@@ -315,12 +321,18 @@ impl Drop for ProcessMonitorController {
     }
 }
 struct Publisher {
+    history_paused: Cell<bool>,
     history: Option<ProcessHistoryHandle>,
     activity: RefCell<ProcessDetailsModel>,
     ranking: RefCell<ProcessRanking>,
     view: Arc<Mutex<Arc<ProcessMonitorView>>>,
     events: Sender<ProcessMonitorView>,
     stopped: Arc<AtomicBool>,
+}
+struct AdmittedProjection {
+    live: bool,
+    waited: bool,
+    text: String,
 }
 impl Publisher {
     fn refresh_settings(&self, settings: Result<ProcessRefreshSettings, String>) {
@@ -360,6 +372,7 @@ impl Publisher {
         &self,
         snapshot: Option<&ProcessSnapshot>,
         requested: bool,
+        live: bool,
     ) -> Arc<ProcessRanking> {
         let mut ranking = self.ranking.borrow_mut();
         if snapshot.is_none() && !requested {
@@ -367,9 +380,15 @@ impl Publisher {
         } else {
             ranking.observe(snapshot);
         }
+        if !live {
+            ranking.observe(None);
+        }
         Arc::new(ranking.clone())
     }
     fn send(&self, update: Update) {
+        self.send_projection(update, true);
+    }
+    fn send_projection(&self, update: Update, live: bool) {
         // This worker is the sole publisher. Copy the scalar request state under a
         // short read lock, then perform bounded copy-on-write work outside the view lock.
         let requested = self
@@ -377,12 +396,15 @@ impl Publisher {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .requested;
-        let ranking = self.ranked_activity(update.tcp.as_ref(), requested);
+        let ranking = self.ranked_activity(update.tcp.as_ref(), requested, live);
         // Every accepted interval is consumed before latest-view coalescing. Copy-on-write
         // retained-state work stays on this worker, outside the UI's short view lock.
         let details = {
             let mut activity = self.activity.borrow_mut();
             activity.update(update.tcp.as_ref());
+            if !live {
+                activity.update(None);
+            }
             Arc::new(activity.clone())
         };
         let mut current = self
@@ -403,37 +425,80 @@ impl Publisher {
             windows_error: update.error,
             tcp: update
                 .tcp
-                .filter(|snapshot| snapshot.state == CaptureState::Available)
+                .filter(|snapshot| live && snapshot.state == CaptureState::Available)
                 .map(Arc::new),
             requested: current.requested,
             details,
             ranking,
             refresh: current.refresh.clone(),
         };
-        if next.operation != "tcp_sample" {
+        // Busy data admission is a coalescible projection update, not a recurring
+        // control/error event. It must not create an unbounded per-interval log queue.
+        if !matches!(next.operation, "tcp_sample" | "history_admission_paused") {
             let _ = self.events.send(next.clone());
         }
         *current = Arc::new(next);
     }
     fn send_admitted(
         &self,
-        update: Update,
+        mut update: Update,
         admission: Option<&crate::process_history::ProcessHistoryAdmission>,
-    ) -> std::io::Result<()> {
+        received_at: Instant,
+    ) -> std::io::Result<AdmittedProjection> {
+        let waited = Cell::new(false);
+        let available = update
+            .tcp
+            .as_ref()
+            .is_some_and(|snapshot| snapshot.state == CaptureState::Available);
         if self.history.is_some() {
             if let Some(snapshot) = update.tcp.as_ref().filter(|snapshot| {
                 snapshot.state == CaptureState::Available && snapshot.interval_ns > 0
             }) {
                 admission
                     .ok_or_else(|| std::io::Error::other("history admission closed"))?
-                    .observe(snapshot)?;
+                    .observe(snapshot, || {
+                        waited.set(true);
+                        self.history_paused.set(true);
+                        self.send(Update {
+                            text: crate::localization::text(HISTORY_WAIT_TEXT).into(),
+                            operation: "history_admission_paused",
+                            error: None,
+                            tcp: None,
+                        });
+                    })?;
             }
         }
-        self.send(update);
-        Ok(())
+        let capture_recent = !self.history_paused.get()
+            || update.tcp.as_ref().is_some_and(|snapshot| {
+                let now = u64::try_from(
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_millis(),
+                )
+                .unwrap_or(u64::MAX);
+                Duration::from_millis(now.saturating_sub(snapshot.sampled_at_unix_ms))
+                    < FRESHNESS_LIMIT
+            });
+        let live = !available || (received_at.elapsed() < FRESHNESS_LIMIT && capture_recent);
+        if available && !live {
+            update.text = crate::localization::text(HISTORY_STALE_TEXT).into();
+            update.operation = "history_admission_paused";
+        } else if available {
+            self.history_paused.set(false);
+        }
+        let result = AdmittedProjection {
+            live: available && live,
+            waited: waited.get(),
+            text: update.text.clone(),
+        };
+        // Even delayed intervals update retained counters/score exactly once. Their
+        // rates are invalidated before any view is made visible as live data.
+        self.send_projection(update, live);
+        Ok(result)
     }
     fn requested(&self, requested: bool) {
-        let ranking = self.ranked_activity(None, requested);
+        let ranking = self.ranked_activity(None, requested, true);
         let details = {
             let mut activity = self.activity.borrow_mut();
             activity.update(None);
@@ -494,7 +559,10 @@ fn worker_with_service(
     let mut acknowledged_selection_epoch = 0_u64;
     let mut completed_selection_epoch = 0_u64;
     let mut connected_pid = None;
-    let mut fresh_at = Instant::now();
+    let mut progress_at = Instant::now();
+    // Local history I/O can suspend observation, never native capture freshness.
+    // Resume the existing progress-check window without marking delayed rates live.
+    let mut resumed_observation_at = Instant::now();
     let mut retired_sessions = std::collections::VecDeque::new();
     let mut service_state: Option<Result<ServiceState, Arc<std::io::Error>>> = None;
     let mut checked_at = Instant::now();
@@ -536,7 +604,7 @@ fn worker_with_service(
                 latest_sequence = None;
                 latest_capture_state = None;
                 retry = crate::service::recovery::CaptureRetry::default();
-                fresh_at = Instant::now();
+                progress_at = Instant::now();
             }
             Ok(Command::SelectNetwork(selection)) => {
                 if selection != network_selection {
@@ -546,7 +614,7 @@ fn worker_with_service(
                     // Clear visible rates before draining the outstanding old reply.
                     updates.requested(requested);
                     previous.clear();
-                    fresh_at = Instant::now();
+                    progress_at = Instant::now();
                 }
             }
             Ok(Command::DataRefresh(settings)) => {
@@ -709,7 +777,7 @@ fn worker_with_service(
                                 awaiting_selection = true;
                                 awaiting_snapshot = false;
                                 waiting = Some(Instant::now());
-                                fresh_at = Instant::now();
+                                progress_at = Instant::now();
                             } else {
                                 retry.failed(origin.elapsed());
                             }
@@ -774,6 +842,7 @@ fn worker_with_service(
                         if updates.history.is_some() && admission.is_none() {
                             continue;
                         }
+                        let received_at = Instant::now();
                         match value.receive_intervals() {
                             Ok(Some(batch)) => {
                                 awaiting_snapshot = false;
@@ -807,7 +876,8 @@ fn worker_with_service(
                                 }
                                 if batch.snapshots.is_empty()
                                     && requested
-                                    && fresh_at.elapsed() >= Duration::from_secs(5)
+                                    && progress_at.max(resumed_observation_at).elapsed()
+                                        >= FRESHNESS_LIMIT
                                 {
                                     updates.send(Update {
                                         text: crate::localization::text(
@@ -855,7 +925,7 @@ fn worker_with_service(
                                         );
                                         let admission_result = updates.send_admitted(
                                             Update {
-                                                text: text.clone(),
+                                                text,
                                                 operation: if latest_capture_state.as_ref()
                                                     == Some(&state)
                                                 {
@@ -872,19 +942,23 @@ fn worker_with_service(
                                                 tcp: Some(snapshot),
                                             },
                                             admission.as_ref(),
+                                            received_at,
                                         );
-                                        if let Err(error) = admission_result {
-                                            updates.send(Update {
-                                                text: format!(
-                                                    "history interval admission failed: {error}"
-                                                ),
-                                                operation: "history_admission_failed",
-                                                error: error.raw_os_error(),
-                                                tcp: None,
-                                            });
-                                            stalled = true;
-                                            break;
-                                        }
+                                        let admitted = match admission_result {
+                                            Ok(admitted) => admitted,
+                                            Err(error) => {
+                                                updates.send(Update {
+                                                    text: format!(
+                                                        "history interval admission failed: {error}"
+                                                    ),
+                                                    operation: "history_admission_failed",
+                                                    error: error.raw_os_error(),
+                                                    tcp: None,
+                                                });
+                                                stalled = true;
+                                                break;
+                                            }
+                                        };
                                         stalled = false;
                                         if let Some(old) =
                                             old_session.filter(|old| *old != sequence.0)
@@ -894,16 +968,20 @@ fn worker_with_service(
                                                 retired_sessions.pop_front();
                                             }
                                         }
-                                        fresh_at = Instant::now();
-                                        if available {
+                                        progress_at = received_at;
+                                        if admitted.waited {
+                                            resumed_observation_at = Instant::now();
+                                        }
+                                        if available && admitted.live {
                                             completed_selection_epoch = selection_epoch;
                                             retry.healthy(origin.elapsed());
                                         }
-                                        previous = text;
+                                        previous = admitted.text;
                                         latest_sequence = Some(sequence);
                                         latest_capture_state = Some(state);
                                     } else if requested
-                                        && fresh_at.elapsed() >= Duration::from_secs(5)
+                                        && progress_at.max(resumed_observation_at).elapsed()
+                                            >= FRESHNESS_LIMIT
                                         && matches!(snapshot.state, CaptureState::Available)
                                     {
                                         updates.send(Update {
@@ -1144,6 +1222,210 @@ mod tests {
     #[test]
     #[allow(
         clippy::too_many_lines,
+        reason = "one gated production history query verifies the five-second live contract, exact drain and fresh recovery"
+    )]
+    fn long_history_backpressure_invalidates_live_rates_until_fresh_capture_recovers() {
+        use crate::process_history::{HistoryTime, ProcessHistory};
+        let root = std::env::temp_dir().join(format!("tm-history-health-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let (entered, blocked_query) = mpsc::channel();
+        let (release, resume_query) = mpsc::channel();
+        let mut first_query = true;
+        let history = ProcessHistoryHandle::start_with_query_hook(root.clone(), move || {
+            if first_query {
+                first_query = false;
+                entered.send(()).unwrap();
+                resume_query.recv().unwrap();
+            }
+        })
+        .unwrap();
+        let name = format!(r"\\.\pipe\tm-history-health-{}", std::process::id());
+        let mut server = PipeServer::bind(&name).unwrap();
+        let controller = ProcessMonitorController::spawn_with_history_handle(
+            name,
+            || {
+                Ok(ServiceState::Running {
+                    pid: std::process::id(),
+                })
+            },
+            |_| panic!("history waiting must not elevate or manage a healthy service"),
+            |_| panic!("history waiting must not restart a healthy service"),
+            Some(root.clone()),
+            Some(history),
+        );
+        let handle = controller.handle();
+        handle.set_refresh_ms(100).unwrap();
+        handle.request_collection(true);
+        wait(&mut server, &handle, |view| {
+            view.refresh.effective_ms == Some(100)
+        });
+        handle.query_history(HistoryRange::Today, ProcessSort::UploadTotal, true);
+        blocked_query.recv_timeout(Duration::from_secs(2)).unwrap();
+        let now = u64::try_from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis(),
+        )
+        .unwrap();
+        let mut sampler = TcpSampler::new(998);
+        let identity = ProcessIdentity {
+            pid: 89,
+            started_at_100ns: Some(99),
+            name: "history-health.exe".into(),
+        };
+        for sequence in 1..=32 {
+            sampler.record(TcpTraffic {
+                identity: identity.clone(),
+                direction: Direction::Upload,
+                bytes: 200,
+            });
+            server.publish_snapshot(
+                sampler.sample(Duration::from_millis(sequence * 100), now + sequence * 100),
+            );
+            wait(&mut server, &handle, |view| {
+                view.tcp
+                    .as_ref()
+                    .is_some_and(|snapshot| snapshot.sequence == sequence)
+            });
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        for sequence in 33..=40 {
+            sampler.record(TcpTraffic {
+                identity: identity.clone(),
+                direction: Direction::Upload,
+                bytes: 200,
+            });
+            server.publish_snapshot(
+                sampler.sample(Duration::from_millis(sequence * 100), now + sequence * 100),
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let deadline = Instant::now() + Duration::from_millis(500);
+        while Instant::now() < deadline {
+            server.poll().unwrap();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // Longer than the controller's unchanged five-second freshness window.
+        std::thread::sleep(Duration::from_millis(5200));
+        let paused = handle.snapshot();
+        let paused_rows =
+            paused
+                .details
+                .rows(ProcessSort::Name, false, &std::collections::BTreeSet::new());
+        let ui_started = Instant::now();
+        let _ = handle.history_snapshot();
+        handle.query_history(HistoryRange::Today, ProcessSort::Name, false);
+        let ui_elapsed = ui_started.elapsed();
+        release.send(()).unwrap();
+        wait(&mut server, &handle, |view| {
+            view.details
+                .rows(ProcessSort::Name, false, &std::collections::BTreeSet::new())
+                .first()
+                .is_some_and(|row| row.upload_total == 8000)
+        });
+        handle.query_history(HistoryRange::Today, ProcessSort::UploadTotal, true);
+        wait(&mut server, &handle, |_| {
+            handle.history_snapshot().is_some_and(|view| {
+                view.rows
+                    .first()
+                    .is_some_and(|row| row.upload_total == 8000)
+            })
+        });
+        let deadline = Instant::now() + Duration::from_millis(500);
+        while Instant::now() < deadline {
+            server.poll().unwrap();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let drained = handle.snapshot();
+        let drained_rows =
+            drained
+                .details
+                .rows(ProcessSort::Name, false, &std::collections::BTreeSet::new());
+        let accepted_history = handle.history_snapshot().unwrap().rows[0].upload_total;
+        sampler.record(TcpTraffic {
+            identity,
+            direction: Direction::Upload,
+            bytes: 200,
+        });
+        let captured_now = u64::try_from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis(),
+        )
+        .unwrap();
+        server.publish_snapshot(sampler.sample(Duration::from_millis(4100), captured_now));
+        wait(&mut server, &handle, |view| {
+            view.tcp
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.sequence == 41)
+        });
+        let recovered = handle.snapshot();
+        let unexpected_health_action = controller.events().any(|view| {
+            matches!(
+                view.operation,
+                "snapshot_stalled" | "service_start" | "service_restarted" | "connect_failed"
+            )
+        });
+        controller.finish_history().unwrap();
+        let saved = ProcessHistory::open(&root).unwrap().rows(
+            HistoryRange::Today,
+            HistoryTime::now().unwrap(),
+            ProcessSort::Name,
+            false,
+        )[0]
+        .upload_total;
+        drop(controller);
+        std::fs::remove_dir_all(root).unwrap();
+        println!(
+            "controlled long history wait: paused_tcp={}; paused_operation={}; paused_total={}; drained_tcp={}; accepted_history={accepted_history}; fresh_sequence={}; final_bytes={saved}; ui={ui_elapsed:?}; unexpected_health_action={unexpected_health_action}",
+            paused.tcp.is_some(),
+            paused.operation,
+            paused_rows[0].upload_total,
+            drained.tcp.is_some(),
+            recovered.tcp.as_ref().unwrap().sequence
+        );
+        assert!(
+            paused.tcp.is_none(),
+            "an indefinitely blocked local admission cannot expose old Available traffic"
+        );
+        assert_eq!(paused.operation, "history_admission_paused");
+        assert!(paused.text.contains("历史") && paused.text.contains("实时速率"));
+        assert_eq!(paused_rows[0].upload_total, 6400);
+        assert_eq!(paused_rows[0].upload_rate, None);
+        assert!(paused.ranking.top(Direction::Upload).is_empty());
+        assert!(ui_elapsed < Duration::from_millis(250));
+        assert_eq!(accepted_history, 8000);
+        assert!(
+            drained.tcp.is_none(),
+            "old admitted data is not freshly captured when a long history wait ends"
+        );
+        assert_eq!(
+            (drained_rows[0].upload_total, drained_rows[0].upload_rate),
+            (8000, None)
+        );
+        assert!(drained.ranking.top(Direction::Upload).is_empty());
+        assert_eq!(
+            recovered.tcp.as_ref().unwrap().sampled_at_unix_ms,
+            captured_now
+        );
+        assert_eq!(
+            recovered
+                .details
+                .rows(ProcessSort::Name, false, &std::collections::BTreeSet::new())[0]
+                .upload_total,
+            8200
+        );
+        assert_eq!(saved, 8200);
+        assert!(
+            !unexpected_health_action,
+            "a local history pause is not evidence of a crashed healthy service"
+        );
+    }
+    #[test]
+    #[allow(
+        clippy::too_many_lines,
         reason = "one real pipe and gated existing history query verify saturation, UI responsiveness and final drain"
     )]
     fn stalled_history_query_backpressures_ipc_admission_without_blocking_ui_or_losing_exit_bytes()
@@ -1268,9 +1550,17 @@ mod tests {
             "controlled history saturation: stalled_sequence={stalled_sequence:?}; stalled_total={stalled_total}; drained_total={saved_total}; ui_elapsed={ui_elapsed:?}; finish={finished:?}; history_error={history_error:?}"
         );
         assert_eq!(
-            stalled_sequence,
-            Some(32),
-            "latest/sequence cannot pass a history interval waiting for admission"
+            stalled_sequence, None,
+            "live data is paused while the next history interval awaits admission"
+        );
+        assert_eq!(stalled.operation, "history_admission_paused");
+        assert!(stalled.ranking.top(Direction::Upload).is_empty());
+        assert_eq!(
+            stalled
+                .details
+                .rows(ProcessSort::Name, false, &std::collections::BTreeSet::new())[0]
+                .upload_rate,
+            None
         );
         assert_eq!(
             stalled_total, 6400,

@@ -7,6 +7,8 @@
     "ProcessNetMonitor": "45e192bad3ee275c5986f3a3194b2a8230a226a8"
   },
   "entries": {
+    "历史区间接纳正在等待；实时速率已暂停，已接纳累计保留。服务健康尚未重新确认。": "History interval admission is waiting; live rates are paused and admitted totals are retained. Service health has not been rechecked yet.",
+    "历史延迟区间已接纳；实时速率仍不可用，等待新的采集区间。": "Delayed history intervals have been admitted; live rates remain unavailable pending a new capture interval.",
     "请选择100/250/500/1000ms；未更改已保存的数据刷新。": "Choose 100/250/500/1000 ms; the saved data refresh has not changed.",
     "保存进程数据刷新": "Save process data refresh",
     "待采集请求及服务确认；基础监控继续运行": "Pending collection request and service confirmation; base monitoring continues",

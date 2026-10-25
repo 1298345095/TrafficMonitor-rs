@@ -23,14 +23,28 @@ pub(crate) struct ProcessHistoryAdmission {
     commands: mpsc::SyncSender<Command>,
 }
 impl ProcessHistoryAdmission {
-    pub(crate) fn observe(&self, snapshot: &ProcessSnapshot) -> std::io::Result<()> {
+    pub(crate) fn observe(
+        &self,
+        snapshot: &ProcessSnapshot,
+        on_backpressure: impl FnOnce(),
+    ) -> std::io::Result<()> {
         let mut interval = snapshot.clone();
         interval.connections = None;
         interval.flows.clear();
         interval.attribution_diagnostics = None;
-        self.commands
-            .send(Command::Observe(Box::new(interval)))
-            .map_err(|_| std::io::Error::other("history worker closed before interval admission"))
+        let command = Command::Observe(Box::new(interval));
+        match self.commands.try_send(command) {
+            Ok(()) => Ok(()),
+            Err(mpsc::TrySendError::Full(command)) => {
+                on_backpressure();
+                self.commands.send(command).map_err(|_| {
+                    std::io::Error::other("history worker closed before interval admission")
+                })
+            }
+            Err(mpsc::TrySendError::Disconnected(_)) => Err(std::io::Error::other(
+                "history worker closed before interval admission",
+            )),
+        }
     }
 }
 #[derive(Clone, Debug)]
