@@ -28,4 +28,16 @@ External author logs are under `E:/RIIR/TrafficMonitor-rs-notes/ticket35-*.log`,
 
 Focused suites cover persistence/reopen, exact device identity through renumbering/loss/reappearance, duplicate/unidentified devices, one-time legacy binding without clamping, retained import and Preserve/Replace, source preservation, unavailable combo selection, old-strip release, attachment-failure retry, negative origins, classic/native selected roots, ranking geometry, paint/hit actions and existing host reconstruction/cleanup. A private non-input desktop creates roots with different window awareness contexts and verifies that the owned view follows its selected root. Memory-bitmap rendering at simulated 96/144/192 DPI checks increasing text size and paired process-row halves. A test initially mixed virtualized and physical rectangles across window contexts; its comparison now enters the same target context as production geometry reads.
 
+Accepted canonical `a47344389ff2e38a055ad7612166f4239af5464d` was merged cleanly as `ac3b76c4b526266a19b11eece6c384c6f43f045f`, retaining its exact same-host-PID zero-by-zero `TrayDummySearchControl` exception without changing `NativeLease::exclusive`. Post-merge author gates passed:
+
+| Gate | Result | External log |
+| --- | --- | --- |
+| Eight focused integration suites | 88 passed, 0 failed, 0 ignored (including 37 taskbar private-desktop checks) | `ticket35-focused-final.log` |
+| Pure selected-root topology model | 1 passed, 0 failed; 103 unrelated library tests filtered | `ticket35-topology-final.log` |
+| `cargo clippy --all-targets -- -D warnings` | exit 0 | `ticket35-clippy-final.log` |
+| `cargo fmt --all -- --check` | exit 0 | `ticket35-fmt-final.log` |
+| `git diff --check` | exit 0 | author worktree |
+
+The final clean source commit, ordinary desktop build, executable/PDB/source archive and hashes are recorded in the external immutable candidate handoff. The root full suite is reserved for merger verification.
+
 These are fixtures and simulated DPIs. No real second device, display enumeration, taskbar/Explorer interaction, user settings mutation, DPI change, service action, UAC, network probe or remote-machine query was performed for 35. Actual dual-monitor selection, different physical DPIs, unplug/reappearance, Explorer rebuild timing and applicable native Windows 10/11/StartAllBack versions remain unverified. All six ACs and Blocked by 33/34 remain unchanged; independent Spec/Standards review and merger verification are still required.
