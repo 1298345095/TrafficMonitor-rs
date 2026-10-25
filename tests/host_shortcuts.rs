@@ -1,5 +1,5 @@
 use std::{fs, path::PathBuf};
-use traffic_monitor_rs::host_shortcuts::{Action, Host, ShortcutSettings};
+use traffic_monitor_rs::host_shortcuts::{Action, Host};
 use traffic_monitor_rs::{
     host_settings::{HostSettingsImport, HostSettingsStore, ReimportPolicy},
     host_shortcuts::{ShortcutChoice, ShortcutStore},
@@ -49,10 +49,7 @@ fn pinned_host_choices_keep_the_distinct_none_ordinals() {
     assert_eq!(Host::Floating.from_legacy("6"), Some(Action::Skin));
     assert_eq!(Host::Taskbar.from_legacy("6"), Some(Action::None));
     assert_eq!(Host::Taskbar.from_legacy("7"), None);
-    assert_eq!(
-        ShortcutSettings::default().floating.action,
-        Action::Connection
-    );
+    assert_eq!(ShortcutChoice::default().action, Action::Connection);
 }
 
 #[test]

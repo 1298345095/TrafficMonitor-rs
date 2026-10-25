@@ -186,11 +186,6 @@ impl Default for ShortcutChoice {
         }
     }
 }
-#[derive(Default)]
-pub struct ShortcutSettings {
-    pub floating: ShortcutChoice,
-    pub taskbar: ShortcutChoice,
-}
 pub struct ShortcutStore {
     root: PathBuf,
 }
