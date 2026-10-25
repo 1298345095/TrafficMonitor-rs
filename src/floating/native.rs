@@ -181,9 +181,22 @@ impl FloatingWindow {
         let skin = model
             .map(|model| NativeSkin::load(model, settings))
             .transpose()?;
-        self.state.skin.replace(skin);
-        self.state.styles(self.hwnd)?;
-        self.state.layout(self.hwnd)
+        let previous_settings = self.state.settings.borrow().clone();
+        let previous = self.state.skin.replace(skin);
+        let result = self
+            .state
+            .styles(self.hwnd)
+            .and_then(|()| self.state.layout(self.hwnd));
+        if result.is_err() {
+            self.state.skin.replace(previous);
+            self.state.settings.replace(previous_settings);
+            // Restore the last usable resources and geometry after a native rendering failure.
+            let _ = self
+                .state
+                .styles(self.hwnd)
+                .and_then(|()| self.state.layout(self.hwnd));
+        }
+        result
     }
     #[must_use]
     pub fn settings(&self) -> FloatingSettings {
