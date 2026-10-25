@@ -43,7 +43,8 @@ use windows::{
                 WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU,
                 WM_CTLCOLORBTN, WM_DPICHANGED, WM_ERASEBKGND, WM_NCCREATE, WM_NCDESTROY, WM_PAINT,
                 WM_SETFONT, WM_SETTINGCHANGE, WM_THEMECHANGED, WNDCLASSW, WS_CHILD,
-                WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP, WS_TABSTOP, WS_VISIBLE,
+                WS_CLIPCHILDREN, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP, WS_TABSTOP,
+                WS_VISIBLE,
             },
         },
     },
@@ -246,7 +247,7 @@ impl ProcessRankingWindow {
                         .collect::<Vec<_>>()
                         .as_ptr(),
                 ),
-                WS_POPUP,
+                WS_POPUP | WS_CLIPCHILDREN,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
                 scale(650, dpi),

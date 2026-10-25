@@ -26,7 +26,8 @@ use windows::{
         Foundation::{HWND, LPARAM, LRESULT, WPARAM},
         Graphics::Gdi::{
             COLOR_WINDOW, COLOR_WINDOWTEXT, GetBkColor, GetDC, GetPixel, GetSysColor, GetTextColor,
-            ReleaseDC, UpdateWindow,
+            RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE, RDW_NOCHILDREN, RDW_UPDATENOW,
+            RedrawWindow, ReleaseDC, UpdateWindow,
         },
         System::StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop},
         UI::{
@@ -41,6 +42,27 @@ use windows::{
     core::{PCWSTR, w},
 };
 const HISTORY_RANGE_CONTROL: usize = 2809;
+
+#[test]
+fn parent_repaint_preserves_already_painted_child_glyphs() {
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "saved_shared_mode_colors_new_details_without_changing_details_settings",
+            "--nocapture",
+        ])
+        .env("TM_SHARED_THEME_CHILD", "1")
+        .env("TM_SHARED_THEME_PAINT_CHILD", "1")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    eprint!("{}", String::from_utf8_lossy(&output.stderr));
+}
 
 unsafe fn native_text(window: HWND) -> String {
     let mut text = [0_u16; 2048];
@@ -113,6 +135,16 @@ fn saved_shared_mode_colors_new_details_without_changing_details_settings() {
     let root = std::env::temp_dir().join(format!("tm-shared-theme-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     GeoSettings { enabled: false }.save(&root).unwrap();
+    if std::env::var_os("TM_SHARED_THEME_PAINT_CHILD").is_some() {
+        use traffic_monitor_rs::localization::{
+            self, LanguageSession, LanguageSettings, LanguageStore,
+        };
+        let store = LanguageStore::new(&root);
+        store
+            .save(&LanguageSettings::for_language("en-US").unwrap())
+            .unwrap();
+        localization::initialize(LanguageSession::start(&store, "zh-CN").unwrap()).unwrap();
+    }
     ProcessRankingSettings {
         color_mode: RankingColorMode::Dark,
         ..Default::default()
@@ -304,6 +336,19 @@ fn saved_shared_mode_colors_new_details_without_changing_details_settings() {
         );
         pair.details.show();
         pair.ranking.show();
+        if std::env::var_os("TM_SHARED_THEME_PAINT_CHILD").is_some() {
+            let preserved = verify_parent_repaint(&pair);
+            SetWindowLongPtrW(parent, GWLP_USERDATA, 0);
+            drop(pair);
+            DestroyWindow(parent).unwrap();
+            drop(controller);
+            std::fs::remove_dir_all(root).unwrap();
+            assert!(
+                preserved,
+                "legitimate parent repaint must preserve already painted child content"
+            );
+            return;
+        }
         pair.ranking.show_options().unwrap();
         let options =
             FindWindowExW(None, None, w!("TrafficMonitorRs.RankingOptions.v1"), None).unwrap();
@@ -615,4 +660,116 @@ fn saved_shared_mode_colors_new_details_without_changing_details_settings() {
     );
     drop(controller);
     std::fs::remove_dir_all(root).unwrap();
+}
+
+unsafe fn verify_parent_repaint(pair: &Pair) -> bool {
+    use windows::Win32::UI::HiDpi::{
+        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
+    };
+    // SAFETY: all windows are owned by this child on its non-input desktop. Each view
+    // is observed separately; no direct WM_PAINT or child repaint occurs after the parent update.
+    unsafe {
+        let previous = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        assert!(!previous.is_invalid());
+        let ranking =
+            FindWindowExW(None, None, w!("TrafficMonitorRs.ProcessRanking.v1"), None).unwrap();
+        SendMessageW(ranking, WM_CLOSE, None, None);
+        let details = pair.details.hwnd();
+        let status = GetDlgItem(Some(details), 2801).unwrap();
+        let text: Vec<_> = "Not installed. Basic monitoring remains available; installation requires administrator authorization.\r\nConfirmed identities with traffic remain for this application run; incomplete identities show only the current interval.".encode_utf16().chain(Some(0)).collect();
+        SetWindowTextW(status, PCWSTR(text.as_ptr())).unwrap();
+        let dpi = i32::try_from(windows::Win32::UI::HiDpi::GetDpiForWindow(details)).unwrap();
+        SetWindowPos(
+            details,
+            None,
+            20,
+            20,
+            720 * dpi / 96,
+            640 * dpi / 96,
+            SWP_NOACTIVATE | SWP_NOZORDER,
+        )
+        .unwrap();
+        let details_ok = child_survives_parent_repaint(details, status, "Details status");
+        SendMessageW(details, WM_CLOSE, None, None);
+        pair.ranking.show();
+        SetWindowPos(
+            ranking,
+            None,
+            20,
+            20,
+            650 * dpi / 96,
+            620 * dpi / 96,
+            SWP_NOACTIVATE | SWP_NOZORDER,
+        )
+        .unwrap();
+        let close = GetDlgItem(Some(ranking), 41802).unwrap();
+        assert_eq!(native_text(close), "Close");
+        let ranking_ok = child_survives_parent_repaint(ranking, close, "Ranking Close");
+        assert!(!SetThreadDpiAwarenessContext(previous).is_invalid());
+        details_ok && ranking_ok
+    }
+}
+
+unsafe fn child_survives_parent_repaint(parent: HWND, child: HWND, name: &str) -> bool {
+    // SAFETY: legitimate synchronous native invalidation first paints all owned children,
+    // then requests only the parent's repaint. Sampling reads without drawing or flushing children.
+    unsafe {
+        assert!(
+            RedrawWindow(
+                Some(parent),
+                None,
+                None,
+                RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW
+            )
+            .as_bool()
+        );
+        let before = child_pixels(child);
+        assert!(
+            before.iter().any(|color| *color != before[0]),
+            "{name}: initial child content was not painted"
+        );
+        assert!(
+            RedrawWindow(
+                Some(parent),
+                None,
+                None,
+                RDW_INVALIDATE | RDW_ERASE | RDW_NOCHILDREN | RDW_UPDATENOW
+            )
+            .as_bool()
+        );
+        let after = child_pixels(child);
+        let changed = before
+            .iter()
+            .zip(&after)
+            .filter(|(left, right)| left != right)
+            .count();
+        eprintln!(
+            "{name}: parent-only legitimate redraw changed {changed}/{} child pixels",
+            before.len()
+        );
+        changed == 0
+    }
+}
+
+unsafe fn child_pixels(child: HWND) -> Vec<u32> {
+    // SAFETY: the live child owns this DC; release it before assertions. GetPixel reads
+    // a bounded left-side region and does not cause another child paint.
+    unsafe {
+        let mut rect = windows::Win32::Foundation::RECT::default();
+        GetClientRect(child, &raw mut rect).unwrap();
+        let dc = GetDC(Some(child));
+        assert!(!dc.is_invalid());
+        let mut pixels = Vec::new();
+        for y in 0..rect.bottom {
+            for x in 0..rect.right.min(180) {
+                pixels.push(GetPixel(dc, x, y).0);
+            }
+        }
+        ReleaseDC(Some(child), dc);
+        assert!(
+            !pixels.is_empty() && pixels.iter().all(|color| *color != u32::MAX),
+            "private child pixels unavailable"
+        );
+        pixels
+    }
 }
