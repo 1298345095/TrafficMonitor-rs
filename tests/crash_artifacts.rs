@@ -149,7 +149,15 @@ fn service_panic_links_machine_log_and_dump_without_desktop_user_data() {
         .lines()
         .find_map(|line| line.strip_prefix("run_id="))
         .unwrap();
-    let log_path = root.join("logs").join(format!("service-{run_id}.log"));
+    // Accept both historical evidence and tracing-backed current-file names.
+    let log_path = [
+        format!("service-{run_id}_rCURRENT.log"),
+        format!("service-{run_id}.log"),
+    ]
+    .into_iter()
+    .map(|name| root.join("logs").join(name))
+    .find(|path| path.is_file())
+    .expect("correlated current log exists");
     let log = fs::read_to_string(&log_path).unwrap();
     assert!(log.contains("module=service operation=start"));
     assert!(record.contains(&format!("log_path={log_path:?}")));

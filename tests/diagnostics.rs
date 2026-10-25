@@ -132,6 +132,14 @@ fn rotation_bounds_each_file_and_retention_across_runs() {
             logs.iter()
                 .all(|entry| entry.metadata().unwrap().len() <= 4096)
         );
+        for entry in logs {
+            let text = fs::read_to_string(entry.path()).unwrap();
+            assert!(text.ends_with('\n'));
+            assert!(
+                text.lines()
+                    .all(|line| line.starts_with("timestamp_unix_ms="))
+            );
+        }
         let current = fs::read_to_string(log.path()).unwrap();
         assert!(current.contains(&format!("run_id={}", log.run_id())));
         assert!(current.contains("event=normal_exit"));
@@ -191,5 +199,176 @@ fn failed_settings_save_keeps_debug_off_and_records_native_error() {
     assert!(failure.contains("level=ERROR"));
     assert!(failure.contains("result=failed"));
     assert!(failure.contains(&format!("windows_error={code}")));
+    log.normal_exit().unwrap();
+}
+
+#[test]
+fn retention_only_removes_recognized_run_files() {
+    let directory = TestData::new();
+    let data = directory.open();
+    let unrelated = data.root().join("logs/desktop-user-notes.log");
+    let historical = data.root().join("logs/desktop-1-2-3.000001.log");
+    fs::write(&historical, "historical segment").unwrap();
+    fs::write(&unrelated, "keep this evidence").unwrap();
+    let mut log = RunLog::start_with_limits(
+        &data,
+        LogLimits {
+            max_bytes: 4096,
+            max_files: 1,
+        },
+    )
+    .unwrap();
+    for _ in 0..20 {
+        log.record(Event {
+            level: Level::Error,
+            module: "test",
+            operation: "rotate",
+            result: "failed",
+            windows_error: Some(5),
+            details: &"\n\0中文".repeat(100),
+        })
+        .unwrap();
+    }
+    log.normal_exit().unwrap();
+    assert_eq!(fs::read_to_string(unrelated).unwrap(), "keep this evidence");
+    assert!(!historical.exists());
+}
+
+#[test]
+fn concurrent_dispatches_keep_run_fields_roles_and_newest_marker() {
+    let directory = TestData::new();
+    let data = directory.open();
+    let mut older = RunLog::start(&data).unwrap();
+    let mut newer = RunLog::start(&data).unwrap();
+    let mut service = RunLog::start_service(data.root()).unwrap();
+    let older_id = older.run_id().to_owned();
+    let newer_id = newer.run_id().to_owned();
+    let service_id = service.run_id().to_owned();
+    let record = |log: &mut RunLog, details: &str| {
+        for _ in 0..20 {
+            log.record(Event {
+                level: Level::Error,
+                module: "isolation",
+                operation: "concurrent",
+                result: "failed",
+                windows_error: Some(-2_147_024_891),
+                details,
+            })
+            .unwrap();
+        }
+    };
+    std::thread::scope(|scope| {
+        scope.spawn(|| record(&mut older, "older-only"));
+        scope.spawn(|| record(&mut newer, "newer-only"));
+        scope.spawn(|| record(&mut service, "service-only"));
+    });
+    older.normal_exit().unwrap();
+    assert_eq!(
+        fs::read_to_string(data.root().join("last-desktop-run")).unwrap(),
+        format!("running {newer_id}\n")
+    );
+    for (log, expected, unexpected, run_id) in [
+        (&older, "older-only", "newer-only", older_id),
+        (&newer, "newer-only", "service-only", newer_id),
+        (&service, "service-only", "older-only", service_id),
+    ] {
+        let text = fs::read_to_string(log.path()).unwrap();
+        assert!(text.contains(expected));
+        assert!(!text.contains(unexpected));
+        assert!(
+            text.lines()
+                .all(|line| line.contains(&format!("run_id={run_id}")))
+        );
+        assert!(text.contains("windows_error=-2147024891"));
+    }
+    newer.normal_exit().unwrap();
+    service.normal_exit().unwrap();
+}
+
+#[test]
+fn rotation_failure_returns_native_error_and_never_marks_orderly_exit() {
+    let directory = TestData::new();
+    let data = directory.open();
+    let mut log = RunLog::start_with_limits(
+        &data,
+        LogLimits {
+            max_bytes: 4096,
+            max_files: 3,
+        },
+    )
+    .unwrap();
+    // A real directory prevents the backend's first archive rename.
+    let blocked_archive = log
+        .path()
+        .with_file_name(format!("desktop-{}_r00000.log", log.run_id()));
+    fs::create_dir(&blocked_archive).unwrap();
+    let error = (0..50)
+        .find_map(|_| {
+            log.record(Event {
+                level: Level::Error,
+                module: "failure",
+                operation: "rotate",
+                result: "failed",
+                windows_error: None,
+                details: &"x".repeat(256),
+            })
+            .err()
+        })
+        .expect("rotation must fail");
+    assert!(error.raw_os_error().is_some(), "{error}");
+    assert!(log.normal_exit().is_err());
+    assert_eq!(
+        fs::read_to_string(data.root().join("last-desktop-run")).unwrap(),
+        format!("running {}\n", log.run_id())
+    );
+    assert!(fs::metadata(log.path()).unwrap().len() <= 4096);
+}
+
+#[test]
+fn rotation_preserves_another_live_current_log_within_role_budget() {
+    let directory = TestData::new();
+    let data = directory.open();
+    let limits = LogLimits {
+        max_bytes: 4096,
+        max_files: 2,
+    };
+    let mut older = RunLog::start_with_limits(&data, limits).unwrap();
+    let mut newer = RunLog::start_with_limits(&data, limits).unwrap();
+    for _ in 0..40 {
+        newer
+            .record(Event {
+                level: Level::Error,
+                module: "retention",
+                operation: "rotate",
+                result: "failed",
+                windows_error: None,
+                details: &"x".repeat(256),
+            })
+            .unwrap();
+    }
+    assert!(
+        older.path().is_file(),
+        "another live run must remain locatable"
+    );
+    assert_eq!(fs::read_dir(data.root().join("logs")).unwrap().count(), 2);
+    older.normal_exit().unwrap();
+    newer.normal_exit().unwrap();
+}
+
+#[test]
+fn exhausted_live_run_budget_fails_without_replacing_the_running_marker() {
+    let directory = TestData::new();
+    let data = directory.open();
+    let limits = LogLimits {
+        max_bytes: 4096,
+        max_files: 1,
+    };
+    let mut log = RunLog::start_with_limits(&data, limits).unwrap();
+    assert!(RunLog::start_with_limits(&data, limits).is_err());
+    assert_eq!(fs::read_dir(data.root().join("logs")).unwrap().count(), 1);
+    assert_eq!(
+        fs::read_to_string(data.root().join("last-desktop-run")).unwrap(),
+        format!("running {}\n", log.run_id())
+    );
     log.normal_exit().unwrap();
 }

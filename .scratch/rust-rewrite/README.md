@@ -2,7 +2,7 @@
 
 2026-10-13，用户认可 48 张任务的粒度和阻塞关系。本索引仅导航；每张任务的交付行为、阻塞链接和验收条件分别保存在独立文件中。
 
-**当前执行状态：已恢复实施，34 / 56 resolved（原48张主线31 /48，另有49–55号基准补漏及用户明确授权的56日志迁移）。** 2026-10-23 用户再次要求“go on”，从下述暂停点继续；集成分支为 `codex/rust-rewrite`。本轮依原六AC完成11 /13 /37、39 /46，2026-10-24再完成38 /40正式合流及14的run03闭票，2026-10-25第一批合流后完成50/51/53；之前held及23 /26 /27 /28 /29 /30-of-48均为过程历史。当前证据与剩余前沿见下方最终记录；不把人工试用或缺失的实机验证标完成，新启动子代理仍使用GPT-6.1 Sol。
+**当前执行状态：已恢复实施，35 / 56 resolved（原48张主线31 /48，另有49–55号基准补漏及用户明确授权的56日志迁移）。** 2026-10-23 用户再次要求“go on”，从下述暂停点继续；集成分支为 `codex/rust-rewrite`。本轮依原六AC完成11 /13 /37、39 /46，2026-10-24再完成38 /40正式合流及14的run03闭票，2026-10-25第一批合流后完成50/51/53，再优先完成用户明确要求的56 tracing迁移；之前held及23 /26 /27 /28 /29 /30-of-48均为过程历史。当前证据与剩余前沿见下方最终记录；不把人工试用或缺失的实机验证标完成，新启动子代理仍使用GPT-6.1 Sol。
 
 `Status` 保留分流标签；各票的 `Progress` 记录 `pending`、`in-progress` 或 `resolved`，完成证据写在票内 `Answer`。勾选全部验收并记录证据后才可置为 `resolved`，仅代码编写完成不能解除阻塞。
 
@@ -225,4 +225,6 @@
 2026-10-25用户新指示日志迁移到tracing，并要求通用基础设施优先评估合适成熟crate。项目AGENTS追加依赖选择规则，规格仅追加迁移补充，新增并认领已直接授权的[56](issues/56-tracing-diagnostics.md)：父06/07/08均resolved，Status为ready-for-agent、Progress为in-progress、六AC全未勾。总数现56、完成仍31（原主线31/48）；此前31/55均为当时历史，不回写原票完成证据。52/54继续各自独立实施；第一批组合仍冻结于staging `9fd21af8bf169028a26cad90151b29753e742d31`，已有失败门禁及d91的fmt0/Clippy101/tests未运行记录保留，不改称通过。本次仅canonical四份文档，不合冻结staging或新增runtime依赖、不构建/测试、不实施56，不修改仓库外全局指令；其他工作树后续须合入新的项目AGENTS规则。
 
 2026-10-25第一批完成：专属merger从clean0bab05d ff-only合入受测 `bb45deafdac142f4415adca8da2c187e943c097d`，含50/51/53/55、43后端、10 helper及最新AGENTS/56文档，排除52/54/56实现。根唯一成功组合门禁fmt0、strict all-target Clippy0、serial tests0；merger独立FIFO/announced逐项重汇99目标、453 passed/0 failed/7 ignored、460 announced，raw SHA `0F37F8480413B1591C42114B60D599E1A473BD37CB2C7054CB717344B19CEC1D`。1118非MD对象摘要 `4390826925113AA09EE4A293E08E0C0898E87479F64C2B87F581BB213DA3741E`及完整双审/fixture/example接线closure核准；按[原六AC闭票审计](evidence/20261025-first-batch-merger-acceptance.md)仅resolve50/51/53，现34/56（原主线31/48）。原0b/3c失败、d91/9fd的Clippy101/tests未运行、probe15归因撤回及全部原报告/raw均保留。55仍待actual System变化及20/19/10正式依赖，43七AC/42/41/10、10 TUN AC3仍未闭；52/54/56独立推进，其他03/15/19/20/27/32/33/34/49及首版/七天/最终实测缺口按各票保持。新源码不冒称旧SAB/DPI/服务验证包实机身份；本次ff后只docs/身份/日志检查，无新build/test/native/系统操作，也未归档或清理未完成工作树，不新增认领。
+
+2026-10-25优先tracing批次完成：专属merger从cleanab9f30b ff-only合入根受测 `6ec1a962f561b137ba47de4f815200ab0aa7afd9`，仅在已接受第一批上迁移56，不含52/54或Linux peer实现。根fmt0/strict all-target Clippy0/serial tests0；独立FIFO逐项重汇99目标、461 passed/0 failed/7 ignored、468 announced，raw SHA `80CD9F9BBCDCBC7FC0A1F64422D84B8034AD3B19F8FEA12D24BDAC8E406EB80B`，1156非MD摘要 `5F81A0F865540D6C773A98F16AAB6A32F66D5B5EFA3166AD9AF5101C14F67506`。实际tracing0.1.44/subscriber0.3.23/flexi_logger0.31.8、同步receipt/marker/字段及_rCURRENT兼容、最窄角色保留策略和Rust1.85/许可证证据经双审及[原六AC合流审计](evidence/56-tracing/merger-acceptance-6ec1a96.md)核准，仅新增resolve56，现35/56（主线31/48）。旧RunLog/06/07/08、第一批453门禁、失败记录及probe15更正原样保留；AGENTS成熟依赖选择规则/规格补充不变。52/54继续独立实施，55/43/10等正式缺口及其他未完事项保持，Linux peer仍是待审准备组件；没有新物理SAB/SCM/TUN/当前桌面或双系统验证声明。本次只FF及MD/身份/原日志复核，无新build/test/cleanup/认领；全部未完成分支和工作树保留，继续实施而不暂停。
 
