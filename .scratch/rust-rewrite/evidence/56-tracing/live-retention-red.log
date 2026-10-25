@@ -1,0 +1,22 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket56-tracing\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 17.22s
+     Running tests\diagnostics.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket41-target\debug\deps\diagnostics-e648dacd41911543.exe)
+
+running 1 test
+test rotation_preserves_another_live_current_log_within_role_budget ... FAILED
+
+failures:
+
+---- rotation_preserves_another_live_current_log_within_role_budget stdout ----
+
+thread 'rotation_preserves_another_live_current_log_within_role_budget' (31152) panicked at tests\diagnostics.rs:326:5:
+another live run must remain locatable
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    rotation_preserves_another_live_current_log_within_role_budget
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `--test diagnostics`

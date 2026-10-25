@@ -1,0 +1,198 @@
+[
+  {
+    "name": "android_system_properties",
+    "version": "0.1.6",
+    "license": "MIT OR Apache-2.0",
+    "rust_version": null,
+    "source_manifest": "G:\\cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\android_system_properties-0.1.6\\Cargo.toml"
+  },
+  {
+    "name": "autocfg",
+    "version": "1.5.1",
+    "license": "Apache-2.0 OR MIT",
+    "rust_version": "1.0",
+    "source_manifest": "G:\\cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\autocfg-1.5.1\\Cargo.toml"
+  },
+  {
+    "name": "bumpalo",
+    "version": "3.20.3",
+    "license": "MIT OR Apache-2.0",
+    "rust_version": "1.71.1",
+    "source_manifest": "G:\\cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\bumpalo-3.20.3\\Cargo.toml"
+  },
+  {
+    "name": "chrono",
+    "version": "0.4.45",
+    "license": "MIT OR Apache-2.0",
+    "rust_version": "1.62.0",
+    "source_manifest": "G:\\cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\chrono-0.4.45\\Cargo.toml"
+  },
+  {
+    "name": "core-foundation-sys",
+    "version": "0.8.7",
+    "license": "MIT OR Apache-2.0",
+    "rust_version": null,
+    "source_manifest": "G:\\cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\core-foundation-sys-0.8.7\\Cargo.toml"
+  },
+  {
+    "name": "flexi_logger",
+    "version": "0.31.8",
+    "license": "MIT OR Apache-2.0",
+    "rust_version": "1.83.0",
+    "source_manifest": "G:\\cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\flexi_logger-0.31.8\\Cargo.toml"
+  },
+  {
+    "name": "futures-core",
+    "version": "0.3.34",
+    "license": "MIT OR Apache-2.0",
+    "rust_version": "1.36",
+    "source_manifest": "G:\\cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\futures-core-0.3.34\\Cargo.toml"
+  },
+  {
+    "name": "futures-task",
+    "version": "0.3.34",
+    "license": "MIT OR Apache-2.0",
+    "rust_version": "1.71",
+    "source_manifest": "G:\\cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\futures-task-0.3.34\\Cargo.toml"
+  },
+  {
+    "name": "futures-util",
+    "version": "0.3.34",
+    "license": "MIT OR Apache-2.0",
+    "rust_version": "1.71",
+    "source_manifest": "G:\\cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\futures-util-0.3.34\\Cargo.toml"
+  },
+  {
+    "name": "iana-time-zone",
+    "version": "0.1.65",
+    "license": "MIT OR Apache-2.0",
+    "rust_version": "1.62.0",
+    "source_manifest": "G:\\cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\iana-time-zone-0.1.65\\Cargo.toml"
+  },
+  {
+    "name": "iana-time-zone-haiku",
+    "version": "0.1.2",
+    "license": "MIT OR Apache-2.0",
+    "rust_version": null,
+    "source_manifest": "G:\\cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\iana-time-zone-haiku-0.1.2\\Cargo.toml"
+  },
+  {
+    "name": "js-sys",
+    "version": "0.3.106",
+    "license": "MIT OR Apache-2.0",
+    "rust_version": "1.81",
+    "source_manifest": "G:\\cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\js-sys-0.3.106\\Cargo.toml"
+  },
+  {
+    "name": "lazy_static",
+    "version": "1.5.1",
+    "license": "MIT OR Apache-2.0",
+    "rust_version": null,
+    "source_manifest": "G:\\cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\lazy_static-1.5.1\\Cargo.toml"
+  },
+  {
+    "name": "num-traits",
+    "version": "0.2.19",
+    "license": "MIT OR Apache-2.0",
+    "rust_version": "1.60",
+    "source_manifest": "G:\\cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\num-traits-0.2.19\\Cargo.toml"
+  },
+  {
+    "name": "pin-project-lite",
+    "version": "0.2.17",
+    "license": "Apache-2.0 OR MIT",
+    "rust_version": "1.37",
+    "source_manifest": "G:\\cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\pin-project-lite-0.2.17\\Cargo.toml"
+  },
+  {
+    "name": "rustversion",
+    "version": "1.0.23",
+    "license": "MIT OR Apache-2.0",
+    "rust_version": "1.31",
+    "source_manifest": "G:\\cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\rustversion-1.0.23\\Cargo.toml"
+  },
+  {
+    "name": "sharded-slab",
+    "version": "0.1.7",
+    "license": "MIT",
+    "rust_version": "1.42.0",
+    "source_manifest": "G:\\cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\sharded-slab-0.1.7\\Cargo.toml"
+  },
+  {
+    "name": "slab",
+    "version": "0.4.12",
+    "license": "MIT",
+    "rust_version": "1.51",
+    "source_manifest": "G:\\cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\slab-0.4.12\\Cargo.toml"
+  },
+  {
+    "name": "thiserror",
+    "version": "2.0.21",
+    "license": "MIT OR Apache-2.0",
+    "rust_version": "1.77",
+    "source_manifest": "G:\\cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\thiserror-2.0.21\\Cargo.toml"
+  },
+  {
+    "name": "thiserror-impl",
+    "version": "2.0.21",
+    "license": "MIT OR Apache-2.0",
+    "rust_version": "1.77",
+    "source_manifest": "G:\\cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\thiserror-impl-2.0.21\\Cargo.toml"
+  },
+  {
+    "name": "thread_local",
+    "version": "1.1.10",
+    "license": "MIT OR Apache-2.0",
+    "rust_version": "1.63",
+    "source_manifest": "G:\\cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\thread_local-1.1.10\\Cargo.toml"
+  },
+  {
+    "name": "tracing",
+    "version": "0.1.44",
+    "license": "MIT",
+    "rust_version": "1.65.0",
+    "source_manifest": "G:\\cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\tracing-0.1.44\\Cargo.toml"
+  },
+  {
+    "name": "tracing-core",
+    "version": "0.1.36",
+    "license": "MIT",
+    "rust_version": "1.65.0",
+    "source_manifest": "G:\\cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\tracing-core-0.1.36\\Cargo.toml"
+  },
+  {
+    "name": "tracing-subscriber",
+    "version": "0.3.23",
+    "license": "MIT",
+    "rust_version": "1.65.0",
+    "source_manifest": "G:\\cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\tracing-subscriber-0.3.23\\Cargo.toml"
+  },
+  {
+    "name": "wasm-bindgen",
+    "version": "0.2.129",
+    "license": "MIT OR Apache-2.0",
+    "rust_version": "1.81",
+    "source_manifest": "G:\\cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\wasm-bindgen-0.2.129\\Cargo.toml"
+  },
+  {
+    "name": "wasm-bindgen-macro",
+    "version": "0.2.129",
+    "license": "MIT OR Apache-2.0",
+    "rust_version": "1.81",
+    "source_manifest": "G:\\cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\wasm-bindgen-macro-0.2.129\\Cargo.toml"
+  },
+  {
+    "name": "wasm-bindgen-macro-support",
+    "version": "0.2.129",
+    "license": "MIT OR Apache-2.0",
+    "rust_version": "1.81",
+    "source_manifest": "G:\\cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\wasm-bindgen-macro-support-0.2.129\\Cargo.toml"
+  },
+  {
+    "name": "wasm-bindgen-shared",
+    "version": "0.2.129",
+    "license": "MIT OR Apache-2.0",
+    "rust_version": "1.81",
+    "source_manifest": "G:\\cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\wasm-bindgen-shared-0.2.129\\Cargo.toml"
+  }
+]

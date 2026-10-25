@@ -1,0 +1,10 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket56-tracing\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.29s
+     Running tests\desktop_exit.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket41-target\debug\deps\desktop_exit-12cceec2c02e842e.exe)
+
+running 2 tests
+test menu_exit_reports_failure_when_the_normal_exit_marker_cannot_be_written ... ok
+test menu_exit_succeeds_after_notification_icon_recovers ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 2.21s
+
