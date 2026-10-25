@@ -12,7 +12,7 @@
 
 **Progress:** in-progress
 
-**执行状态：** 实现、真实普通权限显示/保存、导入及故障恢复已验证；2026-10-25 away窗口在build/GUI/新增负载暂停、settle10秒后仅测一次，有效频率2.8918924138869055GHz，但5个CPU样本0–27.986464114214794%未全部≤10%，仍pending-not-idle-or-invalid。第一版仅format预检失败，未采样；本次无实际重试。保持in-progress，旧失败材料保留，最后验收不勾。
+**执行状态：** 实现、真实普通权限显示/保存、导入及故障恢复已验证；2026-10-25 单独安排late窗口，CLI/tests暂停、settle10秒后仅测一次，有效频率3.30049545068543GHz，但5个CPU样本11.013409995417023–20.824022644426975%全部>10%，仍pending-not-idle-or-invalid。本away期间不再尝试quiet。保持in-progress，旧失败材料保留，最后验收不勾。
 
 ## 验收条件
 
@@ -43,3 +43,4 @@
 
 2026-10-25 用户away期间免重复方便时段询问的有限普通测试授权下，build/GUI/新增负载暂停、settle10秒后测一次：同冻结c2cab EXE、SystemCounters源码与20a相同，test仅println rustfmt差异，不宣称整个worker相同。第一版format预检在CIM/probe/counter前失败、ZERO measurement；修正预检后仅一次measurement，PID38632 exit0/已退出、Rust有效2.8918924138869055GHz。五reference status0、CPU0–27.986464114214794%，三项>10%，未达全部≤10%，最后AC仍open。见[away单次限定收据](../evidence/27-frequency/quiet-away-20261025-once.md)的raw/script哈希及provider原时文/kind、外部UTC与非同步口径；用户away不作空闲证明，不追加query/重试。旧证据/Progress/Blocked by/count35/56（主线31/48）不变，本次仅docs及只读Git/hash。
 
+2026-10-25 单独安排late窗口（不是retry-until-green）：距20:20窗口>1小时，GUI停约25分钟，三authors暂停CLI/tests到测量结束；settle10秒，仅一次观察，PID39680 exit0/保存postcheck原进程gone。有效3.30049545068543GHz，五reference CPU11.013409995417023–20.824022644426975%全>10%，仍pending-not-idle-or-invalid；不追加CPU query/负载/retry，本away期间不再尝试quiet。见[late收据](../evidence/27-frequency/quiet-away-late-20261025-once.md)：原AC无10%数值但前置protocol不追溯放宽，四raw与fresh目录唯一diff已核，时间/非同步口径保留。原最后AC/Progress/Blocked by/35/56（主线31/48）不变，本次仅docs/hash/Git。
