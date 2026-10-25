@@ -6,7 +6,7 @@ use std::{collections::VecDeque, io};
 pub(super) const MAX_INTERVALS: usize = 32;
 const MAX_PENDING_BYTES: usize = 2 * MAX_MESSAGE;
 // Batch JSON framing and integer fields always fit in this reserved space.
-const ENVELOPE_BYTES: usize = 256;
+pub(super) const ENVELOPE_BYTES: usize = 256;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct IntervalBatch {

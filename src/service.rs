@@ -53,6 +53,7 @@ use windows::{
 pub const PIPE_NAME: &str = r"\\.\pipe\TrafficMonitor-rs.Collection.v1";
 const FRAME: usize = 16;
 const MAX_MESSAGE: usize = 1024 * 1024;
+const SNAPSHOT_ENVELOPE_BYTES: usize = 32;
 
 #[cfg(test)]
 mod refresh_tests {
@@ -490,7 +491,12 @@ impl PipeServer {
         {
             let (mut snapshot, _) =
                 connection.projection(&self.snapshot, self.topology.as_ref(), false);
-            limit_connections(&mut snapshot);
+            // A table-serialization failure omits only the independent table on this
+            // best-effort delivery path. The ordinary snapshot request propagates it.
+            let _ = limit_connections(
+                &mut snapshot,
+                SNAPSHOT_ENVELOPE_BYTES + intervals::ENVELOPE_BYTES,
+            );
             connection.intervals.push(snapshot);
         }
     }
@@ -697,24 +703,7 @@ impl PipeServer {
             if request[4] == 3 {
                 let (mut snapshot, _) =
                     connection.projection(&self.snapshot, self.topology.as_ref(), request[5] == 1);
-                if let Some(mut connections) = snapshot.connections.take() {
-                    // Reserve actual serialized traffic bytes, including escaped names/diagnostics.
-                    // Dropping connection rows never changes traffic or claims a complete count.
-                    let base = serde_json::to_vec(&snapshot)
-                        .map_err(io::Error::other)?
-                        .len();
-                    let budget = MAX_MESSAGE
-                        .saturating_sub(base + 32)
-                        .min(crate::process_monitor::connections::MAX_CONNECTION_BYTES);
-                    connections.limit_bytes(budget);
-                    if serde_json::to_vec(&connections)
-                        .map_err(io::Error::other)?
-                        .len()
-                        <= budget
-                    {
-                        snapshot.connections = Some(connections);
-                    }
-                }
+                limit_connections(&mut snapshot, SNAPSHOT_ENVELOPE_BYTES)?;
                 let reply = serde_json::to_vec(&snapshot).map_err(io::Error::other)?;
                 if reply.len() > MAX_MESSAGE || write_message(connection.pipe.0, &reply).is_err() {
                     disconnect(connection);
@@ -1197,18 +1186,24 @@ fn validate_snapshot(snapshot: &ProcessSnapshot) -> io::Result<()> {
     Ok(())
 }
 
-fn limit_connections(snapshot: &mut ProcessSnapshot) {
+fn limit_connections(snapshot: &mut ProcessSnapshot, envelope_bytes: usize) -> io::Result<()> {
     if let Some(mut connections) = snapshot.connections.take() {
-        if let Ok(base) = serde_json::to_vec(snapshot) {
-            let budget = MAX_MESSAGE
-                .saturating_sub(base.len() + 288)
-                .min(crate::process_monitor::connections::MAX_CONNECTION_BYTES);
-            connections.limit_bytes(budget);
-            if serde_json::to_vec(&connections).is_ok_and(|bytes| bytes.len() <= budget) {
-                snapshot.connections = Some(connections);
-            }
+        // Reserve actual escaped traffic/diagnostic bytes and this caller's envelope.
+        // Dropping table rows never changes traffic or claims a complete count.
+        let base = serde_json::to_vec(snapshot).map_err(io::Error::other)?;
+        let budget = MAX_MESSAGE
+            .saturating_sub(base.len() + envelope_bytes)
+            .min(crate::process_monitor::connections::MAX_CONNECTION_BYTES);
+        connections.limit_bytes(budget);
+        if serde_json::to_vec(&connections)
+            .map_err(io::Error::other)?
+            .len()
+            <= budget
+        {
+            snapshot.connections = Some(connections);
         }
     }
+    Ok(())
 }
 fn read_frame(pipe: HANDLE) -> io::Result<Option<[u8; FRAME]>> {
     read_message(pipe)?

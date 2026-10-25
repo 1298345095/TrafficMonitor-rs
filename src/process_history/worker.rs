@@ -7,11 +7,7 @@ use crate::{
 use std::{
     collections::VecDeque,
     path::PathBuf,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
-        mpsc,
-    },
+    sync::{Arc, Mutex, mpsc},
     time::Duration,
 };
 
@@ -21,54 +17,20 @@ enum Command {
     Import(Box<crate::process_import::ProcessHistoryImport>),
 }
 
-#[cfg(test)]
-mod admission_tests {
-    use super::*;
-
-    #[test]
-    fn stalled_owned_history_queue_is_bounded_truthful_and_drains_admitted_data_after_close() {
-        let root =
-            std::env::temp_dir().join(format!("tm-history-admission-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
-        let handle = ProcessHistoryHandle::start(root.clone()).unwrap();
-        // This controlled receiver stands in for a stalled worker using our own private buffer.
-        // The real worker is closed and joined before observations enter the fixture queue.
-        handle.shutdown();
-        handle.finish().unwrap();
-        let (sender, receiver) = mpsc::sync_channel(32);
-        *handle.commands.lock().unwrap() = Some(sender);
-        for sequence in 1..=40 {
-            let mut snapshot = ProcessSnapshot::idle();
-            snapshot.sequence = sequence;
-            handle.observe(&snapshot);
-        }
-        assert!(
-            handle
-                .snapshot()
-                .error
-                .as_deref()
-                .unwrap()
-                .contains("lost 8 intervals")
-        );
-        assert!(
-            handle
-                .diagnostics()
-                .iter()
-                .any(|event| event.operation == "admission" && event.result == "failed")
-        );
-        handle.shutdown();
-        let admitted = receiver
-            .iter()
-            .filter_map(|command| match command {
-                Command::Observe(snapshot) => Some(snapshot.sequence),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(admitted, (1..=32).collect::<Vec<_>>());
-        // Closing does not accept a later producer or append a marker ahead of pending data.
-        handle.observe(&ProcessSnapshot::idle());
-        assert!(receiver.try_recv().is_err());
-        std::fs::remove_dir_all(root).unwrap();
+/// Owns admission for one already accepted IPC read/batch, never a UI lifetime.
+/// Blocking sends happen only on the background publisher and outside shared locks.
+pub(crate) struct ProcessHistoryAdmission {
+    commands: mpsc::SyncSender<Command>,
+}
+impl ProcessHistoryAdmission {
+    pub(crate) fn observe(&self, snapshot: &ProcessSnapshot) -> std::io::Result<()> {
+        let mut interval = snapshot.clone();
+        interval.connections = None;
+        interval.flows.clear();
+        interval.attribution_diagnostics = None;
+        self.commands
+            .send(Command::Observe(Box::new(interval)))
+            .map_err(|_| std::io::Error::other("history worker closed before interval admission"))
     }
 }
 #[derive(Clone, Debug)]
@@ -90,9 +52,8 @@ pub struct ProcessHistoryView {
 }
 #[derive(Clone)]
 pub struct ProcessHistoryHandle {
-    // Serializes interval admission with the close marker across all producer clones.
+    // UI/control admission closes promptly; current IPC-batch tokens finish independently.
     commands: Arc<Mutex<Option<mpsc::SyncSender<Command>>>>,
-    lost_intervals: Arc<AtomicU64>,
     view: Arc<Mutex<Arc<ProcessHistoryView>>>,
     diagnostics: Arc<Mutex<VecDeque<HistoryDiagnostic>>>,
     thread: Arc<Mutex<Option<std::thread::JoinHandle<()>>>>,
@@ -103,6 +64,19 @@ impl ProcessHistoryHandle {
     /// # Errors
     /// Reports inability to start the worker.
     pub fn start(root: PathBuf) -> std::io::Result<Self> {
+        Self::spawn(root, || {})
+    }
+    #[cfg(test)]
+    pub(crate) fn start_with_query_hook(
+        root: PathBuf,
+        before_query: impl FnMut() + Send + 'static,
+    ) -> std::io::Result<Self> {
+        Self::spawn(root, before_query)
+    }
+    fn spawn(
+        root: PathBuf,
+        mut before_query: impl FnMut() + Send + 'static,
+    ) -> std::io::Result<Self> {
         let (commands, receiver) = mpsc::sync_channel(32);
         let view = Arc::new(Mutex::new(Arc::new(ProcessHistoryView {
             revision: 0,
@@ -120,10 +94,18 @@ impl ProcessHistoryHandle {
         let results = Arc::clone(&import_results);
         let thread = std::thread::Builder::new()
             .name("process-history".into())
-            .spawn(move || run(&root, &receiver, &output, &events, &results))?;
+            .spawn(move || {
+                run(
+                    &root,
+                    &receiver,
+                    &output,
+                    &events,
+                    &results,
+                    &mut before_query,
+                );
+            })?;
         Ok(Self {
             commands: Arc::new(Mutex::new(Some(commands))),
-            lost_intervals: Arc::new(AtomicU64::new(0)),
             view,
             diagnostics,
             thread: Arc::new(Mutex::new(Some(thread))),
@@ -132,25 +114,12 @@ impl ProcessHistoryHandle {
     }
     #[must_use]
     pub fn snapshot(&self) -> Arc<ProcessHistoryView> {
-        let current = Arc::clone(
+        Arc::clone(
             &self
                 .view
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
-        );
-        let lost = self.lost_intervals.load(Ordering::Acquire);
-        if lost == 0 {
-            return current;
-        }
-        let mut next = (*current).clone();
-        next.error = Some(format!(
-            "history admission lost {lost} intervals; saved totals are partial{}",
-            current
-                .error
-                .as_ref()
-                .map_or_else(String::new, |error| format!("; {error}"))
-        ));
-        Arc::new(next)
+        )
     }
     pub fn query(&self, range: HistoryRange, sort: ProcessSort, descending: bool) {
         self.send(Command::Query(range, sort, descending));
@@ -174,13 +143,15 @@ impl ProcessHistoryHandle {
             .drain(..)
             .collect()
     }
-    pub(crate) fn observe(&self, snapshot: &ProcessSnapshot) {
-        let mut interval = snapshot.clone();
-        // Historical totals need only accepted per-process deltas, never the live connection tables.
-        interval.connections = None;
-        interval.flows.clear();
-        interval.attribution_diagnostics = None;
-        self.send(Command::Observe(Box::new(interval)));
+    /// Acquire before a nonblocking pipe read so shutdown cannot invalidate an accepted batch.
+    pub(crate) fn begin_admission(&self) -> Option<ProcessHistoryAdmission> {
+        self.commands
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .map(|commands| ProcessHistoryAdmission {
+                commands: commands.clone(),
+            })
     }
     fn send(&self, command: Command) {
         let commands = self
@@ -191,9 +162,6 @@ impl ProcessHistoryHandle {
             if let Err(error) = commands.try_send(command) {
                 let (mpsc::TrySendError::Full(command) | mpsc::TrySendError::Disconnected(command)) =
                     error;
-                if matches!(&command, Command::Observe(_)) {
-                    self.lost_intervals.fetch_add(1, Ordering::AcqRel);
-                }
                 if matches!(&command, Command::Import(_)) {
                     self.import_results
                         .lock()
@@ -223,8 +191,9 @@ impl ProcessHistoryHandle {
             .commands
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        // Removing the only sender closes admission atomically. The receiver drains
-        // every already accepted interval before its disconnected/final-save path.
+        // Close UI admission without waiting for queue space. An in-flight IPC batch
+        // owns its sender until all accepted intervals are queued; only then can the
+        // receiver reach its disconnected/final-save path after draining those bytes.
         commands.take();
     }
     /// Waits after closing history admission, independently of service management completion.
@@ -252,6 +221,7 @@ fn run(
     output: &Mutex<Arc<ProcessHistoryView>>,
     diagnostics: &Mutex<VecDeque<HistoryDiagnostic>>,
     import_results: &Mutex<VecDeque<Result<String, String>>>,
+    before_query: &mut impl FnMut(),
 ) {
     let mut recorder = ProcessHistory::open(root);
     let mut query = (HistoryRange::Today, ProcessSort::Download, true);
@@ -277,6 +247,7 @@ fn run(
                 }
             }
             Some(Ok(Command::Query(range, sort, descending))) => {
+                before_query();
                 query = (range, sort, descending);
                 recorder.as_mut().map_or(Ok(()), ProcessHistory::save)
             }
