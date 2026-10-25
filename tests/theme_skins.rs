@@ -59,8 +59,17 @@ fn native_skin_settings_and_synthetic_theme_targets_use_existing_bmp_and_png_ren
     };
     use windows::{
         Win32::{
+            Graphics::Gdi::{
+                GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+            },
             System::{StationsAndDesktops::*, Threading::GetCurrentThreadId},
-            UI::{HiDpi::GetDpiForWindow, WindowsAndMessaging::*},
+            UI::{
+                HiDpi::{
+                    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
+                    SetThreadDpiAwarenessContext,
+                },
+                WindowsAndMessaging::*,
+            },
         },
         core::{PCWSTR, w},
     };
@@ -234,7 +243,7 @@ fn native_skin_settings_and_synthetic_theme_targets_use_existing_bmp_and_png_ren
         );
         let disabled = SkinThemeSettings {
             auto_adapt: false,
-            ..preferences
+            ..preferences.clone()
         };
         let selected = disabled.selection(&manual, true).unwrap();
         view.set_skin(
@@ -242,6 +251,76 @@ fn native_skin_settings_and_synthetic_theme_targets_use_existing_bmp_and_png_ren
             selected,
         )
         .unwrap();
+        // Integration verification of the composed preferences and renderer rollback.
+        // The owned HWND stays on this invisible desktop; no OS DPI/theme value is changed.
+        let caller_dpi = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let mut choices = view.settings();
+        choices.opacity = Some(60);
+        choices.allow_outside = Some(true);
+        choices.position = Some((-9000, -4000));
+        view.apply(choices).unwrap();
+        let choices = view.settings();
+        for light in [false, true, false] {
+            let selected = preferences.selection(&manual, light).unwrap();
+            view.set_skin(
+                Some(LegacySkin::read(selected.directory.as_ref().unwrap()).unwrap()),
+                selected,
+            )
+            .unwrap();
+            assert_eq!(view.settings(), choices);
+            let bounds = view.bounds().unwrap();
+            assert_eq!((bounds.left, bounds.top), (-9000, -4000));
+            println!(
+                "joint rollback setup: light={light}; dpi={dpi}; settings={choices:?}; bounds={bounds:?}"
+            );
+        }
+        let before = view.bounds().unwrap();
+        let mut alpha = 0;
+        GetLayeredWindowAttributes(view.hwnd(), None, Some(&raw mut alpha), None).unwrap();
+        assert_eq!(alpha, 153);
+        let mut invalid_render =
+            LegacySkin::read(Path::new("tests/fixtures/skins/xml_test")).unwrap();
+        invalid_render.large.width = 0;
+        let failure = view
+            .set_skin(Some(invalid_render), manual.clone())
+            .unwrap_err();
+        assert_eq!(view.settings(), choices);
+        assert_eq!(view.bounds().unwrap(), before);
+        GetLayeredWindowAttributes(view.hwnd(), None, Some(&raw mut alpha), None).unwrap();
+        assert_eq!(alpha, 153);
+        println!(
+            "joint rollback failure: {failure}; restored alpha={alpha}; settings={:?}; bounds={before:?}",
+            view.settings()
+        );
+        view.recover().unwrap();
+        let recovered = view.bounds().unwrap();
+        let mut expected = choices;
+        expected.position = Some((recovered.left, recovered.top));
+        assert_eq!(view.settings(), expected);
+        assert!(IsWindowVisible(view.hwnd()).as_bool());
+        let mut monitor = MONITORINFO {
+            cbSize: u32::try_from(std::mem::size_of::<MONITORINFO>()).unwrap(),
+            ..Default::default()
+        };
+        assert!(
+            GetMonitorInfoW(
+                MonitorFromWindow(view.hwnd(), MONITOR_DEFAULTTONEAREST),
+                &raw mut monitor,
+            )
+            .as_bool()
+        );
+        assert!(recovered.left >= monitor.rcWork.left && recovered.top >= monitor.rcWork.top);
+        assert!(
+            recovered.right <= monitor.rcWork.right && recovered.bottom <= monitor.rcWork.bottom
+        );
+        GetLayeredWindowAttributes(view.hwnd(), None, Some(&raw mut alpha), None).unwrap();
+        assert_eq!(alpha, 153);
+        println!(
+            "joint rollback recovered: dpi={dpi}; alpha={alpha}; settings={:?}; bounds={recovered:?}; work={:?}",
+            view.settings(),
+            monitor.rcWork
+        );
+        SetThreadDpiAwarenessContext(caller_dpi);
         assert_eq!(
             std::fs::read("tests/fixtures/skins/xml_test/background.png").unwrap(),
             source_png
