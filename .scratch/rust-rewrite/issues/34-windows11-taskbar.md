@@ -16,9 +16,9 @@
 
 ## 验收条件
 
-**准备进度：** [只读宿主观察工具及证据边界](../evidence/34-native11-observer-preparation.md)已形成可审源码；尚未执行实际环境采证，Native11 嵌入仍未实现，原六 AC/Blocked by/计数保持。工具就绪不替代本票功能验收。
+**准备进度：** [只读宿主观察工具及证据边界](../evidence/34-native11-observer-preparation.md)保留准备历史；NativeLease core/observer已合入，run03在明确版本/布局完成基础嵌入与菜单，只有[记录环境的AC1](../evidence/20261025-native11-app-run03-ac1.md)通过，AC2–6仍open。Blocked by及35/56（主线31/48）不变，工具/基础smoke不能替代布局变化与重建验收。
 
-- [ ] 在明确记录版本的 Windows 11 x64 原生主屏横向任务栏完成嵌入与已有菜单操作。
+- [x] 在明确记录版本的 Windows 11 x64 原生主屏横向任务栏完成嵌入与已有菜单操作。
 - [ ] 对照基准处理居中/靠左、相关小组件和任务栏按钮占用变化，监控区域不以持续重叠或裁切交付。
 - [ ] 在实际支持环境中任务栏重建后 5 秒内恢复，普通权限基础功能继续工作。
 - [ ] 无法满足的布局或版本明确记录，不宣称所有未来 Windows 版本均已兼容，不用托盘回退充当成功。
@@ -44,4 +44,6 @@
 2026-10-25 run02另获用户批准后只执行一次f032/deab：main31296实际native root-child526998初始view0..372、Bridge372..2560，11ms双序metadata稳定/rankingnull；这只是短时Win32附着预约正向部分证据。递归child32056正确拒绝pre-reserved Bridge且无owned view，但surface same-rect在left变化处失败，main/child reports均failed、observer1；child AFTER rect未保存，不补值/不归因其改Bridge。main原log另记LayoutChanged/view.right371且startup文本Sampling，支持measurement/order竞态假设、不证明独占原因或Sampling因果。未到numeric-ready/watch/二十色块/menu/PNG/鼠标；见[run02部分与失败收据](../evidence/20261025-native11-app-run02-partial-failure.md)。两normal_exit ok/mainDetachRestored/两PIDgone、postexit原fullroot/Bridge及selected15paths/2Run不变、21raw hashes已核。根结束session告知用户resume/no自动重试；独立PS observer诊断中、未指定Rust新修正。六AC/Blocked by/in-progress/35claim与35/56（主线31/48）不变；本次仅docs，不合35WIP/认领36。
 
 2026-10-25 startup observer接受：专属merger从clean6ddd1fc ff-only合入 `cdbe441138c1ab783d827f35d5a1db988e92ba71`，四PS+122/-18，与两轴PASS0的6357文本相同；24项manifest及根两replay哈希匹配。既有3个1100ms numeric brackets加完整view无Sampling/stable geometry/reset，移到baseline/recursive occupied前且deadline不变；严格sameRect保持并在throw前保存expected/actual/context/HWND/PID/DPI。12private startup/actual command-order controlled replay/assertion-catch replay及既有native/refusal/145bilingual/367width均PASS，见[startup窄合流](../evidence/20261025-native11-startup-observer-acceptance.md)。controlled371不是actual run02缺失After，旧raw与失败全保留，未来ownerlayout未冻结；35 regex/anchor工作不混入。Rust输入仍f032/frozenID，继承33 scoped gate、旧503仍历史，不build/Cargo重跑。真实run03尚无新授权/未执行；六AC/依赖/35claim/35of56（主线31/48）保持，本次merger无测试/native/系统操作或cleanup。
+
+2026-10-25 run03另获授权并实际通过：普通权限production f032/observercdbe，main30596/root-child8194342 view0..371、Bridge371..2560，numeric/stable启动后occupied17836正确拒绝且不改surface，两report passed/exit0；actual context menu/Open40001/Exit40002、readable独立PNG、fullroot restore/childremoved/PIDgone及preservation通过。21raw hashes与独立saved-evidence audit均已核，按[run03收据](../evidence/20261025-native11-app-run03-ac1.md)只勾AC1，限Win11x64 build26200.9457/主屏横向左对齐/DPI144；SAB增强禁用但DLL仍加载，不宣称未注入/增强SAB复验。20s watch是sampled geometry，notification仍unknown/单468；没有布局压力/widgets/center/rebuild≤5s/physical clicks或双屏结果，AC2–6仍open、in-progress/Blocked by/35claim/35of56（主线31/48）不变。run01/02保持失败且raw不改；session已结束用户可用电脑，本次仅docs，无35合流/36claim或新live动作。
 
