@@ -11,7 +11,7 @@ Set-StrictMode -Version Latest
 $observerPath = Join-Path $PSScriptRoot '../scripts/smoke-taskbar.ps1'
 $tokens=$null; $errors=$null
 $sourceAst=[Management.Automation.Language.Parser]::ParseFile($observerPath,[ref]$tokens,[ref]$errors)
-foreach($name in @('Wait-OwnedDiagnosticText','Get-MemoryBracketState','Read-OwnedMemoryBracket','Read-OwnedMemoryText','Wait-OwnedNumericSamples','Assert-IndependentDataRoot','Assert-TaskbarReservation','Get-StableInitialGeometry','Get-Geometry')) {
+foreach($name in @('Wait-OwnedDiagnosticText','Get-MemoryBracketState','Read-OwnedMemoryBracket','Read-OwnedMemoryText','Wait-OwnedNumericSamples','Get-DiagnosticLogPath','Assert-IndependentDataRoot','Assert-TaskbarReservation','Get-StableInitialGeometry','Get-Geometry')) {
     $definition=@($sourceAst.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true))
     if($definition.Count -ne 1){throw "Missing actual observer function: $name"}
     . ([scriptblock]::Create($definition[0].Extent.Text))

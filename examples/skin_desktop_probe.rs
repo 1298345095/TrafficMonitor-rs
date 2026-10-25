@@ -23,6 +23,8 @@ mod login_window;
 mod network_details_window;
 #[path = "../src/notification_window.rs"]
 mod notification_window;
+#[path = "support/private_taskbar_probe.rs"]
+mod private_taskbar_probe;
 #[path = "../src/process_details_window.rs"]
 mod process_details_window;
 #[path = "../src/process_import_window.rs"]
@@ -38,6 +40,11 @@ mod shortcut_window;
 #[path = "../src/skin_window.rs"]
 mod skin_window;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if std::env::args_os().nth(1).as_deref()
+        == Some(std::ffi::OsStr::new("--private-taskbar-probe"))
+    {
+        return private_taskbar_probe::run().map_err(Into::into);
+    }
     let root = std::env::args_os()
         .nth(1)
         .ok_or("explicit independent data root required")?;
