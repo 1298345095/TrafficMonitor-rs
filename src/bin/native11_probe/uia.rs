@@ -39,6 +39,17 @@ pub(super) fn capture(
 ) {
     let mut stage = Stage::Initialize;
     let result = (|| -> windows::core::Result<()> {
+        // New threads use the process DPI default, not the snapshot caller's override.
+        // Enter before COM/UIA can create helper windows or query provider geometry.
+        let dpi = super::DpiContext::enter();
+        if !dpi.verified() {
+            return Err(windows::core::Error::from_hresult(
+                windows::Win32::Foundation::E_FAIL,
+            ));
+        }
+        if sender.send(Event::CoordinateSpaceVerified).is_err() {
+            return Ok(());
+        }
         // SAFETY: called only on the fresh, windowless observer thread; no COM pointer escapes it.
         unsafe {
             CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;

@@ -48,6 +48,9 @@ use windows::{
 
 #[path = "uia.rs"]
 mod uia;
+#[cfg(test)]
+#[path = "uia_tests.rs"]
+mod uia_tests;
 
 pub(super) fn capture(file: &mut File) -> io::Result<Outcome> {
     let started = Instant::now();
@@ -77,6 +80,7 @@ pub(super) fn capture(file: &mut File) -> io::Result<Outcome> {
         })?
     } else {
         UiaReport {
+            coordinate_space_verified: false,
             state: State::NotAttempted,
             stage: Stage::Initialize,
             nodes: vec![],
@@ -114,6 +118,18 @@ impl DpiContext {
         let old =
             unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
         Self((!old.0.is_null()).then_some(old))
+    }
+
+    fn verified(&self) -> bool {
+        // SAFETY: queries only the current observer thread's context.
+        self.0.is_some()
+            && unsafe {
+                AreDpiAwarenessContextsEqual(
+                    GetThreadDpiAwarenessContext(),
+                    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+                )
+                .as_bool()
+            }
     }
 }
 impl Drop for DpiContext {

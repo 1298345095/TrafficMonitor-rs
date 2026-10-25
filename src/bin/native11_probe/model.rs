@@ -155,10 +155,11 @@ impl Report {
         let root_changed = win32
             .identity
             .is_some_and(|identity| Some(identity) != root_after);
+        let coordinates_verified = win32.coordinate_space_verified && uia.coordinate_space_verified;
         let observed = version_trusted
             && os.native_arch != 0
             && win32.identity.is_some()
-            && win32.coordinate_space_verified
+            && coordinates_verified
             && !win32.truncated
             && win32.failures.is_empty()
             && uia.state == State::Observed
@@ -169,7 +170,7 @@ impl Report {
             build_id: traffic_monitor_rs::diagnostics::BUILD_ID,
             evidence_scope: "bounded_read_only_metadata_not_reservation_proof",
             capture_state: if observed { "observed" } else { "partial" },
-            coordinate_space: if win32.coordinate_space_verified {
+            coordinate_space: if coordinates_verified {
                 "physical_screen_px"
             } else {
                 "unknown"
@@ -250,6 +251,7 @@ pub(super) struct Failure {
     pub hresult: i32,
 }
 pub(super) enum Event {
+    CoordinateSpaceVerified,
     Stage(Stage),
     Node(Node),
     Error(Failure),
@@ -278,6 +280,7 @@ impl Default for Limits {
 }
 #[derive(Debug, Serialize)]
 pub(super) struct UiaReport {
+    pub coordinate_space_verified: bool,
     pub state: State,
     pub stage: Stage,
     pub nodes: Vec<Node>,
@@ -300,6 +303,7 @@ pub(super) fn collect(
         .name("native11-uia-observer".into())
         .spawn(move || producer(tx, worker_cancel))?;
     let mut report = UiaReport {
+        coordinate_space_verified: false,
         state: State::Observed,
         stage: Stage::Initialize,
         nodes: Vec::new(),
@@ -319,6 +323,7 @@ pub(super) fn collect(
             break;
         };
         match rx.recv_timeout(remaining) {
+            Ok(Event::CoordinateSpaceVerified) => report.coordinate_space_verified = true,
             Ok(Event::Stage(stage)) => report.stage = stage,
             Ok(Event::Node(node)) => {
                 if node.path.len() > limits.max_depth {
@@ -546,6 +551,7 @@ mod tests {
             },
             Some(after),
             UiaReport {
+                coordinate_space_verified: false,
                 state: State::Observed,
                 stage: Stage::Complete,
                 nodes: vec![],
@@ -563,6 +569,32 @@ mod tests {
         assert_eq!(value["root_changed"], true);
         assert_eq!(value["win32"]["identity"]["pid"], 7);
     }
+    #[test]
+    fn failed_uia_initialization_cannot_claim_verified_physical_coordinates() {
+        let uia = collect(Limits::default(), |sender, _| {
+            sender
+                .send(Event::Error(Failure {
+                    stage: Stage::Initialize,
+                    hresult: -1,
+                }))
+                .unwrap();
+        })
+        .unwrap();
+        let report = Report::finish(
+            OsVersion::default(),
+            Win32Snapshot {
+                coordinate_space_verified: true,
+                ..Win32Snapshot::default()
+            },
+            None,
+            uia,
+            0,
+            0,
+        );
+        assert_eq!(report.coordinate_space, "unknown");
+        assert_eq!(report.capture_state, "partial");
+    }
+
     #[test]
     fn manifest_does_not_make_a_compatibility_mode_build_the_actual_native_build() {
         let os =
@@ -582,6 +614,7 @@ mod tests {
             },
             Some(identity),
             UiaReport {
+                coordinate_space_verified: false,
                 state: State::Observed,
                 stage: Stage::Complete,
                 nodes: vec![],
