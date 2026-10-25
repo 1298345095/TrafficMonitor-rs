@@ -41,9 +41,9 @@ use traffic_monitor_rs::{
     diagnostics::{BUILD_ID, Event, Level},
     display_settings::{DisplayContent, DisplaySettings, MonitorItem, SettingsStore},
     floating::{
-        FLOATING_CHANGED, FULLSCREEN_FLOATING, FloatingSettingsStore, FloatingWindow,
-        LOCK_FLOATING, MOUSE_THROUGH_FLOATING, RECOVER_FLOATING, SHOW_FLOATING, SHOW_TASKBAR,
-        TOPMOST_FLOATING,
+        ALLOW_OUTSIDE_FLOATING, FLOATING_CHANGED, FULLSCREEN_FLOATING, FloatingSettingsStore,
+        FloatingWindow, LOCK_FLOATING, MOUSE_THROUGH_FLOATING, OPACITY_CHOICES, OPACITY_FLOATING,
+        RECOVER_FLOATING, SHOW_FLOATING, SHOW_TASKBAR, TOPMOST_FLOATING,
     },
     history::LocalDate,
     host_settings::HostSettingsStore,
@@ -757,24 +757,37 @@ impl WindowState {
                 MOUSE_THROUGH_FLOATING => settings.click_through = !settings.click_through,
                 FULLSCREEN_FLOATING => settings.hide_fullscreen = !settings.hide_fullscreen,
                 SHOW_TASKBAR => settings.taskbar_visible = !settings.taskbar_visible,
+                ALLOW_OUTSIDE_FLOATING => {
+                    settings.allow_outside = Some(!settings.allow_outside.unwrap_or(false));
+                }
+                c if (OPACITY_FLOATING..OPACITY_FLOATING + 4).contains(&c) => {
+                    settings.opacity = Some(OPACITY_CHOICES[usize::from(c - OPACITY_FLOATING)]);
+                }
                 RECOVER_FLOATING => {
                     settings.visible = true;
                     settings.click_through = false;
                     settings.locked = false;
+                    settings.position = None;
                 }
                 _ => return,
             }
-            self.floating_store
-                .save(&settings)
-                .map_err(|e| e.to_string())
-                .and_then(|()| {
-                    if command == RECOVER_FLOATING {
-                        view.recover()
-                    } else {
-                        view.apply(settings)
-                    }
-                    .map_err(|e| e.to_string())
+            (if command == RECOVER_FLOATING {
+                view.recover()
+            } else {
+                view.apply(settings)
+            })
+            .map_err(|e| e.to_string())
+            .and_then(|()| {
+                self.floating_store.save(&view.settings()).map_err(|e| {
+                    localization::format(
+                        "当前悬浮窗已生效，但未能保存到 {0}：{1}",
+                        &[
+                            &self.floating_store.path().display().to_string(),
+                            &e.to_string(),
+                        ],
+                    )
                 })
+            })
         };
         if let Err(error) = result {
             self.failure("floating_settings", &error);
@@ -790,7 +803,6 @@ impl WindowState {
                 self.failure("detach_taskbar", error);
             }
         }
-        self.save_floating();
     }
     fn apply_floating_taskbar_visibility(&self, hwnd: HWND) -> Result<(), String> {
         let enabled = self
@@ -836,6 +848,11 @@ impl WindowState {
                 (MOUSE_THROUGH_FLOATING, s.click_through),
                 (FULLSCREEN_FLOATING, s.hide_fullscreen),
                 (SHOW_TASKBAR, s.taskbar_visible),
+                (ALLOW_OUTSIDE_FLOATING, s.allow_outside.unwrap_or(false)),
+                (OPACITY_FLOATING, s.opacity.unwrap_or(100) == 100),
+                (OPACITY_FLOATING + 1, s.opacity == Some(80)),
+                (OPACITY_FLOATING + 2, s.opacity == Some(60)),
+                (OPACITY_FLOATING + 3, s.opacity == Some(40)),
             ] {
                 // SAFETY: the controller owns its live popup menu; these are value-only item updates.
                 unsafe {
@@ -2265,6 +2282,11 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             (LOCK_FLOATING, "锁定悬浮窗位置"),
             (MOUSE_THROUGH_FLOATING, "悬浮窗鼠标穿透"),
             (FULLSCREEN_FLOATING, "全屏时隐藏悬浮窗"),
+            (OPACITY_FLOATING, "悬浮窗不透明度 100%"),
+            (OPACITY_FLOATING + 1, "悬浮窗不透明度 80%"),
+            (OPACITY_FLOATING + 2, "悬浮窗不透明度 60%"),
+            (OPACITY_FLOATING + 3, "悬浮窗不透明度 40%"),
+            (ALLOW_OUTSIDE_FLOATING, "允许悬浮窗越出屏幕边界"),
             (SHOW_TASKBAR, "显示任务栏监控"),
             (CHOOSE_SKIN, "皮肤设置…"),
             (LARGE_SKIN, "切换皮肤大小布局"),
@@ -3186,11 +3208,15 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     | MOUSE_THROUGH_FLOATING
                     | FULLSCREEN_FLOATING
                     | RECOVER_FLOATING
+                    | ALLOW_OUTSIDE_FLOATING
                     | SHOW_TASKBAR => {
                         state.floating_command(
                             hwnd,
                             u16::try_from(wp.0 & 0xffff).expect("masked command"),
                         );
+                    }
+                    c if (OPACITY_FLOATING..OPACITY_FLOATING + 4).contains(&c) => {
+                        state.floating_command(hwnd, c);
                     }
                     OPEN_HELP => {
                         if let Some(help) = state.help.borrow().as_ref() {

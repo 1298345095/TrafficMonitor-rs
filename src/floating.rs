@@ -16,6 +16,9 @@ pub const MOUSE_THROUGH_FLOATING: u16 = 41403;
 pub const FULLSCREEN_FLOATING: u16 = 41404;
 pub const RECOVER_FLOATING: u16 = 41405;
 pub const SHOW_TASKBAR: u16 = 41406;
+pub const ALLOW_OUTSIDE_FLOATING: u16 = 41407;
+pub const OPACITY_FLOATING: u16 = 41408;
+pub const OPACITY_CHOICES: [u8; 4] = [100, 80, 60, 40];
 /// WPARAM=1 identifies an explicit user drag; zero denotes DPI/environment bookkeeping.
 pub const FLOATING_CHANGED: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 24;
 
@@ -33,6 +36,9 @@ pub struct FloatingSettings {
     pub taskbar_visible: bool,
     pub position: Option<(i32, i32)>,
     pub dpi: u32,
+    /// None is a pre-ticket50 record, distinct from an explicit 100%/false choice.
+    pub opacity: Option<u8>,
+    pub allow_outside: Option<bool>,
 }
 impl Default for FloatingSettings {
     fn default() -> Self {
@@ -45,7 +51,27 @@ impl Default for FloatingSettings {
             taskbar_visible: true,
             position: None,
             dpi: 96,
+            opacity: None,
+            allow_outside: None,
         }
+    }
+}
+impl FloatingSettings {
+    #[must_use]
+    pub fn alpha(&self) -> u8 {
+        // Match fixed Lite's integer percent -> byte conversion.
+        u8::try_from(u16::from(self.opacity.unwrap_or(100)) * 255 / 100).unwrap_or(255)
+    }
+    /// # Errors
+    /// Rejects unsupported opacity before saving or changing the native window.
+    pub fn validate(&self) -> io::Result<()> {
+        if self.opacity.is_some_and(|v| !OPACITY_CHOICES.contains(&v)) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                crate::localization::text("悬浮窗不透明度须为 100、80、60 或 40%"),
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -101,7 +127,7 @@ impl FloatingSettingsStore {
             .and_then(|n| u32::try_from(n).ok())
             .filter(|n| (48..=960).contains(n))
             .ok_or_else(invalid)?;
-        Ok(FloatingSettings {
+        let settings = FloatingSettings {
             visible: boolean("visible")?,
             always_on_top: boolean("always_on_top")?,
             locked: boolean("locked")?,
@@ -110,14 +136,33 @@ impl FloatingSettingsStore {
             taskbar_visible: boolean("taskbar_visible")?,
             position,
             dpi,
-        })
+            opacity: if v["opacity"].is_null() {
+                None
+            } else {
+                Some(
+                    v["opacity"]
+                        .as_u64()
+                        .and_then(|v| u8::try_from(v).ok())
+                        .ok_or_else(invalid)?,
+                )
+            },
+            allow_outside: if v["allow_outside"].is_null() {
+                None
+            } else {
+                Some(boolean("allow_outside")?)
+            },
+        };
+        settings.validate()?;
+        Ok(settings)
     }
     /// # Errors
     /// Reports write failures; the old settings survive an incomplete write.
     pub fn save(&self, s: &FloatingSettings) -> io::Result<()> {
+        s.validate()?;
         let value = json!({"version":1,"visible":s.visible,"always_on_top":s.always_on_top,
             "locked":s.locked,"click_through":s.click_through,"hide_fullscreen":s.hide_fullscreen,
-            "taskbar_visible":s.taskbar_visible,"position":s.position,"dpi":s.dpi});
+            "taskbar_visible":s.taskbar_visible,"position":s.position,"dpi":s.dpi,
+            "opacity":s.opacity,"allow_outside":s.allow_outside});
         let temporary = self
             .path
             .with_extension(format!("{}.tmp", std::process::id()));
