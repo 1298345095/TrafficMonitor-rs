@@ -22,9 +22,10 @@ use crate::process_import_window::{
     CANCEL_PROCESS_IMPORT, OPEN_PROCESS_IMPORT, PREVIEW_PROCESS_IMPORT, ProcessImportWindow,
 };
 use crate::process_ranking_window::{
-    OPEN_PROCESS_RANKING, OPEN_RANKING_OPTIONS, ProcessRankingWindow,
+    APPLY_PROCESS_THEME, OPEN_PROCESS_RANKING, OPEN_RANKING_OPTIONS, ProcessRankingWindow,
 };
 use crate::settings_controls::{APPLY_DISPLAY_SETTINGS, SettingsControls};
+use crate::shortcut_window::{APPLY_FLOATING, APPLY_TASKBAR, OPEN_SHORTCUTS, ShortcutWindow};
 #[path = "taskbar_appearance_window.rs"]
 mod taskbar_appearance_window;
 use crate::skin_window::{APPLY_SKIN, SkinWindow};
@@ -41,19 +42,23 @@ use traffic_monitor_rs::{
     diagnostics::{BUILD_ID, Event, Level},
     display_settings::{DisplayContent, DisplaySettings, MonitorItem, SettingsStore},
     floating::{
-        FLOATING_CHANGED, FULLSCREEN_FLOATING, FloatingSettingsStore, FloatingWindow,
-        LOCK_FLOATING, MOUSE_THROUGH_FLOATING, RECOVER_FLOATING, SHOW_FLOATING, SHOW_TASKBAR,
-        TOPMOST_FLOATING,
+        ALLOW_OUTSIDE_FLOATING, FLOATING_CHANGED, FULLSCREEN_FLOATING, FloatingSettingsStore,
+        FloatingWindow, LOCK_FLOATING, MOUSE_THROUGH_FLOATING, OPACITY_CHOICES, OPACITY_FLOATING,
+        RECOVER_FLOATING, SHOW_FLOATING, SHOW_TASKBAR, TOPMOST_FLOATING,
     },
     history::LocalDate,
     host_settings::HostSettingsStore,
+    host_shortcuts::{self, ExistingWindow, Host as ShortcutHost, ShortcutStore, ShortcutTargets},
     localization::{self, LanguageSession, LanguageStore},
     login::{LoginSettings, LoginStartup},
     monitor::{BaseSnapshot, MemoryReading, MonitorWorker, NetworkSelection, Reading},
     notifications::Notification,
     process_monitor::{CollectionStopReason, Direction},
     process_ranking::{ProcessRanking, ProcessRankingSettings},
-    skins::{CHOOSE_SKIN, LARGE_SKIN, LegacySkin, RESET_SKIN, SkinSettings, SkinSettingsStore},
+    skins::{
+        CHOOSE_SKIN, LARGE_SKIN, LegacySkin, RESET_SKIN, SkinSettings, SkinSettingsStore,
+        SkinThemeSettings, SkinThemeStore,
+    },
     taskbar::{
         ReconcileOutcome, TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TASKBAR_PROCESS_MESSAGE,
         TaskbarDisplay,
@@ -89,8 +94,8 @@ use windows::{
                 ShowWindow, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WINDOW_EX_STYLE,
                 WINDOW_STYLE, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CREATE, WM_DESTROY,
                 WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_NCCREATE, WM_NCDESTROY, WM_NULL,
-                WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSW,
-                WS_CHILD, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+                WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_SETTINGCHANGE, WM_THEMECHANGED, WM_TIMER,
+                WNDCLASSW, WS_CHILD, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
             },
         },
     },
@@ -112,6 +117,7 @@ const TASKBAR_TIMER: usize = 2;
 const RANKING_TIMER: usize = 3;
 const PROCESS_DATA_TIMER: usize = 4;
 const CONNECTION_CHOICE: u16 = 1200;
+const OPEN_TASK_MANAGER: u16 = 45104;
 
 struct PopupMenu(HMENU);
 
@@ -136,14 +142,17 @@ impl Drop for DesktopWindow {
 }
 
 struct WindowState {
+    shortcut_window: RefCell<Option<ShortcutWindow>>,
     skin_window: RefCell<Option<SkinWindow>>,
     skin_store: SkinSettingsStore,
     skin_settings: RefCell<SkinSettings>,
-    process_ranking: RefCell<Option<ProcessRankingWindow>>,
+    skin_theme: RefCell<SkinThemeSettings>,
+    skin_theme_store: SkinThemeStore,
+    process_ranking: RefCell<Option<Rc<ProcessRankingWindow>>>,
     process_ranking_model: Rc<RefCell<ProcessRanking>>,
     process_ranking_preferences: Rc<RefCell<ProcessRankingSettings>>,
     process_ranking_revision: Cell<u64>,
-    process_details: RefCell<Option<ProcessDetailsWindow>>,
+    process_details: RefCell<Option<Rc<ProcessDetailsWindow>>>,
     geo_database_window: RefCell<Option<Rc<GeoDatabaseWindow>>>,
     geo_updates: Rc<RefCell<Option<traffic_monitor_rs::geolocation::update::GeoUpdateManager>>>,
     geo_last_status: RefCell<Option<traffic_monitor_rs::geolocation::update::GeoUpdateStatus>>,
@@ -196,7 +205,210 @@ struct WindowState {
     taskbar_unavailable_since: Cell<Option<std::time::Instant>>,
 }
 
+struct DesktopShortcutTargets<'a> {
+    state: &'a WindowState,
+    hwnd: HWND,
+}
+impl ShortcutTargets for DesktopShortcutTargets<'_> {
+    fn open(&mut self, target: ExistingWindow) {
+        let command = match target {
+            ExistingWindow::Connection => OPEN_NETWORK_DETAILS,
+            ExistingWindow::History => OPEN_HISTORY,
+            ExistingWindow::Settings => OPEN_COMMAND,
+            ExistingWindow::Skin => CHOOSE_SKIN,
+        };
+        // SAFETY: value-only command reuses this controller's existing native targets.
+        unsafe {
+            SendMessageW(
+                self.hwnd,
+                WM_COMMAND,
+                Some(WPARAM(usize::from(command))),
+                None,
+            );
+        }
+    }
+    fn more_info(&mut self, host: ShortcutHost) {
+        if host == ShortcutHost::Floating {
+            self.state.skin_command(LARGE_SKIN);
+        } else {
+            self.state.toggle_taskbar_more_info(self.hwnd);
+        }
+    }
+    fn task_manager(&mut self) {
+        self.state.task_manager();
+    }
+    fn program(&mut self, path: &std::path::Path) {
+        self.state.launch_shortcut_program(path);
+    }
+}
+
 impl WindowState {
+    fn apply_process_theme(&self) -> Result<(), String> {
+        let mode = self.process_ranking_preferences.borrow().color_mode;
+        // Retain the owners, then release RefCell guards before native color/theme
+        // messages can synchronously reenter desktop dispatch (including dialog navigation).
+        let details = self.process_details.borrow().clone();
+        let ranking = self.process_ranking.borrow().clone();
+        let mut errors = Vec::new();
+        if let Some(window) = details.as_ref() {
+            if let Err(error) = window.apply_color_mode(mode) {
+                errors.push(localization::format(
+                    "详情主题应用失败：{0}",
+                    &[&error.to_string()],
+                ));
+            }
+        }
+        if let Some(window) = ranking.as_ref() {
+            if let Err(error) = window.apply_theme() {
+                errors.push(localization::format(
+                    "排行主题应用失败：{0}",
+                    &[&error.to_string()],
+                ));
+            }
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors.join("\r\n"))
+        }
+    }
+    fn open_shortcuts(&self, hwnd: HWND) {
+        if self.shortcut_window.borrow().is_none() {
+            match ShortcutWindow::create(hwnd, self.data_root.clone()) {
+                Ok(window) => {
+                    self.shortcut_window.replace(Some(window));
+                }
+                Err(error) => {
+                    self.windows_failure("shortcut_settings", &error);
+                    return;
+                }
+            }
+        }
+        if let Some(window) = self.shortcut_window.borrow().as_ref() {
+            if let Err(error) = window.show() {
+                show_error(&localization::format(
+                    "无法读取双击动作；原文件保留：{0}",
+                    &[&error.to_string()],
+                ));
+            }
+        }
+    }
+    fn apply_shortcut(&self, host: ShortcutHost) {
+        if let Some(window) = self.shortcut_window.borrow().as_ref() {
+            let result = window.apply(host);
+            self.record_event(Event {
+                level: if result.is_ok() {
+                    Level::Info
+                } else {
+                    Level::Error
+                },
+                module: "host_shortcuts",
+                operation: "save",
+                result: if result.is_ok() { "saved" } else { "failed" },
+                windows_error: result.as_ref().err().and_then(std::io::Error::raw_os_error),
+                details: &result.as_ref().map_or_else(ToString::to_string, |()| {
+                    ShortcutStore::new(&self.data_root)
+                        .path(host)
+                        .display()
+                        .to_string()
+                }),
+            });
+            match result {
+                Ok(()) => window.result(localization::text(
+                    "已应用并保存；下一次双击执行。另一窗口的选择保持不变。",
+                )),
+                Err(error) => window.result(&localization::format(
+                    "保存失败，原选择保持，未执行动作：{0}",
+                    &[&error.to_string()],
+                )),
+            }
+        }
+    }
+    fn launch_shortcut_program(&self, program: &std::path::Path) {
+        match host_shortcuts::launch_program(program) {
+            Ok(mut child) => {
+                // Reap only this explicitly launched child on an ordinary short-lived waiter.
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
+                self.record_event(Event {
+                    level: Level::Info,
+                    module: "host_shortcuts",
+                    operation: "launch",
+                    result: "process_created",
+                    windows_error: None,
+                    details: &program.display().to_string(),
+                });
+            }
+            Err(error) => {
+                self.record_event(Event {
+                    level: Level::Error,
+                    module: "host_shortcuts",
+                    operation: "launch",
+                    result: "failed",
+                    windows_error: error.raw_os_error(),
+                    details: &error.to_string(),
+                });
+                show_error(&localization::format(
+                    "无法启动所选程序 {0}；没有执行其他目标：{1}",
+                    &[&program.display().to_string(), &error.to_string()],
+                ));
+            }
+        }
+    }
+    fn task_manager(&self) {
+        match host_shortcuts::task_manager_path() {
+            Ok(path) => self.launch_shortcut_program(&path),
+            Err(error) => show_error(&localization::format(
+                "无法定位任务管理器：{0}",
+                &[&error.to_string()],
+            )),
+        }
+    }
+    fn host_shortcut(&self, hwnd: HWND, host: ShortcutHost) {
+        let choice = match ShortcutStore::new(&self.data_root).load(host) {
+            Ok(choice) => choice,
+            Err(error) => {
+                self.failure("load_host_shortcut", &error);
+                show_error(&localization::format(
+                    "无法执行双击动作；请在宿主双击设置中修复：{0}",
+                    &[&error.to_string()],
+                ));
+                return;
+            }
+        };
+        if let Err(error) = host_shortcuts::dispatch(
+            host,
+            &choice,
+            &mut DesktopShortcutTargets { state: self, hwnd },
+        ) {
+            self.failure("dispatch_host_shortcut", &error);
+            show_error(&localization::format(
+                "双击动作未执行：{0}",
+                &[&error.to_string()],
+            ));
+        }
+    }
+    fn toggle_taskbar_more_info(&self, hwnd: HWND) {
+        let current = self.display_settings.borrow().clone();
+        let result = host_shortcuts::toggle_taskbar_more_info(&current).and_then(|candidate| {
+            self.settings_store
+                .save(&candidate)
+                .map_err(|error| error.to_string())?;
+            Ok(candidate)
+        });
+        match result {
+            Ok(candidate) => {
+                if let Some(controls) = self.settings_controls.borrow().as_ref() {
+                    controls.set_settings(&candidate);
+                }
+                self.display_settings.replace(candidate);
+                self.refresh_memory(hwnd);
+                self.reconcile_taskbar(hwnd);
+            }
+            Err(error) => show_error(&localization::format("更多信息显示未更改：{0}", &[&error])),
+        }
+    }
     fn today_bytes(&self, date: LocalDate) -> Option<u64> {
         self.monitor
             .history_snapshot()
@@ -233,11 +445,34 @@ impl WindowState {
                 .content_for_items(self.snapshot.borrow().as_ref(), &items)
                 .with_today_traffic(self.today_bytes(LocalDate::now()))
         } else {
-            self.display_content()
+            let settings = self.display_settings.borrow();
+            let preferences = self.process_ranking_preferences.borrow();
+            let content = host_shortcuts::floating_content(
+                &settings,
+                self.snapshot.borrow().as_ref(),
+                &self.process_ranking_model.borrow(),
+                preferences.show_process_name,
+                self.skin_settings.borrow().large,
+            )
+            .with_today_traffic(self.today_bytes(LocalDate::now()));
+            self.taskbar_appearance.borrow().content(
+                content,
+                self.snapshot.borrow().as_ref(),
+                self.display_observation.get(),
+                ThemeState::read(),
+            )
         }
     }
     fn apply_skin(&self, mut settings: SkinSettings, save: bool) -> Result<(), String> {
-        let model = settings
+        let effective = self
+            .skin_theme
+            .borrow()
+            .selection(
+                &settings,
+                traffic_monitor_rs::taskbar_appearance::ThemeState::read().light,
+            )
+            .map_err(|e| e.to_string())?;
+        let model = effective
             .directory
             .as_ref()
             .map(|path| LegacySkin::read(path))
@@ -247,7 +482,10 @@ impl WindowState {
             .directory
             .as_ref()
             .is_some_and(|path| path.is_relative());
-        if let Some(model) = model.as_ref().filter(|_| relative_choice) {
+        if let Some(model) = model
+            .as_ref()
+            .filter(|_| relative_choice && !self.skin_theme.borrow().auto_adapt)
+        {
             settings.directory = Some(model.directory.clone());
         }
         let warnings = model
@@ -262,16 +500,16 @@ impl WindowState {
             }
         }
         if let Some(view) = self.floating.borrow().as_ref() {
-            view.set_skin(model, settings.clone()).map_err(|e| {
+            view.set_skin(model, effective).map_err(|e| {
                 localization::format("无法载入背景或应用皮肤：{0}", &[&e.to_string()])
             })?;
         }
+        self.skin_settings.replace(settings.clone());
         if save {
             self.skin_store.save(&settings).map_err(|e| {
                 localization::format("外观已应用，但未能保存：{0}", &[&e.to_string()])
             })?;
         }
-        self.skin_settings.replace(settings);
         if let Some(view) = self.floating.borrow().as_ref() {
             view.update(self.floating_content())
                 .map_err(|e| e.to_string())?;
@@ -291,6 +529,7 @@ impl WindowState {
     fn skin_command(&self, command: u16) {
         if command == CHOOSE_SKIN {
             if let Some(window) = self.skin_window.borrow().as_ref() {
+                window.set_theme(&self.skin_theme.borrow());
                 window.show(&self.skin_settings.borrow());
             }
             return;
@@ -308,14 +547,59 @@ impl WindowState {
             RESET_SKIN => Ok(SkinSettings::default()),
             _ => return,
         };
-        if let Err(error) = candidate.and_then(|settings| self.apply_skin(settings, true)) {
+        let settings = match candidate {
+            Ok(settings) => settings,
+            Err(error) => {
+                if let Some(window) = self.skin_window.borrow().as_ref() {
+                    window.result(&error);
+                }
+                return;
+            }
+        };
+        if matches!(command, APPLY_SKIN | RESET_SKIN) {
+            let theme = if command == RESET_SKIN {
+                SkinThemeSettings::default()
+            } else {
+                let window = self.skin_window.borrow();
+                let Some(window) = window.as_ref() else {
+                    return;
+                };
+                window.theme_candidate()
+            };
+            if let Err(error) = self.skin_theme_store.save(&theme) {
+                self.failure("skin_theme_save", error.to_string());
+                if let Some(window) = self.skin_window.borrow().as_ref() {
+                    window.result(&localization::format(
+                        "主题皮肤选择未保存、未应用：{0}",
+                        &[&error.to_string()],
+                    ));
+                }
+                return;
+            }
+            self.skin_theme.replace(theme);
+        }
+        if let Err(error) = self.apply_skin(settings, true) {
             self.failure("skin_apply", &error);
             if let Some(window) = self.skin_window.borrow().as_ref() {
                 window.result(&localization::format(
-                    "皮肤未能应用：{0}\r\n仍可修改路径或恢复默认外观。",
+                    "皮肤操作未完成：{0}\r\n仍可修改路径或恢复默认外观。",
                     &[&error],
                 ));
-                window.show(&self.skin_settings.borrow());
+            }
+        }
+    }
+    fn skin_theme_changed(&self) {
+        if !self.skin_theme.borrow().auto_adapt {
+            return;
+        }
+        let settings = self.skin_settings.borrow().clone();
+        if let Err(error) = self.apply_skin(settings, false) {
+            self.failure("skin_theme_apply", &error);
+            if let Some(window) = self.skin_window.borrow().as_ref() {
+                window.result(&localization::format(
+                    "主题目标未能载入，保留当前外观：{0}。可修改目录或关闭自动适配。",
+                    &[&error],
+                ));
             }
         }
     }
@@ -605,7 +889,7 @@ impl WindowState {
             .process_details
             .borrow()
             .as_ref()
-            .map_or(96, ProcessDetailsWindow::dpi);
+            .map_or(96, |window| window.dpi());
         if let Err(error) = window.begin_preview(&self.data_root, dpi) {
             window.set_result(&error.to_string());
             self.record_event(Event {
@@ -655,6 +939,10 @@ impl WindowState {
                     let mut summary = result.summary;
                     if let Some(settings) = result.ranking {
                         self.process_ranking_preferences.replace(settings);
+                        if let Err(error) = self.apply_process_theme() {
+                            summary.push('\n');
+                            summary.push_str(&error);
+                        }
                     }
                     if let Some(settings) = result.details {
                         if let Some(details) = self.process_details.borrow().as_ref() {
@@ -727,24 +1015,37 @@ impl WindowState {
                 MOUSE_THROUGH_FLOATING => settings.click_through = !settings.click_through,
                 FULLSCREEN_FLOATING => settings.hide_fullscreen = !settings.hide_fullscreen,
                 SHOW_TASKBAR => settings.taskbar_visible = !settings.taskbar_visible,
+                ALLOW_OUTSIDE_FLOATING => {
+                    settings.allow_outside = Some(!settings.allow_outside.unwrap_or(false));
+                }
+                c if (OPACITY_FLOATING..OPACITY_FLOATING + 4).contains(&c) => {
+                    settings.opacity = Some(OPACITY_CHOICES[usize::from(c - OPACITY_FLOATING)]);
+                }
                 RECOVER_FLOATING => {
                     settings.visible = true;
                     settings.click_through = false;
                     settings.locked = false;
+                    settings.position = None;
                 }
                 _ => return,
             }
-            self.floating_store
-                .save(&settings)
-                .map_err(|e| e.to_string())
-                .and_then(|()| {
-                    if command == RECOVER_FLOATING {
-                        view.recover()
-                    } else {
-                        view.apply(settings)
-                    }
-                    .map_err(|e| e.to_string())
+            (if command == RECOVER_FLOATING {
+                view.recover()
+            } else {
+                view.apply(settings)
+            })
+            .map_err(|e| e.to_string())
+            .and_then(|()| {
+                self.floating_store.save(&view.settings()).map_err(|e| {
+                    localization::format(
+                        "当前悬浮窗已生效，但未能保存到 {0}：{1}",
+                        &[
+                            &self.floating_store.path().display().to_string(),
+                            &e.to_string(),
+                        ],
+                    )
                 })
+            })
         };
         if let Err(error) = result {
             self.failure("floating_settings", &error);
@@ -760,7 +1061,6 @@ impl WindowState {
                 self.failure("detach_taskbar", error);
             }
         }
-        self.save_floating();
     }
     fn apply_floating_taskbar_visibility(&self, hwnd: HWND) -> Result<(), String> {
         let enabled = self
@@ -806,6 +1106,11 @@ impl WindowState {
                 (MOUSE_THROUGH_FLOATING, s.click_through),
                 (FULLSCREEN_FLOATING, s.hide_fullscreen),
                 (SHOW_TASKBAR, s.taskbar_visible),
+                (ALLOW_OUTSIDE_FLOATING, s.allow_outside.unwrap_or(false)),
+                (OPACITY_FLOATING, s.opacity.unwrap_or(100) == 100),
+                (OPACITY_FLOATING + 1, s.opacity == Some(80)),
+                (OPACITY_FLOATING + 2, s.opacity == Some(60)),
+                (OPACITY_FLOATING + 3, s.opacity == Some(40)),
             ] {
                 // SAFETY: the controller owns its live popup menu; these are value-only item updates.
                 unsafe {
@@ -1042,6 +1347,11 @@ impl WindowState {
             };
             let executable=std::env::current_exe()?;
             let mut imported = self.host_settings_store.commit_with_login_registration(&import, policy,&LoginStartup::default(),&executable)?;
+            if self.host_settings_store.promote_retained_skin_themes()? {
+                self.skin_theme.replace(self.skin_theme_store.load()?);
+                self.skin_theme_changed();
+                imported.summary.push_str(localization::text("\r\n主题皮肤选择已独立保存；载入结果见皮肤设置。"));
+            }
             if imported.appearance_applied {
                 self.taskbar_appearance.replace(AppearanceStore::new(&self.data_root).load()?);
                 if let Some(window) = self.appearance_window.borrow().as_ref() { window.set_settings(); }
@@ -2082,6 +2392,19 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         }
     };
     let skin_store = SkinSettingsStore::new(data.root());
+    let skin_theme_store = SkinThemeStore::new(data.root());
+    let skin_theme_promotion = host_settings_store.promote_retained_skin_themes();
+    let skin_theme_loaded = skin_theme_promotion.and_then(|_| skin_theme_store.load());
+    let (skin_theme, skin_theme_error) = match skin_theme_loaded {
+        Ok(settings) => (settings, None),
+        Err(error) => (
+            SkinThemeSettings::default(),
+            Some(localization::format(
+                "主题皮肤设置无法读取或激活：{0}",
+                &[&error.to_string()],
+            )),
+        ),
+    };
     let skin_initial_error = host_settings_store
         .promote_retained_skins()
         .err()
@@ -2096,6 +2419,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             )),
         ),
     };
+    let skin_initial_error = skin_initial_error.or(skin_theme_error);
     let floating_activation_pending = match host_settings_store.promote_retained_floating() {
         Ok(true) => {
             run_log.borrow_mut().record(Event {
@@ -2227,6 +2551,8 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     unsafe {
         for (command, label) in [
             (OPEN_COMMAND, "打开主界面"),
+            (OPEN_SHORTCUTS, "宿主双击动作…"),
+            (OPEN_TASK_MANAGER, "任务管理器"),
             (EXIT_COMMAND, "退出"),
             (OPEN_LANGUAGE, "界面语言…"),
             (SHOW_FLOATING, "显示主悬浮窗"),
@@ -2235,6 +2561,11 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             (LOCK_FLOATING, "锁定悬浮窗位置"),
             (MOUSE_THROUGH_FLOATING, "悬浮窗鼠标穿透"),
             (FULLSCREEN_FLOATING, "全屏时隐藏悬浮窗"),
+            (OPACITY_FLOATING, "悬浮窗不透明度 100%"),
+            (OPACITY_FLOATING + 1, "悬浮窗不透明度 80%"),
+            (OPACITY_FLOATING + 2, "悬浮窗不透明度 60%"),
+            (OPACITY_FLOATING + 3, "悬浮窗不透明度 40%"),
+            (ALLOW_OUTSIDE_FLOATING, "允许悬浮窗越出屏幕边界"),
             (SHOW_TASKBAR, "显示任务栏监控"),
             (CHOOSE_SKIN, "皮肤设置…"),
             (LARGE_SKIN, "切换皮肤大小布局"),
@@ -2282,10 +2613,19 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         .as_ref()
         .err()
         .map(|error| (error.to_string(), error.raw_os_error()));
+    if let Err(error) = host_settings_store.promote_retained_shortcuts() {
+        show_error(&localization::format(
+            "已保留的双击动作未能应用：{0}",
+            &[&error.to_string()],
+        ));
+    }
     let state = Box::new(WindowState {
+        shortcut_window: RefCell::new(None),
         skin_window: RefCell::new(None),
         skin_store,
         skin_settings: RefCell::new(skin_settings),
+        skin_theme: RefCell::new(skin_theme),
+        skin_theme_store,
         process_ranking: RefCell::new(None),
         process_ranking_model: Rc::new(RefCell::new(ProcessRanking::default())),
         process_ranking_preferences: Rc::new(RefCell::new(ranking_preferences)),
@@ -2405,6 +2745,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     if let Some(error) = initial_error {
         state.failure("skin_restore", &error);
         if let Some(view) = state.skin_window.borrow().as_ref() {
+            view.set_theme(&state.skin_theme.borrow());
             view.show(&state.skin_settings.borrow());
             view.result(&localization::format(
                 "{0}\r\n使用默认外观继续运行；可重新选择皮肤目录。",
@@ -2459,12 +2800,12 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         .replace(Some(NetworkDetailsWindow::create(window.0)?));
     state
         .process_details
-        .replace(Some(ProcessDetailsWindow::create(
+        .replace(Some(Rc::new(ProcessDetailsWindow::create(
             window.0,
             data.root().to_path_buf(),
             Rc::clone(&state.process_details_model),
             state.process_monitor.handle(),
-        )?));
+        )?)));
     if let Some(details) = state.process_details.borrow().as_ref() {
         details.set_log(Rc::clone(&state.run_log));
         details.set_geo_updates(Rc::clone(&state.geo_updates));
@@ -2506,12 +2847,12 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         .replace(Some(HostSettingsWindow::create(window.0)?));
     state
         .process_ranking
-        .replace(Some(ProcessRankingWindow::create(
+        .replace(Some(Rc::new(ProcessRankingWindow::create(
             window.0,
             Rc::clone(&state.process_ranking_model),
             Rc::clone(&state.process_ranking_preferences),
             data.root().to_path_buf(),
-        )?));
+        )?)));
     if let Some(error) = ranking_preferences_error {
         state.record_event(Event {
             level: Level::Warning,
@@ -2646,6 +2987,20 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         let build = wide(&localization::format("构建：{0}", &[BUILD_ID]));
         CreateWindowExW(
             WINDOW_EX_STYLE::default(),
+            w!("BUTTON"),
+            PCWSTR(wide(localization::text("宿主双击动作…")).as_ptr()),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+            20,
+            490,
+            240,
+            32,
+            Some(window.0),
+            Some(HMENU(usize::from(OPEN_SHORTCUTS) as *mut _)),
+            Some(instance),
+            None,
+        )?;
+        CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
             w!("STATIC"),
             PCWSTR(build.as_ptr()),
             WS_CHILD | WS_VISIBLE,
@@ -2689,17 +3044,21 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         let geo_navigation = geo_window
             .as_ref()
             .is_some_and(|window| window.navigate(&message));
+        let ranking_window = state.process_ranking.borrow().clone();
         if !details_navigation
             && !geo_navigation
+            && !state
+                .shortcut_window
+                .borrow()
+                .as_ref()
+                .is_some_and(|window| window.navigate(&message))
             && !state.language_navigation(&message)
             && !state
                 .skin_window
                 .borrow()
                 .as_ref()
                 .is_some_and(|window| window.navigate(&message))
-            && !state
-                .process_ranking
-                .borrow()
+            && !ranking_window
                 .as_ref()
                 .is_some_and(|window| window.translate_dialog(&message))
             && !state
@@ -2897,7 +3256,11 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 return LRESULT(0);
             }
             TASKBAR_OPEN_MESSAGE => {
-                restore(hwnd);
+                state.host_shortcut(hwnd, ShortcutHost::Taskbar);
+                return LRESULT(0);
+            }
+            traffic_monitor_rs::host_shortcuts::FLOATING_SHORTCUT_MESSAGE => {
+                state.host_shortcut(hwnd, ShortcutHost::Floating);
                 return LRESULT(0);
             }
             TASKBAR_MENU_MESSAGE => {
@@ -3027,7 +3390,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 state.save_floating();
                 return LRESULT(0);
             }
-            WM_DISPLAYCHANGE | WM_SETTINGCHANGE | WM_DPICHANGED => {
+            WM_DISPLAYCHANGE | WM_SETTINGCHANGE | WM_DPICHANGED | WM_THEMECHANGED => {
+                if matches!(message, WM_SETTINGCHANGE | WM_THEMECHANGED) {
+                    state.skin_theme_changed();
+                }
                 state.record_event(Event {
                     level: Level::Info,
                     module: "taskbar",
@@ -3115,11 +3481,22 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     return LRESULT(0);
                 }
                 match u16::try_from(wp.0 & 0xffff).expect("command ID is masked to 16 bits") {
+                    OPEN_SHORTCUTS => state.open_shortcuts(hwnd),
+                    APPLY_FLOATING => state.apply_shortcut(ShortcutHost::Floating),
+                    APPLY_TASKBAR => state.apply_shortcut(ShortcutHost::Taskbar),
+                    OPEN_TASK_MANAGER => state.task_manager(),
                     OPEN_LANGUAGE => state.open_language(hwnd),
                     CHOOSE_SKIN | APPLY_SKIN | LARGE_SKIN | RESET_SKIN => {
                         state.skin_command(u16::try_from(wp.0 & 0xffff).expect("masked command"));
                     }
                     OPEN_PROCESS_RANKING => state.open_process_ranking(None),
+                    APPLY_PROCESS_THEME => {
+                        if let Err(error) = state.apply_process_theme() {
+                            state.failure("process_theme_apply", &error);
+                            return LRESULT(1);
+                        }
+                        return LRESULT(0);
+                    }
                     OPEN_RANKING_OPTIONS => {
                         if let Some(window) = state.process_ranking.borrow().as_ref() {
                             if let Err(error) = window.show_options() {
@@ -3158,11 +3535,15 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     | MOUSE_THROUGH_FLOATING
                     | FULLSCREEN_FLOATING
                     | RECOVER_FLOATING
+                    | ALLOW_OUTSIDE_FLOATING
                     | SHOW_TASKBAR => {
                         state.floating_command(
                             hwnd,
                             u16::try_from(wp.0 & 0xffff).expect("masked command"),
                         );
+                    }
+                    c if (OPACITY_FLOATING..OPACITY_FLOATING + 4).contains(&c) => {
+                        state.floating_command(hwnd, c);
                     }
                     OPEN_HELP => {
                         if let Some(help) = state.help.borrow().as_ref() {

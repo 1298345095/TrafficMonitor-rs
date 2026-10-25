@@ -789,7 +789,7 @@ unsafe extern "system" fn view_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
         // SAFETY: immutable state contains only the controller handle and owned font.
         let state = unsafe { &*pointer };
         match message {
-            WM_LBUTTONUP => {
+            WM_LBUTTONUP | WM_LBUTTONDBLCLK => {
                 let packed = lp.0.to_le_bytes();
                 let x = i32::from(i16::from_le_bytes([packed[0], packed[1]]));
                 let y = i32::from(i16::from_le_bytes([packed[2], packed[3]]));
@@ -830,28 +830,33 @@ unsafe extern "system" fn view_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                             };
                             if let Some(direction) = direction {
                                 // SAFETY: asynchronous scalar action carries no borrowed data.
-                                let _ = unsafe {
-                                    PostMessageW(
-                                        Some(state.controller),
-                                        TASKBAR_PROCESS_MESSAGE,
-                                        WPARAM(direction),
-                                        LPARAM(0),
-                                    )
-                                };
+                                if message == WM_LBUTTONUP {
+                                    let _ = unsafe {
+                                        PostMessageW(
+                                            Some(state.controller),
+                                            TASKBAR_PROCESS_MESSAGE,
+                                            WPARAM(direction),
+                                            LPARAM(0),
+                                        )
+                                    };
+                                }
+                                return LRESULT(0);
                             }
                             break;
                         }
                         left += width;
                     }
                 }
+                if message == WM_LBUTTONDBLCLK {
+                    // SAFETY: only non-process monitor rows dispatch a host shortcut.
+                    let _ = unsafe {
+                        PostMessageW(Some(state.controller), TASKBAR_OPEN_MESSAGE, WPARAM(0), lp)
+                    };
+                }
                 return LRESULT(0);
             }
-            WM_CONTEXTMENU | WM_LBUTTONDBLCLK => {
-                let action = if message == WM_CONTEXTMENU {
-                    TASKBAR_MENU_MESSAGE
-                } else {
-                    TASKBAR_OPEN_MESSAGE
-                };
+            WM_CONTEXTMENU => {
+                let action = TASKBAR_MENU_MESSAGE;
                 // SAFETY: posting an action carries no borrowed pointer and lets the controller own
                 // its modal menu and exit lifetime. The child never starts a nested menu loop.
                 let _ = unsafe { PostMessageW(Some(state.controller), action, WPARAM(0), lp) };

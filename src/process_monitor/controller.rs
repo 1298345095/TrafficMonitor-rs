@@ -1264,6 +1264,9 @@ mod tests {
         let history_error = handle.history_snapshot().unwrap().error.clone();
         drop(controller);
         std::fs::remove_dir_all(root).unwrap();
+        println!(
+            "controlled history saturation: stalled_sequence={stalled_sequence:?}; stalled_total={stalled_total}; drained_total={saved_total}; ui_elapsed={ui_elapsed:?}; finish={finished:?}; history_error={history_error:?}"
+        );
         assert_eq!(
             stalled_sequence,
             Some(32),

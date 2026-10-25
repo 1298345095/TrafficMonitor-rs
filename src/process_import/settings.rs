@@ -395,7 +395,9 @@ impl ProcessSettingsImport {
                 );
                 continue;
             }
-            let detail = if key == "refresh_ms" {
+            let detail = if key == "color_mode" {
+                l10n::text("（详情与排行共用主题）")
+            } else if key == "refresh_ms" {
                 l10n::text(
                     "（数据完成区间毫秒；保存待采集服务确认生效；旧100–2000ms原值可精确应用，原生选择提供四档）",
                 )

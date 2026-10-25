@@ -29,7 +29,7 @@ mod settings_controls;
 
 use std::{
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
 use traffic_monitor_rs::localization::{self, LanguageSession, LanguageSettings, LanguageStore};
@@ -39,7 +39,7 @@ use windows::{
         Graphics::Gdi::{
             ClientToScreen, GetDC, GetTextExtentPoint32W, HGDIOBJ, ReleaseDC, SelectObject,
         },
-        System::{StationsAndDesktops::*, Threading::GetCurrentThreadId},
+        System::StationsAndDesktops::*,
         UI::WindowsAndMessaging::*,
     },
     core::{PCWSTR, w},
@@ -106,10 +106,9 @@ fn native_language_choice_is_saved_for_a_new_process_and_english_controls_fit() 
     let root = PathBuf::from(std::env::var_os("TM_LANGUAGE_WINDOW_ROOT").unwrap());
     let store = LanguageStore::new(&root);
     localization::initialize(LanguageSession::start(&store, "zh-CN").unwrap()).unwrap();
-    // SAFETY: this fresh child GUI thread selects a newly owned invisible desktop only;
-    // it never calls SwitchDesktop or creates windows on the current input desktop.
+    // SAFETY: this child owns the invisible desktop and keeps its handle open until the GUI
+    // thread exits. The test thread never selects it or calls SwitchDesktop.
     unsafe {
-        let original = GetThreadDesktop(GetCurrentThreadId()).unwrap();
         let name: Vec<_> = format!("TrafficMonitor.Language.Test.{}", std::process::id())
             .encode_utf16()
             .chain(Some(0))
@@ -123,6 +122,27 @@ fn native_language_choice_is_saved_for_a_new_process_and_english_controls_fit() 
             None,
         )
         .unwrap();
+        let desktop_value = desktop.0 as usize;
+        let gui =
+            std::thread::spawn(move || run_language_window_child(&root, &phase, desktop_value))
+                .join();
+        CloseDesktop(desktop).unwrap();
+        gui.unwrap();
+    }
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "one GUI thread retains the English controls and restart persistence assertions"
+)]
+fn run_language_window_child(root: &Path, phase: &str, desktop_value: usize) {
+    let store = LanguageStore::new(root);
+    // SAFETY: desktop_value is this child's owned desktop handle; its owner joins this thread
+    // before closing it. All HWNDs stay on this thread. Native text/OLE helper windows can
+    // outlive the application HWNDs, so thread exit, rather than SetThreadDesktop restoration,
+    // completes their lifetime before the owner asserts that CloseDesktop succeeds.
+    unsafe {
+        let desktop = HDESK(desktop_value as *mut _);
         SetThreadDesktop(desktop).unwrap();
         let prior_dpi = windows::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(
             windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
@@ -143,7 +163,7 @@ fn native_language_choice_is_saved_for_a_new_process_and_english_controls_fit() 
             None,
         )
         .unwrap();
-        let window = language_window::LanguageWindow::create(parent, &root).unwrap();
+        let window = language_window::LanguageWindow::create(parent, root).unwrap();
         window.show();
         let hwnd = FindWindowW(w!("TrafficMonitorRs.Language.v1"), None).unwrap();
         if phase == "english-save" {
@@ -177,7 +197,7 @@ fn native_language_choice_is_saved_for_a_new_process_and_english_controls_fit() 
             ));
             let details = process_details_window::ProcessDetailsWindow::create(
                 parent,
-                root.clone(),
+                root.to_path_buf(),
                 model,
                 controller.handle(),
             )
@@ -259,7 +279,8 @@ fn native_language_choice_is_saved_for_a_new_process_and_english_controls_fit() 
             drop(details);
             drop(controller);
             let history =
-                history_window::HistoryWindow::create_with_root(parent, root.clone()).unwrap();
+                history_window::HistoryWindow::create_with_root(parent, root.to_path_buf())
+                    .unwrap();
             let history_hwnd = FindWindowW(w!("TrafficMonitorRs.History.v1"), None).unwrap();
             assert_eq!(text(GetDlgItem(Some(history_hwnd), 1911).unwrap()), "From");
             let date_controls = [1911, 1903, 1912, 1904, 40800, 40801].map(|id| {
@@ -309,7 +330,7 @@ fn native_language_choice_is_saved_for_a_new_process_and_english_controls_fit() 
             );
             // A confirmed Host import can change the next-start preference after this window was
             // created. Reopening must show that pending value, including an unsupported saved tag.
-            let data = traffic_monitor_rs::user_data::UserData::open_at(&root).unwrap();
+            let data = traffic_monitor_rs::user_data::UserData::open_at(root).unwrap();
             let source = root.join("reopen-language.ini");
             fs::write(
                 &source,
@@ -354,7 +375,5 @@ fn native_language_choice_is_saved_for_a_new_process_and_english_controls_fit() 
         drop(window);
         DestroyWindow(parent).unwrap();
         let _ = windows::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(prior_dpi);
-        SetThreadDesktop(original).unwrap();
-        CloseDesktop(desktop).unwrap();
     }
 }

@@ -6,6 +6,7 @@ pub mod geolocation;
 pub mod history;
 pub mod history_browser;
 pub mod host_settings;
+pub mod host_shortcuts;
 pub mod localization;
 pub mod login;
 pub mod monitor;

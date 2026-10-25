@@ -1,0 +1,51 @@
+{
+  "ticket": 53,
+  "scope": "Narrow correction of the independent Spec review P3: inherit ticket46 localization convention in new skin controls and feedback only",
+  "source_commit": "9161589309f53ab4b557da6539d15ec9c97bba45",
+  "prior_implementation_commit": "64697b163fdcf3ab9c58d280965876b1d6683a28",
+  "prior_final_commit": "0c30df9c36cedc6c0955e959fcf80320f8ae1381",
+  "canonical_merge": "git merge --no-edit e3925f81fea1600b04e54e0a2cce33f5cafaa609 reported Already up to date; no other feature branch merged",
+  "original_manifest": {"path":".scratch/rust-rewrite/evidence/ticket53-theme-skins-2026-10-25.json","sha256":"9299330477F31A4D0FA4F573CD98C6A5E39C429A034088ECD0890E0D6211B3A6","preserved":true},
+  "original_logs_verified_unchanged": 11,
+  "original_reviews": [
+    {"path":"E:/RIIR/TrafficMonitor-rs-notes/ticket53-standards-review.md","sha256":"BEF96DC56613B9A19F985CF2596A621B40DAF6824D2AEEE77867D358C64A8A90","result":"PASS, zero findings; original review preserved"},
+    {"path":"E:/RIIR/TrafficMonitor-rs-notes/ticket53-spec-review.md","sha256":"7F7D73046DB46D8DDE4D6FA876498AA7C0B2B031E5DED637CE25DC79D204CC2E","result":"one P3 localization finding; original review preserved, independent closure pending"}
+  ],
+  "translated_exact_keys": [
+    "跟随系统深浅主题（立即应用当前主题）",
+    "深色主题皮肤目录",
+    "浅色主题皮肤目录",
+    "上方目录为手动选择；关闭自动适配后恢复它。自动切换保留布局及覆盖。",
+    "主题皮肤选择未保存、未应用：{0}",
+    "皮肤操作未完成：{0}\r\n仍可修改路径或恢复默认外观。",
+    "主题目标未能载入，保留当前外观：{0}。可修改目录或关闭自动适配。",
+    "\r\n主题皮肤选择已独立保存；载入结果见皮肤设置。",
+    "主题皮肤设置无法读取或激活：{0}"
+  ],
+  "implementation": "Built-in labels use localization::text; built-in feedback uses localization::text/format with exact English catalog entries. User-selected directories, class names, arbitrary status payloads and dynamic error strings remain literal parameters. No global translation in wide/control/result helpers.",
+  "tdd": {
+    "red": "The existing native-view test initialized an English language session in its private child; the real checkbox caption remained Chinese instead of the expected English. The targeted command failed at the native caption assertion.",
+    "green": "Native checkbox, both directory labels, manual-rule help and five feedback templates display exact English. A Chinese manual folder containing {0}, and Chinese dynamic error/path data containing {0}, remain unchanged. The same existing private child still verifies both synthetic theme directions and native INI/BMP and XML/PNG rendering at144DPI.",
+    "intermediate_strict_failure": "The first selected strict run found a test use-item after statements; moved the import to the existing imports and reran final strict and targeted tests."
+  },
+  "verification": [
+    {"command":"cargo test --test theme_skins -- --nocapture","result":"4 top-level passed; native child1 repeats one of those four, not an additional independent test"},
+    {"command":"cargo clippy --test theme_skins --bin TrafficMonitor-rs -- -D warnings","result":"pass; selected strict compile only"},
+    {"command":"cargo fmt --all --check","result":"pass"},
+    {"command":"git diff --check","result":"pass"}
+  ],
+  "build_environment": {"CARGO_TARGET_DIR":"E:/RIIR/TrafficMonitor-rs-notes/build-ticket42-target","CARGO_INCREMENTAL":"0","CARGO_BUILD_JOBS":"2"},
+  "boundaries": "No new full suite, root combined gate, extra compatibility matrix, real OS-theme change, production parent dispatch, system-DPI change, input desktop operation, mouse operation, Explorer action, service operation or network action. Native HWND caption/status reads occur only on an owned invisible desktop; fixture parent is STATIC. Original functional/evidence limitations remain. No tracker AC or formal acceptance changed.",
+  "artifact_note": "Prior logs and manifest remain unchanged. The shared target test EXE is a mutable rebuild output and now has the new hash below; no frozen whole-cache copy was made.",
+  "artifacts_root": "E:/RIIR/TrafficMonitor-rs-notes",
+  "raw_artifacts": [
+    {"path":"ticket53-theme-skins-locale-red.log","bytes":1681,"sha256":"E43A6CDD216B839E094D7176890B6F227F3297C901D59A661A6F4BF06EF6A711"},
+    {"path":"ticket53-theme-skins-locale-green.log","bytes":1501,"sha256":"7A635FDED87307A9B82AFDB2492EFF26A628F729D9BC6CE99D0EC09C973AFF4A"},
+    {"path":"ticket53-theme-skins-locale-clippy.log","bytes":2224,"sha256":"431E0849AA164A8C7669823BDFDA07BF55D6828E6695E1795DBAD60B3C5110FA"},
+    {"path":"ticket53-theme-skins-locale-fmt.log","bytes":0,"sha256":"E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"},
+    {"path":"ticket53-theme-skins-locale-final-tests.log","bytes":1501,"sha256":"DFAAC0D4BD1CBA701D710FF0111365BCE0600E8139A1869F38099533A21B3DCF"},
+    {"path":"ticket53-theme-skins-locale-final-clippy.log","bytes":185,"sha256":"3BFD87B8CE5247550C80324E3E0FF4AA660139ADA0EB6EEA6BA25E82DC6BAAF4"},
+    {"path":"ticket53-theme-skins-locale-final-fmt.log","bytes":0,"sha256":"E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"},
+    {"path":"build-ticket42-target/debug/deps/theme_skins-037be8f53da97ce7.exe","sha256":"64F73ADCB1A6A4A7FCCF139F8D1F30E1974DEB88E195A5CC5E97F80D7D00511A"}
+  ]
+}

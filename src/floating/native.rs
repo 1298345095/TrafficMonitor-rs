@@ -7,8 +7,8 @@ use super::skin::NativeSkin;
 use super::{FLOATING_CHANGED, FloatingSettings, SHOW_FLOATING, fit_position};
 use crate::skins::{LegacySkin, SkinSettings};
 use crate::{
-    display_settings::DisplayContent,
-    taskbar::{TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE},
+    display_settings::DisplayContent, host_shortcuts::FLOATING_SHORTCUT_MESSAGE,
+    taskbar::TASKBAR_MENU_MESSAGE,
 };
 use std::cell::{Cell, RefCell};
 use windows::{
@@ -36,9 +36,10 @@ use windows::{
                 SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
                 SWP_NOZORDER, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos,
                 SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU,
-                WM_DPICHANGED, WM_EXITSIZEMOVE, WM_LBUTTONDBLCLK, WM_NCCREATE, WM_NCDESTROY,
-                WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCRBUTTONUP, WM_PAINT, WNDCLASSW,
-                WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
+                WM_DPICHANGED, WM_EXITSIZEMOVE, WM_LBUTTONDBLCLK, WM_MOVING, WM_NCCREATE,
+                WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCRBUTTONUP, WM_PAINT,
+                WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+                WS_POPUP,
             },
         },
     },
@@ -181,9 +182,22 @@ impl FloatingWindow {
         let skin = model
             .map(|model| NativeSkin::load(model, settings))
             .transpose()?;
-        self.state.skin.replace(skin);
-        self.state.styles(self.hwnd)?;
-        self.state.layout(self.hwnd)
+        let previous_settings = self.state.settings.borrow().clone();
+        let previous = self.state.skin.replace(skin);
+        let result = self
+            .state
+            .styles(self.hwnd)
+            .and_then(|()| self.state.layout(self.hwnd));
+        if result.is_err() {
+            self.state.skin.replace(previous);
+            self.state.settings.replace(previous_settings);
+            // Restore the last usable resources and geometry after a native rendering failure.
+            let _ = self
+                .state
+                .styles(self.hwnd)
+                .and_then(|()| self.state.layout(self.hwnd));
+        }
+        result
     }
     #[must_use]
     pub fn settings(&self) -> FloatingSettings {
@@ -192,12 +206,25 @@ impl FloatingWindow {
     /// # Errors
     /// Returns native style or layout failures.
     pub fn apply(&self, mut settings: FloatingSettings) -> windows::core::Result<()> {
+        settings.validate().map_err(|e| {
+            windows::core::Error::new(windows::Win32::Foundation::E_INVALIDARG, e.to_string())
+        })?;
         let _dpi = DpiContext::enter()?;
         // SAFETY: the live floating HWND captures its own PMv2 context; persisted DPI is metadata.
         settings.dpi = unsafe { GetDpiForWindow(self.hwnd) }.max(96);
-        self.state.settings.replace(settings);
-        self.state.styles(self.hwnd)?;
-        self.state.layout(self.hwnd)?;
+        let previous = self.state.settings.replace(settings);
+        if let Err(error) = self
+            .state
+            .styles(self.hwnd)
+            .and_then(|()| self.state.layout(self.hwnd))
+        {
+            self.state.settings.replace(previous);
+            let _ = self
+                .state
+                .styles(self.hwnd)
+                .and_then(|()| self.state.layout(self.hwnd));
+            return Err(error);
+        }
         self.state.visibility(self.hwnd);
         Ok(())
     }
@@ -209,6 +236,7 @@ impl FloatingWindow {
         settings.visible = true;
         settings.click_through = false;
         settings.locked = false;
+        settings.position = None;
         self.state.fullscreen.set(false);
         self.apply(settings)
     }
@@ -329,7 +357,7 @@ impl State {
                 isize::try_from(style.0).expect("styles fit x64 LONG_PTR"),
             );
             if !png {
-                SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)?;
+                SetLayeredWindowAttributes(hwnd, COLORREF(0), s.alpha(), LWA_ALPHA)?;
             }
             SetWindowPos(
                 hwnd,
@@ -448,8 +476,11 @@ impl State {
                 return Err(windows::core::Error::from_thread());
             }
             let work = monitor.rcWork;
-            let p = fit_position(p, size, (work.left, work.top, work.right, work.bottom));
-            self.settings.borrow_mut().position = Some(p);
+            let p = if settings.allow_outside == Some(true) {
+                p
+            } else {
+                fit_position(p, size, (work.left, work.top, work.right, work.bottom))
+            };
             SetWindowPos(
                 hwnd,
                 None,
@@ -459,6 +490,7 @@ impl State {
                 size.1,
                 SWP_NOACTIVATE | SWP_NOZORDER,
             )?;
+            self.settings.borrow_mut().position = Some(p);
             if let Some(skin) = skin.as_ref() {
                 skin.region(hwnd, dpi)?;
             } else {
@@ -469,7 +501,8 @@ impl State {
     }
     fn text(&self, hwnd: HWND) -> windows::core::Result<()> {
         if let Some(skin) = self.skin.borrow().as_ref() {
-            skin.update_layer(hwnd, &self.content.borrow(), self.settings.borrow().dpi)?;
+            let settings = self.settings.borrow();
+            skin.update_layer(hwnd, &self.content.borrow(), settings.dpi, settings.alpha())?;
         }
         let text: Vec<_> = self
             .content
@@ -536,7 +569,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 unsafe {
                     let _ = PostMessageW(
                         Some(s.controller),
-                        TASKBAR_OPEN_MESSAGE,
+                        FLOATING_SHORTCUT_MESSAGE,
                         WPARAM(0),
                         LPARAM(0),
                     );
@@ -572,6 +605,42 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     let _ =
                         PostMessageW(Some(s.controller), FLOATING_CHANGED, WPARAM(1), LPARAM(0));
                 }
+            }
+            WM_MOVING if s.settings.borrow().allow_outside != Some(true) => {
+                // SAFETY: WM_MOVING supplies a writable RECT for this synchronous move operation.
+                let rect = unsafe { &mut *(lp.0 as *mut RECT) };
+                let mut monitor = MONITORINFO {
+                    cbSize: u32::try_from(std::mem::size_of::<MONITORINFO>())
+                        .expect("MONITORINFO fits"),
+                    ..Default::default()
+                };
+                // SAFETY: both RECT and MONITORINFO live for the complete metadata query.
+                if unsafe {
+                    GetMonitorInfoW(
+                        MonitorFromRect(rect, MONITOR_DEFAULTTONEAREST),
+                        &raw mut monitor,
+                    )
+                }
+                .as_bool()
+                {
+                    let size = (
+                        rect.right.saturating_sub(rect.left),
+                        rect.bottom.saturating_sub(rect.top),
+                    );
+                    let work = monitor.rcWork;
+                    let p = fit_position(
+                        (rect.left, rect.top),
+                        size,
+                        (work.left, work.top, work.right, work.bottom),
+                    );
+                    *rect = RECT {
+                        left: p.0,
+                        top: p.1,
+                        right: p.0.saturating_add(size.0),
+                        bottom: p.1.saturating_add(size.1),
+                    };
+                }
+                return LRESULT(1);
             }
             WM_DPICHANGED => {
                 // SAFETY: Windows supplies a valid suggested RECT for this synchronous message.
