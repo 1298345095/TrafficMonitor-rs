@@ -425,7 +425,7 @@ impl TaskbarDisplay {
     }
 
     fn rebuild_on(&mut self, root: HWND) -> Result<ReconcileOutcome, String> {
-        self.cleanup()?;
+        self.try_detach()?;
         let content = self.state.content.borrow().clone();
         let next = Self::attach_to(self.state.controller, content, root)?;
         next.state
@@ -588,14 +588,21 @@ impl TaskbarDisplay {
     /// # Errors
     /// Returns a Win32 operation error if destroying the view or restoring its space fails.
     pub fn detach(mut self) -> Result<DetachOutcome, String> {
-        self.cleanup()
+        self.cleanup(false)
     }
 
-    fn cleanup(&mut self) -> Result<DetachOutcome, String> {
+    /// Release for a target/visibility change while retaining this owner on failure.
+    /// # Errors
+    /// A failed old release leaves the lease and any live witness available for retry.
+    pub fn try_detach(&mut self) -> Result<DetachOutcome, String> {
+        self.cleanup(true)
+    }
+
+    fn cleanup(&mut self, retry_release: bool) -> Result<DetachOutcome, String> {
         let Reservation::Classic(mut lease) = self.reservation else {
-            return self.cleanup_native();
+            return self.cleanup_native(retry_release);
         };
-        let _dpi_context = DpiContext::enter(self.dpi_context)?;
+        let context = DpiContext::enter(self.dpi_context);
         // A live child carrying this owner's unique state and the original ancestry is the
         // generation witness. HWND/PID equality alone cannot distinguish recycled shell handles.
         // SAFETY: only window metadata is read before deciding whether any host can be modified.
@@ -606,21 +613,40 @@ impl TaskbarDisplay {
             GetParent(self.parent).ok() == Some(self.root)
                 && GetParent(lease.buttons).ok() == Some(self.parent)
         };
-        let restoration = if lease.reservation_active
-            && owns_generation
-            && same_host
-            && pid(self.root) == self.host_pid
-            && pid(self.parent) == self.host_pid
-            && pid(lease.buttons) == self.host_pid
-            && rect(self.parent).ok() == Some(lease.parent_rect)
-            && rect(lease.buttons).ok() == Some(lease.reserved_buttons)
-        {
-            // Keep the owned child alive as the generation witness until after the host write.
-            set_rect(lease.buttons, self.parent, lease.original_buttons)
-                .map(|()| DetachOutcome::Restored)
+        let restoration = if let Err(error) = &context {
+            Err(error.clone())
         } else {
-            Ok(DetachOutcome::LayoutChanged)
+            let owns_strip = lease.reservation_active
+                && same_host
+                && pid(self.root) == self.host_pid
+                && pid(self.parent) == self.host_pid
+                && pid(lease.buttons) == self.host_pid
+                && rect(self.parent).ok() == Some(lease.parent_rect)
+                && rect(lease.buttons).ok() == Some(lease.reserved_buttons);
+            if owns_strip && owns_generation {
+                // A host can veto SetWindowPos without failing the API call. Verify release
+                // while the original witness is still alive, before permitting a new root.
+                set_rect(lease.buttons, self.parent, lease.original_buttons).and_then(|()| {
+                    if rect(self.parent)? != lease.parent_rect
+                        || rect(lease.buttons)? != lease.original_buttons
+                    {
+                        return Err(
+                            "classic taskbar reservation restoration verification failed".into(),
+                        );
+                    }
+                    Ok(DetachOutcome::Restored)
+                })
+            } else if owns_strip && retry_release {
+                Err("old classic taskbar reservation still exists without its owned witness".into())
+            } else {
+                Ok(DetachOutcome::LayoutChanged)
+            }
         };
+        if retry_release && restoration.is_err() {
+            // The desktop retains this owner after a reconcile error. Keep its live Box/witness
+            // and active lease so the next target-switch attempt must retry the old release.
+            return restoration;
+        }
         lease.reservation_active = false;
         self.reservation = Reservation::Classic(lease);
         self.ranking_area = None;
@@ -636,7 +662,8 @@ impl TaskbarDisplay {
 
 impl Drop for TaskbarDisplay {
     fn drop(&mut self) {
-        let _ = self.cleanup();
+        // Final disposal must destroy state-bearing windows even if host restoration fails.
+        let _ = self.cleanup(false);
     }
 }
 

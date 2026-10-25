@@ -282,6 +282,137 @@ fn secondary_attach_failure_keeps_old_strip_released_and_retry_owns_one_view() {
     });
 }
 
+#[test]
+fn classic_retarget_retries_the_old_release_before_attaching_the_new_root() {
+    on_host(|host| {
+        let secondary = secondary_host(host);
+        let old_original = host.buttons_rect();
+        let new_original = secondary.buttons_rect();
+        let mut display =
+            TaskbarDisplay::attach(host.root, DisplaySettings::default().content(None)).unwrap();
+        let view = display.status().unwrap().window;
+        let old_applied = host.buttons_rect();
+        VETO_POSITION_WINDOW.set(host.buttons.0 as isize);
+        let first = display.reconcile_to(secondary.root);
+        let second = display.reconcile_to(secondary.root);
+        assert!(
+            first.is_err(),
+            "the first failed old release must refuse the new root"
+        );
+        assert!(
+            second.is_err(),
+            "a failed old release must remain pending across retries"
+        );
+        assert_eq!(host.buttons_rect(), old_applied);
+        assert_eq!(secondary.buttons_rect(), new_original);
+        assert_eq!(
+            display.status().unwrap().window,
+            view,
+            "retain the original witness while retrying release"
+        );
+        VETO_POSITION_WINDOW.set(0);
+        display.reconcile_to(secondary.root).unwrap();
+        assert_eq!(host.buttons_rect(), old_original);
+        assert_eq!(display.status().unwrap().root, secondary.root);
+        display.detach().unwrap();
+        assert_eq!(secondary.buttons_rect(), new_original);
+    });
+}
+
+#[test]
+fn native_retarget_release_veto_keeps_witness_until_release_or_real_host_takeover() {
+    on_host(|host| {
+        let bridge = host.native_bridge();
+        let secondary = secondary_host(host);
+        let original = window_rect(bridge);
+        let new_original = secondary.buttons_rect();
+        let mut display =
+            TaskbarDisplay::attach(host.root, DisplaySettings::default().content(None)).unwrap();
+        let view = display.status().unwrap().window;
+        let applied = window_rect(bridge);
+        VETO_POSITION_WINDOW.set(bridge.0 as isize);
+        let first = display.reconcile_to(secondary.root);
+        let second = display.reconcile_to(secondary.root);
+        assert!(
+            first.is_err(),
+            "the first failed old release must refuse the new root"
+        );
+        assert!(
+            second.is_err(),
+            "the second attempt must retry the old release"
+        );
+        assert_eq!(window_rect(bridge), applied);
+        assert_eq!(secondary.buttons_rect(), new_original);
+        assert_eq!(display.status().unwrap().window, view);
+        // SAFETY: destroy only the fixture-owned view. Witness loss alone is not host takeover.
+        unsafe {
+            DestroyWindow(view).unwrap();
+        }
+        assert!(display.reconcile_to(secondary.root).is_err());
+        assert_eq!(window_rect(bridge), applied);
+        assert_eq!(secondary.buttons_rect(), new_original);
+        VETO_POSITION_WINDOW.set(0);
+        // SAFETY: simulate a real host layout reset using only the private root's bridge.
+        unsafe {
+            SetWindowPos(
+                bridge,
+                None,
+                0,
+                0,
+                original.right - original.left,
+                original.bottom - original.top,
+                SWP_NOACTIVATE | SWP_NOZORDER,
+            )
+            .unwrap();
+        }
+        display.reconcile_to(secondary.root).unwrap();
+        assert_eq!(window_rect(bridge), original);
+        assert_eq!(display.status().unwrap().root, secondary.root);
+        display.detach().unwrap();
+    });
+}
+
+#[test]
+fn failed_release_drop_destroys_its_live_witness_before_freeing_callback_state() {
+    on_host(|host| {
+        let bridge = host.native_bridge();
+        let secondary = secondary_host(host);
+        let mut display =
+            TaskbarDisplay::attach(host.root, DisplaySettings::default().content(None)).unwrap();
+        let view = display.status().unwrap().window;
+        VETO_POSITION_WINDOW.set(bridge.0 as isize);
+        assert!(display.reconcile_to(secondary.root).is_err());
+        drop(display);
+        // SAFETY: metadata read for the fixture-owned child, after final cleanup.
+        assert!(!unsafe { IsWindow(Some(view)) }.as_bool());
+        VETO_POSITION_WINDOW.set(0);
+    });
+}
+
+#[test]
+fn retryable_hide_keeps_the_old_owner_available_before_a_later_target_change() {
+    on_host(|host| {
+        let secondary = secondary_host(host);
+        let original = host.buttons_rect();
+        let new_original = secondary.buttons_rect();
+        let mut display =
+            TaskbarDisplay::attach(host.root, DisplaySettings::default().content(None)).unwrap();
+        let view = display.status().unwrap().window;
+        VETO_POSITION_WINDOW.set(host.buttons.0 as isize);
+        assert!(display.try_detach().is_err());
+        assert!(display.reconcile_to(secondary.root).is_err());
+        assert_eq!(display.status().unwrap().window, view);
+        assert_eq!(secondary.buttons_rect(), new_original);
+        VETO_POSITION_WINDOW.set(0);
+        display.try_detach().unwrap();
+        assert_eq!(host.buttons_rect(), original);
+        assert!(display.status().is_err());
+        display.reconcile_to(secondary.root).unwrap();
+        assert_eq!(display.status().unwrap().root, secondary.root);
+        display.detach().unwrap();
+    });
+}
+
 fn secondary_host(primary: &Host) -> Host {
     // SAFETY: every window belongs to the existing fixture's non-input desktop.
     unsafe {
@@ -874,6 +1005,7 @@ fn native_bridge_restore_rejects_a_root_layout_change_during_the_write() {
 }
 
 thread_local! {
+    static VETO_POSITION_WINDOW: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
     static FAIL_NATIVE_ATTACH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static TRACE_NATIVE_RESTORE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static NATIVE_RESTORE_SAW_VIEW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -1285,6 +1417,12 @@ unsafe extern "system" fn fixture_proc(
     wp: WPARAM,
     lp: LPARAM,
 ) -> LRESULT {
+    if message == WM_WINDOWPOSCHANGING && VETO_POSITION_WINDOW.get() == hwnd.0 as isize {
+        // SAFETY: Windows supplies this synchronous WINDOWPOS; the fixture vetoes only its own window.
+        unsafe {
+            (*(lp.0 as *mut WINDOWPOS)).flags |= SWP_NOMOVE | SWP_NOSIZE;
+        }
+    }
     if message == WM_WINDOWPOSCHANGED {
         // SAFETY: only fixture class callbacks enter here; owned child receives synchronous paint
         // to cover reentrancy during foreign layout, without any physical desktop interaction.

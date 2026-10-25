@@ -319,7 +319,7 @@ function Assert-OccupiedTaskbarRefusal([string]$Backend, $Root, $Before, $After,
     }
     if ($Backend -ne 'native11' -or $Root.pid -le 0 -or $Root.dpi -le 0 -or $Before.hwnd -le 0 -or $Before.pid -ne $Root.pid -or $Before.dpi -ne $Root.dpi -or $After.hwnd -ne $Before.hwnd -or $After.pid -ne $Before.pid -or $After.dpi -ne $Before.dpi) { throw 'Native refused surface identity/DPI changed' }
     if ($Root.right - $Root.left -le $Root.bottom - $Root.top -or $Root.bottom -le $Root.top -or $Before.left -le $Root.left -or $Before.left -ge $Before.right -or $Before.right -ne $Root.right -or $Before.top -ne $Root.top -or $Before.bottom -ne $Root.bottom) { throw 'Native refusal did not start with a pre-reserved full-height right-edge bridge' }
-    if ($DiagnosticText -notmatch '(?m)^(?:任务栏：未附着：|Taskbar: Not attached: )native taskbar requires an unreserved primary horizontal full-root bridge\r?$') { throw 'Expected the explicit native pre-reserved bridge refusal' }
+    if ($DiagnosticText -notmatch '(?m)^(?:任务栏：未附着：|Taskbar: Not attached: )native taskbar requires an unreserved (?:primary )?horizontal full-root bridge\r?$') { throw 'Expected the explicit native pre-reserved bridge refusal' }
 }
 function Open-OwnedDesktop($Process, [IntPtr]$Controller) {
     [TaskbarSmokeNative]::SendOwn($Controller, $Process.Id, 16, [UIntPtr]::Zero, [IntPtr]::Zero)

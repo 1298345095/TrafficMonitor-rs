@@ -419,7 +419,7 @@ impl TaskbarDisplay {
         }
     }
 
-    pub(super) fn cleanup_native(&mut self) -> Result<DetachOutcome, String> {
+    pub(super) fn cleanup_native(&mut self, retry_release: bool) -> Result<DetachOutcome, String> {
         let Reservation::Native(mut lease) = self.reservation else {
             unreachable!()
         };
@@ -428,10 +428,17 @@ impl TaskbarDisplay {
         let witness =
             self.owns_window() && unsafe { GetParent(self.window).ok() } == Some(self.root);
         let restoration = match &context {
+            Ok(_) if retry_release && lease.active && lease.geometry_owned() && !witness => {
+                Err("old native taskbar reservation still exists without its owned witness".into())
+            }
             Ok(_) => lease.restore(witness),
             Err(error) => Err(error.clone()),
         };
         self.reservation = Reservation::Native(lease);
+        if retry_release && restoration.is_err() {
+            // Retain the original live witness and active lease across a failed retarget retry.
+            return restoration;
+        }
         self.ranking_area = None;
         if self.owns_window() {
             // SAFETY: restore while witness is live, then destroy before freeing ViewState.

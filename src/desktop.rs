@@ -1125,10 +1125,14 @@ impl WindowState {
             Ok(())
         } else {
             self.taskbar_unavailable_since.set(None);
-            self.taskbar
-                .borrow_mut()
-                .take()
-                .map_or(Ok(()), |taskbar| taskbar.detach().map(|_| ()))
+            let mut slot = self.taskbar.borrow_mut();
+            let released = slot
+                .as_mut()
+                .map_or(Ok(()), |taskbar| taskbar.try_detach().map(|_| ()));
+            if released.is_ok() {
+                slot.take();
+            }
+            released
         };
         self.reconcile_taskbar(hwnd);
         detached
@@ -1885,7 +1889,13 @@ impl WindowState {
                 .as_ref()
                 .is_some_and(|view| !view.settings().taskbar_visible)
             {
-                Ok(ReconcileOutcome::Unchanged)
+                let released = slot
+                    .as_mut()
+                    .map_or(Ok(()), |taskbar| taskbar.try_detach().map(|_| ()));
+                if released.is_ok() {
+                    slot.take();
+                }
+                released.map(|()| ReconcileOutcome::Unchanged)
             } else {
                 self.selected_taskbar_root().and_then(|root| {
                     if let Some(taskbar) = slot.as_mut() {
