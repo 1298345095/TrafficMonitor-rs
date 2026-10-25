@@ -33,3 +33,5 @@
 - 补齐宿主 `auto_run` 映射：确认导入使用与原生设置相同的注册边界，独立 `login_baseline` 保护后续新版选择；覆盖需显式重导入。旧收据在普通启动仅补存希望的登录选择，既有原生选择优先，并明确显示实际注册待应用。界面和日志比较实际 Run 命令，不将希望的选择当作实际启动已验证。
 - 已合并 11 号详情控制器与 14 号恢复控制器，启动及基础网卡选择变化同步到共享进程控制器；不产生窗口私有采集租约。自动验证及真实验收边界见 [15 号证据](../evidence/15-verification.md)。
 
+
+2026-10-25 code-only progress: complete quoted Run-command UTF-16 length validation and restoration compatibility are accepted at root-tested `d8d25ff`; all six gate phases exited 0. See [code acceptance receipt](../evidence/20261025-run-startup-two-fix-acceptance.md). No real Run/login/logout or disconnect acceptance is claimed; original ACs/dependencies and in-progress state remain unchanged.

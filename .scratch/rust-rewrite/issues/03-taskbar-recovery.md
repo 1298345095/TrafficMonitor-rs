@@ -53,3 +53,5 @@
 
 2026-10-25：用户新授权的一次当前SAB占用检查在创建occupants前停止。独立根诊断为英文，旧observer仅匹配中文日志前缀；同次另有layered child创建失败/错误码0，尚不归因。app正常退出/PID8060消失，原数据/Run快照相同，无自动实测重试；[失败与准备边界](../evidence/03-notify-width-run01-startup.md)保留13份原始材料及实际函数离线RED。03/32/49及原AC/依赖/35-of-56均不变，现转入隔离修复和双审。
 
+
+2026-10-25 code-only progress: bilingual observer parsing and ordinary example manifest/private startup fixes are accepted at root-tested `d8d25ff`; all six gate phases exited 0. See [code acceptance receipt](../evidence/20261025-run-startup-two-fix-acceptance.md), including the eight-second initial-wait qualification. Failed SAB run01 remains failed; no actual retry has run, and coordinated live authorization is pending. Original ACs/dependencies and in-progress state remain unchanged.
