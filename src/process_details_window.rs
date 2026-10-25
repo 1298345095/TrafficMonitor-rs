@@ -289,7 +289,8 @@ impl ThemeBrush {
 }
 impl Drop for ThemeBrush {
     fn drop(&mut self) {
-        // SAFETY: HWND and its controls are destroyed before their owner's brushes are dropped.
+        // SAFETY: synchronous brush uses never retain a DC selection; fallback or final teardown
+        // drops this owned brush only after those calls return.
         let _ = unsafe { DeleteObject(self.0.into()) };
     }
 }

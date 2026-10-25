@@ -102,7 +102,8 @@ impl Brush {
 }
 impl Drop for Brush {
     fn drop(&mut self) {
-        // SAFETY: all owning view HWNDs have been destroyed before this resource is dropped.
+        // SAFETY: synchronous brush uses never retain a DC selection; fallback or final teardown
+        // drops this owned brush only after those calls return.
         let _ = unsafe { DeleteObject(self.0.into()) };
     }
 }
