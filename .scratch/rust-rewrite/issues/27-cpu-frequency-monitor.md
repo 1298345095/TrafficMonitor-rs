@@ -12,7 +12,7 @@
 
 **Progress:** in-progress
 
-**执行状态：** 实现、真实普通权限显示/保存、导入及故障恢复已验证；2026-10-23 两个分别协调的quiet窗口均未达到全部5个CPU样本≤10%的预声明空闲门槛。最新DPI后窗口在全部验证进程结束 / build及native暂停后settle10秒只运行一次，无追加重试。保持in-progress，旧失败材料保留，最后验收不勾。
+**执行状态：** 实现、真实普通权限显示/保存、导入及故障恢复已验证；2026-10-25 away窗口在build/GUI/新增负载暂停、settle10秒后仅测一次，有效频率2.8918924138869055GHz，但5个CPU样本0–27.986464114214794%未全部≤10%，仍pending-not-idle-or-invalid。第一版仅format预检失败，未采样；本次无实际重试。保持in-progress，旧失败材料保留，最后验收不勾。
 
 ## 验收条件
 
@@ -40,4 +40,6 @@
 2026-10-23 用户明确允许性能观察后，根用冻结 EXE（SHA256 `783DAF2C5BDC5F411546698051CD642D10974E8CF9998090260583DB1C646591`）执行一次现有真实频率测试，无编译 / GUI / 主动负载 / 重试。Rust 有效 2.431368474865095 GHz，5 个独立 CPU 样本 6.997996513640093%–19.98634829578323%，未全部 ≤10%，故 `pending-not-idle-or-invalid`，不能算空闲通过。对照名义 MHz 来自本次 runtime CIM；原始 provider timestamp / kind 和外部 UTC 包络分别保留，不沿用旧时间偏移假设，样本区间不声称精确同步。测试 Exit0 / PID 消失。见 [本次限定记录](../evidence/27-frequency/quiet-20261023-once.md)；旧 raw 原样保留，最后一框不勾，Progress / Blocked by / 23-of-48 不变，后续空闲比较须再协调。
 
 2026-10-23 DPI后新协调窗口：全部DPI进程结束且代理build/native暂停，settle10秒后根用同一冻结EXE执行一次probe。频率有效2.769492480394814GHz，CPU5样本3.13059665843769%–21.766759798725367%，未全部≤10%，仍 `pending-not-idle-or-invalid`，exit0 / 已退出，不追加重试或负载。monitor源码c2cab→121无差异已只读核对；时间 / kind及本次raw哈希见 [DPI后限定记录](../evidence/27-frequency/quiet-after-dpi-20261023.md)。旧窗口raw不覆盖，空闲不算通过，最后框 / Progress / Blocked by / 23of48不变。
+
+2026-10-25 用户away期间免重复方便时段询问的有限普通测试授权下，build/GUI/新增负载暂停、settle10秒后测一次：同冻结c2cab EXE、SystemCounters源码与20a相同，test仅println rustfmt差异，不宣称整个worker相同。第一版format预检在CIM/probe/counter前失败、ZERO measurement；修正预检后仅一次measurement，PID38632 exit0/已退出、Rust有效2.8918924138869055GHz。五reference status0、CPU0–27.986464114214794%，三项>10%，未达全部≤10%，最后AC仍open。见[away单次限定收据](../evidence/27-frequency/quiet-away-20261025-once.md)的raw/script哈希及provider原时文/kind、外部UTC与非同步口径；用户away不作空闲证明，不追加query/重试。旧证据/Progress/Blocked by/count35/56（主线31/48）不变，本次仅docs及只读Git/hash。
 
