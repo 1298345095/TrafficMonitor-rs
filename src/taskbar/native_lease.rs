@@ -141,10 +141,15 @@ impl NativeLease {
                     && window != self.bridge
                     && IsWindowVisible(window).as_bool()
                     && (pid(window) != self.pid
-                        || !matches!(
+                        || !(matches!(
                             class_name(window).as_str(),
                             "ReBarWindow32" | "WorkerW" | "Start" | "TrayNotifyWnd"
-                        ))
+                        ) || (class_name(window) == "TrayDummySearchControl" && {
+                            // Observed same-host native placeholder has neither width nor height.
+                            // A nonempty instance remains a competing child.
+                            let bounds = rect(window)?;
+                            bounds.left == bounds.right && bounds.top == bounds.bottom
+                        })))
                 {
                     return Err(format!(
                         "native taskbar occupied by an unknown visible child: hwnd={window:?}, class={}, pid={}, rect={:?}",

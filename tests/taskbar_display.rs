@@ -662,6 +662,85 @@ fn native_bridge_with_a_legacy_container_but_no_list_is_ambiguous_without_writes
 }
 
 #[test]
+fn native_bridge_placeholder_with_zero_width_and_height_allows_measured_attachment() {
+    use traffic_monitor_rs::taskbar::ReconcileOutcome;
+    on_host(|host| {
+        let bridge = host.native_bridge();
+        let original = window_rect(bridge);
+        let legacy = host.buttons_rect();
+        let placeholder = host.native_placeholder(0, 0);
+        let empty = window_rect(placeholder);
+        assert_eq!((empty.right - empty.left, empty.bottom - empty.top), (0, 0));
+        let mut display =
+            TaskbarDisplay::attach(host.root, DisplaySettings::default().content(None)).unwrap();
+        let status = display.status().unwrap();
+        assert_eq!(status.parent, host.root);
+        assert!(status.visible && status.is_child);
+        assert_eq!(window_rect(bridge).left, status.view.right);
+        assert_eq!(window_rect(bridge).right, original.right);
+        assert_eq!(display.reconcile().unwrap(), ReconcileOutcome::Unchanged);
+        display.detach().unwrap();
+        assert_eq!(window_rect(bridge), original);
+        assert_eq!(host.buttons_rect(), legacy);
+        assert_eq!(window_rect(placeholder), empty);
+    });
+}
+
+#[test]
+fn native_bridge_placeholder_with_any_nonzero_extent_is_rejected_without_writes() {
+    on_host(|host| {
+        let bridge = host.native_bridge();
+        let original = window_rect(bridge);
+        let legacy = host.buttons_rect();
+        for (width, height) in [(20, 20), (0, 20), (20, 0)] {
+            let placeholder = host.native_placeholder(width, height);
+            assert!(
+                TaskbarDisplay::attach(host.root, DisplaySettings::default().content(None))
+                    .is_err()
+            );
+            assert_eq!(window_rect(bridge), original);
+            assert_eq!(host.buttons_rect(), legacy);
+            // SAFETY: destroy only this fixture-owned placeholder before the next case.
+            unsafe {
+                DestroyWindow(placeholder).unwrap();
+            }
+        }
+    });
+}
+
+#[test]
+fn native_bridge_placeholder_exception_does_not_allow_unknown_zero_extent_children() {
+    on_host(|host| {
+        let bridge = host.native_bridge();
+        let original = window_rect(bridge);
+        let legacy = host.buttons_rect();
+        // SAFETY: only a fixture-owned, unrelated zero-size child is created on its private desktop.
+        unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                w!("STATIC"),
+                w!("unknown empty control"),
+                WS_CHILD | WS_VISIBLE,
+                0,
+                0,
+                0,
+                0,
+                Some(host.root),
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+        }
+        assert!(
+            TaskbarDisplay::attach(host.root, DisplaySettings::default().content(None)).is_err()
+        );
+        assert_eq!(window_rect(bridge), original);
+        assert_eq!(host.buttons_rect(), legacy);
+    });
+}
+
+#[test]
 fn native_bridge_refuses_preexisting_shift_and_unknown_visible_root_occupants() {
     on_host(|host| {
         let bridge = host.native_bridge();
@@ -1254,6 +1333,35 @@ unsafe extern "system" fn fixture_proc(
 }
 
 impl Host {
+    fn native_placeholder(&self, width: i32, height: i32) -> HWND {
+        // SAFETY: create only a same-process direct child on this fixture's non-input desktop.
+        unsafe {
+            let instance = HINSTANCE(GetModuleHandleW(None).unwrap().0);
+            let class = WNDCLASSW {
+                lpfnWndProc: Some(fixture_proc),
+                hInstance: instance,
+                lpszClassName: w!("TrayDummySearchControl"),
+                ..Default::default()
+            };
+            RegisterClassW(&raw const class);
+            CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                w!("TrayDummySearchControl"),
+                w!("empty shell placeholder"),
+                WS_CHILD | WS_VISIBLE,
+                0,
+                0,
+                width,
+                height,
+                Some(self.root),
+                None,
+                Some(instance),
+                None,
+            )
+            .unwrap()
+        }
+    }
+
     fn native_bridge(&self) -> HWND {
         // SAFETY: register/create only fixture windows on this thread's non-input desktop.
         unsafe {
