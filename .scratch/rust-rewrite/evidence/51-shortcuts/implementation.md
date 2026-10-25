@@ -2,6 +2,14 @@
 
 日期：2026-10-25。实施分支 `codex/ticket51-shortcut-actions`，隔离工作树 `C:/Users/ctrls/.codex/worktrees/ticket51-shortcut-actions/TrafficMonitor-rs`。正式票的 Status、Progress、Blocked by、六项 AC 均未修改；是否 resolved 由根代理合并后审计决定。
 
+## 最新源码与最终受控门禁
+
+最终源码 `6e7156c6a4201fa277a1c00c43c0f48ab430e714`，已包含指定 canonical `21d587a0cbf780c366e72896387efaa0fc7b2b2c`（仅 52 认领文档）。产品后续修正 `39ce0d8` 保留浮窗原有进程名字/速率以及任务栏外观格式，compact/large 只筛选 CPU/内存；`6e7156c` 仅将测试期望对齐已有 `4.0 KiB/s` 精度。源码文件、产物及新增日志 SHA256 见 `manifest-6e7156c.json`。原 `manifest.json` 保留为初次验证快照，不替代最终身份。
+
+最终执行同下述四个 test target（`--nocapture`）得到 **50 个顶层测试通过**：9 shortcut + 1 native + 21 import + 19 taskbar；同一 strict Clippy 与 fmt check 均通过。日志为外部 `ticket51-shortcut-actions-source6e7156c-{tests,clippy,fmt}.log`。实际 own-window DPI 仍是 96 / 144，13 次真实已有窗口分派。没有运行 full target suite。
+
+修正前 `red-floating-process-runtime.log` 实际失败于进程名字丢失；随后 `sourcee4160c5-tests.log` 显示名字恢复而新 fixture 期望错写了 `4.00 KiB/s`，已有产品显示为 `4.0 KiB/s`。仅修正该期望，不修改已有速率格式。上述失败原日志均保留，不能视为最终通过。独立审查应以最终源码为准，下面 7d/4d 记录是此前阶段的历史证据。
+
 ## 身份与来源
 
 - 基线/认领提交：`e3925f81fea1600b04e54e0a2cce33f5cafaa609`。
