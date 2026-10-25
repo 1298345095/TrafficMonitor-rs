@@ -1,0 +1,18 @@
+   Compiling TrafficMonitor-rs v0.1.0 (C:\Users\ctrls\.codex\worktrees\ticket56-tracing\TrafficMonitor-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 17.70s
+     Running tests\diagnostics.rs (E:/RIIR/TrafficMonitor-rs-notes/build-ticket41-target\debug\deps\diagnostics-e648dacd41911543.exe)
+
+running 10 tests
+test failed_settings_save_keeps_debug_off_and_records_native_error ... ok
+test callers_record_correlated_failure_and_orderly_exit ... ok
+test exhausted_live_run_budget_fails_without_replacing_the_running_marker ... ok
+test rotation_failure_returns_native_error_and_never_marks_orderly_exit ... ok
+test missing_exit_is_reported_without_claiming_a_crash_and_survives_rotation ... ok
+test detailed_logging_is_opt_in_persistent_and_never_hides_failures ... ok
+test retention_only_removes_recognized_run_files ... ok
+test concurrent_dispatches_keep_run_fields_roles_and_newest_marker ... ok
+test rotation_preserves_another_live_current_log_within_role_budget ... ok
+test rotation_bounds_each_file_and_retention_across_runs ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+

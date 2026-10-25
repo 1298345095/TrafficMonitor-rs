@@ -1,0 +1,158 @@
+{
+  "schema": 1,
+  "ticket": 56,
+  "original_implementation": "ec3b0146334d5d5313156d2da71f565a33ad0946",
+  "review_base": "ab9f30bedcfa3e2db7b9b0279f6b3dede49d12ef",
+  "compiled_source_commit": "783dd63e482a29527e06a32661b8cee40708a3f7",
+  "merge_parents": [
+    "ec3b0146334d5d5313156d2da71f565a33ad0946",
+    "ab9f30bedcfa3e2db7b9b0279f6b3dede49d12ef"
+  ],
+  "manual_merge_hunks": [],
+  "source_equivalence": [
+    {
+      "path": "Cargo.toml",
+      "blob": "0614abe86124683f267b08a6feb0ff392863f6b4",
+      "equal_to_original": true
+    },
+    {
+      "path": "Cargo.lock",
+      "blob": "b458e525c6d81a5aeae243e74ad6bf42f5318dfe",
+      "equal_to_original": true
+    },
+    {
+      "path": "src/diagnostics.rs",
+      "blob": "86a1153984e5cc0ff74d6b1981b4d9f8361bcde6",
+      "equal_to_original": true
+    },
+    {
+      "path": "src/diagnostics/pipeline.rs",
+      "blob": "3113fd0257c8889a9e06ccec0628e126d7c26c57",
+      "equal_to_original": true
+    },
+    {
+      "path": "src/crashes.rs",
+      "blob": "f1c5ed8b94c850b6764b4d496b0b1fff6095870d",
+      "equal_to_original": true
+    },
+    {
+      "path": "tests/diagnostics.rs",
+      "blob": "7850990a45825dce9f3888d176f8c06210c3b703",
+      "equal_to_original": true
+    },
+    {
+      "path": "tests/crash_artifacts.rs",
+      "blob": "e9327687aee02d8979ac4c4eb94eb8818b385f40",
+      "equal_to_original": true
+    },
+    {
+      "path": "docs/diagnostics.md",
+      "blob": "5c7bc57d8ef5a5136e04a9bf05c7d8f99ece1400",
+      "equal_to_original": true
+    }
+  ],
+  "original_evidence_tree": "50e988d6a89b2d6de1338b879b9b1af5e9e47c6c",
+  "original_evidence_tree_equal": true,
+  "old_manifest_note": "manifest.json remains the original honest pre-commit byte-hash snapshot; this addendum anchors actual committed merge source",
+  "changed_files": "changed-files-783dd63.txt",
+  "target": "E:/RIIR/TrafficMonitor-rs-notes/build-ticket41-target",
+  "cargo_incremental": 0,
+  "jobs": 2,
+  "commands": [
+    {
+      "command": "cargo fmt --check",
+      "exit_code": 0
+    },
+    {
+      "command": "cargo clippy --locked --lib --test diagnostics --test service --test crash_artifacts --test desktop_exit -- -D warnings",
+      "exit_code": 0
+    },
+    {
+      "command": "cargo test --locked --lib diagnostics::tests",
+      "passed": 3,
+      "exit_code": 0
+    },
+    {
+      "command": "cargo test --locked --test diagnostics",
+      "passed": 10,
+      "exit_code": 0
+    },
+    {
+      "command": "cargo test --locked --test crash_artifacts",
+      "passed": 6,
+      "ignored": 1,
+      "exit_code": 0
+    },
+    {
+      "command": "cargo test --locked --test service machine_log_works_without_desktop_user_data",
+      "passed": 1,
+      "exit_code": 0
+    },
+    {
+      "command": "cargo test --locked --test desktop_exit menu_exit -- --test-threads=1",
+      "passed": 2,
+      "exit_code": 0
+    },
+    {
+      "command": "cargo +1.85.0 check --locked --lib --bins",
+      "exit_code": 0
+    },
+    {
+      "command": "cargo test --locked --lib service::runtime::tests",
+      "passed": 3,
+      "exit_code": 0
+    }
+  ],
+  "evidence": [
+    {
+      "path": "merged-fmt.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "merged-clippy.log",
+      "sha256": "c4dbdc90ee7339b58c2950d69e9608ca828baa7b8bc021b589d1d88fc595a44f"
+    },
+    {
+      "path": "merged-unit.log",
+      "sha256": "9d5736b1e4995ea633e413483b1f8f6e7ba693020d58d5c4a98ae0469a52759a"
+    },
+    {
+      "path": "merged-diagnostics.log",
+      "sha256": "99a1f07d411f1992b1307eda79092b290768c1c211a8d05b589e338b90ff84b3"
+    },
+    {
+      "path": "merged-crashes.log",
+      "sha256": "96d58bf36a422b169a21501cb9d0dc125c817383980dd37764252e338a748874"
+    },
+    {
+      "path": "merged-machine.log",
+      "sha256": "62ef2a7c30849d910063140d367497ff25ba6937decd09b26bdce769c4f57fdd"
+    },
+    {
+      "path": "merged-private-exit.log",
+      "sha256": "ef3b19679d7d1f5366a5fadad144c3c306578a44ecb16835086f3bacec1b46a0"
+    },
+    {
+      "path": "merged-msrv.log",
+      "sha256": "b131efb0e02c16cad519714bffe6d0950ad6fe52fbf8505eb601403dc5cd4511"
+    },
+    {
+      "path": "merged-runtime-finish.log",
+      "sha256": "9f6f02fa8b34773fa25e2d6abc42b3013e9733d831894d7d5f12e34b498ee230"
+    },
+    {
+      "path": "integration-783dd63.md",
+      "sha256": "8b4acecc5ddda28a5645a113aa8766c06f583c9befd7df1738e4f2b60d0347b7"
+    },
+    {
+      "path": "changed-files-783dd63.txt",
+      "sha256": "6a95bff9fc0dbada066c3c8da558f67af3dde69fe602ac3db440bf3a25692fc6"
+    }
+  ],
+  "boundaries": [
+    "No full suite; parent combined gate remains pending",
+    "Private invisible desktops and owned crash children only; no current-desktop/SCM/UAC/SSH/network operations",
+    "Write/flush injection boundary and process-local catalogue limitation unchanged",
+    "No source changes after committed merge; integration follow-up adds evidence only"
+  ]
+}
