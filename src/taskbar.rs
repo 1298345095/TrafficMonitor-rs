@@ -12,6 +12,75 @@ use native_lease::NativeLease;
 use std::cell::{Cell, RefCell};
 pub use targets::{TaskbarTargets, discover_targets};
 const DISPLAY_COLUMNS: usize = MonitorItem::ALL.len();
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Axis {
+    Horizontal,
+    Vertical,
+}
+impl Axis {
+    fn from_bounds(bounds: RECT) -> Result<Self, String> {
+        let width = bounds.right - bounds.left;
+        let height = bounds.bottom - bounds.top;
+        if width <= 0 || height <= 0 || width == height {
+            return Err("taskbar orientation is empty or ambiguous".into());
+        }
+        Ok(if width > height {
+            Self::Horizontal
+        } else {
+            Self::Vertical
+        })
+    }
+    fn major(self, bounds: RECT) -> i32 {
+        match self {
+            Self::Horizontal => bounds.right - bounds.left,
+            Self::Vertical => bounds.bottom - bounds.top,
+        }
+    }
+    fn cross(self, bounds: RECT) -> i32 {
+        match self {
+            Self::Horizontal => bounds.bottom - bounds.top,
+            Self::Vertical => bounds.right - bounds.left,
+        }
+    }
+    fn end(self, bounds: RECT) -> i32 {
+        match self {
+            Self::Horizontal => bounds.right,
+            Self::Vertical => bounds.bottom,
+        }
+    }
+    fn with_end(self, mut bounds: RECT, end: i32) -> RECT {
+        match self {
+            Self::Horizontal => bounds.right = end,
+            Self::Vertical => bounds.bottom = end,
+        }
+        bounds
+    }
+    fn with_start(self, mut bounds: RECT, start: i32) -> RECT {
+        match self {
+            Self::Horizontal => bounds.left = start,
+            Self::Vertical => bounds.top = start,
+        }
+        bounds
+    }
+    fn trailing(
+        self,
+        baseline: RECT,
+        visible: i32,
+        ranking: i32,
+    ) -> Result<(RECT, Option<RECT>, RECT), String> {
+        let total = visible
+            .checked_add(ranking)
+            .ok_or("taskbar extent overflow")?;
+        if visible <= 0 || ranking < 0 || self.major(baseline) <= total {
+            return Err("taskbar has insufficient space for the monitor".into());
+        }
+        let end = self.end(baseline);
+        let view = self.with_start(self.with_end(baseline, end - ranking), end - total);
+        let area = (ranking > 0).then(|| self.with_start(baseline, end - ranking));
+        let reserved = self.with_end(baseline, end - total);
+        Ok((view, area, reserved))
+    }
+}
 use windows::{
     Win32::{
         Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
@@ -117,7 +186,7 @@ struct ViewState {
     font_spec: TaskbarFont,
     content: RefCell<DisplayContent>,
     graphs: RefCell<GraphHistory>,
-    column_widths: Cell<[i32; DISPLAY_COLUMNS]>,
+    layout: Cell<paint::MeasuredLayout>,
 }
 
 /// This UI-thread-owned view never owns Explorer or its windows.
@@ -131,6 +200,7 @@ pub struct TaskbarDisplay {
     reservation: Reservation,
     dpi_context: DPI_AWARENESS_CONTEXT,
     dpi: u32,
+    target_device: Option<crate::taskbar_target::TaskbarTarget>,
 }
 
 #[derive(Clone, Copy)]
@@ -146,7 +216,8 @@ struct ClassicLease {
     original_buttons: RECT,
     reserved_buttons: RECT,
     reservation_active: bool,
-    right_inset: i32,
+    trailing_inset: i32,
+    axis: Axis,
 }
 
 impl TaskbarDisplay {
@@ -245,27 +316,23 @@ impl TaskbarDisplay {
             .taskbar_frame()
             .map_or_else(TaskbarFont::default, |frame| frame.appearance.font.clone());
         let font = create_font(dpi, &font_spec)?;
-        let column_widths = measure(parent, font.0, dpi, &content)?;
-        let visible_width: i32 = column_widths.iter().sum();
+        let axis = Axis::from_bounds(rect(root)?)?;
+        let layout = measure(
+            parent,
+            font.0,
+            dpi,
+            &content,
+            axis,
+            axis.cross(original_buttons),
+        )?;
         let area_width =
             i32::from(content.ranking_area_width()) * i32::try_from(dpi).unwrap_or(96) / 96;
-        let width = visible_width + area_width;
-        if original_buttons.right - original_buttons.left <= width {
-            return Err("taskbar has insufficient space for the monitor".into());
-        }
+        let (view_rect, area, reserved_buttons) =
+            axis.trailing(original_buttons, layout.extent, area_width)?;
         register_view_class()?;
         let text = wide(&content.text());
-        let state = view_state(controller, font, font_spec, content, column_widths);
-        let view_rect = RECT {
-            left: original_buttons.right - width,
-            right: original_buttons.right - area_width,
-            ..original_buttons
-        };
+        let state = view_state(controller, font, font_spec, content, layout);
         let window = create_child(parent, view_rect, &state, &text)?;
-        let reserved_buttons = RECT {
-            right: view_rect.left,
-            ..original_buttons
-        };
         let display = Self {
             window,
             ranking_area: None,
@@ -279,17 +346,15 @@ impl TaskbarDisplay {
                 original_buttons,
                 reserved_buttons,
                 reservation_active: true,
-                right_inset: parent_rect.right - original_buttons.right,
+                trailing_inset: axis.end(parent_rect) - axis.end(original_buttons),
+                axis,
             }),
             dpi_context,
             dpi,
+            target_device: targets::monitor_identity(root),
         };
         let mut display = display;
-        display.layout_ranking_area((area_width > 0).then_some(RECT {
-            left: view_rect.right,
-            right: original_buttons.right,
-            ..view_rect
-        }))?;
+        display.layout_ranking_area(area)?;
         // SAFETY: our child has its own opaque redirected surface; this prevents the shell's
         // composited taskbar background from interpreting GDI text pixels as transparent.
         let (key, flags) = opacity(&display.state.content.borrow());
@@ -424,6 +489,48 @@ impl TaskbarDisplay {
         self.reconcile_host()
     }
 
+    /// Resolve a saved target while retaining a proved, connected host through temporary hiding.
+    /// A removed device, changed preference or replaced host still uses the fresh target inventory.
+    #[must_use]
+    pub fn resolve_root(
+        &self,
+        inventory: &TaskbarTargets,
+        requested: &crate::taskbar_target::TaskbarTargetPreference,
+    ) -> HWND {
+        // SAFETY: only metadata and the owned child's state identity are checked.
+        let witness =
+            self.owns_window() && unsafe { GetParent(self.window).ok() } == Some(self.parent);
+        let proven = witness
+            && match self.reservation {
+                Reservation::Native(lease) => lease.geometry_owned(),
+                Reservation::Classic(lease) => {
+                    let current = rect(self.parent).ok();
+                    targets::root_is_current(self.root)
+                        && pid(self.root) == self.host_pid
+                        && pid(self.parent) == self.host_pid
+                        && pid(lease.buttons) == self.host_pid
+                        && unsafe { GetParent(self.parent).ok() } == Some(self.root)
+                        && unsafe { GetParent(lease.buttons).ok() } == Some(self.parent)
+                        && current.is_some_and(|parent| {
+                            same_size(parent, lease.parent_rect)
+                                && rect(lease.buttons).ok()
+                                    == Some(translated(
+                                        lease.reserved_buttons,
+                                        lease.parent_rect,
+                                        parent,
+                                    ))
+                        })
+                }
+            };
+        inventory.root_for_existing(
+            requested,
+            self.target_device
+                .as_ref()
+                .filter(|_| proven)
+                .map(|device| (device, self.root)),
+        )
+    }
+
     fn rebuild_on(&mut self, root: HWND) -> Result<ReconcileOutcome, String> {
         self.try_detach()?;
         let content = self.state.content.borrow().clone();
@@ -461,6 +568,9 @@ impl TaskbarDisplay {
             !self.owns_window() || unsafe { GetParent(self.window).ok() } != Some(self.parent);
         let _dpi_context = DpiContext::enter(self.dpi_context)?;
         let parent_rect = rect(self.parent)?;
+        if Axis::from_bounds(rect(self.root)?)? != lease.axis {
+            return self.rebuild_on(self.root);
+        }
         let current_buttons = rect(lease.buttons)?;
         // SAFETY: the host identity was checked above; only DPI metadata is read.
         let dpi = unsafe { GetDpiForWindow(self.parent) };
@@ -475,39 +585,32 @@ impl TaskbarDisplay {
         } else {
             Some(create_font(dpi, &font_spec)?)
         };
-        let column_widths = measure(
+        let layout = measure(
             self.parent,
             font.as_ref().unwrap_or(&self.state.font).0,
             dpi,
             &self.state.content.borrow(),
+            lease.axis,
+            lease.axis.cross(current_buttons),
         )?;
-        self.state.column_widths.set(column_widths);
-        let visible_width: i32 = column_widths.iter().sum();
+        self.state.layout.set(layout);
         let area_width = i32::from(self.state.content.borrow().ranking_area_width())
             * i32::try_from(dpi).unwrap_or(96)
             / 96;
-        let width = visible_width + area_width;
-        let baseline = RECT {
-            right: parent_rect.right - lease.right_inset,
-            ..current_buttons
-        };
+        let baseline = lease.axis.with_end(
+            current_buttons,
+            lease.axis.end(parent_rect) - lease.trailing_inset,
+        );
         if baseline.left < parent_rect.left
             || baseline.top < parent_rect.top
             || baseline.bottom > parent_rect.bottom
             || baseline.bottom <= baseline.top
-            || baseline.right - baseline.left <= width
+            || baseline.right > parent_rect.right
+            || baseline.right <= baseline.left
         {
             return Err("taskbar has insufficient or unsupported layout space".into());
         }
-        let view = RECT {
-            left: baseline.right - width,
-            right: baseline.right - area_width,
-            ..baseline
-        };
-        let reserved = RECT {
-            right: view.left,
-            ..baseline
-        };
+        let (view, area, reserved) = lease.axis.trailing(baseline, layout.extent, area_width)?;
         // Detect an occupant even when the shell has not yet adjusted button geometry.
         ensure_exclusive(
             self.parent,
@@ -515,11 +618,7 @@ impl TaskbarDisplay {
             self.owns_window().then_some(self.window),
             self.ranking_area(),
         )?;
-        let area_changed = self.layout_ranking_area((area_width > 0).then_some(RECT {
-            left: view.right,
-            right: baseline.right,
-            ..view
-        }))?;
+        let area_changed = self.layout_ranking_area(area)?;
         if recreate {
             if self.owns_window() {
                 // SAFETY: a reparented child still carrying our state must be destroyed before reuse.
@@ -616,20 +715,23 @@ impl TaskbarDisplay {
         let restoration = if let Err(error) = &context {
             Err(error.clone())
         } else {
+            let current_parent = rect(self.parent).ok();
+            let parent = current_parent.unwrap_or(lease.parent_rect);
+            let reserved = translated(lease.reserved_buttons, lease.parent_rect, parent);
+            let original = translated(lease.original_buttons, lease.parent_rect, parent);
             let owns_strip = lease.reservation_active
+                && current_parent.is_some()
                 && same_host
                 && pid(self.root) == self.host_pid
                 && pid(self.parent) == self.host_pid
                 && pid(lease.buttons) == self.host_pid
-                && rect(self.parent).ok() == Some(lease.parent_rect)
-                && rect(lease.buttons).ok() == Some(lease.reserved_buttons);
+                && same_size(parent, lease.parent_rect)
+                && rect(lease.buttons).ok() == Some(reserved);
             if owns_strip && owns_generation {
                 // A host can veto SetWindowPos without failing the API call. Verify release
                 // while the original witness is still alive, before permitting a new root.
-                set_rect(lease.buttons, self.parent, lease.original_buttons).and_then(|()| {
-                    if rect(self.parent)? != lease.parent_rect
-                        || rect(lease.buttons)? != lease.original_buttons
-                    {
+                set_rect(lease.buttons, self.parent, original).and_then(|()| {
+                    if rect(self.parent)? != parent || rect(lease.buttons)? != original {
                         return Err(
                             "classic taskbar reservation restoration verification failed".into(),
                         );
@@ -694,7 +796,7 @@ fn view_state(
     font: Font,
     font_spec: TaskbarFont,
     content: DisplayContent,
-    column_widths: [i32; DISPLAY_COLUMNS],
+    layout: paint::MeasuredLayout,
 ) -> Box<ViewState> {
     let mut graphs = GraphHistory::default();
     if let Some(frame) = content.taskbar_frame() {
@@ -706,7 +808,7 @@ fn view_state(
         font_spec,
         content: RefCell::new(content),
         graphs: RefCell::new(graphs),
-        column_widths: Cell::new(column_widths),
+        layout: Cell::new(layout),
     })
 }
 fn opacity(content: &DisplayContent) -> (COLORREF, LAYERED_WINDOW_ATTRIBUTES_FLAGS) {
@@ -735,6 +837,19 @@ fn rect(window: HWND) -> Result<RECT, String> {
     // SAFETY: Win32 validates the handle and writes to a valid output buffer.
     unsafe { GetWindowRect(window, &raw mut value) }.map_err(|e| failure("window rectangle", e))?;
     Ok(value)
+}
+fn same_size(a: RECT, b: RECT) -> bool {
+    a.right - a.left == b.right - b.left && a.bottom - a.top == b.bottom - b.top
+}
+fn translated(value: RECT, from: RECT, to: RECT) -> RECT {
+    let dx = to.left - from.left;
+    let dy = to.top - from.top;
+    RECT {
+        left: value.left + dx,
+        right: value.right + dx,
+        top: value.top + dy,
+        bottom: value.bottom + dy,
+    }
 }
 fn client_origin(parent: HWND, x: i32, y: i32) -> Result<POINT, String> {
     let mut point = POINT { x, y };
@@ -840,7 +955,9 @@ fn measure(
     font: HFONT,
     dpi: u32,
     content: &DisplayContent,
-) -> Result<[i32; DISPLAY_COLUMNS], String> {
+    axis: Axis,
+    cross: i32,
+) -> Result<paint::MeasuredLayout, String> {
     // SAFETY: DC belongs to the live parent; selection is restored before releasing it.
     unsafe {
         let dc = GetDC(Some(parent));
@@ -848,7 +965,7 @@ fn measure(
             return Err("get taskbar measurement DC failed".into());
         }
         let previous = SelectObject(dc, font.into());
-        let columns = paint::measure(dc, dpi, content);
+        let columns = paint::measure_layout(dc, dpi, content, axis, cross);
         SelectObject(dc, previous);
         ReleaseDC(Some(parent), dc);
         columns
@@ -872,7 +989,13 @@ pub fn draw_preview(
     // SAFETY: caller owns this drawing DC; the previous selection is restored before font drop.
     let columns = unsafe {
         let previous = SelectObject(dc, font.0.into());
-        let measured = paint::measure(dc, dpi, content);
+        let measured = paint::measure_layout(
+            dc,
+            dpi,
+            content,
+            Axis::Horizontal,
+            bounds.bottom - bounds.top,
+        );
         SelectObject(dc, previous);
         measured?
     };
@@ -907,28 +1030,8 @@ unsafe extern "system" fn view_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                     && y < client.bottom
                 {
                     let content = state.content.borrow();
-                    let widths = state.column_widths.get();
-                    let mut left = 0;
-                    for (column, width) in widths.into_iter().enumerate() {
-                        if x >= left && x < left + width {
-                            let horizontal = content
-                                .taskbar_frame()
-                                .is_some_and(|frame| frame.appearance.layout.horizontal);
-                            let rows = if content.lines().len() > 1 && !horizontal {
-                                2
-                            } else {
-                                1
-                            };
-                            let row = usize::from(rows == 2 && y >= client.bottom / 2);
-                            let index = if horizontal {
-                                column
-                            } else if content.taskbar_frame().is_some()
-                                && column * 2 + 1 == content.items().len()
-                            {
-                                column * 2
-                            } else {
-                                column * 2 + row
-                            };
+                    for (index, area) in state.layout.get().items.iter().enumerate() {
+                        if x >= area.left && x < area.right && y >= area.top && y < area.bottom {
                             let direction = match content.item(index) {
                                 Some(MonitorItem::ProcessUpload) => Some(0),
                                 Some(MonitorItem::ProcessDownload) => Some(1),
@@ -950,7 +1053,6 @@ unsafe extern "system" fn view_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                             }
                             break;
                         }
-                        left += width;
                     }
                 }
                 if message == WM_LBUTTONDBLCLK {
@@ -982,7 +1084,7 @@ unsafe extern "system" fn view_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                         client,
                         state.font.0,
                         GetDpiForWindow(hwnd),
-                        state.column_widths.get(),
+                        state.layout.get(),
                         &content,
                         &state.graphs.borrow(),
                     );

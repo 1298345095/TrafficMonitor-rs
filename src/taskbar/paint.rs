@@ -3,11 +3,109 @@
     unsafe_code,
     reason = "UI-owned GDI handles and synchronous initialized buffers"
 )]
-use super::DISPLAY_COLUMNS;
+use super::{Axis, DISPLAY_COLUMNS};
 use crate::{
     display_settings::{DisplayContent, MonitorItem},
     taskbar_appearance::{Colors, GraphHistory, TaskbarLayout},
 };
+
+#[derive(Clone, Copy)]
+pub(super) struct MeasuredLayout {
+    pub axis: Axis,
+    pub extent: i32,
+    pub items: [RECT; DISPLAY_COLUMNS],
+    split: [bool; DISPLAY_COLUMNS],
+}
+
+pub(super) fn measure_layout(
+    dc: HDC,
+    dpi: u32,
+    content: &DisplayContent,
+    axis: Axis,
+    cross: i32,
+) -> Result<MeasuredLayout, String> {
+    if cross <= 0 {
+        return Err("taskbar content thickness is empty".into());
+    }
+    let mut result = MeasuredLayout {
+        axis,
+        extent: 0,
+        items: [RECT::default(); DISPLAY_COLUMNS],
+        split: [false; DISPLAY_COLUMNS],
+    };
+    let layout = content
+        .taskbar_frame()
+        .map(|frame| &frame.appearance.layout);
+    if axis == Axis::Vertical {
+        let default_layout = TaskbarLayout::default();
+        let settings = layout.unwrap_or(&default_layout);
+        let line = text_size(dc, "Mg")?.cy
+            + 2 * scale(
+                i32::from(settings.vertical_margin).abs()
+                    + i32::from(settings.offset_top).abs()
+                    + 1,
+                dpi,
+            );
+        let gap = scale(i32::from(settings.item_space), dpi);
+        let padding = scale(
+            2 * (i32::from(settings.item_space) + i32::from(settings.offset_left).abs()),
+            dpi,
+        );
+        if cross <= padding || line <= 0 {
+            return Err("taskbar thickness cannot fit the selected text".into());
+        }
+        for (index, value) in content.items().iter().enumerate() {
+            let label = text_size(dc, &value.label)?.cx;
+            let numeric = text_size(dc, &value.value)?.cx;
+            let split = label + numeric + padding > cross;
+            let height = line * if split { 2 } else { 1 };
+            result.items[index] = RECT {
+                left: 0,
+                right: cross,
+                top: result.extent,
+                bottom: result.extent + height,
+            };
+            result.split[index] = split;
+            result.extent += height;
+            if index + 1 < content.items().len() {
+                result.extent += gap;
+            }
+        }
+    } else {
+        let columns = measure(dc, dpi, content)?;
+        result.extent = columns.iter().sum();
+        let horizontal = layout.is_some_and(|layout| layout.horizontal);
+        for index in 0..content.items().len() {
+            let column = if horizontal { index } else { index / 2 };
+            let split = layout.is_some()
+                && !horizontal
+                && index + 1 == content.items().len()
+                && index % 2 == 0;
+            let rows = if horizontal || content.items().len() == 1 || split {
+                1
+            } else {
+                2
+            };
+            let row = if horizontal || split {
+                0
+            } else {
+                i32::try_from(index % 2).unwrap_or(0)
+            };
+            let left = columns[..column].iter().sum::<i32>();
+            result.items[index] = RECT {
+                left,
+                right: left + columns[column],
+                top: row * (cross / rows),
+                bottom: (row + 1) * (cross / rows),
+            };
+            result.split[index] = split;
+        }
+    }
+    if result.extent <= 0 {
+        return Err("taskbar content extent is empty".into());
+    }
+    Ok(result)
+}
 use windows::Win32::{
     Foundation::{COLORREF, RECT, SIZE},
     Graphics::Gdi::{
@@ -100,7 +198,7 @@ pub(super) fn draw(
     client: RECT,
     font: HFONT,
     dpi: u32,
-    columns: [i32; DISPLAY_COLUMNS],
+    geometry: MeasuredLayout,
     content: &DisplayContent,
     history: &GraphHistory,
 ) -> Result<(), String> {
@@ -123,29 +221,16 @@ pub(super) fn draw(
             .taskbar_frame()
             .map(|frame| &frame.appearance.layout);
         for (index, value) in content.items().iter().enumerate() {
-            let horizontal = layout.is_some_and(|layout| layout.horizontal);
+            let horizontal =
+                geometry.axis == Axis::Vertical || layout.is_some_and(|layout| layout.horizontal);
             let column = if horizontal { index } else { index / 2 };
-            let split = layout.is_some()
-                && !horizontal
-                && index + 1 == content.items().len()
-                && index % 2 == 0;
-            let rows = if horizontal || content.items().len() == 1 || split {
-                1
-            } else {
-                2
-            };
-            let row = if horizontal || split {
-                0
-            } else {
-                i32::try_from(index % 2).unwrap_or(0)
-            };
-            let height = (client.bottom - client.top) / rows;
-            let left = client.left + columns[..column].iter().sum::<i32>();
+            let split = geometry.split[index];
+            let item = geometry.items[index];
             let area = RECT {
-                left,
-                right: left + columns[column],
-                top: client.top + row * height,
-                bottom: client.top + (row + 1) * height,
+                left: client.left + item.left,
+                right: client.left + item.right,
+                top: client.top + item.top,
+                bottom: client.top + item.bottom,
             };
             if let Some(frame) = content.taskbar_frame() {
                 let enabled = if matches!(
@@ -205,18 +290,18 @@ pub(super) fn draw(
                     content.process_parts(index).is_some(),
                     label_width,
                 );
-            } else if let Some((label, rate)) = content.process_parts(index) {
+            } else if geometry.axis == Axis::Vertical || content.process_parts(index).is_some() {
                 draw_value(
                     dc,
                     area,
                     dpi,
                     &TaskbarLayout::default(),
-                    label,
-                    rate,
+                    &value.label,
+                    &value.value,
                     colors,
-                    false,
-                    true,
-                    0,
+                    split,
+                    content.process_parts(index).is_some(),
+                    text_size(dc, &value.label).map_or(0, |size| size.cx),
                 );
             } else {
                 SetTextColor(dc, COLORREF(colors[0]));

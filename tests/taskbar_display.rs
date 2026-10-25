@@ -572,6 +572,314 @@ fn window_rect(window: HWND) -> RECT {
 }
 
 #[test]
+fn native_autohide_translation_retains_the_witness_and_restores_at_the_current_origin() {
+    use traffic_monitor_rs::taskbar::{DetachOutcome, ReconcileOutcome};
+    on_host(|host| {
+        let bridge = host.native_bridge();
+        let mut display = TaskbarDisplay::attach(
+            host.root,
+            DisplaySettings::default()
+                .content(None)
+                .with_ranking_area(80),
+        )
+        .unwrap();
+        let original = window_rect(host.root);
+        let witness = display.status().unwrap().window;
+        let applied = window_rect(bridge);
+        // SAFETY: translate only the private desktop's fixture, without changing its client size.
+        unsafe {
+            SetWindowPos(
+                host.root,
+                None,
+                -4000,
+                -3000,
+                original.right - original.left,
+                original.bottom - original.top,
+                SWP_NOACTIVATE | SWP_NOZORDER,
+            )
+            .unwrap();
+        }
+        assert_eq!(display.reconcile().unwrap(), ReconcileOutcome::Unchanged);
+        assert_eq!(display.status().unwrap().window, witness);
+        let hidden = window_rect(host.root);
+        assert_eq!(
+            window_rect(bridge).left - hidden.left,
+            applied.left - original.left
+        );
+        assert_eq!(display.try_detach().unwrap(), DetachOutcome::Restored);
+        assert_eq!(window_rect(bridge), hidden);
+    });
+}
+
+#[test]
+fn classic_autohide_detach_restores_the_current_parent_before_destroying_the_witness() {
+    use traffic_monitor_rs::taskbar::DetachOutcome;
+    on_host(|host| {
+        let original = host.buttons_rect();
+        let mut display =
+            TaskbarDisplay::attach(host.root, DisplaySettings::default().content(None)).unwrap();
+        let root = window_rect(host.root);
+        // SAFETY: only the private fixture is translated and hidden; no input desktop is changed.
+        unsafe {
+            SetWindowPos(
+                host.root,
+                None,
+                -4000,
+                -3000,
+                root.right - root.left,
+                root.bottom - root.top,
+                SWP_NOACTIVATE | SWP_NOZORDER,
+            )
+            .unwrap();
+            let _ = ShowWindow(host.root, windows::Win32::UI::WindowsAndMessaging::SW_HIDE);
+        }
+        assert_eq!(display.try_detach().unwrap(), DetachOutcome::Restored);
+        let restored = host.buttons_rect();
+        assert_eq!(restored.left, original.left - 4100);
+        assert_eq!(restored.right, original.right - 4100);
+        assert_eq!(restored.top, original.top - 3200);
+        assert_eq!(restored.bottom, original.bottom - 3200);
+    });
+}
+
+#[test]
+fn classic_vertical_stacks_process_items_and_reserves_height_with_ranking_below() {
+    use traffic_monitor_rs::taskbar::DetachOutcome;
+    on_host(|host| {
+        // SAFETY: rearrange only this fixture's known classic hierarchy into a left-edge shape.
+        unsafe {
+            let parent = GetParent(host.buttons).unwrap();
+            SetWindowPos(
+                host.root,
+                None,
+                -160,
+                -200,
+                160,
+                1000,
+                SWP_NOACTIVATE | SWP_NOZORDER,
+            )
+            .unwrap();
+            SetWindowPos(parent, None, 0, 40, 160, 800, SWP_NOACTIVATE | SWP_NOZORDER).unwrap();
+            SetWindowPos(
+                host.buttons,
+                None,
+                0,
+                2,
+                160,
+                798,
+                SWP_NOACTIVATE | SWP_NOZORDER,
+            )
+            .unwrap();
+        }
+        let original = host.buttons_rect();
+        let settings = DisplaySettings::new(
+            vec![MonitorItem::ProcessUpload, MonitorItem::ProcessDownload],
+            NetworkUnit::Kibibytes,
+            MemoryUnit::Percent,
+            1000,
+        )
+        .unwrap();
+        let display =
+            TaskbarDisplay::attach(host.root, settings.content(None).with_ranking_area(40))
+                .unwrap();
+        let status = display.status().unwrap();
+        let ranking = window_rect(display.ranking_area().unwrap());
+        assert_eq!(host.buttons_rect().bottom, status.view.top);
+        assert_eq!(host.buttons_rect().right, original.right);
+        assert_eq!(status.view.left, original.left);
+        assert_eq!(status.view.right, original.right);
+        assert_eq!(ranking.top, status.view.bottom);
+        assert_eq!(ranking.bottom, original.bottom);
+        let height = status.view.bottom - status.view.top;
+        // SAFETY: send scalar mouse messages only to this fixture's owned child.
+        unsafe {
+            for (direction, y) in [(0, height / 4), (1, height * 3 / 4)] {
+                SendMessageW(
+                    status.window,
+                    WM_LBUTTONUP,
+                    Some(WPARAM(0)),
+                    Some(LPARAM(5 | ((y as isize) << 16))),
+                );
+                let mut message = MSG::default();
+                assert!(
+                    PeekMessageW(
+                        &raw mut message,
+                        Some(host.root),
+                        TASKBAR_PROCESS_MESSAGE,
+                        TASKBAR_PROCESS_MESSAGE,
+                        PM_REMOVE
+                    )
+                    .as_bool()
+                );
+                assert_eq!(message.wParam, WPARAM(direction));
+            }
+        }
+        assert_eq!(display.detach().unwrap(), DetachOutcome::Restored);
+        assert_eq!(host.buttons_rect(), original);
+    });
+}
+
+#[test]
+fn native_vertical_known_full_bridge_reserves_top_and_restores_after_hidden_relayout() {
+    use traffic_monitor_rs::taskbar::{DetachOutcome, ReconcileOutcome};
+    use traffic_monitor_rs::taskbar_appearance::{Appearance, ThemeState};
+    on_host(|host| {
+        // SAFETY: this private full-root bridge fixture is a geometry contract, not an Explorer compatibility claim.
+        unsafe {
+            SetWindowPos(
+                host.root,
+                None,
+                -120,
+                -200,
+                120,
+                1000,
+                SWP_NOACTIVATE | SWP_NOZORDER,
+            )
+            .unwrap();
+        }
+        let bridge = host.native_bridge();
+        let original = window_rect(bridge);
+        let settings = DisplaySettings::default();
+        let mut appearance = Appearance::default();
+        let mut display = TaskbarDisplay::attach(
+            host.root,
+            appearance.content(
+                settings.content(None).with_ranking_area(40),
+                None,
+                1,
+                ThemeState::default(),
+            ),
+        )
+        .unwrap();
+        let first = display.status().unwrap();
+        let ranking = window_rect(display.ranking_area().unwrap());
+        assert_eq!(first.view.top, original.top);
+        assert_eq!(first.view.left, original.left);
+        assert_eq!(first.view.right, original.right);
+        assert_eq!(ranking.top, first.view.bottom);
+        assert_eq!(window_rect(bridge).top, ranking.bottom);
+        assert_eq!(window_rect(bridge).bottom, original.bottom);
+        // Hide the parent and change content size. The child must stay parented, ready for reveal.
+        unsafe {
+            let _ = ShowWindow(host.root, windows::Win32::UI::WindowsAndMessaging::SW_HIDE);
+        }
+        appearance.font.points = 14;
+        appearance.layout.horizontal = true;
+        display
+            .update(appearance.content(
+                settings.content(None).with_ranking_area(40),
+                None,
+                1,
+                ThemeState::default(),
+            ))
+            .unwrap();
+        assert_eq!(
+            display.reconcile().unwrap(),
+            ReconcileOutcome::LayoutChanged
+        );
+        assert_eq!(display.status().unwrap().window, first.window);
+        assert!(!display.status().unwrap().visible);
+        unsafe {
+            let _ = ShowWindow(host.root, SW_SHOWNOACTIVATE);
+        }
+        display.reconcile().unwrap();
+        assert!(display.status().unwrap().visible);
+        assert_eq!(display.detach().unwrap(), DetachOutcome::Restored);
+        assert_eq!(window_rect(bridge), original);
+    });
+}
+
+#[test]
+fn orientation_switch_keeps_the_saved_content_arrangement_for_return_to_horizontal() {
+    use traffic_monitor_rs::taskbar::ReconcileOutcome;
+    use traffic_monitor_rs::taskbar_appearance::{Appearance, ThemeState};
+    on_host(|host| {
+        let settings = DisplaySettings::new(
+            vec![MonitorItem::Cpu, MonitorItem::Memory],
+            NetworkUnit::Kibibytes,
+            MemoryUnit::Percent,
+            1000,
+        )
+        .unwrap();
+        let mut appearance = Appearance::default();
+        let mut display = TaskbarDisplay::attach(
+            host.root,
+            appearance.content(settings.content(None), None, 1, ThemeState::default()),
+        )
+        .unwrap();
+        let paired = display.status().unwrap().view;
+        let parent = unsafe { GetParent(host.buttons).unwrap() };
+        // SAFETY: simulate shell reset on docking changes only on the invisible fixture desktop.
+        unsafe {
+            SetWindowPos(
+                host.root,
+                None,
+                1920,
+                -100,
+                120,
+                1000,
+                SWP_NOACTIVATE | SWP_NOZORDER,
+            )
+            .unwrap();
+            SetWindowPos(parent, None, 0, 40, 120, 800, SWP_NOACTIVATE | SWP_NOZORDER).unwrap();
+            SetWindowPos(
+                host.buttons,
+                None,
+                0,
+                2,
+                120,
+                798,
+                SWP_NOACTIVATE | SWP_NOZORDER,
+            )
+            .unwrap();
+        }
+        assert_eq!(display.reconcile().unwrap(), ReconcileOutcome::Recovered);
+        let vertical = display.status().unwrap();
+        appearance.layout.horizontal = true;
+        display
+            .update(appearance.content(settings.content(None), None, 1, ThemeState::default()))
+            .unwrap();
+        display.reconcile().unwrap();
+        assert_eq!(display.status().unwrap().window, vertical.window);
+        assert_eq!(
+            display.status().unwrap().view,
+            vertical.view,
+            "content arrangement must not change shell docking"
+        );
+        unsafe {
+            SetWindowPos(
+                host.root,
+                None,
+                100,
+                200,
+                1000,
+                60,
+                SWP_NOACTIVATE | SWP_NOZORDER,
+            )
+            .unwrap();
+            SetWindowPos(parent, None, 40, 0, 800, 60, SWP_NOACTIVATE | SWP_NOZORDER).unwrap();
+            SetWindowPos(
+                host.buttons,
+                None,
+                2,
+                0,
+                798,
+                60,
+                SWP_NOACTIVATE | SWP_NOZORDER,
+            )
+            .unwrap();
+        }
+        assert_eq!(display.reconcile().unwrap(), ReconcileOutcome::Recovered);
+        let single_row = display.status().unwrap().view;
+        assert!(
+            single_row.right - single_row.left > paired.right - paired.left,
+            "saved horizontal content arrangement must resume after returning to horizontal shell"
+        );
+        display.detach().unwrap();
+    });
+}
+
+#[test]
 fn native_bridge_reflows_absolutely_and_recovers_only_its_owned_view() {
     use traffic_monitor_rs::{
         taskbar::ReconcileOutcome,

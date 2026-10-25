@@ -28,6 +28,7 @@ pub(super) struct NativeLease {
     pub applied: RECT,
     pub dpi: u32,
     pub context: DPI_AWARENESS_CONTEXT,
+    axis: super::Axis,
     active: bool,
 }
 
@@ -81,14 +82,14 @@ impl NativeLease {
             let context = GetWindowDpiAwarenessContext(root);
             let _context = DpiContext::enter(context)?;
             let original = client_bounds(root)?;
+            let axis = super::Axis::from_bounds(original)?;
             if !super::targets::root_is_current(root)
                 || rect(root)? != original
-                || original.right - original.left <= original.bottom - original.top
-                || original.bottom <= original.top
                 || rect(bridge)? != original
             {
                 return Err(
-                    "native taskbar requires an unreserved horizontal full-root bridge".into(),
+                    "native taskbar requires an unreserved full-root bridge with a clear axis"
+                        .into(),
                 );
             }
             let host_pid = pid(root);
@@ -102,6 +103,7 @@ impl NativeLease {
                 applied: original,
                 dpi: GetDpiForWindow(root),
                 context,
+                axis,
                 active: false,
             };
             if !lease.same_host() {
@@ -126,9 +128,28 @@ impl NativeLease {
     }
 
     pub fn geometry_owned(&self) -> bool {
+        // Saved rectangles use the attachment origin as a coordinate frame. Compare their
+        // parent-local shape at today's origin, so auto-hide translation is not host takeover.
         self.same_host()
-            && client_bounds(self.root).ok() == Some(self.original)
-            && rect(self.bridge).ok() == Some(self.applied)
+            && self
+                .applied_bounds()
+                .is_ok_and(|applied| rect(self.bridge).ok() == Some(applied))
+    }
+
+    fn current_original(&self) -> Result<RECT, String> {
+        let current = client_bounds(self.root)?;
+        if !super::same_size(current, self.original) || rect(self.root)? != current {
+            return Err("native taskbar client size changed".into());
+        }
+        Ok(current)
+    }
+
+    fn applied_bounds(&self) -> Result<RECT, String> {
+        Ok(super::translated(
+            self.applied,
+            self.original,
+            self.current_original()?,
+        ))
     }
 
     pub fn exclusive(&self, own: Option<HWND>, area: Option<HWND>) -> Result<(), String> {
@@ -165,25 +186,22 @@ impl NativeLease {
     }
 
     pub fn bounds(&self, visible: i32, ranking: i32) -> Result<(RECT, Option<RECT>, RECT), String> {
-        let width = visible
+        let original = self.current_original()?;
+        let extent = visible
             .checked_add(ranking)
             .filter(|width| *width > 0)
-            .ok_or("native taskbar monitor width is invalid")?;
-        if visible <= 0 || ranking < 0 || self.original.right - self.original.left <= width {
+            .ok_or("native taskbar monitor extent is invalid")?;
+        if visible <= 0 || ranking < 0 || self.axis.major(original) <= extent {
             return Err("native taskbar has insufficient space for the monitor".into());
         }
-        let view = RECT {
-            right: self.original.left + visible,
-            ..self.original
-        };
-        let reserved = RECT {
-            left: self.original.left + width,
-            ..self.original
-        };
-        let area = (ranking > 0).then_some(RECT {
-            left: view.right,
-            right: reserved.left,
-            ..view
+        let start = self.axis.end(original) - self.axis.major(original);
+        let view = self.axis.with_end(original, start + visible);
+        let reserved = self.axis.with_start(original, start + extent);
+        let area = (ranking > 0).then(|| {
+            self.axis.with_start(
+                self.axis.with_end(original, start + extent),
+                start + visible,
+            )
         });
         Ok((view, area, reserved))
     }
@@ -195,10 +213,11 @@ impl NativeLease {
         // Record the intended write first, so a post-write error can perform guarded rollback.
         let previous = self.applied;
         let was_active = self.active;
-        self.applied = value;
+        let current = self.current_original()?;
+        self.applied = super::translated(value, current, self.original);
         self.active = true;
         if let Err(error) = set_rect(self.bridge, self.root, value) {
-            if rect(self.bridge).ok() == Some(previous) {
+            if rect(self.bridge).ok() == Some(super::translated(previous, self.original, current)) {
                 self.applied = previous;
                 self.active = was_active;
             }
@@ -212,10 +231,11 @@ impl NativeLease {
 
     pub fn restore(&mut self, witness: bool) -> Result<DetachOutcome, String> {
         let result = if self.active && witness && self.geometry_owned() {
-            set_rect(self.bridge, self.root, self.original)?;
+            let current = self.current_original()?;
+            set_rect(self.bridge, self.root, current)?;
             if !self.same_host()
-                || client_bounds(self.root)? != self.original
-                || rect(self.bridge)? != self.original
+                || client_bounds(self.root)? != current
+                || rect(self.bridge)? != current
             {
                 return Err("native taskbar bridge restoration verification failed".into());
             }
@@ -243,10 +263,17 @@ impl TaskbarDisplay {
             .taskbar_frame()
             .map_or_else(TaskbarFont::default, |frame| frame.appearance.font.clone());
         let font = create_font(lease.dpi, &font_spec)?;
-        let columns = measure(lease.root, font.0, lease.dpi, &content)?;
+        let columns = measure(
+            lease.root,
+            font.0,
+            lease.dpi,
+            &content,
+            lease.axis,
+            lease.axis.cross(lease.original),
+        )?;
         let ranking =
             i32::from(content.ranking_area_width()) * i32::try_from(lease.dpi).unwrap_or(96) / 96;
-        let (view, area, reserved) = lease.bounds(columns.iter().sum(), ranking)?;
+        let (view, area, reserved) = lease.bounds(columns.extent, ranking)?;
         register_view_class()?;
         let text = wide(&content.text());
         let state = view_state(controller, font, font_spec, content, columns);
@@ -261,6 +288,7 @@ impl TaskbarDisplay {
             reservation: Reservation::Native(lease),
             dpi_context: lease.context,
             dpi: lease.dpi,
+            target_device: super::targets::monitor_identity(lease.root),
         };
         display.layout_ranking_area(area)?;
         let (key, flags) = opacity(&display.state.content.borrow());
@@ -310,10 +338,12 @@ impl TaskbarDisplay {
             font.as_ref().unwrap_or(&self.state.font).0,
             lease.dpi,
             &content,
+            lease.axis,
+            lease.axis.cross(lease.original),
         )?;
         let ranking =
             i32::from(content.ranking_area_width()) * i32::try_from(lease.dpi).unwrap_or(96) / 96;
-        let (view, area, reserved) = match lease.bounds(columns.iter().sum(), ranking) {
+        let (view, area, reserved) = match lease.bounds(columns.extent, ranking) {
             Ok(bounds) => bounds,
             Err(error) => {
                 self.show_native(false);
@@ -333,11 +363,11 @@ impl TaskbarDisplay {
             }
             _ => false,
         };
-        self.state.column_widths.set(columns);
+        self.state.layout.set(columns);
         if !recreate
             && area_matches
             && font.is_none()
-            && lease.applied == reserved
+            && lease.applied_bounds()? == reserved
             && rect(self.window)? == view
             && unsafe { IsWindowVisible(self.window).as_bool() }
         {
@@ -361,7 +391,7 @@ impl TaskbarDisplay {
                 .map_err(|e| failure("recovered native taskbar opacity", e))?;
         }
         self.layout_ranking_area(area)?;
-        if reserved != lease.applied {
+        if reserved != lease.applied_bounds()? {
             if let Reservation::Native(lease) = &mut self.reservation {
                 lease.apply(reserved)?;
             }

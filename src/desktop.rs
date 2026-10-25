@@ -1849,7 +1849,7 @@ impl WindowState {
         }
     }
 
-    fn selected_taskbar_root(&self) -> Result<HWND, String> {
+    fn selected_taskbar_root(&self, previous: Option<&TaskbarDisplay>) -> Result<HWND, String> {
         let targets = traffic_monitor_rs::taskbar::discover_targets()?;
         let choices = targets.choices();
         if matches!(
@@ -1876,7 +1876,10 @@ impl WindowState {
             .taskbar_target()
             .cloned()
             .unwrap_or_default();
-        Ok(targets.root_for(&preference))
+        Ok(previous.map_or_else(
+            || targets.root_for(&preference),
+            |view| view.resolve_root(&targets, &preference),
+        ))
     }
 
     fn reconcile_taskbar(&self, hwnd: HWND) {
@@ -1897,7 +1900,7 @@ impl WindowState {
                 }
                 released.map(|()| ReconcileOutcome::Unchanged)
             } else {
-                self.selected_taskbar_root().and_then(|root| {
+                self.selected_taskbar_root(slot.as_ref()).and_then(|root| {
                     if let Some(taskbar) = slot.as_mut() {
                         let _ = taskbar.update(content);
                         taskbar.reconcile_to(root)
@@ -3152,7 +3155,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         .is_some_and(|view| view.settings().taskbar_visible)
     {
         state
-            .selected_taskbar_root()
+            .selected_taskbar_root(None)
             .and_then(|root| TaskbarDisplay::attach_to(window.0, state.display_content(), root))
     } else {
         Err(localization::text("用户已隐藏任务栏监控").into())

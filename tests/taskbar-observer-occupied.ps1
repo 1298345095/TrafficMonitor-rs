@@ -18,7 +18,7 @@ $desktopSource=(& git -C $repository show "${CoreRevision}:src/desktop.rs") -joi
 if ($LASTEXITCODE -ne 0) { throw 'Immutable desktop source not available' }
 $englishSource=(& git -C $repository show "${CoreRevision}:src/localization/english.json") -join "`n"
 if ($LASTEXITCODE -ne 0) { throw 'Immutable localization source not available' }
-$nativeError=[regex]::Match($nativeSource,'"(native taskbar requires an unreserved (?:primary )?horizontal full-root bridge)"')
+$nativeError=[regex]::Match($nativeSource,'"(native taskbar requires an unreserved (?:(?:primary )?horizontal full-root bridge|full-root bridge with a clear axis))"')
 if (-not $nativeError.Success -or -not $desktopSource.Contains('localization::format("未附着：{0}", &[&error])') -or -not $desktopSource.Contains('任务栏：{3}')) { throw 'Reviewed public native refusal propagation changed' }
 $english=($englishSource | ConvertFrom-Json -AsHashtable).entries
 $englishTemplate=@($english.GetEnumerator() | Where-Object { $_.Key.EndsWith('任务栏：{3}') })
@@ -29,8 +29,8 @@ $diagnostics=@("任务栏：未附着：$coreError",$englishLine.Replace('{3}',$
 $root=@{hwnd=65810;pid=12972;dpi=144;left=0;top=1528;right=2560;bottom=1600}
 $before=@{hwnd=66182;pid=12972;dpi=144;left=96;top=1528;right=2560;bottom=1600}
 foreach ($diagnostic in $diagnostics) { Assert-OccupiedTaskbarRefusal 'native11' $root $before $before.Clone() ([IntPtr]::Zero) ("Other diagnostic text`r`n"+$diagnostic) }
-# Both exact historical/current sentences are supported; other wording remains a refusal-test failure.
-foreach ($knownError in @('native taskbar requires an unreserved primary horizontal full-root bridge','native taskbar requires an unreserved horizontal full-root bridge')) {
+# Exact historical/current sentences are supported; other wording remains a refusal-test failure.
+foreach ($knownError in @('native taskbar requires an unreserved primary horizontal full-root bridge','native taskbar requires an unreserved horizontal full-root bridge','native taskbar requires an unreserved full-root bridge with a clear axis')) {
     foreach ($diagnostic in @("任务栏：未附着：$knownError",$englishLine.Replace('{3}',$english['未附着：{0}'].Replace('{0}',$knownError)))) {
         Assert-OccupiedTaskbarRefusal 'native11' $root $before $before.Clone() ([IntPtr]::Zero) $diagnostic
     }
