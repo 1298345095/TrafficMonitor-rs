@@ -93,10 +93,23 @@ struct Shared {
     error: Option<CaptureError>,
     ended: bool,
     started: Instant,
+    network: RetainedNetwork,
     progress: Progress,
     consumer_thread_id: u32,
     sampling_cutoff_100ns: Option<i64>,
     attachment: Option<attached::Attachment>,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct NetworkActivity {
+    pub consumer_epoch: u64,
+    pub retained: u64,
+    pub idle: Duration,
+}
+#[derive(Default)]
+struct RetainedNetwork {
+    last: Option<Duration>,
+    events: u64,
 }
 
 enum Session {
@@ -151,6 +164,20 @@ impl StartFailure {
     }
 }
 impl TcpCollector {
+    pub(crate) fn network_activity(&self) -> NetworkActivity {
+        let state = self
+            .shared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        NetworkActivity {
+            consumer_epoch: self.session_id,
+            retained: state.network.events,
+            idle: state
+                .started
+                .elapsed()
+                .saturating_sub(state.network.last.unwrap_or_default()),
+        }
+    }
     /// Renews only the logical published epoch, retaining the native logger certificate,
     /// heartbeat nonce and this exact consumer. Pre-boundary backlog cannot enter the new epoch.
     pub(crate) fn begin_sampling_epoch(&mut self, epoch: u64) {
@@ -311,6 +338,7 @@ impl TcpCollector {
             error: None,
             ended: false,
             started,
+            network: RetainedNetwork::default(),
             progress: Progress::new(session_id),
             consumer_thread_id: 0,
             sampling_cutoff_100ns: None,
@@ -804,6 +832,10 @@ unsafe fn on_event_with_identity(
                 );
             }
             state.sampler.record_network(identity, event);
+            if !state.sampler.overflowed {
+                state.network.last = Some(state.started.elapsed());
+                state.network.events = state.network.events.saturating_add(1);
+            }
         }
         Ok(None)
             if provider == TCP_GUID
@@ -1164,6 +1196,7 @@ mod tests {
             error: None,
             ended: false,
             started: Instant::now().checked_sub(Duration::from_secs(5)).unwrap(),
+            network: RetainedNetwork::default(),
             progress: Progress::new(18),
             consumer_thread_id: 7,
             sampling_cutoff_100ns: None,
@@ -1281,6 +1314,7 @@ mod tests {
                 error: None,
                 ended: false,
                 started: Instant::now(),
+                network: RetainedNetwork::default(),
                 progress: Progress::new(70),
                 consumer_thread_id: 0,
                 sampling_cutoff_100ns: None,
@@ -1360,6 +1394,7 @@ mod tests {
             error: None,
             ended: false,
             started: Instant::now(),
+            network: RetainedNetwork::default(),
             progress: Progress::new(41),
             consumer_thread_id: 0,
             sampling_cutoff_100ns: None,
@@ -1440,6 +1475,7 @@ mod tests {
             error: None,
             ended: false,
             started: Instant::now().checked_sub(Duration::from_secs(1)).unwrap(),
+            network: RetainedNetwork::default(),
             progress: Progress::new(41),
             consumer_thread_id: 0,
             sampling_cutoff_100ns: None,
@@ -1491,6 +1527,11 @@ mod tests {
             "idle requires fresh receipt, not four kinds of user traffic"
         );
         assert!(idle.capture_source.unwrap().network_schemas.is_empty());
+        assert_eq!(
+            shared.lock().unwrap().network.events,
+            0,
+            "a private heartbeat is not retained network activity"
+        );
         let mut payload = [0_u8; 40];
         payload[..4].copy_from_slice(&42_u32.to_le_bytes());
         payload[4..8].copy_from_slice(&4096_u32.to_le_bytes());
@@ -1512,6 +1553,11 @@ mod tests {
             });
         }
         record.EventHeader.TimeStamp = filetime_now();
+        assert_eq!(
+            shared.lock().unwrap().network.events,
+            0,
+            "pre-baseline backlog cannot prove recovery"
+        );
         // SAFETY: same owned live native fixtures; identity lookup is the only OS seam replaced.
         unsafe {
             on_event_with_identity(&raw const record, |pid, _| ProcessIdentity {
@@ -1531,6 +1577,7 @@ mod tests {
         );
         assert_eq!(snapshot.state, CaptureState::Available);
         assert_eq!(snapshot.processes[0].upload_bytes, 4096);
+        assert_eq!(shared.lock().unwrap().network.events, 1);
         assert_eq!(snapshot.interval_ns, 1_000_000_000);
         let unavailable = assemble_snapshot(
             &mut shared.lock().unwrap(),
@@ -1571,6 +1618,7 @@ mod tests {
             error: None,
             ended: false,
             started: Instant::now(),
+            network: RetainedNetwork::default(),
             progress: Progress::new(42),
             consumer_thread_id: 0,
             sampling_cutoff_100ns: None,
@@ -1643,6 +1691,7 @@ mod tests {
             error: None,
             ended: false,
             started: Instant::now(),
+            network: RetainedNetwork::default(),
             progress: Progress::new(41),
             consumer_thread_id: 0,
             sampling_cutoff_100ns: None,
@@ -1688,6 +1737,7 @@ mod tests {
             error: None,
             ended: false,
             started: Instant::now(),
+            network: RetainedNetwork::default(),
             progress: Progress::new(41),
             consumer_thread_id: 0,
             sampling_cutoff_100ns: None,
@@ -1725,6 +1775,7 @@ mod tests {
             error: None,
             ended: false,
             started: Instant::now(),
+            network: RetainedNetwork::default(),
             progress: Progress::new(18),
             consumer_thread_id: 0,
             sampling_cutoff_100ns: None,
@@ -1795,6 +1846,7 @@ mod tests {
                 error: None,
                 ended: false,
                 started: Instant::now(),
+                network: RetainedNetwork::default(),
                 progress: Progress::new(55),
                 consumer_thread_id: 0,
                 sampling_cutoff_100ns: None,

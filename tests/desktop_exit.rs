@@ -34,6 +34,8 @@ mod process_ranking_window;
 mod service_panel;
 #[path = "../src/settings_controls.rs"]
 mod settings_controls;
+#[path = "../src/shortcut_window.rs"]
+mod shortcut_window;
 #[path = "../src/skin_window.rs"]
 mod skin_window;
 
@@ -154,19 +156,44 @@ fn taskbar_created_during_native_reservation_change_recovers_and_exits() {
     run_exit_scenario(false, false, false, false, true);
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "hidden child, inherited stdio and failure capture share one scoped lifetime"
+)]
 fn run_hidden_fixture(name: &str) {
-    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
     use windows::{
         Win32::{
-            Foundation::{CloseHandle, WAIT_OBJECT_0},
+            Foundation::{
+                CloseHandle, HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, SetHandleInformation,
+                WAIT_OBJECT_0,
+            },
             System::Threading::{
                 CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, GetExitCodeProcess,
-                PROCESS_INFORMATION, STARTF_USESHOWWINDOW, STARTUPINFOW, TerminateProcess,
-                WaitForSingleObject,
+                PROCESS_INFORMATION, STARTF_USESHOWWINDOW, STARTF_USESTDHANDLES, STARTUPINFOW,
+                TerminateProcess, WaitForSingleObject,
             },
         },
         core::PWSTR,
     };
+    let output_directory = std::env::var_os("TM_HIDDEN_FIXTURE_LOG_DIR")
+        .map_or_else(std::env::temp_dir, std::path::PathBuf::from);
+    let output_path = output_directory.join(format!(
+        "tm-hidden-child-{}-{}.log",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let output = fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(&output_path)
+        .unwrap();
+    let input = fs::File::open("NUL").unwrap();
+    let output_handle = HANDLE(output.as_raw_handle());
+    let input_handle = HANDLE(input.as_raw_handle());
     let executable = std::env::current_exe().unwrap();
     let mut command: Vec<u16> = format!(
         "\"{}\" --exact {name} --nocapture --test-threads=1",
@@ -190,24 +217,37 @@ fn run_hidden_fixture(name: &str) {
     environment.push(0);
     let startup = STARTUPINFOW {
         cb: u32::try_from(std::mem::size_of::<STARTUPINFOW>()).unwrap(),
-        dwFlags: STARTF_USESHOWWINDOW,
+        dwFlags: STARTF_USESHOWWINDOW | STARTF_USESTDHANDLES,
         wShowWindow: u16::try_from(SW_HIDE.0).unwrap(),
+        hStdInput: input_handle,
+        hStdOutput: output_handle,
+        hStdError: output_handle,
         ..Default::default()
     };
     let mut process = PROCESS_INFORMATION::default();
     // SAFETY: buffers live through CreateProcess; only this newly-created fixture is waited/killed.
     unsafe {
+        // SAFETY: these owned stdio handles remain live through child exit; STARTUPINFO borrows them.
+        SetHandleInformation(input_handle, HANDLE_FLAG_INHERIT.0, HANDLE_FLAG_INHERIT).unwrap();
+        SetHandleInformation(output_handle, HANDLE_FLAG_INHERIT.0, HANDLE_FLAG_INHERIT).unwrap();
         CreateProcessW(
             None,
             Some(PWSTR(command.as_mut_ptr())),
             None,
             None,
-            false,
+            true,
             CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW,
             Some(environment.as_ptr().cast()),
             None,
             &raw const startup,
             &raw mut process,
+        )
+        .unwrap();
+        SetHandleInformation(input_handle, HANDLE_FLAG_INHERIT.0, HANDLE_FLAGS::default()).unwrap();
+        SetHandleInformation(
+            output_handle,
+            HANDLE_FLAG_INHERIT.0,
+            HANDLE_FLAGS::default(),
         )
         .unwrap();
         let wait = WaitForSingleObject(process.hProcess, 30_000);
@@ -218,8 +258,21 @@ fn run_hidden_fixture(name: &str) {
         GetExitCodeProcess(process.hProcess, &raw mut exit).unwrap();
         CloseHandle(process.hThread).unwrap();
         CloseHandle(process.hProcess).unwrap();
-        assert_eq!(wait, WAIT_OBJECT_0, "hidden fixture timed out");
-        assert_eq!(exit, 0, "hidden-start controller fixture failed");
+        drop(output);
+        let child_output = fs::read_to_string(&output_path).unwrap();
+        assert_eq!(
+            wait,
+            WAIT_OBJECT_0,
+            "hidden fixture timed out; output={}\n{child_output}",
+            output_path.display()
+        );
+        assert_eq!(
+            exit,
+            0,
+            "hidden-start controller fixture failed; output={}\n{child_output}",
+            output_path.display()
+        );
+        fs::remove_file(output_path).unwrap();
     }
 }
 
@@ -608,6 +661,82 @@ fn run_exit_scenario(
                     "hidden startup keeps the settings controller hidden"
                 );
                 assert!(taskbar_present());
+                for (offset, expected) in [(0, 255), (1, 204), (2, 153), (3, 102)] {
+                    SendMessageW(
+                        hwnd,
+                        WM_COMMAND,
+                        Some(WPARAM(usize::from(OPACITY_FLOATING + offset))),
+                        None,
+                    );
+                    let mut alpha = 0;
+                    GetLayeredWindowAttributes(floating, None, Some(&raw mut alpha), None).unwrap();
+                    assert_eq!(alpha, expected);
+                    let saved = FloatingSettingsStore::new(log_root.parent().unwrap())
+                        .load()
+                        .unwrap();
+                    assert_eq!(saved.alpha(), expected);
+                }
+                SendMessageW(
+                    hwnd,
+                    WM_COMMAND,
+                    Some(WPARAM(usize::from(ALLOW_OUTSIDE_FLOATING))),
+                    None,
+                );
+                assert_eq!(
+                    FloatingSettingsStore::new(log_root.parent().unwrap())
+                        .load()
+                        .unwrap()
+                        .allow_outside,
+                    Some(true)
+                );
+                let store = FloatingSettingsStore::new(log_root.parent().unwrap());
+                let temporary = store
+                    .path()
+                    .with_extension(format!("{}.tmp", std::process::id()));
+                // The controller runs on another thread in this process; block only its private store.
+                fs::write(&temporary, b"blocked preference save").unwrap();
+                PostMessageW(
+                    Some(hwnd),
+                    WM_COMMAND,
+                    WPARAM(usize::from(OPACITY_FLOATING + 1)),
+                    LPARAM(0),
+                )
+                .unwrap();
+                wait_until(|| FindWindowW(w!("#32770"), None).is_ok());
+                let dialog = FindWindowW(w!("#32770"), None).unwrap();
+                let mut message = String::new();
+                // A dialog HWND is discoverable before its Static children are initialized.
+                // Wait for any body text, then keep the exact semantic assertions below.
+                wait_until(|| {
+                    let mut control = HWND::default();
+                    message.clear();
+                    while let Ok(next) =
+                        FindWindowExW(Some(dialog), Some(control), w!("Static"), None)
+                    {
+                        control = next;
+                        let mut text = [0u16; 2048];
+                        let n = GetWindowTextW(control, &mut text);
+                        message.push_str(&String::from_utf16_lossy(
+                            &text[..usize::try_from(n).unwrap()],
+                        ));
+                    }
+                    !message.is_empty()
+                });
+                assert!(
+                    message.contains("当前悬浮窗已生效，但未能保存到"),
+                    "{message}"
+                );
+                assert!(message.contains("floating-settings.json"));
+                assert_eq!(store.load().unwrap().opacity, Some(40));
+                SendMessageW(dialog, WM_COMMAND, Some(WPARAM(1)), None);
+                fs::remove_file(temporary).unwrap();
+                SendMessageW(
+                    hwnd,
+                    WM_COMMAND,
+                    Some(WPARAM(usize::from(OPACITY_FLOATING + 1))),
+                    None,
+                );
+                assert_eq!(store.load().unwrap().opacity, Some(80));
                 SendMessageW(
                     hwnd,
                     WM_COMMAND,
@@ -809,15 +938,29 @@ fn run_exit_scenario(
         );
         assert!(root.join("last-desktop-run").is_dir());
     } else {
-        assert!(
-            result.is_ok(),
-            "Menu Exit after recovery returned {result:?}\n{log}"
-        );
-        assert!(
-            fs::read_to_string(root.join("last-desktop-run"))
-                .unwrap()
-                .starts_with("normal ")
-        );
+        if exercise_floating {
+            assert!(
+                result.as_ref().err().is_some_and(|error| error
+                    .to_string()
+                    .contains("floating_settings: 当前悬浮窗已生效，但未能保存到")),
+                "{result:?}\n{log}"
+            );
+            assert!(
+                log.contains("operation=floating_settings event=floating_settings result=failed")
+            );
+        } else {
+            assert!(
+                result.is_ok(),
+                "Menu Exit after recovery returned {result:?}\n{log}"
+            );
+        }
+        if !exercise_floating {
+            assert!(
+                fs::read_to_string(root.join("last-desktop-run"))
+                    .unwrap()
+                    .starts_with("normal ")
+            );
+        }
     }
     assert!(log.contains("operation=tray_tooltip "), "{log}");
     assert!(log.contains("operation=tray_recovery "), "{log}");
@@ -830,7 +973,14 @@ fn run_exit_scenario(
         "{log}"
     );
     assert!(log.contains("result=stop_requested "), "{log}");
-    assert!(log.contains("operation=normal_exit "), "{log}");
+    if exercise_floating {
+        assert!(
+            log.contains("operation=run event=run result=failed"),
+            "{log}"
+        );
+    } else {
+        assert!(log.contains("operation=normal_exit "), "{log}");
+    }
     if retry_phase.as_deref() == Some("failed") {
         assert!(
             !traffic_monitor_rs::floating::FloatingSettingsStore::new(&root)

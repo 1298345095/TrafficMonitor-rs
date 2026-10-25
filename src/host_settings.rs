@@ -2,6 +2,7 @@
 use crate::{
     display_settings::{DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit, SettingsStore},
     floating::{FloatingSettings, FloatingSettingsStore},
+    host_shortcuts::{Host, ShortcutChoice, ShortcutStore},
     localization::{self as l10n, LanguageSettings, LanguageStore},
     login::{LoginSettings, LoginStartup},
     notifications::{NotificationSettings, TrafficUnit},
@@ -59,6 +60,12 @@ fn status_text(status: &str) -> String {
     let resolved = l10n::lookup(status);
     if l10n::is_chinese() || resolved.fallback.is_none() {
         return resolved.text.into_owned();
+    }
+    if let Some(error) = status
+        .strip_prefix("失败：悬浮窗偏好未能保存：")
+        .and_then(|s| s.strip_suffix("；原值已保留"))
+    {
+        return l10n::format("失败：悬浮窗偏好未能保存：{0}；原值已保留", &[error]);
     }
     for (prefix, english) in [
         ("失败：", "Failed: "),
@@ -530,6 +537,59 @@ pub struct HostSettingsStore {
     root: PathBuf,
 }
 impl HostSettingsStore {
+    /// Activates only the already confirmed retained snapshot. A native choice on either host
+    /// protects that host independently; reading preferences never executes a shortcut.
+    /// # Errors
+    /// Reports persistence failures; the original source is never reopened.
+    pub fn promote_retained_shortcuts(&self) -> io::Result<bool> {
+        let Some(mut receipt) = self.document()? else {
+            return Ok(false);
+        };
+        let Some(import) = self.retained()? else {
+            return Ok(false);
+        };
+        let mut entries = import.entries.clone();
+        let store = ShortcutStore::new(&self.root);
+        let mut applied = false;
+        for host in Host::ALL {
+            if receipt.get(host.baseline()).is_some() || store.path(host).try_exists()? {
+                continue;
+            }
+            let (candidate, keys) =
+                shortcut_candidate(&import, host, &store.load(host)?, &mut entries);
+            if keys.is_empty() {
+                continue;
+            }
+            store.save_imported(host, &candidate)?;
+            for entry in &mut entries {
+                if entry.effective() && keys.contains(&(entry.section.as_str(), entry.key.as_str()))
+                {
+                    entry.status = "已保存：双击动作（保留快照）；仅显式双击时执行".into();
+                }
+            }
+            receipt[host.baseline()] = json!(candidate);
+            receipt["entries"] = entries_value(&entries);
+            if let Err(error) = self.write(&receipt) {
+                if let Err(rollback) = fs::remove_file(store.path(host)) {
+                    return Err(at_context(
+                        format!("双击动作状态保存失败且无法恢复：{rollback}"),
+                        error,
+                    ));
+                }
+                return Err(at_context(
+                    "双击动作导入状态未保存；已恢复，可重试".into(),
+                    error,
+                ));
+            }
+            applied = true;
+        }
+        let updated = entries_value(&entries);
+        if receipt["entries"] != updated {
+            receipt["entries"] = updated;
+            self.write(&receipt)?;
+        }
+        Ok(applied)
+    }
     /// Activate exact retained host `TransparentArea` and native tooltip switches. Native ticket 44
     /// choices win; no original source or future plugin-settings receipt is reopened.
     /// # Errors
@@ -602,6 +662,70 @@ impl HostSettingsStore {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
             Err(error) => Err(error),
         }
+    }
+    /// Activates theme choices from the authorized retained snapshot, protecting native choices.
+    /// # Errors
+    /// Reports native/receipt failures without reopening the original configuration.
+    pub fn promote_retained_skin_themes(&self) -> io::Result<bool> {
+        use crate::skins::{SkinThemeSettings, SkinThemeStore, imported_directory};
+        let native = SkinThemeStore::new(&self.root);
+        if native.path().try_exists()? {
+            return Ok(false);
+        }
+        let Some(mut import) = self.retained()? else {
+            return Ok(false);
+        };
+        let mut candidate = SkinThemeSettings::default();
+        let mut found = false;
+        let mut results = Vec::new();
+        for key in [
+            "skin_auto_adapt",
+            "skin_name_dark_mode",
+            "skin_name_light_mode",
+        ] {
+            let Some(raw) = import.get("skins", key) else {
+                continue;
+            };
+            found = true;
+            let result = if key == "skin_auto_adapt" {
+                crate::skins::parse_bool(raw)
+                    .ok_or_else(|| io::Error::other("自动适配须为布尔值"))
+                    .map(|value| candidate.auto_adapt = value)
+            } else {
+                imported_directory(&import.source, raw).map(|path| {
+                    if key == "skin_name_dark_mode" {
+                        candidate.dark_directory = Some(path);
+                    } else {
+                        candidate.light_directory = Some(path);
+                    }
+                })
+            };
+            results.push((key, result.err().map(|e| e.to_string())));
+        }
+        if !found {
+            return Ok(false);
+        }
+        let mut receipt = self
+            .document()?
+            .ok_or_else(|| io::Error::other("保留的导入记录不存在"))?;
+        native.save(&candidate)?;
+        for entry in &mut import.entries {
+            if entry.effective() && entry.section == "skins" {
+                if let Some((_, error)) = results.iter().find(|(key, _)| *key == entry.key) {
+                    entry.status = error.as_ref().map_or_else(
+                        || "已保存主题皮肤选择；资源由浮窗载入，缺失或无效时保留原外观，可修改目录修复".into(),
+                        |error| format!("未生效：{error}；原名称已保留，可在皮肤设置修复"));
+                }
+            }
+        }
+        receipt["entries"] = entries_value(&import.entries);
+        if let Err(error) = self.write(&receipt) {
+            fs::remove_file(native.path()).map_err(|rollback| {
+                io::Error::other(format!("{error}；撤回主题皮肤设置失败：{rollback}"))
+            })?;
+            return Err(error);
+        }
+        Ok(true)
     }
     /// Activates only an already authorized retained snapshot, when no native skin choice exists.
     /// # Errors
@@ -723,14 +847,14 @@ impl HostSettingsStore {
     pub fn promote_retained_floating(&self) -> io::Result<bool> {
         let native = FloatingSettingsStore::new(&self.root);
         if native.path().try_exists()? {
-            return Ok(false);
+            return self.promote_retained_floating_preferences();
         }
         let Some(mut import) = self.retained()? else {
             return Ok(false);
         };
         let (candidate, keys) = import.floating_candidate(&FloatingSettings::default());
         if keys.is_empty() {
-            return Ok(false);
+            return self.promote_retained_floating_preferences();
         }
         let mut receipt = self
             .document()?
@@ -759,7 +883,98 @@ impl HostSettingsStore {
                 error,
             ));
         }
+        self.promote_retained_floating_preferences()?;
         Ok(true)
+    }
+    fn promote_retained_floating_preferences(&self) -> io::Result<bool> {
+        let Some(import) = self.retained()? else {
+            return Ok(false);
+        };
+        let mut receipt = self
+            .document()?
+            .ok_or_else(|| io::Error::other("保留的配置导入记录不存在"))?;
+        let store = FloatingSettingsStore::new(&self.root);
+        let existed = store.path().try_exists()?;
+        let previous = store.load()?;
+        let mut entries = import.entries.clone();
+        let applied = self.apply_floating_preferences(&import, &mut entries)?;
+        if !applied && receipt["entries"] == entries_value(&entries) {
+            return Ok(false);
+        }
+        receipt["entries"] = entries_value(&entries);
+        if let Err(error) = self.write(&receipt) {
+            if applied {
+                let rollback = if existed {
+                    store.save(&previous)
+                } else {
+                    fs::remove_file(store.path())
+                };
+                if let Err(rollback) = rollback {
+                    return Err(at_context(
+                        format!("浮窗偏好收据保存失败，设置撤回也失败：{rollback}"),
+                        error,
+                    ));
+                }
+            }
+            return Err(error);
+        }
+        Ok(applied)
+    }
+    // The optional fields remain None in pre-50 native files, including DPI/position saves.
+    // A concrete native choice always wins over a retained legacy value, independently
+    // of the older floating group and its position/style import baseline.
+    fn apply_floating_preferences(
+        &self,
+        import: &HostSettingsImport,
+        entries: &mut [ImportedPreference],
+    ) -> io::Result<bool> {
+        let store = FloatingSettingsStore::new(&self.root);
+        let mut candidate = store.load()?;
+        let mut keys = Vec::new();
+        let opacity = import
+            .get("config", "transparency")
+            .and_then(|v| v.parse::<u8>().ok())
+            .filter(|v| crate::floating::OPACITY_CHOICES.contains(v));
+        let bounds = import
+            .get("config", "alow_out_of_border")
+            .and_then(parse_bool);
+        if candidate.opacity.is_none() {
+            if let Some(v) = opacity {
+                candidate.opacity = Some(v);
+                keys.push("transparency");
+            }
+        }
+        if candidate.allow_outside.is_none() {
+            if let Some(v) = bounds {
+                candidate.allow_outside = Some(v);
+                keys.push("alow_out_of_border");
+            }
+        }
+        if !keys.is_empty() {
+            store.save(&candidate).map_err(|error| {
+                at_context(format!("无法保存 {}", store.path().display()), error)
+            })?;
+        }
+        for entry in entries {
+            if entry.effective()
+                && entry.section == "config"
+                && matches!(entry.key.as_str(), "transparency" | "alow_out_of_border")
+            {
+                if keys.contains(&entry.key.as_str()) {
+                    entry.status = "已应用并保存：悬浮窗不透明度与越界选择".into();
+                } else if ((entry.key == "transparency" && opacity.is_some())
+                    || (entry.key == "alow_out_of_border" && bounds.is_some()))
+                    && (!entry
+                        .status
+                        .starts_with("已应用并保存：悬浮窗不透明度与越界选择")
+                        || (entry.key == "transparency" && candidate.opacity != opacity)
+                        || (entry.key == "alow_out_of_border" && candidate.allow_outside != bounds))
+                {
+                    entry.status = "未生效：保留新版悬浮窗明确选择；原值已保留".into();
+                }
+            }
+        }
+        Ok(!keys.is_empty())
     }
     /// Activates newly supported taskbar appearance from the confirmed retained snapshot.
     /// Existing native appearance always wins; later shared unit choices remain inherited.
@@ -1263,8 +1478,82 @@ impl HostSettingsStore {
                 }
             }
         }
+        for entry in &mut entries {
+            if !entry.effective() || entry.section != "config" {
+                continue;
+            }
+            let preference = match entry.key.as_str() {
+                "transparency"
+                    if entry
+                        .value
+                        .parse::<u8>()
+                        .is_ok_and(|v| crate::floating::OPACITY_CHOICES.contains(&v)) =>
+                {
+                    Some((
+                        "悬浮窗不透明度",
+                        floating.opacity.is_some(),
+                        format!("{}%", floating.opacity.unwrap_or(100)),
+                        format!("{}%", entry.value),
+                    ))
+                }
+                "alow_out_of_border" if parse_bool(&entry.value).is_some() => Some((
+                    "允许悬浮窗越出屏幕边界",
+                    floating.allow_outside.is_some(),
+                    floating.allow_outside.unwrap_or(false).to_string(),
+                    entry.value.clone(),
+                )),
+                _ => None,
+            };
+            if let Some((name, protected, before, after)) = preference {
+                lines.push(l10n::format(
+                    if protected {
+                        "{0}：保留新版明确选择；当前 {1}；来源建议 {2}"
+                    } else {
+                        "{0}：当前 {1} → 确认后 {2}"
+                    },
+                    &[l10n::text(name), &before, &after],
+                ));
+                entry.status = if protected {
+                    "未生效：保留新版悬浮窗明确选择；原值已保留"
+                } else {
+                    "确认后应用可用值；其余值保留为未生效"
+                }
+                .into();
+            }
+        }
+        let shortcuts = ShortcutStore::new(&self.root);
+        for host in Host::ALL {
+            let current = shortcuts.load(host)?;
+            let (candidate, keys) = shortcut_candidate(import, host, &current, &mut entries);
+            if keys.is_empty() {
+                continue;
+            }
+            let preserve = policy == ReimportPolicy::PreserveChanges
+                && (shortcuts.has_native_choice(host)?
+                    || (shortcuts.path(host).try_exists()?
+                        && prior.as_ref().and_then(|value| value.get(host.baseline()))
+                            != Some(&json!(current))));
+            lines.push(format!(
+                "[{}] 双击动作：{} → {}；{}",
+                host.section(),
+                current.action.label(),
+                candidate.action.label(),
+                if preserve {
+                    "保留新版修改"
+                } else {
+                    "确认后保存；仅显式双击时执行"
+                }
+            ));
+            if preserve {
+                for entry in &mut entries {
+                    if keys.contains(&(entry.section.as_str(), entry.key.as_str())) {
+                        entry.status = "未生效：保留新版双击动作选择".into();
+                    }
+                }
+            }
+        }
         if policy == ReimportPolicy::ReplaceChanges {
-            lines.push(l10n::text("已选择覆盖：再次导入将替换上述新版修改。").into());
+            lines.push(l10n::text("已选择覆盖：再次导入将替换可覆盖的新版修改；悬浮窗不透明度与越界明确选择继续保留。").into());
         }
         mark_protected_appearance_units(&mut entries, &appearance_protected);
         lines.extend(entries.iter().map(|entry| {
@@ -1623,7 +1912,7 @@ impl HostSettingsStore {
         }
         self.write(&value)
             .map_err(|e| at_context("登录选择保存已尝试，但导入状态未能保存".into(), e))?;
-        let (floating_applied, floating_error) = apply_group(
+        let (mut floating_applied, mut floating_error) = apply_group(
             &mut value,
             &mut entries,
             "floating_baseline",
@@ -1641,6 +1930,21 @@ impl HostSettingsStore {
                 })
             },
         );
+        match self.apply_floating_preferences(import, &mut entries) {
+            Ok(applied) => floating_applied |= applied,
+            Err(error) => {
+                floating_error = windows_error(&error).or(floating_error);
+                for entry in &mut entries {
+                    if entry.effective()
+                        && entry.section == "config"
+                        && matches!(entry.key.as_str(), "transparency" | "alow_out_of_border")
+                    {
+                        entry.status = format!("失败：悬浮窗偏好未能保存：{error}；原值已保留");
+                    }
+                }
+            }
+        }
+        value["entries"] = entries_value(&entries);
         self.write(&value)
             .map_err(|e| at_context("悬浮窗设置保存已尝试，但导入状态未能保存".into(), e))?;
         let (skins_applied, skin_error) = apply_group(
@@ -1756,6 +2060,46 @@ impl HostSettingsStore {
                 error,
             )
         })?;
+        let shortcuts = ShortcutStore::new(&self.root);
+        let mut shortcut_error = None;
+        for host in Host::ALL {
+            let current = shortcuts.load(host)?;
+            let (candidate, keys) = shortcut_candidate(import, host, &current, &mut entries);
+            if keys.is_empty() {
+                continue;
+            }
+            value[host.baseline()] = prior
+                .as_ref()
+                .and_then(|value| value.get(host.baseline()))
+                .cloned()
+                .unwrap_or_else(|| {
+                    if shortcuts.path(host).exists() {
+                        Value::Null
+                    } else {
+                        json!(current)
+                    }
+                });
+            if shortcuts.has_native_choice(host)? && policy == ReimportPolicy::PreserveChanges {
+                value[host.baseline()] = Value::Null;
+            }
+            let (_, error) = apply_group(
+                &mut value,
+                &mut entries,
+                host.baseline(),
+                &keys,
+                prior.is_some() || shortcuts.path(host).try_exists()?,
+                policy,
+                &json!(current),
+                json!(candidate),
+                || shortcuts.save_imported(host, &candidate),
+            );
+            shortcut_error = shortcut_error.or(error);
+            self.write(&value).map_err(|error| {
+                at_context("双击动作保存已尝试，但导入状态未能保存".into(), error)
+            })?;
+        }
+        value["entries"] = entries_value(&entries);
+        self.write(&value)?;
         let has_failures = ranking_failed
             || entries
                 .iter()
@@ -1801,7 +2145,8 @@ impl HostSettingsStore {
                 .or(ranking_error)
                 .or(skin_error)
                 .or(language_error)
-                .or(appearance_error),
+                .or(appearance_error)
+                .or(shortcut_error),
             has_failures,
         })
     }
@@ -2195,6 +2540,48 @@ fn notification_description(value: &NotificationSettings) -> String {
     )
 }
 
+fn shortcut_candidate<'a>(
+    import: &HostSettingsImport,
+    host: Host,
+    current: &ShortcutChoice,
+    entries: &mut [ImportedPreference],
+) -> (ShortcutChoice, Vec<(&'a str, &'a str)>) {
+    let mut choice = current.clone();
+    let mut keys = Vec::new();
+    let section = host.section();
+    let mut invalid = None;
+    if let Some(raw) = import.get(section, "double_click_action") {
+        if let Some(action) = host.from_legacy(raw) {
+            choice.action = action;
+            keys.push((section, "double_click_action"));
+        } else {
+            invalid = Some("未生效：未知双击动作序号；原值保留，不执行其他目标");
+        }
+    }
+    if let Some(raw) = import.get(section, "double_click_exe") {
+        choice.program = PathBuf::from(raw);
+        keys.push((section, "double_click_exe"));
+    }
+    if crate::host_shortcuts::validate(host, &choice).is_err() {
+        invalid = Some("未生效：指定程序须为完整 .exe 路径；原值保留，请重新选择");
+    }
+    if let Some(reason) = invalid {
+        for entry in entries {
+            if entry.effective()
+                && entry.section == section
+                && matches!(
+                    entry.key.as_str(),
+                    "double_click_action" | "double_click_exe"
+                )
+            {
+                entry.status = reason.into();
+            }
+        }
+        return (current.clone(), Vec::new());
+    }
+    (choice, keys)
+}
+
 fn entries_value(entries: &[ImportedPreference]) -> Value {
     json!(
         entries
@@ -2291,12 +2678,20 @@ fn pending_status(section: &str, key: &str, value: &str) -> &'static str {
             | "show_task_bar_wnd"
             | "hide_main_wnd_when_fullscreen"
             | "hide_main_window"
+            | "alow_out_of_border"
             | "show_cpu_memory",
         ) if parse_bool(value).is_none() => {
             Some("失败：须为 true、false 或整数；保留当前设置与原值")
         }
         ("config", "position_x" | "position_y") if value.parse::<i32>().is_err() => {
             Some("失败：悬浮窗坐标须为 32 位整数；保留当前位置与原值")
+        }
+        ("config", "transparency")
+            if !value
+                .parse::<u8>()
+                .is_ok_and(|v| crate::floating::OPACITY_CHOICES.contains(&v)) =>
+        {
+            Some("未生效：不透明度仅支持 100、80、60、40%；原值已保留")
         }
         ("task_bar", "tbar_display_item") if value.parse::<u32>().is_err() => {
             Some("失败：监控项掩码须为非负整数；保留当前设置与原值")

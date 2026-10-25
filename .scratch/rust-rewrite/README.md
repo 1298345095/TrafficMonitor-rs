@@ -2,7 +2,7 @@
 
 2026-10-13，用户认可 48 张任务的粒度和阻塞关系。本索引仅导航；每张任务的交付行为、阻塞链接和验收条件分别保存在独立文件中。
 
-**当前执行状态：已恢复实施，31 / 56 resolved（原48张主线31 /48，另有49–55号基准补漏及用户明确授权的56日志迁移）。** 2026-10-23 用户再次要求“go on”，从下述暂停点继续；集成分支为 `codex/rust-rewrite`。本轮依原六AC完成11 /13 /37、39 /46，2026-10-24再完成38 /40正式合流及14的run03闭票；之前held及23 /26 /27 /28 /29 /30-of-48均为过程历史。当前证据与剩余前沿见下方最终记录；不把人工试用或缺失的实机验证标完成，新启动子代理仍使用GPT-6.1 Sol。
+**当前执行状态：已恢复实施，34 / 56 resolved（原48张主线31 /48，另有49–55号基准补漏及用户明确授权的56日志迁移）。** 2026-10-23 用户再次要求“go on”，从下述暂停点继续；集成分支为 `codex/rust-rewrite`。本轮依原六AC完成11 /13 /37、39 /46，2026-10-24再完成38 /40正式合流及14的run03闭票，2026-10-25第一批合流后完成50/51/53；之前held及23 /26 /27 /28 /29 /30-of-48均为过程历史。当前证据与剩余前沿见下方最终记录；不把人工试用或缺失的实机验证标完成，新启动子代理仍使用GPT-6.1 Sol。
 
 `Status` 保留分流标签；各票的 `Progress` 记录 `pending`、`in-progress` 或 `resolved`，完成证据写在票内 `Answer`。勾选全部验收并记录证据后才可置为 `resolved`，仅代码编写完成不能解除阻塞。
 
@@ -223,4 +223,6 @@
 2026-10-25后续依2026-10-24用户已授权的先行编码例外，仅docs认领[54](issues/54-process-refresh-selection.md)：11/12已resolved，43固定 `fbce4ca8ce85bb5ab215aae7fbc958bb2ca6435b` 两轴修正closure均PASS、20代码已双审并合流。正式43/20/10仍未闭票，54原Status、Blocked by及六AC未勾保持，Progress为in-progress。独立实现须把100/250/500/1000ms选择贯通实际发布与完整区间接纳/历史判重，而非只改重绘；当前批次组合门禁不等待54后端实施。当前仍31/55 resolved（原主线31/48）；本次只docs认领，不合43或54功能，不build/test，不新增服务、网络或当前桌面/系统操作授权。
 
 2026-10-25用户新指示日志迁移到tracing，并要求通用基础设施优先评估合适成熟crate。项目AGENTS追加依赖选择规则，规格仅追加迁移补充，新增并认领已直接授权的[56](issues/56-tracing-diagnostics.md)：父06/07/08均resolved，Status为ready-for-agent、Progress为in-progress、六AC全未勾。总数现56、完成仍31（原主线31/48）；此前31/55均为当时历史，不回写原票完成证据。52/54继续各自独立实施；第一批组合仍冻结于staging `9fd21af8bf169028a26cad90151b29753e742d31`，已有失败门禁及d91的fmt0/Clippy101/tests未运行记录保留，不改称通过。本次仅canonical四份文档，不合冻结staging或新增runtime依赖、不构建/测试、不实施56，不修改仓库外全局指令；其他工作树后续须合入新的项目AGENTS规则。
+
+2026-10-25第一批完成：专属merger从clean0bab05d ff-only合入受测 `bb45deafdac142f4415adca8da2c187e943c097d`，含50/51/53/55、43后端、10 helper及最新AGENTS/56文档，排除52/54/56实现。根唯一成功组合门禁fmt0、strict all-target Clippy0、serial tests0；merger独立FIFO/announced逐项重汇99目标、453 passed/0 failed/7 ignored、460 announced，raw SHA `0F37F8480413B1591C42114B60D599E1A473BD37CB2C7054CB717344B19CEC1D`。1118非MD对象摘要 `4390826925113AA09EE4A293E08E0C0898E87479F64C2B87F581BB213DA3741E`及完整双审/fixture/example接线closure核准；按[原六AC闭票审计](evidence/20261025-first-batch-merger-acceptance.md)仅resolve50/51/53，现34/56（原主线31/48）。原0b/3c失败、d91/9fd的Clippy101/tests未运行、probe15归因撤回及全部原报告/raw均保留。55仍待actual System变化及20/19/10正式依赖，43七AC/42/41/10、10 TUN AC3仍未闭；52/54/56独立推进，其他03/15/19/20/27/32/33/34/49及首版/七天/最终实测缺口按各票保持。新源码不冒称旧SAB/DPI/服务验证包实机身份；本次ff后只docs/身份/日志检查，无新build/test/native/系统操作，也未归档或清理未完成工作树，不新增认领。
 

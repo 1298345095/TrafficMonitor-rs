@@ -1,0 +1,69 @@
+{
+  "recorded_utc": "2026-10-25T09:05:29.8609280Z",
+  "source_commit": "ac5b8265501874c1dd18d69aef81c9bb4b4b8282",
+  "parent_commit": "ce7fb13e7e876928e2ac81d0a74cf452ea321351",
+  "canonical_already_merged": "21d587a0cbf780c366e72896387efaa0fc7b2b2c",
+  "diff_stat": [
+    " src/host_shortcuts.rs   | 5 -----",
+    " tests/host_shortcuts.rs | 7 ++-----",
+    " 2 files changed, 2 insertions(+), 10 deletions(-)"
+  ],
+  "source_files": [
+    {
+      "path": "src/host_shortcuts.rs",
+      "git_blob": "ef9e932d90021a940c8f68c3acc64f2fa01a0e05",
+      "sha256": "5774401F81557C452C536F77FC1F342FFDD8216BCF71CE2BD74AE77CCACCE7F9"
+    },
+    {
+      "path": "tests/host_shortcuts.rs",
+      "git_blob": "a1813510b999a0e999dc75018637ec95ff603ec0",
+      "sha256": "C5EB94E1F37AA98C7FEDB9F689FB4A9F50A503D56C3FD7FB906DE368C91E8FCE"
+    }
+  ],
+  "logs": [
+    {
+      "path": "E:/RIIR/TrafficMonitor-rs-notes/ticket51-shortcut-actions-sourceac5b826-tests.log",
+      "sha256": "8C56D313F3F1494482B5924DF7ABAB0A95B3F958BE999DDC1F267F627C621BAF",
+      "bytes": 1196
+    },
+    {
+      "path": "E:/RIIR/TrafficMonitor-rs-notes/ticket51-shortcut-actions-sourceac5b826-clippy.log",
+      "sha256": "3528168389C07D75AEBA23D5E0190D4510B42A5CA0C51DF3A736CC19996F0AD2",
+      "bytes": 190
+    },
+    {
+      "path": "E:/RIIR/TrafficMonitor-rs-notes/ticket51-shortcut-actions-sourceac5b826-fmt.log",
+      "sha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855",
+      "bytes": 0
+    }
+  ],
+  "original_review_reports": [
+    {
+      "path": "E:/RIIR/TrafficMonitor-rs-notes/ticket51-spec-review.md",
+      "sha256": "6FD5220480EF825E5EAE9A8ECF0B3F5C45363DB21DA4902FC29955CE75452D0D"
+    },
+    {
+      "path": "E:/RIIR/TrafficMonitor-rs-notes/ticket51-standards-review.md",
+      "sha256": "AA658893D7FBB3F74FEBD62F6D7976FAAD28BCE3C5B2BE9892CB7231395D3016"
+    }
+  ],
+  "test_artifact": {
+    "sha256": "446AD426833A907EC387FAB5E7465A6E647847B3F9FF927E23E38663DC53C0F3",
+    "mutable_target_snapshot": true,
+    "path": "E:/RIIR/TrafficMonitor-rs-notes/build-ticket32-target/debug/deps/host_shortcuts-656d45ff4ade825e.exe"
+  },
+  "checks": {
+    "full_target_suite": false,
+    "strict_clippy": "cargo clippy --lib --test host_shortcuts -- -D warnings: passed",
+    "repeated_native_import_taskbar_matrix": false,
+    "fmt": "cargo fmt --all -- --check: passed",
+    "host_shortcuts_tests": "9 passed"
+  },
+  "build_environment": {
+    "target": "E:/RIIR/TrafficMonitor-rs-notes/build-ticket32-target",
+    "cargo_incremental": "0",
+    "cargo_build_jobs": "2"
+  },
+  "independent_closure": "pending original reviewer and root Spec source recheck",
+  "formal_ticket_status": "unchanged"
+}

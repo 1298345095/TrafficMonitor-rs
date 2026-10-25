@@ -6,7 +6,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 use std::path::PathBuf;
 use traffic_monitor_rs::localization as l10n;
-use traffic_monitor_rs::skins::{SkinFont, SkinSettings};
+use traffic_monitor_rs::skins::{SkinFont, SkinSettings, SkinThemeSettings};
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, WPARAM},
@@ -32,6 +32,9 @@ const RESULT: i32 = 3404;
 const LARGE: i32 = 3405;
 const STYLE: i32 = 3406;
 const LABELS: i32 = 3407;
+const AUTO_THEME: i32 = 3408;
+const DARK_PATH: i32 = 3409;
+const LIGHT_PATH: i32 = 3410;
 pub struct SkinWindow {
     hwnd: HWND,
 }
@@ -54,7 +57,7 @@ impl SkinWindow {
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
                 760,
-                540,
+                680,
                 Some(parent),
                 None,
                 None,
@@ -114,24 +117,64 @@ impl SkinWindow {
                 w!("BUTTON"),
                 l10n::text("应用并保存"),
                 i32::from(APPLY_SKIN),
-                (16, 346, 160, 30),
+                (16, 500, 160, 30),
                 WS_TABSTOP,
             )?;
             view.control(
                 w!("BUTTON"),
                 l10n::text("使用默认外观"),
                 i32::from(traffic_monitor_rs::skins::RESET_SKIN),
-                (190, 346, 160, 30),
+                (190, 500, 160, 30),
                 WS_TABSTOP,
             )?;
             view.control(
                 w!("STATIC"),
                 l10n::text("尚未选择皮肤。"),
                 RESULT,
-                (16, 392, 710, 94),
+                (16, 542, 710, 94),
                 WINDOW_STYLE::default(),
             )?;
+            view.theme_controls()?;
             Ok(view)
+        }
+    }
+    fn theme_controls(&self) -> windows::core::Result<()> {
+        // SAFETY: each child is created on its parent's UI thread and owned by that parent.
+        unsafe {
+            self.control(
+                w!("BUTTON"),
+                l10n::text("跟随系统深浅主题（立即应用当前主题）"),
+                AUTO_THEME,
+                (16, 346, 690, 26),
+                WS_TABSTOP | WINDOW_STYLE(BS_AUTOCHECKBOX as u32),
+            )?;
+            for (label, id, y) in [
+                (l10n::text("深色主题皮肤目录"), DARK_PATH, 380),
+                (l10n::text("浅色主题皮肤目录"), LIGHT_PATH, 418),
+            ] {
+                self.control(
+                    w!("STATIC"),
+                    label,
+                    0,
+                    (16, y, 180, 28),
+                    WINDOW_STYLE::default(),
+                )?;
+                self.control(
+                    w!("EDIT"),
+                    "",
+                    id,
+                    (200, y, 526, 28),
+                    WS_BORDER | WS_TABSTOP | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
+                )?;
+            }
+            self.control(
+                w!("STATIC"),
+                l10n::text("上方目录为手动选择；关闭自动适配后恢复它。自动切换保留布局及覆盖。"),
+                0,
+                (16, 458, 710, 30),
+                WINDOW_STYLE::default(),
+            )?;
+            Ok(())
         }
     }
     unsafe fn control(
@@ -214,9 +257,6 @@ impl SkinWindow {
     }
     pub fn candidate(&self) -> Result<SkinSettings, String> {
         let path = self.get(PATH);
-        if path.trim().is_empty() {
-            return Err(l10n::text("请输入含 skin.ini 的皮肤目录。").into());
-        }
         let name = self.get(FONT);
         let points = self.get(POINTS);
         let style = self.get(STYLE);
@@ -277,12 +317,55 @@ impl SkinWindow {
                 .is_ok_and(|c| SendMessageW(c, BM_GETCHECK, None, None).0 == 1)
         };
         Ok(SkinSettings {
-            directory: Some(PathBuf::from(path.trim())),
+            directory: (!path.trim().is_empty()).then(|| PathBuf::from(path.trim())),
             large,
             font,
             colors,
             labels,
         })
+    }
+    pub fn set_theme(&self, settings: &SkinThemeSettings) {
+        self.set(
+            DARK_PATH,
+            &settings
+                .dark_directory
+                .as_ref()
+                .map_or_else(String::new, |p| p.to_string_lossy().into_owned()),
+        );
+        self.set(
+            LIGHT_PATH,
+            &settings
+                .light_directory
+                .as_ref()
+                .map_or_else(String::new, |p| p.to_string_lossy().into_owned()),
+        );
+        // SAFETY: this UI-thread-owned checkbox copies the check state synchronously.
+        unsafe {
+            if let Ok(control) = GetDlgItem(Some(self.hwnd), AUTO_THEME) {
+                SendMessageW(
+                    control,
+                    BM_SETCHECK,
+                    Some(WPARAM(usize::from(settings.auto_adapt))),
+                    None,
+                );
+            }
+        }
+    }
+    pub fn theme_candidate(&self) -> SkinThemeSettings {
+        let path = |id| {
+            let value = self.get(id);
+            (!value.trim().is_empty()).then(|| PathBuf::from(value.trim()))
+        };
+        // SAFETY: this UI-thread-owned checkbox is read synchronously.
+        let auto_adapt = unsafe {
+            GetDlgItem(Some(self.hwnd), AUTO_THEME)
+                .is_ok_and(|c| SendMessageW(c, BM_GETCHECK, None, None).0 == 1)
+        };
+        SkinThemeSettings {
+            auto_adapt,
+            dark_directory: path(DARK_PATH),
+            light_directory: path(LIGHT_PATH),
+        }
     }
     fn get(&self, id: i32) -> String {
         // SAFETY: native call fills the exact-sized live UTF-16 buffer.

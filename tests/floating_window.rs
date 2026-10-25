@@ -1,6 +1,41 @@
 use traffic_monitor_rs::floating::{FloatingSettings, FloatingSettingsStore, fit_position};
 
 #[test]
+fn opacity_and_bounds_choices_survive_bookkeeping_and_reopen() {
+    let root = std::env::temp_dir().join(format!("tm-floating-opacity-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let store = FloatingSettingsStore::new(&root);
+    store.save(&FloatingSettings::default()).unwrap();
+    let mut value: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(store.path()).unwrap()).unwrap();
+    value["opacity"] = 80.into();
+    value["allow_outside"] = true.into();
+    std::fs::write(store.path(), serde_json::to_vec(&value).unwrap()).unwrap();
+    let mut loaded = store.load().unwrap();
+    loaded.dpi = 144;
+    loaded.position = Some((-500, -400));
+    store.save(&loaded).unwrap();
+    let reopened: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(store.path()).unwrap()).unwrap();
+    assert_eq!(reopened["opacity"], 80);
+    assert_eq!(reopened["allow_outside"], true);
+    let previous = std::fs::read(store.path()).unwrap();
+    loaded.opacity = Some(50);
+    assert!(
+        store
+            .save(&loaded)
+            .unwrap_err()
+            .to_string()
+            .contains("100、80、60")
+    );
+    assert_eq!(std::fs::read(store.path()).unwrap(), previous);
+    value["opacity"] = 50.into();
+    std::fs::write(store.path(), serde_json::to_vec(&value).unwrap()).unwrap();
+    assert!(store.load().is_err());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn floating_preferences_survive_restart_and_removed_monitor_positions_are_reachable() {
     let root = std::env::temp_dir().join(format!("tm-floating-settings-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
@@ -65,6 +100,7 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
             String::from_utf8_lossy(&result.stdout),
             String::from_utf8_lossy(&result.stderr)
         );
+        eprintln!("{}", String::from_utf8_lossy(&result.stderr));
         return;
     }
     // SAFETY: the fresh child has no windows, and never switches the input desktop.
@@ -135,6 +171,52 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
             )
         );
         assert!(IsWindowVisible(view.hwnd()).as_bool());
+        let mut settings = view.settings();
+        settings.opacity = Some(80);
+        settings.allow_outside = Some(true);
+        settings.position = Some((-9000, -4000));
+        view.apply(settings).unwrap();
+        let mut alpha = 0;
+        GetLayeredWindowAttributes(view.hwnd(), None, Some(&raw mut alpha), None).unwrap();
+        assert_eq!(alpha, 204, "80% must apply to the native layered window");
+        assert_eq!(view.bounds().unwrap().left, -9000);
+        view.environment_changed().unwrap();
+        assert_eq!(view.bounds().unwrap().left, -9000);
+        view.recover().unwrap();
+        assert!(view.bounds().unwrap().left > -9000);
+        let mut moving = windows::Win32::Foundation::RECT {
+            left: -9000,
+            top: -4000,
+            right: -8640,
+            bottom: -3936,
+        };
+        SendMessageW(
+            view.hwnd(),
+            WM_MOVING,
+            None,
+            Some(LPARAM((&raw mut moving) as isize)),
+        );
+        assert_eq!(moving.left, -9000);
+        for (percent, expected) in [(100, 255), (80, 204), (60, 153), (40, 102)] {
+            let mut settings = view.settings();
+            settings.opacity = Some(percent);
+            view.apply(settings).unwrap();
+            GetLayeredWindowAttributes(view.hwnd(), None, Some(&raw mut alpha), None).unwrap();
+            assert_eq!(alpha, expected);
+        }
+        assert_eq!(view.settings().allow_outside, Some(true));
+        let mut settings = view.settings();
+        settings.allow_outside = Some(false);
+        settings.position = Some((-9000, -4000));
+        view.apply(settings).unwrap();
+        assert!(view.bounds().unwrap().left > -9000);
+        SendMessageW(
+            view.hwnd(),
+            WM_MOVING,
+            None,
+            Some(LPARAM((&raw mut moving) as isize)),
+        );
+        assert!(moving.left > -9000 && moving.top >= 0);
         // An original BMP mask uses mean RGB > 128, with a rectangular fallback for empty masks.
         {
             use traffic_monitor_rs::skins::{LegacySkin, SkinSettings};
@@ -170,6 +252,14 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
                 },
             )
             .unwrap();
+            for (percent, expected) in [(100, 255), (80, 204), (60, 153), (40, 102)] {
+                let mut settings = view.settings();
+                settings.opacity = Some(percent);
+                view.apply(settings).unwrap();
+                GetLayeredWindowAttributes(view.hwnd(), None, Some(&raw mut alpha), None).unwrap();
+                assert_eq!(alpha, expected);
+                assert!(IsWindowVisible(view.hwnd()).as_bool());
+            }
             let region = CreateRectRgn(0, 0, 0, 0);
             assert!(GetWindowRgn(view.hwnd(), region).0 > 0);
             assert!(!PtInRegion(region, 2, 10).as_bool());
@@ -177,6 +267,35 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
             let _ = DeleteObject(region.into());
             view.set_skin(None, SkinSettings::default()).unwrap();
             std::fs::remove_dir_all(root).unwrap();
+        }
+        {
+            use traffic_monitor_rs::skins::{LegacySkin, SkinSettings};
+            let directory = std::path::Path::new("tests/fixtures/skins/xml_test");
+            let skin = LegacySkin::read(directory).unwrap();
+            let settings = SkinSettings::default();
+            let frame = skin.render_png(&content, &settings, 96).unwrap();
+            // The original source's independent pixel is RGBA(18,33,47,204).
+            assert_eq!(frame.pixels[(20 * 232 + 220) * 4 + 3], 204);
+            view.set_skin(Some(skin), settings).unwrap();
+            for percent in [100, 80, 60, 40] {
+                let mut settings = view.settings();
+                settings.opacity = Some(percent);
+                view.apply(settings).unwrap();
+                assert!(IsWindowVisible(view.hwnd()).as_bool());
+                assert!(view.has_skin());
+                assert_eq!(view.settings().opacity, Some(percent));
+                eprintln!(
+                    "ticket50 native PNG UpdateLayeredWindow succeeded: opacity={percent} dpi={} source-alpha=204",
+                    view.settings().dpi
+                );
+            }
+            // Return through BMP and default modes: no SetLayeredWindowAttributes/ULW conflict.
+            let skin =
+                LegacySkin::read(std::path::Path::new("tests/fixtures/skins/legacy11")).unwrap();
+            view.set_skin(Some(skin), SkinSettings::default()).unwrap();
+            GetLayeredWindowAttributes(view.hwnd(), None, Some(&raw mut alpha), None).unwrap();
+            assert_eq!(alpha, 102);
+            view.set_skin(None, SkinSettings::default()).unwrap();
         }
         let mut text = [0u16; 512];
         let count = GetWindowTextW(view.hwnd(), &mut text);
@@ -204,6 +323,8 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
         );
         view.observe_fullscreen(true);
         assert!(!IsWindowVisible(view.hwnd()).as_bool());
+        view.recover().unwrap();
+        assert!(IsWindowVisible(view.hwnd()).as_bool());
         view.observe_fullscreen(false);
         assert!(IsWindowVisible(view.hwnd()).as_bool());
         let mut settings = view.settings();
@@ -260,6 +381,16 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
         SendMessageW(view.hwnd(), WM_CLOSE, None, None);
         assert!(IsWindow(view.hwnd().into()).as_bool());
         assert!(IsWindow(parent.into()).as_bool());
+        let previous_settings = view.settings();
+        let mut invalid = previous_settings.clone();
+        invalid.opacity = Some(50);
+        assert!(view.apply(invalid).is_err());
+        assert_eq!(view.settings(), previous_settings);
+        DestroyWindow(view.hwnd()).unwrap();
+        let mut unavailable = previous_settings.clone();
+        unavailable.opacity = Some(100);
+        assert!(view.apply(unavailable).is_err());
+        assert_eq!(view.settings(), previous_settings);
         drop(view);
         SetThreadDpiAwarenessContext(previous_dpi);
         DestroyWindow(parent).unwrap();

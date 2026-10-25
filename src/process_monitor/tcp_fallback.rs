@@ -42,6 +42,10 @@ pub struct TcpCoverage {
     pub discarded_baselines: u32,
     pub counter_error: Option<CaptureError>,
     pub etw_error: Option<CaptureError>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub udp: Option<super::udp_fallback::UdpCoverage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_reason: Option<super::udp_fallback::FallbackReason>,
 }
 impl TcpCoverage {
     pub(crate) fn description(&self) -> String {
@@ -54,7 +58,7 @@ impl TcpCoverage {
             CaptureState::Idle => "TCP 轮询未启用",
         });
         let mut text = l10n::format(
-            "传统 TCP（EStats，IPv4/IPv6）；UDP 不支持。仅轮询已建立的非回环连接 DataBytesIn/Out，含重传；短连接和关闭尾量可能漏记。{0}；可读 {1}，基线 {2}，不可读 {3}，丢弃基线 {4}。",
+            "传统 TCP（EStats，IPv4/IPv6）。仅轮询已建立的非回环连接 DataBytesIn/Out，含重传；短连接和关闭尾量可能漏记。{0}；可读 {1}，基线 {2}，不可读 {3}，丢弃基线 {4}。",
             &[
                 state,
                 &self.readable_connections.to_string(),
@@ -69,10 +73,23 @@ impl TcpCoverage {
         if let Some(error) = &self.etw_error {
             text.push_str(&l10n::format("上次 ETW 状态：{0}。", &[&error_text(error)]));
         }
+        if let Some(udp) = &self.udp {
+            text.push_str(&udp.description());
+        } else {
+            text.push_str(l10n::text("UDP 不支持。"));
+        }
+        if let Some(reason) = self.fallback_reason {
+            text.push_str(l10n::text(match reason {
+                super::udp_fallback::FallbackReason::NetworkIdle => {
+                    "ETW 连续 15 秒无保留网络事件；自动回退（与消费者心跳健康独立）。"
+                }
+                super::udp_fallback::FallbackReason::EtwUnavailable => "ETW 不可用；自动回退。",
+            }));
+        }
         text
     }
 }
-fn error_text(error: &CaptureError) -> String {
+pub(super) fn error_text(error: &CaptureError) -> String {
     format!(
         "{}: {}{}",
         error.operation,
@@ -118,21 +135,64 @@ struct CounterPoll {
 pub(crate) struct TcpFallbackCollector {
     sampler: TcpFallbackSampler,
     started: std::time::Instant,
+    udp: super::udp_fallback::UdpFallbackCollector,
 }
 impl TcpFallbackCollector {
     pub(crate) fn new(epoch: u64) -> Self {
         Self {
             sampler: TcpFallbackSampler::new(epoch),
             started: std::time::Instant::now(),
+            udp: super::udp_fallback::UdpFallbackCollector::default(),
         }
     }
-    pub(crate) fn snapshot(&mut self) -> ProcessSnapshot {
+    pub(crate) fn snapshot(
+        &mut self,
+        topology: &Result<super::NetworkTopology, CaptureError>,
+    ) -> ProcessSnapshot {
         let poll = backend::poll_with(&mut native::SystemApi::default());
+        let udp = self.udp.snapshot(topology);
         self.sampler
-            .sample(poll, self.started.elapsed(), super::etw::unix_ms())
+            .sample_with_udp(poll, udp, self.started.elapsed(), super::etw::unix_ms())
     }
 }
 impl TcpFallbackSampler {
+    pub(crate) fn sample_with_udp(
+        &mut self,
+        poll: Result<Vec<TcpObservation>, CaptureError>,
+        udp: super::udp_fallback::UdpFrame,
+        elapsed: Duration,
+        unix_ms: u64,
+    ) -> ProcessSnapshot {
+        let table_failed = poll.is_err();
+        for flow in udp.flows {
+            self.sampler.record_flow(flow);
+        }
+        let mut snapshot = self.sample(poll, elapsed, unix_ms);
+        let coverage = snapshot
+            .capture_source
+            .as_mut()
+            .and_then(|source| source.tcp.as_mut())
+            .expect("TCP coverage always accompanies fallback");
+        let tcp_failed = table_failed
+            || (coverage.readable_connections == 0 && coverage.unreadable_connections > 0);
+        coverage.udp = Some(udp.coverage.clone());
+        if udp.coverage.state != CaptureState::Available {
+            snapshot.state = if tcp_failed && udp.coverage.state == CaptureState::Failed {
+                CaptureState::Failed
+            } else if snapshot.state == CaptureState::Starting
+                || udp.coverage.state == CaptureState::Starting
+            {
+                CaptureState::Starting
+            } else {
+                CaptureState::Interrupted
+            };
+            snapshot.error = udp.coverage.error.or(snapshot.error);
+            snapshot.interval_ns = 0;
+            snapshot.processes.clear();
+            snapshot.flows.clear();
+        }
+        snapshot
+    }
     pub(crate) fn new(epoch: u64) -> Self {
         Self {
             sampler: TcpSampler::new(epoch),
@@ -275,6 +335,8 @@ impl TcpFallbackSampler {
                 discarded_baselines: discarded,
                 counter_error: snapshot.error.clone(),
                 etw_error: None,
+                udp: None,
+                fallback_reason: None,
             }),
         });
         snapshot
@@ -286,6 +348,105 @@ mod tests {
     use super::*;
     use crate::process_monitor::{CaptureState, ProcessIdentity};
     use std::time::Duration;
+    #[test]
+    fn udp_and_tcp_share_one_interval_and_udp_gap_suppresses_partial_history() {
+        use super::super::udp_fallback::{UdpCoverage, UdpFrame};
+        let mut sampler = TcpFallbackSampler::new(43);
+        sampler.sample(Ok(vec![observation(1000, 0)]), Duration::from_secs(1), 1000);
+        let udp = || UdpFrame {
+            flows: vec![FlowTraffic {
+                identity: observation(0, 0).connection.identity,
+                protocol: Protocol::Udp,
+                source: "192.0.2.1:5000".parse().unwrap(),
+                destination: "203.0.113.2:443".parse().unwrap(),
+                interface_id: Some(7),
+                upload_bytes: 44,
+                download_bytes: 0,
+            }],
+            coverage: UdpCoverage {
+                state: CaptureState::Available,
+                interfaces: vec![7],
+                error: None,
+            },
+        };
+        let measured = sampler.sample_with_udp(
+            Ok(vec![observation(1100, 0)]),
+            udp(),
+            Duration::from_secs(2),
+            2000,
+        );
+        assert_eq!(
+            (measured.session_id, measured.sequence, measured.interval_ns),
+            (43, 2, 1_000_000_000)
+        );
+        assert_eq!(measured.processes[0].upload_bytes, 144);
+        assert_eq!(measured.flows.len(), 2);
+        assert_eq!(
+            measured
+                .flows
+                .iter()
+                .find(|flow| flow.protocol == Protocol::Udp)
+                .unwrap()
+                .interface_id,
+            Some(7)
+        );
+        let mut gap = udp();
+        gap.coverage.state = CaptureState::Interrupted;
+        gap.coverage.error = Some(CaptureError {
+            operation: "UDP endpoint ownership".into(),
+            windows_error: None,
+            message: "ambiguous".into(),
+        });
+        let interrupted = sampler.sample_with_udp(
+            Ok(vec![observation(1200, 0)]),
+            gap,
+            Duration::from_secs(3),
+            3000,
+        );
+        assert_eq!(
+            (interrupted.state, interrupted.interval_ns),
+            (CaptureState::Interrupted, 0)
+        );
+        assert!(interrupted.processes.is_empty() && interrupted.flows.is_empty());
+        let recovered = sampler.sample_with_udp(
+            Ok(vec![observation(1300, 0)]),
+            udp(),
+            Duration::from_secs(4),
+            4000,
+        );
+        assert_eq!(
+            recovered.processes[0].upload_bytes, 144,
+            "discarded gap cannot leak into recovery"
+        );
+        let source = recovered.capture_source.unwrap();
+        assert!(source.description().contains("IPv6"));
+        let all_failed = sampler.sample_with_udp(
+            Err(CaptureError {
+                operation: "TCP fixture table".into(),
+                windows_error: Some(5),
+                message: "denied".into(),
+            }),
+            UdpFrame {
+                flows: Vec::new(),
+                coverage: UdpCoverage {
+                    state: CaptureState::Failed,
+                    interfaces: vec![7],
+                    error: Some(CaptureError {
+                        operation: "UDP fixture raw".into(),
+                        windows_error: Some(10013),
+                        message: "denied".into(),
+                    }),
+                },
+            },
+            Duration::from_secs(5),
+            5000,
+        );
+        assert_eq!(
+            (all_failed.state, all_failed.interval_ns),
+            (CaptureState::Failed, 0)
+        );
+        assert!(all_failed.processes.is_empty() && all_failed.flows.is_empty());
+    }
 
     #[test]
     fn whole_table_read_gap_needs_baseline_even_for_empty_recovery() {
