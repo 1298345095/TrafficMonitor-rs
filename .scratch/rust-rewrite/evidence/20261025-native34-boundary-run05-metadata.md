@@ -1,0 +1,13 @@
+# Native34 Run05/V4：保存图像 RED，bounded geometry未确定根因
+
+2026-10-25，根在standing away-time普通有限测试授权下执行一次taskbar-on run05。V4 manifest `54B3B54BB28808A087C3E990B639B1F5641F6FA3041C56A303E6E9BED300A887` / driver `FAEEC376415EC553AA0698D0FF4E94C526D4871534C53582BB0023F13619B9CD` / wrapper `3E71B6CFA6876A701E96830B84D9C1FD43BD503AE922E8CC8027AEFC80924977` 在实际前经Spec/Standards窄审PASS；optional helper `09DCB840A2EF5259B21EEFCE9C70DDB65C0ACF75AD2182B3BA7E3406F17BF85E`亦双PASS。同一冻结20a app/profile，floating隐藏、taskbar启用；生产代码未变/未重建。
+
+raw `E:/RIIR/TrafficMonitor-rs-notes/native34-boundary-control-20a3f32-20261025-run05/` 及 `-root/`；stable inventory SHA256 `4AE494053A238F306EB34FA0F6A5175D6BF750811E8937CD490093E6EC9ABCFD` 的26项、inner inventory20项及packet33项size/hash逐项匹配。原receipt `50437C4A94FBC444DE8D33FE73ED0D13001E92E50C29CC951F7B7456B39C6A9C`：mechanics passed、failures空、cleanup全true，raw `pending_HITL` / causation unassessed不改。Driver24440 exit0/TerminalError null，selected15路径/11存在文件/两个Run值before/after逐字节相同。main18056/birth134374357991751968正常exit0；根会话后另核此app与fixture24440/birth134374357941700017原身份gone、12fixture HWND gone、full-root恢复。
+
+merger查看九张原图并核独立audit：六张WITHOUT/AFTER边界干净，三张WITH在原图约x2110–2290应用/overflow与通知符号交错，四metrics均完整可读。独立 `native34-boundary-control-run05-independent-metadata-visual-review-20261025.md` SHA256 `6B349E4625CE6E3600A11842AC4C636A028F99CE04D16F1F0E99FD9CFBA4B915`，`-agent-vision-metadata-receipt-20261025.json` SHA256 `CF71979BAB4C1EA2DC1C61BE8DAFC3F0179B028BFF0752DA276DBB89AF2CAF61` 明记agent_vision/human=false。机械PASS不替代视觉定性RED。
+
+三次optional metadata在各stage三PNG之后读取，均 `captured_bounded_raw_readings`、无error/cap、caller恢复且runner context verified。same root65810/Bridge66182/Explorer12972/birth134374137817442535/DPI144：root始终 `(0,1528)-(2560,1600)`、client2560×72；Bridge client依次2560→2189→2560，WITH left371/right2560，screen client bottom-right始终 `(2560,1600)`。唯一枚举child66184为 `Windows.UI.Input.InputSite.WindowClass`，window/client宽高全为0，仅screen origin x为0→371→0；未观察到CoreWindow或positive-area content HWND。
+
+所有观测node为DPI144/PMv2，`own_context_read=same_as_pmv2_not_repeated`；没有独立alternate-context reread/dual equality或provider-coordinate证明。结合[ranked hypotheses](E:/RIIR/TrafficMonitor-rs-notes/native34-ranked-hypotheses-20261025.md)：H1 stale-positive-area-child预测未观察到，不能据此resize零面积InputSite；简单H3 measured-context mismatch不获支持；H2内部composition/layout仍未测、未证明。bounded非原子遍历不证明内部树完整，metadata也不识别glyph归属、连续行为或reservation-only因果；没有根因/修复结论。
+
+geometry-only下一步仍在准备，尚未冻结/执行，不写成已获实验结果；standing away-time普通测试范围继续，不添加方便时段确认阻塞。34AC1保留、AC2–6 open，03通知宽度、35/36物理matrix、状态/依赖/35/56 resolved（主线31/48）不变，旧failure/partial原件不覆盖。本次merger只有hash/Git/保存证据读取与MD提交，无source/build/test/runtime/desktop/cleanup动作。
