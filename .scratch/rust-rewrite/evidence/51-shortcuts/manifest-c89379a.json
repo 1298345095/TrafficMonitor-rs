@@ -1,0 +1,76 @@
+{
+  "recorded_utc": "2026-10-25T09:42:44.1801841Z",
+  "source_commit": "c89379aa4c4e3897baba6f1be5c02b94028e47e0",
+  "parent_commit": "3ed8055352c1c7bfc6c569cab1317a7a3ad3ef10",
+  "source_diff": [
+    "2\t0\texamples/disk_desktop_probe.rs",
+    "2\t0\texamples/ranking_acceptance.rs",
+    "2\t0\texamples/skin_desktop_probe.rs"
+  ],
+  "source_files": [
+    {
+      "path": "examples/skin_desktop_probe.rs",
+      "git_blob": "0b2b158e45ff81f5a6c5cd5069dcd7f6b0764bfa",
+      "sha256": "C34104BFCF12A81E0F83484FADDCCAF3C89395BF11629EC1362CCD9DFBBE2F3B"
+    },
+    {
+      "path": "examples/ranking_acceptance.rs",
+      "git_blob": "5395418145f30edaa9937a26ce5af5e6e95fb575",
+      "sha256": "8B90C75FD984731C42CB74D25E52C19823B3B5D59A11D8C1EBFEDE0ED75F7BC4"
+    },
+    {
+      "path": "examples/disk_desktop_probe.rs",
+      "git_blob": "0c3132e141900cab7ec53c3fa1c33f58fd9edcf5",
+      "sha256": "1B38CD92FBED0412E65CACB8CCE39E266A0C6159FCB1F9A54F4FA262C0442B39"
+    }
+  ],
+  "desktop_root_audit": {
+    "include_macro_search": "repository **/*.rs include! whitespace/open-paren: no matches",
+    "roots": [
+      "src/main.rs",
+      "tests/desktop_exit.rs",
+      "examples/skin_desktop_probe.rs",
+      "examples/ranking_acceptance.rs",
+      "examples/disk_desktop_probe.rs"
+    ],
+    "scope": "all repository Rust sources, including src/tests/examples",
+    "all_roots_declare_shortcut_window": true
+  },
+  "new_logs": [
+    {
+      "path": "E:/RIIR/TrafficMonitor-rs-notes/ticket51-shortcut-actions-sourcec89379a-desktop-roots-audit.log",
+      "sha256": "A091E93B0F8541F533C490C3D644C18A7B435FCCE7D54ECEDF2BC74988CABF63",
+      "bytes": 454
+    },
+    {
+      "path": "E:/RIIR/TrafficMonitor-rs-notes/ticket51-shortcut-actions-sourcec89379a-examples-clippy.log",
+      "sha256": "3C6110C8DB9887F579E3A4CC35FF39958BADF9088E50799D9488DB760B1EFC62",
+      "bytes": 191
+    },
+    {
+      "path": "E:/RIIR/TrafficMonitor-rs-notes/ticket51-shortcut-actions-sourcec89379a-fmt.log",
+      "sha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855",
+      "bytes": 0
+    }
+  ],
+  "original_root_failure": {
+    "path": "E:/RIIR/TrafficMonitor-rs-notes/first-batch-root-9fd21af-clippy.log",
+    "sha256": "0B18CCEA9537136ED86B291A3132E6716A8522496FACC6DB81E8F254484A1D0D",
+    "original_outcome": "fmt 0; all-target Clippy 101; tests not run",
+    "preserved": true
+  },
+  "checks": {
+    "full_target_suite": false,
+    "examples_strict_clippy": "cargo clippy --locked --offline --examples -- -D warnings: passed",
+    "tests_executed": false,
+    "examples_executed": false,
+    "fmt": "cargo fmt --all -- --check: passed"
+  },
+  "build_environment": {
+    "target": "E:/RIIR/TrafficMonitor-rs-notes/build-ticket32-target",
+    "cargo_build_jobs": "2",
+    "cargo_incremental": "0"
+  },
+  "independent_dual_closure_and_root_gate": "pending root coordination",
+  "formal_ticket_status": "unchanged"
+}
