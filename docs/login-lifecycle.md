@@ -4,6 +4,8 @@
 
 首次运行两项均关闭，避免尚未明确设置时注册启动项或请求权限采集。普通启动不改写注册表；用户明确保存登录设置或确认导入宿主 `auto_run` 后才写入或删除本应用的 Run 值，保留其他应用的值。ZIP 开发、测试和构建过程均不自动注册程序。
 
+[Windows Run 文档](https://learn.microsoft.com/en-us/windows/win32/setupapi/run-and-runonce-registry-keys)规定完整命令行不超过 260 个字符。本应用按 [Win32 Unicode 字符串](https://learn.microsoft.com/en-us/windows/win32/learnwin32/working-with-strings)的 UTF-16 代码单元计数，包含路径两侧引号及 ` --login-startup`；补充平面字符占两个代码单元。这里采用 [Windows 宽字符串长度](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/strlen-wcslen-mbslen-mbslen-l-mbstrlen-mbstrlen-l)的口径，不把 [REG_SZ 存储所需的末尾 NUL](https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-regsetvalueexw)算入命令文本，所以正好 260 个代码单元仍可保存。启用时超过限制会提示将程序移至更短路径，并保留原启动项和登录选择；确认宿主导入使用相同检查并记录该组失败。路径过长不妨碍明确关闭登录自启。
+
 `%LOCALAPPDATA%/TrafficMonitor-rs/login-settings.json` 使用版本 1：
 
 ```json

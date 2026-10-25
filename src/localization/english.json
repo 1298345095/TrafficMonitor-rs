@@ -929,6 +929,7 @@
     "已保存关闭登录自启的选择，但实际启动项仍存在；请在登录设置按“应用并保存”移除。": "The disabled sign-in choice was saved, but an actual entry remains. Use Apply and save in sign-in settings to remove it.",
     "启动路径不是有效 Unicode。": "The startup path is not valid Unicode.",
     "登录启动要求不含引号的完整程序路径。": "Sign-in startup requires a full executable path without quotes.",
+    "登录启动命令超过 Windows Run 的 260 个 UTF-16 代码单元限制；请将程序移至更短的路径。": "The sign-in command exceeds the Windows Run limit of 260 UTF-16 code units. Move the program to a shorter path.",
     "登录启动项不是 REG_SZ。": "The sign-in entry is not REG_SZ.",
     "启动命令包含 NUL。": "The startup command contains NUL.",
     "字体大小须为 1–200，样式为 0–15，名称不能为空": "Font size must be 1–200, style 0–15, and the name must not be empty.",

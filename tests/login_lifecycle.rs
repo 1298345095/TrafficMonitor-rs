@@ -212,7 +212,9 @@ fn failed_settings_save_restores_existing_login_command() {
         r"Software\TrafficMonitor-rs\Tests\Rollback-{}",
         std::process::id()
     ));
-    startup.set_command(Some("previous exact command")).unwrap();
+    // Rollback must preserve an old value even if it exceeds today's generated-command limit.
+    let previous = "previous exact command ".repeat(20);
+    startup.set_command(Some(&previous)).unwrap();
     // A competing/stale temporary writer makes the atomic save fail after registry update.
     let temporary = root.join(format!("login-settings.{}.tmp", std::process::id()));
     std::fs::write(&temporary, "existing writer").unwrap();
@@ -227,7 +229,7 @@ fn failed_settings_save_restores_existing_login_command() {
     );
     assert_eq!(
         startup.command().unwrap().as_deref(),
-        Some("previous exact command")
+        Some(previous.as_str())
     );
     assert_eq!(
         LoginSettings::load(&root).unwrap(),
@@ -247,4 +249,196 @@ fn login_command_quotes_the_entire_executable_path() {
         r#""C:\Apps\Traffic Monitor\TrafficMonitor-rs.exe" --login-startup"#
     );
     assert!(LoginStartup::executable_command(std::path::Path::new("relative.exe")).is_err());
+}
+
+#[test]
+fn generated_login_command_rejects_more_than_260_utf16_units() {
+    // C:\ (3), filename (236), .exe (4), quotes (2), space + --login-startup (16).
+    let executable = std::path::PathBuf::from(format!(r"C:\{}.exe", "a".repeat(236)));
+    let error = LoginStartup::executable_command(&executable).unwrap_err();
+    assert!(error.to_string().contains("260"));
+}
+
+#[test]
+fn generated_login_command_accepts_260_units_and_counts_surrogate_pairs() {
+    // Full command lengths, including quotes and the space + --login-startup suffix.
+    for (name, units) in [
+        ("a".repeat(234), 259),
+        ("a".repeat(235), 260),
+        (format!("{}😀", "a".repeat(233)), 260),
+    ] {
+        let executable = std::path::PathBuf::from(format!(r"C:\{name}.exe"));
+        let command = LoginStartup::executable_command(&executable).unwrap();
+        assert_eq!(command, format!(r#""C:\{name}.exe" --login-startup"#));
+        assert_eq!(command.encode_utf16().count(), units);
+    }
+    // This has 260 Unicode scalars but 261 UTF-16 units, because 😀 uses a surrogate pair.
+    let executable = std::path::PathBuf::from(format!(r"C:\{}😀.exe", "a".repeat(234)));
+    assert!(LoginStartup::executable_command(&executable).is_err());
+}
+
+struct CommandLimitFixture {
+    root: std::path::PathBuf,
+    startup: LoginStartup,
+}
+impl CommandLimitFixture {
+    fn new(label: &str) -> Self {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let suffix = format!("{label}-{}-{unique}", std::process::id());
+        let root = std::env::temp_dir().join(format!("tm-login-command-{suffix}"));
+        std::fs::create_dir(&root).unwrap();
+        Self {
+            root,
+            startup: LoginStartup::at_user_key(&format!(
+                r"Software\TrafficMonitor-rs\Tests\Command-{suffix}"
+            )),
+        }
+    }
+}
+impl Drop for CommandLimitFixture {
+    fn drop(&mut self) {
+        let _ = self.startup.set_command(None);
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+#[test]
+fn explicit_apply_rejects_overlong_command_without_changing_registration_or_preferences() {
+    let fixture = CommandLimitFixture::new("apply");
+    let original =
+        br#"{"version":1,"login_startup_enabled":false,"process_monitoring_enabled":true}"#;
+    std::fs::write(fixture.root.join("login-settings.json"), original).unwrap();
+    fixture
+        .startup
+        .set_command(Some("previous exact command"))
+        .unwrap();
+    let executable = std::path::PathBuf::from(format!(r"C:\{}.exe", "a".repeat(236)));
+    let enabled = LoginSettings {
+        login_startup_enabled: true,
+        process_monitoring_enabled: true,
+    };
+    let error = enabled
+        .apply(&fixture.root, &fixture.startup, &executable)
+        .unwrap_err();
+    assert!(error.to_string().contains("260"));
+    assert_eq!(
+        fixture.startup.command().unwrap().as_deref(),
+        Some("previous exact command")
+    );
+    assert_eq!(
+        std::fs::read(fixture.root.join("login-settings.json")).unwrap(),
+        original
+    );
+
+    // Disabling never needs a usable generated command, even at an overlong current path.
+    let disabled = LoginSettings {
+        login_startup_enabled: false,
+        ..enabled
+    };
+    disabled
+        .apply(&fixture.root, &fixture.startup, &executable)
+        .unwrap();
+    assert_eq!(fixture.startup.command().unwrap(), None);
+    assert_eq!(LoginSettings::load(&fixture.root).unwrap(), disabled);
+}
+
+#[test]
+fn confirmed_import_reports_overlong_command_and_preserves_prior_login_state() {
+    use traffic_monitor_rs::{
+        host_settings::{HostSettingsImport, HostSettingsStore, ReimportPolicy},
+        user_data::UserData,
+    };
+    let fixture = CommandLimitFixture::new("import");
+    let data = UserData::open_at(&fixture.root).unwrap();
+    let source = fixture.root.join("config.ini");
+    let original =
+        br#"{"version":1,"login_startup_enabled":false,"process_monitoring_enabled":true}"#;
+    std::fs::write(fixture.root.join("login-settings.json"), original).unwrap();
+    fixture
+        .startup
+        .set_command(Some("previous exact command"))
+        .unwrap();
+    std::fs::write(&source, "[general]\nauto_run=true\n").unwrap();
+    let import = HostSettingsImport::read(&source).unwrap();
+    let store = HostSettingsStore::new(&data);
+    let executable = std::path::PathBuf::from(format!(r"C:\{}😀.exe", "a".repeat(234)));
+    let result = store
+        .commit_with_login_registration(
+            &import,
+            ReimportPolicy::PreserveChanges,
+            &fixture.startup,
+            &executable,
+        )
+        .unwrap();
+    assert!(!result.login_applied);
+    assert!(result.has_failures);
+    assert!(result.summary.contains("260"));
+    assert!(
+        store
+            .retained()
+            .unwrap()
+            .unwrap()
+            .entries
+            .iter()
+            .any(|entry| {
+                entry.section == "general"
+                    && entry.key == "auto_run"
+                    && entry.status.contains("260")
+            })
+    );
+    assert_eq!(
+        fixture.startup.command().unwrap().as_deref(),
+        Some("previous exact command")
+    );
+    assert_eq!(
+        std::fs::read(fixture.root.join("login-settings.json")).unwrap(),
+        original
+    );
+    assert_eq!(
+        std::fs::read_to_string(&source).unwrap(),
+        "[general]\nauto_run=true\n"
+    );
+
+    // A retry at exactly 260 units succeeds through the same import boundary.
+    let supported = std::path::PathBuf::from(format!(r"C:\{}.exe", "a".repeat(235)));
+    let result = store
+        .commit_with_login_registration(
+            &import,
+            ReimportPolicy::PreserveChanges,
+            &fixture.startup,
+            &supported,
+        )
+        .unwrap();
+    assert!(result.login_applied && !result.has_failures);
+    assert_eq!(
+        fixture.startup.command().unwrap(),
+        Some(format!(r#""C:\{}.exe" --login-startup"#, "a".repeat(235)))
+    );
+    assert!(
+        LoginSettings::load(&fixture.root)
+            .unwrap()
+            .process_monitoring_enabled
+    );
+
+    std::fs::write(&source, "[general]\nauto_run=false\n").unwrap();
+    let result = store
+        .commit_with_login_registration(
+            &HostSettingsImport::read(&source).unwrap(),
+            ReimportPolicy::ReplaceChanges,
+            &fixture.startup,
+            &executable,
+        )
+        .unwrap();
+    assert!(result.login_applied && !result.has_failures);
+    assert_eq!(fixture.startup.command().unwrap(), None);
+    assert_eq!(
+        LoginSettings::load(&fixture.root).unwrap(),
+        LoginSettings {
+            login_startup_enabled: false,
+            process_monitoring_enabled: true
+        }
+    );
 }

@@ -158,7 +158,7 @@ impl LoginStartup {
         Self { key: key.into() }
     }
     /// # Errors
-    /// Reports invalid paths, including embedded quote/NUL characters.
+    /// Reports invalid paths or generated Run commands longer than 260 UTF-16 code units.
     pub fn executable_command(executable: &Path) -> io::Result<String> {
         let text = executable.to_str().ok_or_else(|| {
             io::Error::other(crate::localization::text("启动路径不是有效 Unicode。"))
@@ -168,7 +168,15 @@ impl LoginStartup {
                 "登录启动要求不含引号的完整程序路径。",
             )));
         }
-        Ok(format!("\"{text}\" --login-startup"))
+        let command = format!("\"{text}\" --login-startup");
+        // Run limits the full command text, not the executable path or REG_SZ storage size.
+        // The terminating NUL is added only by set_command when writing the registry value.
+        if command.encode_utf16().count() > 260 {
+            return Err(io::Error::other(crate::localization::text(
+                "登录启动命令超过 Windows Run 的 260 个 UTF-16 代码单元限制；请将程序移至更短的路径。",
+            )));
+        }
+        Ok(command)
     }
     fn open(&self, write: bool) -> io::Result<Option<RegistryKey>> {
         let key: Vec<u16> = self.key.encode_utf16().chain(Some(0)).collect();
