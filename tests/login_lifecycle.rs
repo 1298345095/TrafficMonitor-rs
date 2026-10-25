@@ -306,6 +306,45 @@ impl Drop for CommandLimitFixture {
 }
 
 #[test]
+fn confirmed_import_save_failure_restores_an_overlimit_previous_command() {
+    use traffic_monitor_rs::{
+        host_settings::{HostSettingsImport, HostSettingsStore, ReimportPolicy},
+        user_data::UserData,
+    };
+    let fixture = CommandLimitFixture::new("import-rollback");
+    let data = UserData::open_at(&fixture.root).unwrap();
+    let original =
+        br#"{"version":1,"login_startup_enabled":false,"process_monitoring_enabled":true}"#;
+    std::fs::write(fixture.root.join("login-settings.json"), original).unwrap();
+    let previous = "previous exact command ".repeat(20);
+    fixture.startup.set_command(Some(&previous)).unwrap();
+    let source = fixture.root.join("config.ini");
+    std::fs::write(&source, "[general]\nauto_run=true\n").unwrap();
+    // A stale writer forces the preference save to fail after a valid registry update.
+    std::fs::write(
+        fixture
+            .root
+            .join(format!("login-settings.{}.tmp", std::process::id())),
+        "existing writer",
+    )
+    .unwrap();
+    let result = HostSettingsStore::new(&data)
+        .commit_with_login_registration(
+            &HostSettingsImport::read(&source).unwrap(),
+            ReimportPolicy::PreserveChanges,
+            &fixture.startup,
+            std::path::Path::new(r"C:\Apps\TrafficMonitor-rs.exe"),
+        )
+        .unwrap();
+    assert!(!result.login_applied && result.has_failures);
+    assert_eq!(fixture.startup.command().unwrap(), Some(previous));
+    assert_eq!(
+        std::fs::read(fixture.root.join("login-settings.json")).unwrap(),
+        original
+    );
+}
+
+#[test]
 fn explicit_apply_rejects_overlong_command_without_changing_registration_or_preferences() {
     let fixture = CommandLimitFixture::new("apply");
     let original =
