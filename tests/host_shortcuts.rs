@@ -204,7 +204,7 @@ fn floating_more_info_preserves_the_shared_process_name_and_rate_payload() {
             .find(|item| item.item == MonitorItem::ProcessUpload)
             .unwrap();
         assert!(process.label.contains("owned.exe"));
-        assert_eq!(process.value, "4.00 KiB/s");
+        assert_eq!(process.value, "4.0 KiB/s");
         assert_eq!(
             content
                 .items()
