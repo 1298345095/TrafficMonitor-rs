@@ -10,9 +10,9 @@
 
 **依据：** [已确认规格](../spec.md)及[48原AC8](48-final-compatibility-acceptance.md)的范围明确后续问题规则。
 
-**Progress:** pending
+**Progress:** in-progress
 
-**执行状态：** 2026-10-24 对照固定基准确认遗漏后单列责任；尚未认领、实施或验收。原票的状态、Blocked by与验收结论保留。
+**执行状态：** 2026-10-25 父票05、24、30、31、16均已resolved，依用户继续实施指示认领到独立工作树；本次只认领，尚未合入功能或完成验收。原Status、Blocked by及六项AC保持。
 
 ## 验收条件
 
@@ -26,4 +26,8 @@
 ## 来源与责任边界
 
 固定宿主基准为930f17533d6098989ebad62f210aa97d75ef174b，进程监控基准为45e192bad3ee275c5986f3a3194b2a8230a226a8。逐项源码路径与差异取证保存在 [基准对照](E:/RIIR/TrafficMonitor-rs-notes/lite-final-source-crosswalk-draft.md)及[补漏来源与调用链](E:/RIIR/TrafficMonitor-rs-notes/lite-gap-followup-draft.md)；后者SHA256为EBC2A5C7CD29A05903591EEBAC5A98BA6485DCBD93835BE9F8843EF9F84EFA45。源码存在不等于实测通过，未通过不得计入完整替代结论。
+
+## Comments
+
+2026-10-25：用户取消本轮50/43/55收尾后的暂停，要求继续。51依正常依赖前沿认领；独立实现须保留主窗与任务栏不同ordinal及新版选择保护，实际操作范围按本票六AC记录。本次仅docs认领，不增加系统、服务、网络或桌面输入操作授权，不把50未通过的根门禁视为通过。
 
