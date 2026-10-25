@@ -7,8 +7,10 @@ use crate::taskbar_appearance::{GraphHistory, TaskbarFont};
 mod native_lease;
 mod paint;
 mod ranking_area;
+mod targets;
 use native_lease::NativeLease;
 use std::cell::{Cell, RefCell};
+pub use targets::{TaskbarTargets, discover_targets};
 const DISPLAY_COLUMNS: usize = MonitorItem::ALL.len();
 use windows::{
     Win32::{
@@ -153,21 +155,33 @@ impl TaskbarDisplay {
     ///
     /// # Errors
     /// Returns the failed operation when discovery, allocation, or geometry verification fails.
-    #[allow(
-        clippy::too_many_lines,
-        reason = "keep attachment allocation, reservation, and verification in lifetime order"
-    )]
     pub fn attach(controller: HWND, content: DisplayContent) -> Result<Self, String> {
         // SAFETY: root discovery reads only window metadata.
         let root = unsafe { FindWindowW(w!("Shell_TrayWnd"), None) }
             .map_err(|e| failure("find taskbar", e))?;
+        Self::attach_to(controller, content, root)
+    }
+
+    /// Attach the one owned view to an explicitly resolved primary or secondary root.
+    /// # Errors
+    /// Returns discovery, allocation or reservation failures without changing other taskbars.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "keep attachment operations in ownership order"
+    )]
+    pub fn attach_to(
+        controller: HWND,
+        content: DisplayContent,
+        root: HWND,
+    ) -> Result<Self, String> {
+        if !targets::root_is_current(root) {
+            return Err("selected taskbar root is no longer available".into());
+        }
         if let Some(lease) = NativeLease::discover(root)? {
             return Self::attach_native(controller, content, lease);
         }
         // SAFETY: discovery reads system-owned window metadata; it never retains foreign pointers.
         let (root, parent, buttons) = unsafe {
-            let root =
-                FindWindowW(w!("Shell_TrayWnd"), None).map_err(|e| failure("find taskbar", e))?;
             let parent = FindWindowExW(Some(root), None, w!("ReBarWindow32"), None)
                 .or_else(|_| FindWindowExW(Some(root), None, w!("WorkerW"), None))
                 .map_err(|e| {
@@ -389,31 +403,56 @@ impl TaskbarDisplay {
     ///
     /// # Errors
     /// Returns a discovery/layout failure while retaining the last monitor snapshot for retry.
+    pub fn reconcile(&mut self) -> Result<ReconcileOutcome, String> {
+        let root = if targets::is_primary(self.root) || !targets::root_is_current(self.root) {
+            // SAFETY: primary discovery reads only metadata on this UI thread's desktop.
+            unsafe { FindWindowW(w!("Shell_TrayWnd"), None) }
+                .map_err(|e| failure("find taskbar", e))?
+        } else {
+            self.root
+        };
+        self.reconcile_to(root)
+    }
+
+    /// Release the old reservation before creating the one effective view on another root.
+    /// # Errors
+    /// Returns cleanup or attachment failures; the caller can retry with freshly resolved targets.
+    pub fn reconcile_to(&mut self, root: HWND) -> Result<ReconcileOutcome, String> {
+        if self.root != root || !targets::root_is_current(self.root) {
+            return self.rebuild_on(root);
+        }
+        self.reconcile_host()
+    }
+
+    fn rebuild_on(&mut self, root: HWND) -> Result<ReconcileOutcome, String> {
+        self.cleanup()?;
+        let content = self.state.content.borrow().clone();
+        let next = Self::attach_to(self.state.controller, content, root)?;
+        next.state
+            .graphs
+            .replace(self.state.graphs.borrow().clone());
+        *self = next;
+        Ok(ReconcileOutcome::Recovered)
+    }
+
     #[allow(
         clippy::too_many_lines,
-        reason = "keep host validation, content sizing and reservation updates in lifetime order"
+        reason = "keep host validation and geometry writes together"
     )]
-    pub fn reconcile(&mut self) -> Result<ReconcileOutcome, String> {
+    fn reconcile_host(&mut self) -> Result<ReconcileOutcome, String> {
         let Reservation::Classic(mut lease) = self.reservation else {
             return self.reconcile_native();
         };
         // SAFETY: these are handle/ancestry queries, without foreign pointers or mutations.
         let same_host = unsafe {
-            FindWindowW(w!("Shell_TrayWnd"), None).ok() == Some(self.root)
+            targets::root_is_current(self.root)
                 && GetParent(self.parent).ok() == Some(self.root)
                 && GetParent(lease.buttons).ok() == Some(self.parent)
         } && pid(self.root) == self.host_pid
             && pid(self.parent) == self.host_pid
             && pid(lease.buttons) == self.host_pid;
         if !same_host {
-            self.cleanup()?;
-            let content = self.state.content.borrow().clone();
-            let next = Self::attach(self.state.controller, content)?;
-            next.state
-                .graphs
-                .replace(self.state.graphs.borrow().clone());
-            *self = next;
-            return Ok(ReconcileOutcome::Recovered);
+            return self.rebuild_on(self.root);
         }
         // A child can be destroyed/reparented while the existing shell reservation stays intact.
         // Rebuild only our view in that strip; attaching again would subtract the width twice.

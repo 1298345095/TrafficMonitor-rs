@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use traffic_monitor_rs::display_settings::{DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit};
 use traffic_monitor_rs::localization as l10n;
 use traffic_monitor_rs::monitor::{DiskSnapshot, GpuSnapshot};
+use traffic_monitor_rs::taskbar_target::{TaskbarTarget, TaskbarTargetPreference};
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, WPARAM},
@@ -18,6 +19,21 @@ use windows::{
 };
 
 pub const APPLY_DISPLAY_SETTINGS: u16 = 40400;
+#[derive(Clone, PartialEq, Eq)]
+struct TargetChoice {
+    preference: TaskbarTargetPreference,
+    label: String,
+}
+impl TargetChoice {
+    fn matches(&self, requested: &TaskbarTargetPreference) -> bool {
+        match (&self.preference, requested) {
+            (TaskbarTargetPreference::Device(left), TaskbarTargetPreference::Device(right)) => {
+                left.eq_ignore_ascii_case(right)
+            }
+            _ => self.preference == *requested,
+        }
+    }
+}
 #[derive(Clone, PartialEq, Eq)]
 struct GpuChoice {
     device: Option<String>,
@@ -42,6 +58,8 @@ pub struct SettingsControls {
     disk: HWND,
     disk_status: HWND,
     disk_items: RefCell<Vec<DiskChoice>>,
+    target: HWND,
+    target_items: RefCell<Vec<TargetChoice>>,
 }
 impl SettingsControls {
     #[allow(
@@ -54,14 +72,25 @@ impl SettingsControls {
         status: &str,
     ) -> windows::core::Result<Self> {
         label(parent, l10n::text("任务栏显示设置"), 680, 20, 390, 28)?;
-        label(
-            parent,
-            l10n::text("按下列顺序显示；“不显示”可留空。"),
-            680,
-            48,
-            390,
-            24,
-        )?;
+        label(parent, l10n::text("显示器"), 680, 48, 70, 24)?;
+        let target = combo(parent, 3501, 760, 48, 305)?;
+        let mut target_items = vec![TargetChoice {
+            preference: TaskbarTargetPreference::Primary,
+            label: l10n::text("主显示器").into(),
+        }];
+        if let Some(preference) = settings
+            .taskbar_target()
+            .filter(|target| **target != TaskbarTargetPreference::Primary)
+        {
+            target_items.push(TargetChoice {
+                preference: preference.clone(),
+                label: l10n::text("所选显示器不可用；暂用主显示器（保留选择）").into(),
+            });
+        }
+        for choice in &target_items {
+            add(target, &choice.label);
+        }
+        select(target, target_items.len() - 1);
         let extra_height = i32::try_from(MonitorItem::ALL.len().saturating_sub(4))
             .expect("monitor item count")
             * 32;
@@ -268,6 +297,8 @@ impl SettingsControls {
             disk,
             disk_status,
             disk_items: RefCell::new(disk_items),
+            target,
+            target_items: RefCell::new(target_items),
         })
     }
     pub fn set_settings(&self, settings: &DisplaySettings) {
@@ -312,6 +343,20 @@ impl SettingsControls {
                 choices.len() - 1
             });
         select(self.disk, index);
+        let preference = settings.taskbar_target().cloned().unwrap_or_default();
+        let mut targets = self.target_items.borrow_mut();
+        let index = targets
+            .iter()
+            .position(|choice| choice.matches(&preference))
+            .unwrap_or_else(|| {
+                targets.push(TargetChoice {
+                    preference,
+                    label: l10n::text("所选显示器不可用；暂用主显示器（保留选择）").into(),
+                });
+                add(self.target, &targets.last().expect("inserted choice").label);
+                targets.len() - 1
+            });
+        select(self.target, index);
     }
     pub fn read(&self) -> Result<DisplaySettings, String> {
         let mut items = Vec::new();
@@ -353,8 +398,75 @@ impl SettingsControls {
             .ok_or(l10n::text("请选择有效的磁盘。"))?
             .device
             .clone();
-        DisplaySettings::new(items, network, memory, refresh)
-            .map(|s| s.with_gpu_device(device).with_disk_device(disk))
+        let target = self
+            .target_items
+            .borrow()
+            .get(selected(self.target)?)
+            .ok_or(l10n::text("请选择有效的任务栏显示器。"))?
+            .preference
+            .clone();
+        DisplaySettings::new(items, network, memory, refresh).map(|s| {
+            s.with_gpu_device(device)
+                .with_disk_device(disk)
+                .with_taskbar_target(Some(target))
+        })
+    }
+    pub fn update_taskbar_targets_with_primary(
+        &self,
+        targets: &[TaskbarTarget],
+        primary: Option<&TaskbarTarget>,
+    ) {
+        let old = self.target_items.borrow();
+        let previous = selected(self.target)
+            .ok()
+            .and_then(|index| old.get(index))
+            .map_or_else(TaskbarTargetPreference::default, |choice| {
+                choice.preference.clone()
+            });
+        let mut choices = vec![TargetChoice {
+            preference: TaskbarTargetPreference::Primary,
+            label: l10n::text("主显示器").into(),
+        }];
+        if let Some(primary)=primary.filter(|primary|matches!(&previous,TaskbarTargetPreference::Device(device) if device.eq_ignore_ascii_case(&primary.device))) {
+            choices.push(TargetChoice {preference:previous.clone(),label:format!("{} — {}",l10n::text("主显示器"),primary.label)});
+        }
+        for (index, target) in targets.iter().enumerate() {
+            let preference = TaskbarTargetPreference::Device(target.device.clone());
+            if preference.secondary_index(targets).is_some() {
+                choices.push(TargetChoice {
+                    preference,
+                    label: format!(
+                        "{} {} — {}",
+                        l10n::text("副显示器"),
+                        index + 1,
+                        target.label
+                    ),
+                });
+            }
+        }
+        let selected_index = choices
+            .iter()
+            .position(|choice| choice.matches(&previous))
+            .unwrap_or_else(|| {
+                choices.push(TargetChoice {
+                    preference: previous,
+                    label: l10n::text("所选显示器不可用；暂用主显示器（保留选择）").into(),
+                });
+                choices.len() - 1
+            });
+        let changed = *old != choices;
+        drop(old);
+        if changed {
+            // SAFETY: only the owned combo is reset; strings are copied synchronously.
+            unsafe {
+                SendMessageW(self.target, CB_RESETCONTENT, None, None);
+            }
+            for choice in &choices {
+                add(self.target, &choice.label);
+            }
+            select(self.target, selected_index);
+            self.target_items.replace(choices);
+        }
     }
     pub fn gpu_current_luid(&self) -> Option<String> {
         let items = self.gpu_items.borrow();

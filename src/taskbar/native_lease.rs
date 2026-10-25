@@ -1,18 +1,16 @@
 //! Narrow lease for the observed native bridge shape. This is not a public Shell contract.
 use super::{
-    DestroyWindow, DetachOutcome, DisplayContent, DpiContext, FindWindowExW, FindWindowW, GW_CHILD,
-    GW_HWNDNEXT, GetClientRect, GetDpiForWindow, GetParent, GetWindow,
-    GetWindowDpiAwarenessContext, HWND, InvalidateRect, IsWindowVisible, PCWSTR, POINT, RECT,
-    ReconcileOutcome, Reservation, SW_SHOWNOACTIVATE, SetLayeredWindowAttributes, ShowWindow,
-    TaskbarDisplay, TaskbarFont, create_child, create_font, failure, measure, opacity, pid, rect,
-    register_view_class, set_rect, view_state, w, wide,
+    DestroyWindow, DetachOutcome, DisplayContent, DpiContext, FindWindowExW, GW_CHILD, GW_HWNDNEXT,
+    GetClientRect, GetDpiForWindow, GetParent, GetWindow, GetWindowDpiAwarenessContext, HWND,
+    InvalidateRect, IsWindowVisible, PCWSTR, POINT, RECT, ReconcileOutcome, Reservation,
+    SW_SHOWNOACTIVATE, SetLayeredWindowAttributes, ShowWindow, TaskbarDisplay, TaskbarFont,
+    create_child, create_font, failure, measure, opacity, pid, rect, register_view_class, set_rect,
+    view_state, w, wide,
 };
 use windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT;
 use windows::Win32::{
     Foundation::{CloseHandle, FILETIME},
-    Graphics::Gdi::{
-        ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
-    },
+    Graphics::Gdi::ClientToScreen,
     System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
     UI::WindowsAndMessaging::GetClassNameW,
 };
@@ -25,6 +23,7 @@ pub(super) struct NativeLease {
     pub bridge: HWND,
     pub pid: u32,
     birth: u64,
+    primary: bool,
     pub original: RECT,
     pub applied: RECT,
     pub dpi: u32,
@@ -82,25 +81,14 @@ impl NativeLease {
             let context = GetWindowDpiAwarenessContext(root);
             let _context = DpiContext::enter(context)?;
             let original = client_bounds(root)?;
-            let mut monitor = MONITORINFO {
-                cbSize: u32::try_from(std::mem::size_of::<MONITORINFO>()).unwrap(),
-                ..Default::default()
-            };
-            GetMonitorInfoW(
-                MonitorFromWindow(root, MONITOR_DEFAULTTONEAREST),
-                &raw mut monitor,
-            )
-            .ok()
-            .map_err(|e| failure("native taskbar monitor", e))?;
-            if monitor.dwFlags & 1 == 0
+            if !super::targets::root_is_current(root)
                 || rect(root)? != original
                 || original.right - original.left <= original.bottom - original.top
                 || original.bottom <= original.top
                 || rect(bridge)? != original
             {
                 return Err(
-                    "native taskbar requires an unreserved primary horizontal full-root bridge"
-                        .into(),
+                    "native taskbar requires an unreserved horizontal full-root bridge".into(),
                 );
             }
             let host_pid = pid(root);
@@ -109,6 +97,7 @@ impl NativeLease {
                 bridge,
                 pid: host_pid,
                 birth: birth(host_pid)?,
+                primary: super::targets::is_primary(root),
                 original,
                 applied: original,
                 dpi: GetDpiForWindow(root),
@@ -126,13 +115,13 @@ impl NativeLease {
     pub fn same_host(&self) -> bool {
         // SAFETY: borrowed handles are validated by metadata and the process birth reading.
         unsafe {
-            FindWindowW(w!("Shell_TrayWnd"), None).ok() == Some(self.root)
+            super::targets::root_is_current(self.root)
+                && super::targets::is_primary(self.root) == self.primary
                 && GetParent(self.bridge).ok() == Some(self.root)
                 && class_name(self.bridge) == "Windows.UI.Composition.DesktopWindowContentBridge"
                 && pid(self.root) == self.pid
                 && pid(self.bridge) == self.pid
                 && birth(self.pid).ok() == Some(self.birth)
-                && GetDpiForWindow(self.root) == self.dpi
         }
     }
 
@@ -291,16 +280,10 @@ impl TaskbarDisplay {
             unreachable!()
         };
         let _context = DpiContext::enter(lease.context)?;
-        if !lease.geometry_owned() {
+        // SAFETY: reads the selected root's DPI; a new font/layout is built in its current context.
+        if !lease.geometry_owned() || unsafe { GetDpiForWindow(self.root) } != lease.dpi {
             self.show_native(false);
-            self.cleanup()?;
-            let content = self.state.content.borrow().clone();
-            let next = Self::attach(self.state.controller, content)?;
-            next.state
-                .graphs
-                .replace(self.state.graphs.borrow().clone());
-            *self = next;
-            return Ok(ReconcileOutcome::Recovered);
+            return self.rebuild_on(self.root);
         }
         if let Err(error) = lease.exclusive(
             self.owns_window().then_some(self.window),

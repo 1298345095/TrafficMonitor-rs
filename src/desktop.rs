@@ -1845,6 +1845,36 @@ impl WindowState {
         }
     }
 
+    fn selected_taskbar_root(&self) -> Result<HWND, String> {
+        let targets = traffic_monitor_rs::taskbar::discover_targets()?;
+        let choices = targets.choices();
+        if matches!(
+            self.display_settings.borrow().taskbar_target(),
+            Some(traffic_monitor_rs::taskbar_target::TaskbarTargetPreference::LegacySecondary(_))
+        ) {
+            if let Some(settings) = self
+                .host_settings_store
+                .bind_taskbar_target(&choices)
+                .map_err(|error| error.to_string())?
+            {
+                if let Some(controls) = self.settings_controls.borrow().as_ref() {
+                    controls.set_settings(&settings);
+                }
+                self.display_settings.replace(settings);
+            }
+        }
+        if let Some(controls) = self.settings_controls.borrow().as_ref() {
+            controls.update_taskbar_targets_with_primary(&choices, targets.primary_device());
+        }
+        let preference = self
+            .display_settings
+            .borrow()
+            .taskbar_target()
+            .cloned()
+            .unwrap_or_default();
+        Ok(targets.root_for(&preference))
+    }
+
     fn reconcile_taskbar(&self, hwnd: HWND) {
         let content = self.display_content();
         let result = {
@@ -1856,13 +1886,17 @@ impl WindowState {
                 .is_some_and(|view| !view.settings().taskbar_visible)
             {
                 Ok(ReconcileOutcome::Unchanged)
-            } else if let Some(taskbar) = slot.as_mut() {
-                let _ = taskbar.update(content);
-                taskbar.reconcile()
             } else {
-                TaskbarDisplay::attach(hwnd, content).map(|taskbar| {
-                    *slot = Some(taskbar);
-                    ReconcileOutcome::Recovered
+                self.selected_taskbar_root().and_then(|root| {
+                    if let Some(taskbar) = slot.as_mut() {
+                        let _ = taskbar.update(content);
+                        taskbar.reconcile_to(root)
+                    } else {
+                        TaskbarDisplay::attach_to(hwnd, content, root).map(|taskbar| {
+                            *slot = Some(taskbar);
+                            ReconcileOutcome::Recovered
+                        })
+                    }
                 })
             }
         };
@@ -2649,6 +2683,10 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     })?;
     for (operation, promotion) in [
         (
+            "promote_retained_taskbar_target",
+            host_settings_store.promote_retained_taskbar_target(),
+        ),
+        (
             "promote_retained_total_today_display",
             host_settings_store.promote_retained_total_today_display(),
         ),
@@ -3103,7 +3141,9 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         .as_ref()
         .is_some_and(|view| view.settings().taskbar_visible)
     {
-        TaskbarDisplay::attach(window.0, state.display_content())
+        state
+            .selected_taskbar_root()
+            .and_then(|root| TaskbarDisplay::attach_to(window.0, state.display_content(), root))
     } else {
         Err(localization::text("用户已隐藏任务栏监控").into())
     } {

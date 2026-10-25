@@ -140,6 +140,7 @@ pub struct DisplaySettings {
     refresh_ms: u32,
     gpu_device: Option<String>,
     disk_device: Option<String>,
+    taskbar_target: Option<crate::taskbar_target::TaskbarTargetPreference>,
 }
 
 /// Formatted taskbar rows. The taskbar owns native measurement and layout.
@@ -246,6 +247,7 @@ impl Default for DisplaySettings {
             refresh_ms: 1000,
             gpu_device: None,
             disk_device: None,
+            taskbar_target: None,
         }
     }
 }
@@ -279,6 +281,7 @@ impl DisplaySettings {
             refresh_ms,
             gpu_device: None,
             disk_device: None,
+            taskbar_target: None,
         })
     }
     #[must_use]
@@ -311,6 +314,19 @@ impl DisplaySettings {
     #[must_use]
     pub fn disk_device(&self) -> Option<&str> {
         self.disk_device.as_deref()
+    }
+    #[must_use]
+    pub fn with_taskbar_target(
+        mut self,
+        target: Option<crate::taskbar_target::TaskbarTargetPreference>,
+    ) -> Self {
+        self.taskbar_target = target;
+        self
+    }
+    /// None is the pre-target default, allowing confirmed retained settings to be promoted.
+    #[must_use]
+    pub fn taskbar_target(&self) -> Option<&crate::taskbar_target::TaskbarTargetPreference> {
+        self.taskbar_target.as_ref()
     }
     #[must_use]
     pub const fn network_unit(&self) -> NetworkUnit {
@@ -612,14 +628,28 @@ impl SettingsStore {
             Value::String(id) if !id.is_empty() => Some(id.clone()),
             _ => return Err(text("无法识别磁盘设备选择。").into()),
         };
-        DisplaySettings::new(items, network, memory, refresh)
-            .map(|s| s.with_gpu_device(gpu_device).with_disk_device(disk_device))
+        let target: Option<crate::taskbar_target::TaskbarTargetPreference> =
+            serde_json::from_value(value["taskbar_target"].clone()).map_err(|e| e.to_string())?;
+        if let Some(target) = &target {
+            target.validate()?;
+        }
+        DisplaySettings::new(items, network, memory, refresh).map(|s| {
+            s.with_gpu_device(gpu_device)
+                .with_disk_device(disk_device)
+                .with_taskbar_target(target)
+        })
     }
     /// Replaces only this feature's file after the complete new document has been written.
     /// # Errors
     /// Reports the destination path and OS reason. Failed writes do not report success.
     pub fn save(&self, settings: &DisplaySettings) -> Result<(), SettingsError> {
-        let value = json!({"version": 1, "items": settings.items.iter().map(|i| i.key()).collect::<Vec<_>>(), "network_unit": settings.network_unit.key(), "memory_unit": settings.memory_unit.key(), "refresh_ms": settings.refresh_ms, "gpu_device": settings.gpu_device, "disk_device": settings.disk_device});
+        if let Some(target) = &settings.taskbar_target {
+            target.validate().map_err(|message| SettingsError {
+                windows_error: None,
+                message,
+            })?;
+        }
+        let value = json!({"version": 1, "items": settings.items.iter().map(|i| i.key()).collect::<Vec<_>>(), "network_unit": settings.network_unit.key(), "memory_unit": settings.memory_unit.key(), "refresh_ms": settings.refresh_ms, "gpu_device": settings.gpu_device, "disk_device": settings.disk_device, "taskbar_target":settings.taskbar_target});
         let temporary = self
             .path
             .with_extension(format!("{}.tmp", std::process::id()));

@@ -46,10 +46,20 @@ fn colored_pixels(
     color: u32,
     rows: std::ops::Range<i32>,
 ) -> Vec<(i32, i32)> {
+    colored_pixels_at_dpi(content, color, rows, 96)
+}
+
+fn colored_pixels_at_dpi(
+    content: &DisplayContent,
+    color: u32,
+    rows: std::ops::Range<i32>,
+    dpi: u32,
+) -> Vec<(i32, i32)> {
+    let height = 80 * i32::try_from(dpi).unwrap() / 96;
     // SAFETY: this fixture owns its memory DC/bitmap and restores the selection before deletion.
     unsafe {
         let dc = CreateCompatibleDC(None);
-        let bitmap = CreateBitmap(1200, 80, 1, 32, None);
+        let bitmap = CreateBitmap(1200, height, 1, 32, None);
         assert!(!dc.is_invalid() && !bitmap.is_invalid());
         let old = SelectObject(dc, bitmap.into());
         draw_preview(
@@ -58,9 +68,9 @@ fn colored_pixels(
                 left: 0,
                 top: 0,
                 right: 1200,
-                bottom: 80,
+                bottom: height,
             },
-            96,
+            dpi,
             content,
             &GraphHistory::default(),
         )
@@ -78,6 +88,37 @@ fn colored_pixels(
         assert!(DeleteDC(dc).as_bool());
         pixels
     }
+}
+
+#[test]
+fn simulated_target_dpis_scale_text_and_keep_paired_process_rows_in_their_hit_halves() {
+    let mut appearance = Appearance::default();
+    appearance.colors.background = 0xff_ff_ff;
+    appearance.colors.per_item = true;
+    appearance.colors.items[MonitorItem::ProcessUpload as usize] = [0, 0x00_00_ff];
+    appearance.colors.items[MonitorItem::ProcessDownload as usize] = [0, 0xff_00_00];
+    let content = process_content(
+        vec![MonitorItem::ProcessUpload, MonitorItem::ProcessDownload],
+        "fixture.exe",
+        &appearance,
+    );
+    let mut heights = Vec::new();
+    for dpi in [96, 144, 192] {
+        let height = 80 * i32::try_from(dpi).unwrap() / 96;
+        let upper = colored_pixels_at_dpi(&content, 0x00_00_ff, 0..height, dpi);
+        let lower = colored_pixels_at_dpi(&content, 0xff_00_00, 0..height, dpi);
+        assert!(!upper.is_empty() && !lower.is_empty());
+        assert!(upper.iter().all(|(_, y)| *y < height / 2));
+        assert!(lower.iter().all(|(_, y)| *y >= height / 2 && *y < height));
+        heights.push(
+            upper.iter().map(|(_, y)| *y).max().unwrap()
+                - upper.iter().map(|(_, y)| *y).min().unwrap(),
+        );
+    }
+    assert!(
+        heights[1] > heights[0] && heights[2] > heights[1],
+        "target DPI must recreate larger text: {heights:?}"
+    );
 }
 
 #[test]

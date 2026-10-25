@@ -6,6 +6,30 @@ use traffic_monitor_rs::{
 };
 
 #[test]
+fn selected_taskbar_device_survives_reopen_and_unrelated_settings_save() {
+    let root =
+        std::env::temp_dir().join(format!("traffic-monitor-target35-{}", std::process::id()));
+    let data = UserData::open_at(&root).unwrap();
+    let store = SettingsStore::new(&data);
+    store.save(&DisplaySettings::default()).unwrap();
+    let mut document: serde_json::Value =
+        serde_json::from_slice(&fs::read(store.path()).unwrap()).unwrap();
+    document["taskbar_target"] = serde_json::json!({"device":"monitor-interface-B"});
+    fs::write(store.path(), serde_json::to_vec(&document).unwrap()).unwrap();
+    let reopened = store.load().unwrap().settings;
+    store
+        .save(&reopened.with_items(vec![MonitorItem::Cpu]).unwrap())
+        .unwrap();
+    let saved: serde_json::Value =
+        serde_json::from_slice(&fs::read(store.path()).unwrap()).unwrap();
+    assert_eq!(
+        saved["taskbar_target"],
+        serde_json::json!({"device":"monitor-interface-B"})
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn chosen_items_order_units_and_interval_survive_restart() {
     let root =
         std::env::temp_dir().join(format!("traffic-monitor-settings-{}", std::process::id()));

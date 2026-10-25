@@ -26,6 +26,7 @@ pub mod service;
 pub mod skins;
 pub mod taskbar;
 pub mod taskbar_appearance;
+pub mod taskbar_target;
 pub mod tray;
 pub mod updates;
 pub mod user_data;

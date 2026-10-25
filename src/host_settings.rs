@@ -130,6 +130,9 @@ pub struct SettingsImportResult {
     pub has_failures: bool,
 }
 
+#[path = "host_settings_taskbar_target.rs"]
+mod taskbar_target_import;
+
 impl HostSettingsImport {
     /// # Errors
     /// Reports the selected source and read/parse reason; never opens it for writing.
@@ -350,11 +353,14 @@ impl HostSettingsImport {
         } else {
             current.disk_device().map(str::to_owned)
         };
+        let (target, target_keys) = self.taskbar_target_candidate(current.taskbar_target());
+        mapped.extend(target_keys);
         (
             DisplaySettings::new(items, network, memory, refresh)
                 .expect("validated candidate")
                 .with_gpu_device(current.gpu_device().map(str::to_owned))
-                .with_disk_device(disk),
+                .with_disk_device(disk)
+                .with_taskbar_target(target),
             mapped,
         )
     }
@@ -2605,7 +2611,8 @@ fn floating_description(value: &FloatingSettings) -> String {
 }
 
 fn display_description(value: &DisplaySettings) -> String {
-    l10n::format(
+    use crate::taskbar_target::TaskbarTargetPreference as Target;
+    let description = l10n::format(
         "{0}；{1}；{2}；{3} 毫秒；GPU：{4}；磁盘：{5}",
         &[
             &value
@@ -2622,7 +2629,18 @@ fn display_description(value: &DisplaySettings) -> String {
                 .unwrap_or_else(|| l10n::text("自动：全部硬件 GPU")),
             value.disk_device().unwrap_or("_Total"),
         ],
-    )
+    );
+    let target = match value.taskbar_target() {
+        None | Some(Target::Primary) => l10n::text("主显示器").into(),
+        Some(Target::Device(_)) => l10n::text("已保存的显示器").into(),
+        Some(Target::LegacySecondary(index)) => {
+            format!("{} {}", l10n::text("副显示器"), u64::from(*index) + 1)
+        }
+        Some(Target::LegacyUnavailable(_)) => {
+            l10n::text("所选显示器不可用；暂用主显示器（保留选择）").into()
+        }
+    };
+    format!("{description}；{}：{target}", l10n::text("显示器"))
 }
 fn notification_description(value: &NotificationSettings) -> String {
     l10n::format(
@@ -2699,6 +2717,9 @@ fn display_value(settings: &DisplaySettings) -> Value {
     if let Some(device) = settings.disk_device() {
         value["disk_device"] = json!(device);
     }
+    if let Some(target) = settings.taskbar_target() {
+        value["taskbar_target"] = json!(target);
+    }
     value
 }
 
@@ -2723,6 +2744,10 @@ fn supported_mask() -> u32 {
         .fold(0, |mask, (bit, _)| mask | (1 << bit))
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "keep legacy value validation and retained-status wording in one table"
+)]
 fn pending_status(section: &str, key: &str, value: &str) -> &'static str {
     if section.starts_with("skin_") {
         match key {
@@ -2765,7 +2790,7 @@ fn pending_status(section: &str, key: &str, value: &str) -> &'static str {
         }
         ("general", "check_update_when_start" | "auto_run")
         | ("task_bar" | "config", "show_tool_tip")
-        | ("task_bar", "unit_byte")
+        | ("task_bar", "unit_byte" | "show_taskbar_wnd_in_secondary_display")
         | ("notify_tip", "traffic_tip_enable" | "memory_usage_tip_enable")
         | (
             "config",
@@ -2792,6 +2817,9 @@ fn pending_status(section: &str, key: &str, value: &str) -> &'static str {
         }
         ("task_bar", "tbar_display_item") if value.parse::<u32>().is_err() => {
             Some("失败：监控项掩码须为非负整数；保留当前设置与原值")
+        }
+        ("task_bar", "secondary_display_index") if value.parse::<u32>().is_err() => {
+            Some("失败：副显示器序号须为非负整数；原值已保留")
         }
         ("task_bar", "item_order")
             if value

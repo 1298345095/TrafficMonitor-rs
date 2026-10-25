@@ -10,6 +10,99 @@ use traffic_monitor_rs::{
         TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TASKBAR_PROCESS_MESSAGE, TaskbarDisplay,
     },
 };
+#[path = "../src/settings_controls.rs"]
+#[allow(
+    dead_code,
+    reason = "this fixture tests target selection; other widgets have their own checks"
+)]
+mod settings_controls;
+
+#[test]
+fn native_target_combo_retains_missing_choice_and_accepts_explicit_primary() {
+    use traffic_monitor_rs::taskbar_target::{TaskbarTarget, TaskbarTargetPreference as Choice};
+    on_host(|host| {
+        let settings =
+            DisplaySettings::default().with_taskbar_target(Some(Choice::Device("device-B".into())));
+        let controls = settings_controls::SettingsControls::create(
+            host.root,
+            &settings,
+            "private target fixture",
+        )
+        .unwrap();
+        controls.update_taskbar_targets_with_primary(
+            &[TaskbarTarget {
+                device: "DEVICE-B".into(),
+                label: "Display 2".into(),
+            }],
+            None,
+        );
+        assert_eq!(
+            controls.read().unwrap().taskbar_target(),
+            Some(&Choice::Device("DEVICE-B".into()))
+        );
+        controls.update_taskbar_targets_with_primary(
+            &[],
+            Some(&TaskbarTarget {
+                device: "DEVICE-B".into(),
+                label: "Display 1".into(),
+            }),
+        );
+        assert_eq!(
+            controls.read().unwrap().taskbar_target(),
+            Some(&Choice::Device("DEVICE-B".into()))
+        );
+        let mut title = [0_u16; 256];
+        // SAFETY: read the selected label from our own private combo.
+        let count =
+            unsafe { GetWindowTextW(GetDlgItem(Some(host.root), 3501).unwrap(), &mut title) };
+        assert_eq!(
+            String::from_utf16_lossy(&title[..usize::try_from(count).unwrap()]),
+            "主显示器 — Display 1"
+        );
+        controls.update_taskbar_targets_with_primary(
+            &[TaskbarTarget {
+                device: "device-A".into(),
+                label: "Display 2".into(),
+            }],
+            None,
+        );
+        assert_eq!(
+            controls.read().unwrap().taskbar_target(),
+            Some(&Choice::Device("DEVICE-B".into()))
+        );
+        // SAFETY: synchronous selection on our private fixture's own combo.
+        unsafe {
+            SendMessageW(
+                GetDlgItem(Some(host.root), 3501).unwrap(),
+                CB_SETCURSEL,
+                Some(WPARAM(1)),
+                None,
+            );
+        }
+        controls.update_taskbar_targets_with_primary(&[], None);
+        assert_eq!(
+            controls.read().unwrap().taskbar_target(),
+            Some(&Choice::Device("device-A".into()))
+        );
+        unsafe {
+            SendMessageW(
+                GetDlgItem(Some(host.root), 3501).unwrap(),
+                CB_SETCURSEL,
+                Some(WPARAM(0)),
+                None,
+            );
+        }
+        assert_eq!(
+            controls.read().unwrap().taskbar_target(),
+            Some(&Choice::Primary)
+        );
+        controls.set_settings(&settings);
+        assert_eq!(
+            controls.read().unwrap().taskbar_target(),
+            settings.taskbar_target()
+        );
+    });
+}
 
 fn memory_content(memory: MemoryReading) -> traffic_monitor_rs::display_settings::DisplayContent {
     let settings = DisplaySettings::new(
@@ -33,6 +126,225 @@ fn memory_content(memory: MemoryReading) -> traffic_monitor_rs::display_settings
         effective_interfaces: vec![],
         interval: None,
     }))
+}
+
+#[test]
+fn secondary_target_switch_releases_old_classic_strip_before_new_reservation() {
+    on_host(|host| {
+        let secondary = secondary_host(host);
+        let primary_original = host.buttons_rect();
+        let secondary_original = secondary.buttons_rect();
+        let mut display = TaskbarDisplay::attach_to(
+            host.root,
+            DisplaySettings::default().content(None),
+            secondary.root,
+        )
+        .unwrap();
+        assert_eq!(display.status().unwrap().root, secondary.root);
+        assert_eq!(host.buttons_rect(), primary_original);
+        assert!(secondary.buttons_rect().right < secondary_original.right);
+        display.reconcile_to(host.root).unwrap();
+        assert_eq!(secondary.buttons_rect(), secondary_original);
+        assert_eq!(display.status().unwrap().root, host.root);
+        assert!(host.buttons_rect().right < primary_original.right);
+        display.detach().unwrap();
+        assert_eq!(host.buttons_rect(), primary_original);
+    });
+}
+
+#[test]
+fn native_secondary_switch_preserves_target_dpi_and_restores_both_root_leases() {
+    use traffic_monitor_rs::taskbar::ReconcileOutcome;
+    use windows::Win32::UI::HiDpi::{
+        AreDpiAwarenessContextsEqual, DPI_AWARENESS_CONTEXT_UNAWARE, GetWindowDpiAwarenessContext,
+        SetThreadDpiAwarenessContext,
+    };
+    fn target_rect(window: HWND, root: HWND) -> RECT {
+        // SAFETY: compare only fixture-owned rectangles in the root's coordinate context.
+        unsafe {
+            let previous = SetThreadDpiAwarenessContext(GetWindowDpiAwarenessContext(root));
+            let bounds = window_rect(window);
+            SetThreadDpiAwarenessContext(previous);
+            bounds
+        }
+    }
+    on_host(|host| {
+        let primary_bridge = host.native_bridge();
+        // SAFETY: change only this fixture thread while creating its secondary root. This
+        // exercises distinct window contexts without assuming two physical monitor DPIs.
+        let previous = unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE) };
+        let secondary = secondary_host(host);
+        let secondary_bridge = secondary.native_bridge();
+        unsafe {
+            SetThreadDpiAwarenessContext(previous);
+        }
+        let primary_original = window_rect(primary_bridge);
+        let secondary_original = target_rect(secondary_bridge, secondary.root);
+        let content = DisplaySettings::default()
+            .content(None)
+            .with_ranking_area(100);
+        let mut display = TaskbarDisplay::attach_to(host.root, content, secondary.root).unwrap();
+        let first = display.status().unwrap();
+        assert_eq!(first.root, secondary.root);
+        assert_eq!(first.parent, secondary.root);
+        assert!(
+            unsafe {
+                AreDpiAwarenessContextsEqual(
+                    GetWindowDpiAwarenessContext(first.window),
+                    GetWindowDpiAwarenessContext(secondary.root),
+                )
+            }
+            .as_bool()
+        );
+        assert!(first.view.left < 0 && first.view.top < 0);
+        // SAFETY: metadata only for the fixture-owned target root and child.
+        assert_eq!(first.dpi, unsafe {
+            windows::Win32::UI::HiDpi::GetDpiForWindow(secondary.root)
+        });
+        let area = target_rect(display.ranking_area().unwrap(), secondary.root);
+        assert_eq!(
+            area.right - area.left,
+            100 * i32::try_from(first.dpi).unwrap() / 96
+        );
+        assert_eq!(window_rect(primary_bridge), primary_original);
+        assert_eq!(
+            display.reconcile_to(secondary.root).unwrap(),
+            ReconcileOutcome::Unchanged
+        );
+        assert_eq!(
+            display.reconcile_to(host.root).unwrap(),
+            ReconcileOutcome::Recovered
+        );
+        assert_eq!(
+            target_rect(secondary_bridge, secondary.root),
+            secondary_original
+        );
+        let next = display.status().unwrap();
+        assert_eq!(next.root, host.root);
+        assert_eq!(next.parent, host.root);
+        assert!(
+            unsafe {
+                AreDpiAwarenessContextsEqual(
+                    GetWindowDpiAwarenessContext(next.window),
+                    GetWindowDpiAwarenessContext(host.root),
+                )
+            }
+            .as_bool()
+        );
+        assert_ne!(next.window, first.window);
+        assert_eq!(next.dpi, unsafe {
+            windows::Win32::UI::HiDpi::GetDpiForWindow(host.root)
+        });
+        display.detach().unwrap();
+        assert_eq!(window_rect(primary_bridge), primary_original);
+        assert_eq!(
+            target_rect(secondary_bridge, secondary.root),
+            secondary_original
+        );
+    });
+}
+
+#[test]
+fn secondary_attach_failure_keeps_old_strip_released_and_retry_owns_one_view() {
+    on_host(|host| {
+        let secondary = secondary_host(host);
+        let original = host.buttons_rect();
+        let mut display =
+            TaskbarDisplay::attach(host.root, DisplaySettings::default().content(None)).unwrap();
+        // SAFETY: a competing toolbar is simulated using only the private fixture's child windows.
+        let occupant = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                w!("STATIC"),
+                w!("other toolbar"),
+                WS_CHILD | WS_VISIBLE,
+                0,
+                0,
+                30,
+                30,
+                Some(GetParent(secondary.buttons).unwrap()),
+                None,
+                None,
+                None,
+            )
+        }
+        .unwrap();
+        assert!(display.reconcile_to(secondary.root).is_err());
+        assert_eq!(host.buttons_rect(), original);
+        assert!(display.status().is_err());
+        unsafe {
+            DestroyWindow(occupant).unwrap();
+        }
+        display.reconcile_to(secondary.root).unwrap();
+        assert_eq!(display.status().unwrap().root, secondary.root);
+        assert_eq!(host.buttons_rect(), original);
+        display.detach().unwrap();
+    });
+}
+
+fn secondary_host(primary: &Host) -> Host {
+    // SAFETY: every window belongs to the existing fixture's non-input desktop.
+    unsafe {
+        let instance = HINSTANCE(GetModuleHandleW(None).unwrap().0);
+        for name in [w!("Shell_SecondaryTrayWnd"), w!("WorkerW")] {
+            RegisterClassW(&WNDCLASSW {
+                lpfnWndProc: Some(fixture_proc),
+                hInstance: instance,
+                lpszClassName: name,
+                ..Default::default()
+            });
+        }
+        let root = CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            w!("Shell_SecondaryTrayWnd"),
+            w!("secondary fixture"),
+            WS_POPUP | WS_VISIBLE,
+            -1400,
+            -200,
+            1200,
+            60,
+            None,
+            None,
+            Some(instance),
+            None,
+        )
+        .unwrap();
+        let parent = CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            w!("WorkerW"),
+            w!("secondary fixture"),
+            WS_CHILD | WS_VISIBLE,
+            20,
+            0,
+            1160,
+            60,
+            Some(root),
+            None,
+            Some(instance),
+            None,
+        )
+        .unwrap();
+        let buttons = CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            w!("MSTaskSwWClass"),
+            w!("secondary fixture"),
+            WS_CHILD | WS_VISIBLE,
+            0,
+            0,
+            1160,
+            60,
+            Some(parent),
+            None,
+            Some(instance),
+            None,
+        )
+        .unwrap();
+        Host {
+            desktop: primary.desktop,
+            root,
+            buttons,
+        }
+    }
 }
 
 #[test]
