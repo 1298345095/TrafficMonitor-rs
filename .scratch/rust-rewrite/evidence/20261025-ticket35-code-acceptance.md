@@ -34,3 +34,5 @@ PS-tested b413的8条combined checks全部exit0/log hash匹配：startup transac
 因为compiled inputs与PS inputs分别保持精确受测identity，继承该522 gate/8PS结果，无重复Cargo/binary rebuild或PS执行。本次未制作/launch一个冒称26fa identity的新实机包。真正多设备选择、物理不同DPI、拔除/重现、Native10/11/SAB适用版本与重建耗时仍按原六AC待环境协调；不从fixtures推断第二设备存在。
 
 本次merger仅FF、Git/hash/原证据读取、独立log汇总和MD收尾；无新build/suite/private/native/live topology/UI/Explorer/系统DPI/SCM/service/UAC/网络/cleanup/branch删除。旧503/33门禁、原715/P2/RED及34 run01/02失败/限定run03均保留自身范围，不相互改写。
+
+后续原AC审计限定：本收据“六项physical/全open”的概括保留为代码合流当时历史；[原AC证据审计](20261025-ticket35-original-ac-audit.md)按既有受控fixture核准AC1–4行为，只有AC5–6仍需所列版本/物理matrix证据。未改原AC正文、未将模拟转为实机、未resolve35或改变依赖/计数。
