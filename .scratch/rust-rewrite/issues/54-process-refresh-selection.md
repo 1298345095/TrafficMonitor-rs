@@ -10,9 +10,9 @@
 
 **依据：** [已确认规格](../spec.md)及[48原AC8](48-final-compatibility-acceptance.md)的范围明确后续问题规则。
 
-**Progress:** pending
+**Progress:** in-progress
 
-**执行状态：** 2026-10-24 对照固定基准确认遗漏后单列责任；尚未认领、实施或验收。原票的状态、Blocked by与验收结论保留。
+**执行状态：** 2026-10-25依用户2026-10-24已授权的先行编码例外认领：父11/12已resolved，43/20代码已实现并通过独立双审，正式43/20及上游10仍未闭票。本次仅认领独立工作树编码，原Status、Blocked by及六AC保持，未合功能或完成验收。
 
 ## 验收条件
 
@@ -26,4 +26,8 @@
 ## 来源与责任边界
 
 固定宿主基准为930f17533d6098989ebad62f210aa97d75ef174b，进程监控基准为45e192bad3ee275c5986f3a3194b2a8230a226a8。逐项源码路径与差异取证保存在 [基准对照](E:/RIIR/TrafficMonitor-rs-notes/lite-final-source-crosswalk-draft.md)及[补漏来源与调用链](E:/RIIR/TrafficMonitor-rs-notes/lite-gap-followup-draft.md)；后者SHA256为EBC2A5C7CD29A05903591EEBAC5A98BA6485DCBD93835BE9F8843EF9F84EFA45。源码存在不等于实测通过，未通过不得计入完整替代结论。
+
+## Comments
+
+2026-10-25：43固定代码候选 `fbce4ca8ce85bb5ab215aae7fbc958bb2ca6435b` 的独立[Spec closure](E:/RIIR/TrafficMonitor-rs-notes/ticket43-spec-closure.md)及[Standards closure](E:/RIIR/TrafficMonitor-rs-notes/ticket43-standards-closure.md)均PASS；20已审代码及既有集成门禁保留，见[20代码合流复核](../evidence/20-merger-review.md)。依既有例外仅先编码54：UI四档100/250/500/1000ms必须贯通实际请求/发布区间及完整区间接纳、history/ranking/details判重，不能只改详情重绘周期。正式依赖及六AC仍未满足，不新增服务、网络、系统或当前桌面操作授权；受控实际发布/负载验收以后另协调。本次不延后当前批次组合门禁等待54，也不改当前31/55 resolved。
 
