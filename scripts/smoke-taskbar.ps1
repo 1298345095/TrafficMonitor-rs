@@ -312,7 +312,7 @@ function Assert-NativeTaskbarReservation($Root, $Bridge, $View, $Ranking, [int]$
 }
 function Assert-OccupiedTaskbarRefusal([string]$Backend, $Root, $Before, $After, [IntPtr]$View, [string]$DiagnosticText, [int]$OwnedViewCount) {
     if ($View -ne [IntPtr]::Zero -or $OwnedViewCount -ne 0) { throw 'Expected occupied-host refusal with no owned child view' }
-    Assert-SameRect $Before $After
+    Assert-SameRect $Before $After 'occupied_surface'
     if ($Backend -eq 'classic') {
         if ($DiagnosticText -notmatch 'occupied') { throw 'Expected explicit classic occupied-host refusal' }
         return
@@ -392,16 +392,27 @@ function Wait-OwnedNumericSamples($Process, [IntPtr]$Controller, [IntPtr]$View, 
     while ($samples.Count -lt 3) {
         if ([DateTime]::UtcNow -ge $Deadline) { throw "Numeric memory preflight timed out; phase=$phase accepted=$($samples.Count)" }
         $bracket = $null
+        $geometryBefore = $null
+        $geometryAfter = $null
         try {
+            $geometryBefore = Get-Geometry $View
             $bracket = Read-OwnedMemoryBracket $Process $Controller $View $Parent $Deadline
+            $geometryAfter = Get-Geometry $View
+            if ([DateTime]::UtcNow -ge $Deadline) { throw 'Numeric startup readiness exceeded the original startup deadline during geometry read' }
             $phase = Get-MemoryBracketState $bracket
+            if ($phase -eq 'matched_numeric' -and $bracket.view_after -match '(?i)(?:\bSampling\b|采样中)') { $phase = 'await_taskbar_content' }
+            if (($geometryBefore | ConvertTo-Json -Compress) -cne ($geometryAfter | ConvertTo-Json -Compress)) { $phase = 'read_race' }
         } catch {
-            $Trace.Add([ordered]@{utc=[DateTime]::UtcNow.ToString('o');phase='memory_preflight_failed';elapsed_ms=$elapsed.ElapsedMilliseconds;controller=$Controller.ToInt64();view=$View.ToInt64();expected_pid=$Process.Id;bracket=$bracket;error=$_.Exception.Message})
+            $Trace.Add([ordered]@{utc=[DateTime]::UtcNow.ToString('o');phase='memory_preflight_failed';elapsed_ms=$elapsed.ElapsedMilliseconds;controller=$Controller.ToInt64();view=$View.ToInt64();expected_pid=$Process.Id;bracket=$bracket;geometry_before=$geometryBefore;geometry_after=$geometryAfter;error=$_.Exception.Message})
             throw
         }
-        $Trace.Add([ordered]@{utc=[DateTime]::UtcNow.ToString('o');phase=$phase;elapsed_ms=$elapsed.ElapsedMilliseconds;bracket=$bracket;accepted_before=$samples.Count})
+        if ($phase -eq 'matched_numeric' -and $samples.Count -gt 0 -and ($samples[-1].view_geometry | ConvertTo-Json -Compress) -cne ($geometryAfter | ConvertTo-Json -Compress)) {
+            $Trace.Add([ordered]@{utc=[DateTime]::UtcNow.ToString('o');phase='startup_layout_changed';elapsed_ms=$elapsed.ElapsedMilliseconds;previous_geometry=$samples[-1].view_geometry;geometry_after=$geometryAfter;accepted_before=$samples.Count})
+            $samples.Clear()
+        }
+        $Trace.Add([ordered]@{utc=[DateTime]::UtcNow.ToString('o');phase=$phase;elapsed_ms=$elapsed.ElapsedMilliseconds;bracket=$bracket;geometry_before=$geometryBefore;geometry_after=$geometryAfter;accepted_before=$samples.Count})
         if ($phase -eq 'matched_numeric') {
-            $samples.Add([ordered]@{at=[DateTime]::UtcNow.ToString('o');desktop=$bracket.desktop_after;taskbar=$bracket.view_after;bracket=$bracket})
+            $samples.Add([ordered]@{at=[DateTime]::UtcNow.ToString('o');desktop=$bracket.desktop_after;taskbar=$bracket.view_after;bracket=$bracket;view_geometry=$geometryAfter})
             if ($samples.Count -eq 3) { return ,$samples.ToArray() }
             $pause = 1100
         } else {
@@ -414,8 +425,19 @@ function Wait-OwnedNumericSamples($Process, [IntPtr]$Controller, [IntPtr]$View, 
         Start-Sleep -Milliseconds ([int][Math]::Min($pause,$remaining))
     }
 }
-function Assert-SameRect($First, $Second) {
-    foreach ($key in @('left', 'top', 'right', 'bottom')) { if ($First[$key] -ne $Second[$key]) { throw "Geometry changed at $key" } }
+function Assert-SameRect($First, $Second, [string]$Context = 'rectangle_comparison') {
+    foreach ($key in @('left', 'top', 'right', 'bottom')) {
+        if ($First[$key] -ne $Second[$key]) {
+            $expected = $First | ConvertTo-Json -Compress -Depth 4
+            $actual = $Second | ConvertTo-Json -Compress -Depth 4
+            $failure = [InvalidOperationException]::new("Geometry changed at ${key}; context=$Context expected=$expected actual=$actual")
+            $failure.Data['geometry_context'] = $Context
+            $failure.Data['geometry_coordinate'] = $key
+            $failure.Data['geometry_expected_json'] = $expected
+            $failure.Data['geometry_actual_json'] = $actual
+            throw $failure
+        }
+    }
 }
 function Get-StableInitialGeometry([IntPtr]$Parent, [IntPtr]$Buttons, [IntPtr]$View, $Observations, [DateTime]$Deadline = [DateTime]::MaxValue, [string]$Backend = 'classic', [IntPtr]$Root = [IntPtr]::Zero, [IntPtr]$Ranking = [IntPtr]::Zero) {
     # Window queries are separate calls. Read in both orders and retain every
@@ -500,7 +522,7 @@ try {
     $parent = $hostState.parent; $surface = $hostState.surface
     $before = Get-Geometry $surface
     $hostGeometry = Get-Geometry $parent
-    if ($hostState.backend -eq 'native11' -and -not $ExpectOccupied) { Assert-SameRect (Get-Geometry $root) $before }
+    if ($hostState.backend -eq 'native11' -and -not $ExpectOccupied) { Assert-SameRect (Get-Geometry $root) $before 'native_unreserved_startup_surface' }
     if ($DetailsProcessId -gt 0) {
         $detailsProcess = Get-Process -Id $DetailsProcessId
         $null = $detailsProcess.Handle # Pin the original lifetime, not a future reuse of its PID.
@@ -558,12 +580,17 @@ try {
     if ($detailsProcess) { $record.details_fixture = $detailsIdentity }
     if ($ExpectOccupied) {
         $refusedRoot = Get-Geometry $root
-        if ($hostState.backend -eq 'native11') { Assert-SameRect $hostGeometry $refusedRoot }
+        if ($hostState.backend -eq 'native11') { Assert-SameRect $hostGeometry $refusedRoot 'occupied_native_root' }
         $refusedViewCount = [TaskbarSmokeNative]::CountOwned($appProcess.Id, 'TrafficMonitorRs.Taskbar.v1', $root)
         Assert-OccupiedTaskbarRefusal $hostState.backend $refusedRoot $before (Get-Geometry $surface) $view $details $refusedViewCount
         $record.occupied_host_refused_without_resize = $true
     } else {
         if ($view -eq [IntPtr]::Zero) { throw "Taskbar view missing: $details" }
+        # Memory can be numeric while CPU/network are still Sampling. Establish content and
+        # measured-view readiness before freezing the baseline for the second-instance transaction.
+        $samples = Wait-OwnedNumericSamples $appProcess $controller $view $parent $deadline $startupTrace
+        $record.startup_observations = $startupTrace.ToArray()
+        $record.startup_readiness = [ordered]@{numeric_memory_samples=3;owned_view_sampling_finished=$true;view_geometry_stable=$true;future_owner_layout_frozen=$false}
         $record.initial_geometry_observations = [Collections.Generic.List[object]]::new()
         $ranking = Find-SmokeRankingArea $appProcess.Id $hostState
         $initial = Get-StableInitialGeometry $parent $surface $view $record.initial_geometry_observations $deadline $hostState.backend $root $ranking
@@ -589,8 +616,6 @@ try {
             $record.occupied_instance_evidence = $occupiedReport
         }
         $record.occupied_probe_skipped = [bool]$SkipOccupiedProbe
-        $samples = Wait-OwnedNumericSamples $appProcess $controller $view $parent $deadline $startupTrace
-        $record.startup_observations = $startupTrace.ToArray()
         if ($RecoveryWatchSeconds -gt 0) {
             # Observation only: the operator coordinates actual Explorer/settings actions separately.
             # A synthetic TaskbarCreated message is never sent or counted as a shell reconstruction.
@@ -779,10 +804,10 @@ try {
     $after = Get-Geometry $surface
     $closedHost = Get-SmokeTaskbarHost $root
     if ($closedHost.key -ne $hostState.key -or $closedHost.surface -ne $surface -or $closedHost.backend -ne $hostState.backend) { throw 'Taskbar generation/surface changed across application exit' }
-    Assert-SameRect $before $after
+    Assert-SameRect $before $after 'exit_reservation_surface'
     $record.reservation_surface_after_exit=$after;$record.task_buttons_after_exit = $(if($hostState.backend -eq 'classic'){$after}else{$null}); $record.exit_code = $appProcess.ExitCode; $record.child_removed = $true
     $record.reservation_closure = if ($ExpectOccupied) { 'occupied_surface_unchanged' } elseif ($hostState.backend -eq 'native11') { 'native_bridge_full_root_restored' } else { 'classic_task_buttons_restored' }
-    if ($hostState.backend -eq 'native11' -and -not $ExpectOccupied) { Assert-SameRect (Get-Geometry $root) $after }
+    if ($hostState.backend -eq 'native11' -and -not $ExpectOccupied) { Assert-SameRect (Get-Geometry $root) $after 'native_full_root_after_exit' }
     $logPath = Get-DiagnosticLogPath $details
     $logRecords = @(Get-Content -LiteralPath $logPath -Encoding UTF8)
     $attachResult = if ($ExpectOccupied) { 'failed' } else { 'ok' }
@@ -798,6 +823,9 @@ try {
     if ($null -ne $record) {
         $record.result = 'failed'
         $record.failure = $_.Exception.Message
+        if ($_.Exception.Data.Contains('geometry_expected_json')) {
+            $record.geometry_failure = [ordered]@{context=$_.Exception.Data['geometry_context'];coordinate=$_.Exception.Data['geometry_coordinate'];expected=($_.Exception.Data['geometry_expected_json'] | ConvertFrom-Json);actual=($_.Exception.Data['geometry_actual_json'] | ConvertFrom-Json)}
+        }
         $record.startup_observations = $startupTrace.ToArray()
         if ($null -ne $events) {
             $record.recovery_observations = $events.ToArray()
