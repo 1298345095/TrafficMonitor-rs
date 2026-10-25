@@ -12,7 +12,7 @@
 
 **Progress:** in-progress
 
-**执行状态：** 2026-10-25依用户2026-10-24已授权的先行编码例外认领：父11/12已resolved，43/20代码已实现并通过独立双审，正式43/20及上游10仍未闭票。本次仅认领独立工作树编码，原Status、Blocked by及六AC保持，未合功能或完成验收。
+**执行状态：** 2026-10-25依既有先行编码例外完成实现/修正双审，代码随受测b97d2ba合入canonical，根fmt/strict all-target Clippy/serial tests通过。正式43/20/10及实际发布interval/B/s/负载验收仍未完成，Progress为in-progress、原六AC未勾；Status/Blocked by保持。
 
 ## 验收条件
 
@@ -30,4 +30,6 @@
 ## Comments
 
 2026-10-25：43固定代码候选 `fbce4ca8ce85bb5ab215aae7fbc958bb2ca6435b` 的独立[Spec closure](E:/RIIR/TrafficMonitor-rs-notes/ticket43-spec-closure.md)及[Standards closure](E:/RIIR/TrafficMonitor-rs-notes/ticket43-standards-closure.md)均PASS；20已审代码及既有集成门禁保留，见[20代码合流复核](../evidence/20-merger-review.md)。依既有例外仅先编码54：UI四档100/250/500/1000ms必须贯通实际请求/发布区间及完整区间接纳、history/ranking/details判重，不能只改详情重绘周期。正式依赖及六AC仍未满足，不新增服务、网络、系统或当前桌面操作授权；受控实际发布/负载验收以后另协调。本次不延后当前批次组合门禁等待54，也不改当前31/55 resolved。
+
+2026-10-25代码合流：随 `b97d2ba023121705fdefd4a70ce082fb7b5e8c32` ff-only进入canonical。原历史丢区间P2/预算helper P3修正及后续stale-projection P2各保留原报告、RED/GREEN和独立closure；临时batch sender在短锁外等待、Full前失效live view、admission后累计/sequence/epoch推进、原receipt/capture时钟及fresh-only健康语义均保持。根100目标485/0/7门禁和独立组合双审见[代码收据](../evidence/20261025-tray-refresh-peer-merger.md)。这不是四档实际发布/B/s/采集负载或SCM/ETW/TUN验收；正式父票及原六AC仍open、总数35/56不增。本次未重跑build/test或实机操作。
 

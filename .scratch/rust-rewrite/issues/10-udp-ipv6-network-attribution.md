@@ -49,3 +49,5 @@
 
 **唯一剩余接受缺口为AC3：真实TUN中疑似同一传输的源事件 / 身份 / 端点 / 计量单位与service区间provenance比较。** 已有TUN分类器 / fixture及取舍说明不替代该实证；不增加当前GUI、当前实际网卡切换、全TUN矩阵或七天试用门槛。当前系统路由 / 网卡切换未现场验证，亦不冒称通过。14本轮零fault与其SCM / orphan缺口不扩大本票条件。Status / Blocked by不变，Progress保持in-progress。
 
+2026-10-25代码准备合流：Linux peer preparation `712da736ca33c653c32474466afdda817c8285fe` 经独立Spec/Standards PASS后，随根受测 `b97d2ba023121705fdefd4a70ce082fb7b5e8c32` ff-only合入canonical；merger独立核根100目标485/0/7，见[代码合流收据](../evidence/20261025-tray-refresh-peer-merger.md)。六条peer准备路径保持审查对象，Linux receipt与Windows native capture target分离，旧/新Windows birth及一Arm/原deadline/回复上限保持。没有实际Linux receiver、上传/SSH执行/listener/传输或TUN穿越；SSH仍仅只读授权，后续receiver/流量操作另协调。AC3及其他原框、Status、Blocked by、Progress不变，本次只合准备源码，不把本地pure/loopback结果当物理provenance。
+
