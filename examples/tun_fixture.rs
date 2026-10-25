@@ -4,7 +4,7 @@ use std::{
     fs::OpenOptions,
     io::{self, Read, Write},
     net::{SocketAddr, TcpListener, TcpStream},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use traffic_monitor_rs::{
     monitor::NetworkSelection,
@@ -21,7 +21,7 @@ const MAGIC: &[u8; 8] = b"TMTUN001";
 fn token_valid(token: &str) -> bool {
     token.len() == 32 && token.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
-fn read_mappings(mut reader: impl Read) -> io::Result<Vec<FixtureTarget>> {
+fn read_mapping_json<T: serde::de::DeserializeOwned>(mut reader: impl Read) -> io::Result<T> {
     let mut bytes = Vec::new();
     reader.by_ref().take(4097).read_to_end(&mut bytes)?;
     if bytes.len() > 4096 {
@@ -31,6 +31,156 @@ fn read_mappings(mut reader: impl Read) -> io::Result<Vec<FixtureTarget>> {
         ));
     }
     serde_json::from_slice(&bytes).map_err(io::Error::other)
+}
+fn read_mappings(reader: impl Read) -> io::Result<Vec<FixtureTarget>> {
+    read_mapping_json(reader)
+}
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConnectionReady {
+    run_token: String,
+    client_pid: u32,
+    client_birth_filetime: u64,
+    protocol: Protocol,
+    local: SocketAddr,
+    remote: SocketAddr,
+    /// Mapping cutoff only; the original 45-second deadline is never renewed.
+    deadline_unix_ms: u64,
+}
+impl ConnectionReady {
+    fn client_target(&self) -> FixtureTarget {
+        FixtureTarget {
+            pid: self.client_pid,
+            birth_filetime: self.client_birth_filetime,
+            protocol: self.protocol,
+            local: self.local,
+            remote: self.remote,
+            mapping_receipt_sha256: None,
+        }
+    }
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeferredMapping {
+    connection_ready: ConnectionReady,
+    /// Reference to independently reviewed provenance, not proof supplied by this parser.
+    mapping_receipt_sha256: String,
+    targets: Vec<FixtureTarget>,
+}
+fn read_deferred_mapping(
+    reader: impl Read,
+    ready: &ConnectionReady,
+    selection: NetworkSelection,
+    now_unix_ms: u64,
+) -> io::Result<FixtureConfig> {
+    let reply: DeferredMapping = read_mapping_json(reader)?;
+    if reply.connection_ready != *ready
+        || now_unix_ms >= ready.deadline_unix_ms
+        || reply.targets.is_empty()
+        || reply.targets.len() > 3
+        || reply.mapping_receipt_sha256.len() != 64
+        || !reply
+            .mapping_receipt_sha256
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit())
+        || reply.targets.iter().any(|target| {
+            target.mapping_receipt_sha256.as_deref() != Some(reply.mapping_receipt_sha256.as_str())
+                || target.protocol != Protocol::Tcp
+                || target.local.is_ipv4() != ready.local.is_ipv4()
+        })
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "deferred mapping is stale, unbound or outside the exact fixture scope",
+        ));
+    }
+    let mut targets = vec![ready.client_target()];
+    targets.extend(reply.targets);
+    let config = FixtureConfig {
+        run_token: ready.run_token.clone(),
+        selection,
+        targets,
+    };
+    config.validate(ready.client_pid, ready.client_birth_filetime)?;
+    if config.targets.iter().enumerate().any(|(index, target)| {
+        config.targets[..index].iter().any(|prior| {
+            target.pid == prior.pid
+                && target.birth_filetime == prior.birth_filetime
+                && target.protocol == prior.protocol
+                && ((target.local == prior.local && target.remote == prior.remote)
+                    || (target.local == prior.remote && target.remote == prior.local))
+        })
+    }) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "duplicate mapped transport",
+        ));
+    }
+    Ok(config)
+}
+enum MappingInput {
+    Preloaded(Vec<FixtureTarget>),
+    Deferred {
+        ready_path: String,
+        reply_path: String,
+    },
+}
+fn unix_ms() -> io::Result<u64> {
+    u64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(io::Error::other)?
+            .as_millis(),
+    )
+    .map_err(io::Error::other)
+}
+fn deferred_mapping(
+    ready_path: &str,
+    reply_path: &str,
+    ready: &ConnectionReady,
+    selection: NetworkSelection,
+    cutoff: Instant,
+) -> io::Result<FixtureConfig> {
+    match std::fs::symlink_metadata(reply_path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+        Ok(_) => {
+            return Err(io::Error::other(
+                "deferred reply must not preexist connection-ready",
+            ));
+        }
+    }
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(ready_path)?;
+    file.write_all(&serde_json::to_vec_pretty(ready)?)?;
+    file.sync_all()?;
+    loop {
+        if Instant::now() >= cutoff {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "no proven deferred mapping before fixed cutoff; no prelude or fallback",
+            ));
+        }
+        match std::fs::File::open(reply_path) {
+            Ok(file) => {
+                if !file.metadata()?.is_file() {
+                    return Err(io::Error::other("deferred reply must be a regular file"));
+                }
+                // Consume only the first published reply. Invalid/partial replies never retry.
+                let config = read_deferred_mapping(file, ready, selection, unix_ms()?)?;
+                if Instant::now() >= cutoff {
+                    return Err(io::Error::new(io::ErrorKind::TimedOut, "mapping cutoff"));
+                }
+                return Ok(config);
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(error) => return Err(error),
+        }
+    }
 }
 fn write_payload(
     writer: &mut impl Write,
@@ -275,7 +425,7 @@ fn client(
     token: &str,
     selection: NetworkSelection,
     service_pid: u32,
-    mappings: Vec<FixtureTarget>,
+    mappings: MappingInput,
     deadline: Instant,
 ) -> io::Result<serde_json::Value> {
     let mut pipe = PipeClient::connect(PIPE_NAME, service_pid)?;
@@ -309,24 +459,62 @@ fn client(
         };
         let local = stream.local_addr()?;
         let remote = stream.peer_addr()?;
-        let mut targets = vec![FixtureTarget {
+        let client_target = FixtureTarget {
             pid: std::process::id(),
             birth_filetime: fixture_process_birth(std::process::id())?,
             protocol: Protocol::Tcp,
             local,
             remote,
             mapping_receipt_sha256: None,
-        }];
-        targets.extend(mappings);
-        let config = FixtureConfig {
-            run_token: token.into(),
-            selection,
-            targets,
+        };
+        phase = "connection_ready_mapping";
+        let config = match mappings {
+            MappingInput::Preloaded(mappings) => {
+                let mut targets = vec![client_target];
+                targets.extend(mappings);
+                FixtureConfig {
+                    run_token: token.into(),
+                    selection,
+                    targets,
+                }
+            }
+            MappingInput::Deferred {
+                ready_path,
+                reply_path,
+            } => {
+                // Retain the original tail/Arm allowance inside the original 45-second window.
+                let cutoff = deadline
+                    .checked_sub(Duration::from_secs(9))
+                    .ok_or_else(|| io::Error::other("mapping deadline underflow"))?;
+                let remaining = cutoff
+                    .checked_duration_since(Instant::now())
+                    .ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "mapping cutoff"))?;
+                let ready = ConnectionReady {
+                    run_token: token.into(),
+                    client_pid: client_target.pid,
+                    client_birth_filetime: client_target.birth_filetime,
+                    protocol: client_target.protocol,
+                    local,
+                    remote,
+                    deadline_unix_ms: unix_ms()?
+                        .checked_add(
+                            u64::try_from(remaining.as_millis()).map_err(io::Error::other)?,
+                        )
+                        .ok_or_else(|| io::Error::other("mapping deadline overflow"))?,
+                };
+                deferred_mapping(&ready_path, &reply_path, &ready, selection, cutoff)?
+            }
         };
         config.validate(
             std::process::id(),
             fixture_process_birth(std::process::id())?,
         )?;
+        if Instant::now() + Duration::from_secs(9) >= deadline {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "insufficient fixed evidence window",
+            ));
+        }
         phase = "arm_fixture";
         pipe.arm_fixture(config)?;
         fixture_reply(&mut pipe)?;
@@ -402,7 +590,7 @@ fn client(
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().collect();
     if args.len() < 5 {
-        return Err("peer <nonloopback-bind:port> <32hex-token> <new-output> | client <peer:port> <token> <automatic|all|luid:N> <service-pid> <new-output> [isolated-mapping-targets.json]".into());
+        return Err("peer <nonloopback-bind:port> <32hex-token> <new-output> | client <peer:port> <token> <automatic|all|luid:N> <service-pid> <new-output> [isolated-mapping-targets.json | --deferred-mapping <new-ready.json> <new-reply.json>]. Deferred mode connects without payload, publishes ready, then waits once for a proven mapping before Arm. Sniffing may prevent an outer socket: timeout/fail without prelude or fallback.".into());
     }
     let address: SocketAddr = args[2].parse()?;
     let token = &args[3];
@@ -412,8 +600,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("explicit nonloopback unicast socket and 32hex token required".into());
     }
     let (output, selection, service_pid, mappings) = match args[1].as_str() {
-        "peer" if args.len() == 5 => (&args[4], NetworkSelection::Automatic, 0, Vec::new()),
-        "client" if args.len() == 7 || args.len() == 8 => {
+        "peer" if args.len() == 5 => (
+            &args[4],
+            NetworkSelection::Automatic,
+            0,
+            MappingInput::Preloaded(Vec::new()),
+        ),
+        "client" if args.len() == 7 || args.len() == 8 || args.len() == 10 => {
             let selection = match args[4].as_str() {
                 "automatic" => NetworkSelection::Automatic,
                 "all" => NetworkSelection::All,
@@ -424,10 +617,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         .parse()?,
                 ),
             };
-            let mappings = if args.len() == 8 {
-                read_mappings(std::fs::File::open(&args[7])?)?
-            } else {
-                Vec::new()
+            let mappings = match args.len() {
+                8 => MappingInput::Preloaded(read_mappings(std::fs::File::open(&args[7])?)?),
+                10 if args[7] == "--deferred-mapping" => MappingInput::Deferred {
+                    ready_path: args[8].clone(),
+                    reply_path: args[9].clone(),
+                },
+                7 => MappingInput::Preloaded(Vec::new()),
+                _ => return Err("invalid deferred mapping invocation".into()),
             };
             (&args[6], selection, args[5].parse()?, mappings)
         }
@@ -468,6 +665,85 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 mod tests {
     use super::*;
     #[test]
+    fn deferred_reply_is_bound_to_the_live_connection_and_receipt() {
+        let ready = ConnectionReady {
+            run_token: "0123456789abcdef0123456789abcdef".into(),
+            client_pid: 42,
+            client_birth_filetime: 123,
+            protocol: Protocol::Tcp,
+            local: "192.0.2.1:5000".parse().unwrap(),
+            remote: "203.0.113.2:443".parse().unwrap(),
+            deadline_unix_ms: 45000,
+        };
+        let reply = serde_json::json!({
+            "connection_ready": ready,
+            "mapping_receipt_sha256": "a".repeat(64),
+            "targets": [{"pid": 73, "birth_filetime": 456, "protocol": "Tcp",
+                "local": "192.0.2.1:6000", "remote": "203.0.113.2:443",
+                "mapping_receipt_sha256": "a".repeat(64)}]
+        });
+        let parse = |value: &serde_json::Value, now| {
+            read_deferred_mapping(
+                serde_json::to_vec(value).unwrap().as_slice(),
+                &ready,
+                NetworkSelection::Automatic,
+                now,
+            )
+        };
+        let config = parse(&reply, 44000).unwrap();
+        assert_eq!(config.targets.len(), 2);
+        assert_eq!(config.targets[1].local.port(), 6000);
+        for (field, wrong) in [
+            (
+                "run_token",
+                serde_json::json!("fedcba9876543210fedcba9876543210"),
+            ),
+            ("client_pid", serde_json::json!(43)),
+            ("client_birth_filetime", serde_json::json!(124)),
+            ("protocol", serde_json::json!("Udp")),
+            ("local", serde_json::json!("192.0.2.1:4999")),
+            ("remote", serde_json::json!("203.0.113.3:443")),
+            ("deadline_unix_ms", serde_json::json!(44999)),
+        ] {
+            let mut stale = reply.clone();
+            stale["connection_ready"][field] = wrong;
+            assert!(parse(&stale, 44000).is_err(), "unbound {field}");
+        }
+        let mut unreferenced = reply.clone();
+        unreferenced["targets"][0]["mapping_receipt_sha256"] = serde_json::json!("b".repeat(64));
+        assert!(parse(&unreferenced, 44000).is_err());
+        assert!(parse(&reply, 45000).is_err(), "deadline cannot renew");
+        let mut duplicate = reply.clone();
+        duplicate["targets"][0] = serde_json::json!({"pid": 42, "birth_filetime": 123,
+            "protocol": "Tcp", "local": "192.0.2.1:5000", "remote": "203.0.113.2:443",
+            "mapping_receipt_sha256": "a".repeat(64)});
+        assert!(
+            parse(&duplicate, 44000).is_err(),
+            "an inner echo is no extra mapped transport"
+        );
+        for targets in [
+            serde_json::json!([]),
+            serde_json::json!(vec![reply["targets"][0].clone(); 4]),
+        ] {
+            let mut unproven = reply.clone();
+            unproven["targets"] = targets;
+            assert!(
+                parse(&unproven, 44000).is_err(),
+                "one to three extra targets required"
+            );
+        }
+        for (field, wrong) in [
+            ("birth_filetime", serde_json::json!(0)),
+            ("protocol", serde_json::json!("Udp")),
+            ("local", serde_json::json!("127.0.0.1:6000")),
+            ("mapping_receipt_sha256", serde_json::Value::Null),
+        ] {
+            let mut unproven = reply.clone();
+            unproven["targets"][0][field] = wrong;
+            assert!(parse(&unproven, 44000).is_err(), "unproven mapped {field}");
+        }
+    }
+    #[test]
     fn mapping_input_stops_reading_at_the_advertised_limit_before_json_parsing() {
         struct Counted {
             cursor: io::Cursor<Vec<u8>>,
@@ -488,6 +764,13 @@ mod tests {
         assert_eq!(
             reader.consumed, 4097,
             "4KiB acceptance limit must bound actual file reads, including one overflow probe byte"
+        );
+        reader.cursor.set_position(0);
+        reader.consumed = 0;
+        assert!(read_mapping_json::<DeferredMapping>(&mut reader).is_err());
+        assert_eq!(
+            reader.consumed, 4097,
+            "deferred reply has the same read cap"
         );
         assert!(read_mappings(&b"[]"[..]).unwrap().is_empty());
     }
