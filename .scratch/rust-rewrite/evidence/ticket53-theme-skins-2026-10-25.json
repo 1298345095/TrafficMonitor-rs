@@ -1,0 +1,67 @@
+{
+  "ticket": 53,
+  "date": "2026-10-25",
+  "kind": "author implementation evidence; independent Spec/Standards reviews and root acceptance remain pending",
+  "source_commit": "64697b163fdcf3ab9c58d280965876b1d6683a28",
+  "base_commit": "e3925f81fea1600b04e54e0a2cce33f5cafaa609",
+  "branch": "codex/ticket53-theme-skins",
+  "worktree": "C:/Users/ctrls/.codex/worktrees/ticket53-theme-skins/TrafficMonitor-rs",
+  "pinned_host_commit_verified": "930f17533d6098989ebad62f210aa97d75ef174b",
+  "toolchain": {
+    "rustc": "1.98.1 (48a229cea 2026-09-01)",
+    "cargo": "1.98.1 (797e8a9bc 2026-08-05)",
+    "CARGO_TARGET_DIR": "E:/RIIR/TrafficMonitor-rs-notes/build-ticket42-target",
+    "CARGO_INCREMENTAL": "0",
+    "CARGO_BUILD_JOBS": "2"
+  },
+  "behavior": [
+    "Native skin settings provide auto-adapt, dark and light directory selections. Existing manual directory, large layout, font, colors and labels stay in skin-settings.json; theme choices use skin-theme-settings.json.",
+    "Applying enabled auto-adapt immediately reads SystemUsesLightTheme through existing ThemeState. Production WM_SETTINGCHANGE and WM_THEMECHANGED call the non-saving skin application path. Auto selection does not overwrite the manual directory or the other theme target.",
+    "Manual rule: the top directory remains the explicit manual target; disable auto-adapt and Apply to restore it. Reset uses default appearance and disables auto-adapt. Large-layout menu toggles preserve the theme preference.",
+    "Retained import promotion reads only the already confirmed retained snapshot. Exact [skins] keys are skin_auto_adapt, skin_name_dark_mode and skin_name_light_mode. Existing native theme preference file wins. Names use the existing source-parent/skins identity and leading slash normalization; traversal/rooted names are retained with reasons instead of guessing a skin.",
+    "Missing/unconfigured or invalid targets report a concrete load result and preserve the live appearance. Native rendering failure restores prior skin and FloatingSettings geometry. Save failures report unsaved status; theme file failure prevents live changes. Skin resources are read only."
+  ],
+  "final_commands": [
+    {"command": "cargo test --test theme_skins --test legacy_skins -- --nocapture", "result": "pass", "counts": "4 theme_skins tests + 6 legacy_skins tests = 10 top-level tests; native child reports the same 1 test, not an additional independent test"},
+    {"command": "cargo fmt --all --check", "result": "pass; empty log"},
+    {"command": "cargo clippy --all-targets -- -D warnings", "result": "pass; strict compile only, not full test-suite execution"},
+    {"command": "git diff --check", "result": "pass"}
+  ],
+  "tdd": [
+    "Initial policy seam red: theme_skins test could not import absent SkinThemeSettings/SkinThemeStore; implemented and green.",
+    "Native recovery seam red: valid XML/PNG model with synthetic zero-width layout failed rendering but left native width at zero. Added rollback of prior skin and FloatingSettings, then final native test passed.",
+    "Intermediate green.log had one fixture expectation failure from the canonical Windows path prefix; expected path corrected to use retained import.source identity. Intermediate clippy.log found a needless borrow and long constructor; corrected before final strict pass."
+  ],
+  "executed_native_scope": {
+    "desktop": "fresh child process, owned invisible desktop; never switched input desktop",
+    "dpi": 144,
+    "theme_values": "synthetic false,true,false,true passed to SkinThemeSettings::selection; not actual OS registry/theme changes",
+    "rendering": "real FloatingWindow::set_skin/update with existing legacy11 INI/BMP and xml_test XML/PNG fixtures; actual native bounds at 144 DPI were 261x61 and 348x160 respectively",
+    "native_settings": "real SkinWindow controls populated through show/set_theme and read by candidate/theme_candidate; no input injection",
+    "failures": "missing BMP background load and synthetic zero-width PNG render both preserve preceding native bounds; failed theme store temporary-file creation preserves previous preference bytes",
+    "other_checks": "disable restores manual selection; restart store roundtrip; retained snapshot activation after source file deletion; invalid traversal name reason retained; native preferences protected; PNG fixture bytes unchanged"
+  },
+  "not_executed": [
+    "No production DesktopState parent WM dispatch was run. Native test uses a STATIC fixture parent; it does not prove live production WM_SETTINGCHANGE/WM_THEMECHANGED delivery. The production branches are source wired and strict compiled.",
+    "No actual OS theme change, system DPI change, input desktop operation, mouse operation, Explorer action, service operation or network action.",
+    "No additional DPI/monitor matrix, no whole ticket26 skin compatibility matrix, no release build, no full suite or root combined gate.",
+    "No actual ticket50 opacity/bounds branch was merged here. Root must preserve its fields and compose/review overlapping floating/native.rs and skin_window.rs changes later.",
+    "No independent Spec/Standards reviewer result or formal/root AC closure is asserted. Original six ticket53 AC checkboxes remain unchanged."
+  ],
+  "artifacts_root": "E:/RIIR/TrafficMonitor-rs-notes",
+  "raw_artifacts": [
+    {"path":"ticket53-theme-skins-final-tests.log","bytes":2269,"sha256":"1D19A95704DECCCFC2E20F88BEBBF893584B76A95B3076B771AC83D452E3347C"},
+    {"path":"ticket53-theme-skins-final-fmt.log","bytes":0,"sha256":"E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"},
+    {"path":"ticket53-theme-skins-final-clippy.log","bytes":186,"sha256":"0BF2C443B6C8A73EE83DEF34B0B1553FCC8229E63EC439F023C416787FAF3FC7"},
+    {"path":"ticket53-theme-skins-red.log","bytes":1065,"sha256":"155E8B0774AA92D881C95D0C213ABF5587A3289D9EDEBA613FB81FAB39C8A4E8"},
+    {"path":"ticket53-theme-skins-render-red.log","bytes":2120,"sha256":"1FA31D7C74209DBFB3E0930FE2BF4D1B09CF2D19F4090DDFD645B291674C86E0"},
+    {"path":"ticket53-theme-skins-green.log","bytes":2112,"sha256":"7911416CCE289BE4A66FC9E220B43058072C84AFCCDC87D91EBFA9910EA4D1CA"},
+    {"path":"ticket53-theme-skins-green2.log","bytes":1391,"sha256":"4354E387A5054E9505CAAD979B083D86B2014D19DDD3D62B8695E9CD7619FFA1"},
+    {"path":"ticket53-theme-skins-native.log","bytes":2269,"sha256":"B8A462BA9D402FD8AB1EC5678EE8F0B1EDE6FA22D3CE79F3FC0EE0ACBD98D9AE"},
+    {"path":"ticket53-theme-skins-clippy.log","bytes":1419,"sha256":"CB74820EBA723874C452D49C98970B0B08E18A78F0EBF9AF11BE4723F01827FE"},
+    {"path":"ticket53-theme-skins-clippy2.log","bytes":186,"sha256":"F6CB1D3AB2CD1C6BFFDC6258481A6F84FA12AB159125EF82B5C1C6C2AE7E4212"},
+    {"path":"ticket53-theme-skins-fmt-pre.log","bytes":72119,"sha256":"132AF93AA41E07D14F064B39753F5807D4C1B2773FC2B2AB57BA5BBA04355EF7"},
+    {"path":"build-ticket42-target/debug/deps/theme_skins-037be8f53da97ce7.exe","sha256":"BFDC9B47118C9BB1F723EDABDFDE66880F0A87A96DDFAC19A1B8B6F1C5A21FBB"},
+    {"path":"build-ticket42-target/debug/deps/legacy_skins-053c927417b2698d.exe","sha256":"D26DA09894EEADC6F71DDF5A79296F4B0BD906C710E191EA56DD8472E8F14DBB"}
+  ]
+}
