@@ -16,7 +16,7 @@
     "UDP 观察间断；速率不可用": "UDP observation gap; rates unavailable",
     "UDP 采集失败；速率不可用": "UDP capture failed; rates unavailable",
     "UDP 采集未启用": "UDP capture is disabled",
-    "传统 UDP（IPv4 raw，SIO_RCVALL_ON）；IPv6 不支持。字节为 IPv4 total length（含 IP/UDP 头），与 TCP/ETW 单位不同；仅表前后唯一且出生身份和绑定代次一致的端点推断归属；短命端点可能漏记。排除回环、本地到本地及非本接口观察；隧道内外层去重未验证。{0}；接口数 {1}。": "Traditional UDP (IPv4 raw, SIO_RCVALL_ON); IPv6 is unsupported. Bytes are IPv4 total length (including IP/UDP headers), differing from TCP/ETW units. Ownership is inferred only for endpoints unique in both tables with consistent process birth and bind generation; short-lived endpoints may be missed. Excludes loopback, local-to-local and observations from other interfaces; tunnel inner/outer deduplication is unverified. {0}; interfaces {1}.",
+    "传统 UDP（IPv4 raw，SIO_RCVALL_ON）；IPv6 不支持；广播（含子网定向广播）和组播接收不支持。字节为 IPv4 total length（含 IP/UDP 头），与 TCP/ETW 单位不同；仅表前后唯一且出生身份和绑定代次一致的端点推断归属；短命端点可能漏记。排除回环、本地到本地及非本接口观察；隧道内外层去重未验证。{0}；接口数 {1}。": "Traditional UDP (IPv4 raw, SIO_RCVALL_ON); IPv6 is unsupported; inbound broadcast (including subnet-directed broadcast) and multicast are unsupported. Bytes are IPv4 total length (including IP/UDP headers), differing from TCP/ETW units. Ownership is inferred only for endpoints unique in both tables with consistent process birth and bind generation; short-lived endpoints may be missed. Excludes loopback, local-to-local and observations from other interfaces; tunnel inner/outer deduplication is unverified. {0}; interfaces {1}.",
     "UDP：{0}。": "UDP: {0}.",
     "ETW 连续 15 秒无保留网络事件；自动回退（与消费者心跳健康独立）。": "ETW has retained no network event for 15 seconds; automatic fallback (independent of consumer heartbeat health).",
     "ETW 不可用；自动回退。": "ETW unavailable; automatic fallback.",

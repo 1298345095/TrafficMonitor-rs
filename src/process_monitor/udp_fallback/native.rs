@@ -180,6 +180,45 @@ pub(super) struct NativeInput {
     _winsock: Winsock,
 }
 impl NativeInput {
+    fn receive(&mut self, index: usize) -> Result<Option<InputBatch>, CaptureError> {
+        let socket = &self.sockets[index];
+        // SAFETY: live nonblocking raw socket and owned writable buffer; only received scalar UDP metadata escapes.
+        let count = unsafe { recv(socket.socket, &mut self.buffer, SEND_RECV_FLAGS(0)) };
+        if count < 0 {
+            let failure = last_wsa("recv/IPv4 raw");
+            if failure.windows_error == Some(WSAEWOULDBLOCK.0) {
+                return Ok(None);
+            }
+            return Err(failure);
+        }
+        if count == 0 {
+            return Err(CaptureError {
+                operation: "recv/IPv4 raw".into(),
+                windows_error: None,
+                message: "raw input ended without an IPv4 header".into(),
+            });
+        }
+        let length = usize::try_from(count).map_err(|_| table_error())?;
+        let bytes = self.buffer.get(..length).ok_or_else(table_error)?;
+        let mut batch = InputBatch::default();
+        match packet::decode(bytes) {
+            Ok(Some(packet)) => batch.observations.push(Observation {
+                packet,
+                interface_id: socket.interface_id,
+                received_filetime_100ns: filetime_now(),
+                inferred: None,
+            }),
+            Ok(None) => {}
+            Err(reason) => {
+                batch.error = Some(CaptureError {
+                    operation: "IPv4 UDP raw decode".into(),
+                    windows_error: None,
+                    message: format!("incomplete supported-scope observation: {reason:?}"),
+                });
+            }
+        }
+        Ok(Some(batch))
+    }
     pub(super) fn start(domains: &[ObserverDomain]) -> Result<Self, CaptureError> {
         if domains.is_empty() || domains.len() > 8 {
             return Err(CaptureError { operation: "UDP observer interfaces".into(), windows_error: None, message: "IPv4 raw capture requires one to eight non-loopback interface domains; no partial interface coverage was started".into() });
@@ -221,9 +260,7 @@ impl RawInput for NativeInput {
         if result < 0 {
             return Err(last_wsa("WSAPoll/IPv4 raw"));
         }
-        let mut batch = InputBatch::default();
-        let mut reads = 0;
-        for (fd, socket) in fds.iter().zip(&self.sockets) {
+        for fd in &fds {
             if fd.revents.0 & (POLLERR.0 | POLLHUP.0 | POLLNVAL.0) != 0 {
                 return Err(CaptureError {
                     operation: "WSAPoll/IPv4 raw readiness".into(),
@@ -231,47 +268,12 @@ impl RawInput for NativeInput {
                     message: format!("socket readiness flags {}", fd.revents.0),
                 });
             }
-            if fd.revents.0 & POLLRDNORM.0 == 0 {
-                continue;
-            }
-            while reads < MAX_READS_PER_POLL {
-                // SAFETY: live nonblocking raw socket and owned writable buffer; only received scalar UDP metadata escapes.
-                let count = unsafe { recv(socket.socket, &mut self.buffer, SEND_RECV_FLAGS(0)) };
-                if count < 0 {
-                    let failure = last_wsa("recv/IPv4 raw");
-                    if failure.windows_error == Some(WSAEWOULDBLOCK.0) {
-                        break;
-                    }
-                    return Err(failure);
-                }
-                if count == 0 {
-                    return Err(CaptureError {
-                        operation: "recv/IPv4 raw".into(),
-                        windows_error: None,
-                        message: "raw input ended without an IPv4 header".into(),
-                    });
-                }
-                reads += 1;
-                let length = usize::try_from(count).map_err(|_| table_error())?;
-                let bytes = self.buffer.get(..length).ok_or_else(table_error)?;
-                match packet::decode(bytes) {
-                    Ok(Some(packet)) => batch.observations.push(Observation {
-                        packet,
-                        interface_id: socket.interface_id,
-                        received_filetime_100ns: filetime_now(),
-                        inferred: None,
-                    }),
-                    Ok(None) => {}
-                    Err(reason) => {
-                        batch.error.get_or_insert(CaptureError {
-                            operation: "IPv4 UDP raw decode".into(),
-                            windows_error: None,
-                            message: format!("incomplete supported-scope observation: {reason:?}"),
-                        });
-                    }
-                }
-            }
         }
+        let ready: Vec<_> = fds
+            .iter()
+            .map(|fd| fd.revents.0 & POLLRDNORM.0 != 0)
+            .collect();
+        let mut batch = drain_ready(&ready, |index| self.receive(index))?;
         // Each raw batch has its own before/after table evidence. Publication timing cannot
         // reinterpret queued observations using a newer endpoint generation.
         if batch.observations.is_empty() {
@@ -291,6 +293,36 @@ impl RawInput for NativeInput {
         self.before = after;
         Ok(batch)
     }
+}
+
+fn drain_ready(
+    ready: &[bool],
+    mut receive: impl FnMut(usize) -> Result<Option<InputBatch>, CaptureError>,
+) -> Result<InputBatch, CaptureError> {
+    let mut batch = InputBatch::default();
+    // Native startup admits at most eight sockets. Split the physical-read budget
+    // among every ready socket, including those producing only ignored protocols.
+    let per_socket = MAX_READS_PER_POLL / ready.iter().filter(|ready| **ready).count().max(1);
+    for (index, ready) in ready.iter().enumerate() {
+        if !ready {
+            continue;
+        }
+        let mut exhausted = true;
+        for _ in 0..per_socket {
+            let Some(input) = receive(index)? else {
+                exhausted = false;
+                break;
+            };
+            batch.observations.extend(input.observations);
+            if let Some(error) = input.error {
+                batch.error.get_or_insert(error);
+            }
+        }
+        if exhausted {
+            batch.error.get_or_insert(CaptureError { operation: "UDP raw receive budget".into(), windows_error: None, message: "per-interface receive budget exhausted; unread datagrams may include supported IPv4 UDP, so this interval is incomplete".into() });
+        }
+    }
+    Ok(batch)
 }
 
 pub(super) fn bindings() -> Result<Vec<BoundEndpoint>, CaptureError> {
@@ -523,6 +555,51 @@ mod tests {
     use windows::Win32::NetworkManagement::IpHelper::{
         MIB_UDPROW_OWNER_MODULE, MIB_UDPTABLE_OWNER_MODULE,
     };
+    #[test]
+    fn busy_non_udp_socket_cannot_starve_later_udp_and_unread_budget_is_a_gap() {
+        use std::collections::VecDeque;
+        let udp = |interface_id| InputBatch {
+            observations: vec![Observation {
+                packet: packet::Datagram {
+                    source: "203.0.113.2:443".parse().unwrap(),
+                    destination: "192.0.2.1:5000".parse().unwrap(),
+                    ipv4_bytes: 44,
+                },
+                interface_id,
+                received_filetime_100ns: 300,
+                inferred: None,
+            }],
+            error: None,
+        };
+        let mut first =
+            VecDeque::from_iter((0..MAX_READS_PER_POLL + 10).map(|_| InputBatch::default()));
+        first.push_back(udp(7));
+        let mut pending = [first, VecDeque::from([udp(8)])];
+        let mut calls = [0; 2];
+        let batch = drain_ready(&[true, true], |index| {
+            calls[index] += 1;
+            Ok(pending[index].pop_front())
+        })
+        .unwrap();
+        assert_eq!(
+            batch.observations.len(),
+            1,
+            "a later ready interface must be serviced despite more than 256 ignored first-interface packets"
+        );
+        assert_eq!(batch.observations[0].interface_id, 8);
+        assert!(calls[0] + calls[1] <= MAX_READS_PER_POLL);
+        assert!(!pending[0].is_empty());
+        assert_eq!(
+            pending[0].back().unwrap().observations[0].interface_id,
+            7,
+            "supported observations remain unread behind the busy protocol stream"
+        );
+        assert_eq!(
+            batch.error.unwrap().operation,
+            "UDP raw receive budget",
+            "unclassified unread packets cannot be an Available interval"
+        );
+    }
     #[test]
     fn owned_udp_module_bytes_preserve_address_port_pid_and_bind_generation_with_checked_bounds() {
         let offset = std::mem::offset_of!(MIB_UDPTABLE_OWNER_MODULE, table);

@@ -33,7 +33,7 @@ impl UdpCoverage {
             CaptureState::Idle => "UDP 采集未启用",
         });
         let mut text = l10n::format(
-            "传统 UDP（IPv4 raw，SIO_RCVALL_ON）；IPv6 不支持。字节为 IPv4 total length（含 IP/UDP 头），与 TCP/ETW 单位不同；仅表前后唯一且出生身份和绑定代次一致的端点推断归属；短命端点可能漏记。排除回环、本地到本地及非本接口观察；隧道内外层去重未验证。{0}；接口数 {1}。",
+            "传统 UDP（IPv4 raw，SIO_RCVALL_ON）；IPv6 不支持；广播（含子网定向广播）和组播接收不支持。字节为 IPv4 total length（含 IP/UDP 头），与 TCP/ETW 单位不同；仅表前后唯一且出生身份和绑定代次一致的端点推断归属；短命端点可能漏记。排除回环、本地到本地及非本接口观察；隧道内外层去重未验证。{0}；接口数 {1}。",
             &[state, &self.interfaces.len().to_string()],
         );
         if let Some(error) = &self.error {
@@ -198,6 +198,50 @@ mod tests {
     use super::*;
     use ownership::Observation;
     use worker::Drain;
+    #[test]
+    fn inbound_group_and_broadcast_are_declared_unsupported_without_guessing_wildcard_receiver() {
+        let domains = vec![ObserverDomain {
+            id: 7,
+            addresses: vec!["192.0.2.1".parse().unwrap()],
+        }];
+        let wildcard = vec![ownership::BoundEndpoint {
+            pid: 42,
+            local: "0.0.0.0:5000".parse().unwrap(),
+            bound_at_100ns: 200,
+        }];
+        for destination in ["255.255.255.255:5000", "192.0.2.255:5000", "239.1.2.3:5000"] {
+            let observation = Observation {
+                packet: packet::Datagram {
+                    source: "203.0.113.2:443".parse().unwrap(),
+                    destination: destination.parse().unwrap(),
+                    ipv4_bytes: 44,
+                },
+                interface_id: 7,
+                received_filetime_100ns: 300,
+                inferred: None,
+            };
+            let result = ownership::attribute(
+                &observation,
+                &wildcard,
+                &wildcard,
+                &domains,
+                |_, _| {
+                    panic!(
+                        "a wildcard binding cannot prove which group/broadcast receiver Windows delivered to"
+                    )
+                },
+            );
+            assert!(result.unwrap().is_none());
+        }
+        let coverage = UdpFrame::state(&domains, CaptureState::Available, None).coverage;
+        assert_eq!(
+            coverage.state,
+            CaptureState::Available,
+            "known unsupported receive classes must not permanently interrupt supported unicast intervals"
+        );
+        let description = coverage.description();
+        assert!(description.contains("广播（含子网定向广播）和组播接收不支持"));
+    }
     #[test]
     fn empty_ipv4_scope_does_not_make_unsupported_udp6_an_interruption_and_topology_error_is_unavailable()
      {

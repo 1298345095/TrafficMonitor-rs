@@ -30,3 +30,5 @@
 
 2026-10-25：作者完成 UDP4 raw adapter、同一发布区间内 TCP/UDP 合并、15 秒网络静默/新增事件恢复策略及能力说明的离线代码候选；见[作者离线记录](../evidence/43-udp-fallback-author-offline.md)。仅进入独立审查前沿，原 Blocked by、七 AC、Status 和 Progress 保留；无实际 raw/ETW/SCM/UAC/网络负载或当前桌面验收。
 
+2026-10-25：针对独立 Spec 的接口饥饿及广播/组播接收披露两条 P2 完成离线修复候选；见[双审反馈修复记录](../evidence/43-udp-fallback-review-fixes.md)。仅修复有界读取公平性及真实能力说明，不缩减原功能承诺或关闭七 AC/正式依赖；待根安排修复后审查和合并验证。
+
