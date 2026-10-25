@@ -217,3 +217,5 @@
 
 本次专属merger仅docs认领正常前沿[51](issues/51-host-shortcut-actions.md)与[53](issues/53-theme-dependent-skins.md)：51父05/24/30/31/16、53父26/16均resolved；两票Progress为in-progress，原Status、Blocked by及六AC保持。52亦已解除正常依赖但本次不认领，54仍待其父票正式完成。当前仍31/55 resolved（原主线31/48）；没有合入50/43/55或51/53功能代码，也没有build、测试、服务、网络或当前桌面/系统显示操作。
 
+2026-10-25后续依用户继续指示，仅docs认领正常前沿[52](issues/52-tray-icon-preferences.md)：父01/24/16均resolved，Progress改in-progress，原Status、Blocked by及六AC未勾保持。实施限普通权限既有托盘偏好，当前输入桌面及实际Shell/Explorer、系统主题/DPI操作仍须另协调。50+55已在独立staging `0c65836ecb6cd8f8f078dc80ea6df2960a8602ae` 完成源码组合审计，尚未合入canonical，根组合门禁待执行；不把原0b/3c失败或局部GREEN改为完整通过。当前仍31/55 resolved（原主线31/48），51/53继续独立实施，54正式依赖未解除；本次不合功能代码、不闭票、不执行build或测试。
+
