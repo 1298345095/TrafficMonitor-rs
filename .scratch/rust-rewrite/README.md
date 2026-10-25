@@ -213,3 +213,7 @@
 
 合流后仅docs认领[43](issues/43-udp-fallback-mode-switching.md)与[55](issues/55-process-shared-theme.md)先行编码：43依父42已审代码/本次组合全gate，正式42/41/10仍待；55依已闭11/44及已审、336-pass全gate的20代码，正式20仍依19/10不闭。两票Status仍ready-for-agent、Progress改in-progress，43七AC/55六AC及全部Blocked by保持。根随后创建独立managed worktree并分派作者；本merger不实施两票，50独立实现未混入组合，31/55不增。
 
+2026-10-25用户取消“本轮50/43/55收尾后暂停”，要求继续实施；旧暂停表述保留为当时历史，以本条更新后续安排。50候选3c78ee0的再次根门禁退出101，desktop_exit九项通过，但localization_window在语义检查后恢复私有desktop时返回ERROR_BUSY；原失败和本轮新失败均保留，50未合入、未闭票，不由该单项通过推定完整门禁通过。43/55仍为先行编码，正式依赖与实机缺口保持。
+
+本次专属merger仅docs认领正常前沿[51](issues/51-host-shortcut-actions.md)与[53](issues/53-theme-dependent-skins.md)：51父05/24/30/31/16、53父26/16均resolved；两票Progress为in-progress，原Status、Blocked by及六AC保持。52亦已解除正常依赖但本次不认领，54仍待其父票正式完成。当前仍31/55 resolved（原主线31/48）；没有合入50/43/55或51/53功能代码，也没有build、测试、服务、网络或当前桌面/系统显示操作。
+
