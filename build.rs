@@ -58,6 +58,13 @@ fn main() {
             "cargo:rustc-link-arg-tests=/MANIFESTINPUT:{}",
             manifest.display()
         );
+        // Desktop acceptance examples call the same layered-child taskbar path. Normal example
+        // executables need this too; the test-target directive does not cover cargo build --example.
+        println!("cargo:rustc-link-arg-examples=/MANIFEST:EMBED");
+        println!(
+            "cargo:rustc-link-arg-examples=/MANIFESTINPUT:{}",
+            manifest.display()
+        );
     }
 }
 

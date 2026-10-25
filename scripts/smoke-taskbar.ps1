@@ -226,9 +226,17 @@ function Wait-OwnedDiagnosticText($Process, [IntPtr]$Controller, [DateTime]$Dead
         return $text
     }
 }
+function Get-DiagnosticLogPath([string]$DiagnosticText) {
+    $dataLog = @($DiagnosticText -split "`r?`n" | Where-Object { $_ -cmatch '^(?:本次日志：|Current log: )' })
+    if ($dataLog.Count -ne 1) { throw 'Desktop must report exactly one current run log' }
+    $path = [regex]::Match($dataLog[0], '^(?:本次日志：|Current log: )(.+)$').Groups[1].Value
+    if (-not [IO.Path]::IsPathFullyQualified($path)) { throw 'Desktop current run log must be an absolute path' }
+    return [IO.Path]::GetFullPath($path)
+}
 function Assert-IndependentDataRoot([string]$DiagnosticText, [string]$Root) {
-    $dataLog = @($DiagnosticText -split "`r?`n" | Where-Object { $_ -like '本次日志：*' })
-    if ($dataLog.Count -ne 1 -or -not [IO.Path]::GetFullPath($dataLog[0].Substring('本次日志：'.Length)).StartsWith($Root + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Desktop did not confirm its log beneath the explicit independent DataRoot' }
+    $dataLog = Get-DiagnosticLogPath $DiagnosticText
+    $independentRoot = [IO.Path]::GetFullPath($Root).TrimEnd('\')
+    if (-not $dataLog.StartsWith($independentRoot + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Desktop did not confirm its log beneath the explicit independent DataRoot' }
 }
 function Assert-TaskbarReservation($Parent, $Buttons, $View, $Before) {
     if ($View.left -lt $Parent.left -or $View.right -gt $Parent.right -or $View.top -lt $Parent.top -or $View.bottom -gt $Parent.bottom) { throw 'View escapes taskbar host' }
@@ -236,8 +244,8 @@ function Assert-TaskbarReservation($Parent, $Buttons, $View, $Before) {
 }
 function Get-MemoryBracketState($Bracket) {
     if ($Bracket.desktop_before -cne $Bracket.desktop_after -or $Bracket.view_before -cne $Bracket.view_after) { return 'read_race' }
-    $desktop = [regex]::Match($Bracket.desktop_after, '\((\d+)%\)')
-    $view = [regex]::Match($Bracket.view_after, '(?:^|\s)内存 (\d+)%(?:\s|$)')
+    $desktop = [regex]::Match($Bracket.desktop_after, '^(?:内存：|Memory: ).*\(([0-9]+)%\)$')
+    $view = [regex]::Match($Bracket.view_after, '(?:^|\s)(?:内存|Memory) ([0-9]+)%(?:\s|$)')
     if (-not $desktop.Success -or -not $view.Success) { return 'await_numeric' }
     if ($desktop.Groups[1].Value -ne $view.Groups[1].Value) { throw "Stable numeric memory mismatch: $($Bracket.view_after) / $($Bracket.desktop_after)" }
     return 'matched_numeric'
@@ -611,9 +619,7 @@ try {
     $after = Get-Geometry $buttons
     Assert-SameRect $before $after
     $record.task_buttons_after_exit = $after; $record.exit_code = $appProcess.ExitCode; $record.child_removed = $true
-    $logLine = $details -split "`r?`n" | Where-Object { $_ -like '本次日志：*' } | Select-Object -First 1
-    if (-not $logLine) { throw 'Current run log is missing from the desktop' }
-    $logPath = $logLine.Substring('本次日志：'.Length)
+    $logPath = Get-DiagnosticLogPath $details
     $logRecords = @(Get-Content -LiteralPath $logPath -Encoding UTF8)
     $attachResult = if ($ExpectOccupied) { 'failed' } else { 'ok' }
     if (-not ($logRecords | Where-Object { $_ -match "module=taskbar operation=attach .*result=$attachResult" })) { throw 'Taskbar attachment result was not logged' }
