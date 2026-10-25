@@ -16,6 +16,8 @@
 
 ## Comments
 
+- 2026-10-25 run03有效 partial / observer窄修复：20秒占用与12 owned按钮可见性已有根独立capture/geometry证据，但3次notify宽均367px，实际通知区宽度未变；整体仍failed于过时双击=>主界面断言。产品默认Connection正常，observer改用40001公共Open并如实记录；新增actual root/notify宽度证据和notify-only fingerprint，缺证时occupancy smoke仅partial。捕获回放/受控宽变及unknown/root/DPI、9私有case、旧locale regressions与parse/diff通过；无Cargo/build/currentdesktop retry，不关闭03AC或改变35/56，见[证据及边界](../evidence/03-postwatch-observer.md)。
+
 - 2026-10-25 run02 observer 窄修复：真实附着成功但 pre-READY 因 `Memory 38 %` 被无空格 regex 拒绝，未创建 occupants；与 desktop 38% 无数值冲突。仅允许 formatter 已支持的单 ASCII 空格，actual-function 捕获回放 RED→GREEN（145 brackets：142 matching / 1 sampling / 2 race；修改数值仍拒绝），30 bilingual checks / 9 私有 cases / parse / diff通过。无 Rust/build/fullgate/currentdesktop retry；run01、run02 failed和正常退出清理限定均保留，03 AC与35/56不变，见[证据](../evidence/03-observer-percent-space.md)。
 
 - 2026-10-25 startup 窄修复：`4d6ee551` 修正 actual observer 的中英日志路径/内存解析，并为普通 Cargo example 嵌入现有 app manifest。实际 example 在不可见私有 desktop 两次复现与 live 相同的 layered-child 错误，manifest-only 后通过；27 parsing checks、9 私有 observer cases、19 taskbar tests、strict all-target Clippy/fmt 通过。未重试 current desktop/SAB 或创建 occupants，不改变本票进度/AC；独立两轴审查与合流仍由根执行，见[源码、hash、边界](../evidence/03-acceptance-startup-fix.md)。

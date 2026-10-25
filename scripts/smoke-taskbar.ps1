@@ -242,6 +242,37 @@ function Assert-TaskbarReservation($Parent, $Buttons, $View, $Before) {
     if ($View.left -lt $Parent.left -or $View.right -gt $Parent.right -or $View.top -lt $Parent.top -or $View.bottom -gt $Parent.bottom) { throw 'View escapes taskbar host' }
     if ($Buttons.right -ne $View.left -or $View.right -ne $Before.right) { throw 'Reserved region does not meet view bounds' }
 }
+function Open-OwnedDesktop($Process, [IntPtr]$Controller) {
+    [TaskbarSmokeNative]::SendOwn($Controller, $Process.Id, 16, [UIntPtr]::Zero, [IntPtr]::Zero)
+    [TaskbarSmokeNative]::SendOwn($Controller, $Process.Id, 273, [UIntPtr]40001, [IntPtr]::Zero)
+    Start-Sleep -Milliseconds 200
+    if (-not [TaskbarSmokeNative]::IsWindowVisible($Controller)) { throw 'Public controller Open command did not open desktop' }
+}
+function Get-NotificationWidthEvidence($Samples) {
+    $observations = @($Samples)
+    $widths = [Collections.Generic.List[object]]::new()
+    $comparable = $observations.Count -ge 2
+    $identity = $null
+    foreach ($sample in $observations) {
+        $width = $null
+        $taskbar = $sample.taskbar
+        $notify = $sample.notification_area
+        if ($taskbar -and $notify -and $taskbar.hwnd -gt 0 -and $taskbar.pid -gt 0 -and $taskbar.dpi -gt 0 -and $notify.pid -eq $taskbar.pid -and $notify.dpi -eq $taskbar.dpi -and $notify.right -gt $notify.left) {
+            $width = $notify.right - $notify.left
+            $sampleIdentity = "$($taskbar.hwnd):$($taskbar.pid):$($taskbar.dpi)"
+            if ($null -eq $identity) { $identity = $sampleIdentity }
+            elseif ($identity -ne $sampleIdentity) { $comparable = $false }
+        } else { $comparable = $false }
+        $widths.Add($width)
+    }
+    $changed = $null
+    $state = 'unknown'
+    if ($comparable) {
+        $changed = @($widths | Sort-Object -Unique).Count -gt 1
+        $state = if ($changed) { 'exercised' } else { 'not_exercised' }
+    }
+    [ordered]@{state=$state;width_change_observed=$changed;same_root_and_dpi=$comparable;widths=$widths.ToArray();before=$(if($observations.Count){$observations[0]}else{$null});after=$(if($observations.Count){$observations[-1]}else{$null})}
+}
 function Get-MemoryBracketState($Bracket) {
     if ($Bracket.desktop_before -cne $Bracket.desktop_after -or $Bracket.view_before -cne $Bracket.view_after) { return 'read_race' }
     $desktop = [regex]::Match($Bracket.desktop_after, '^(?:内存：|Memory: ).*\(([0-9]+)%\)$')
@@ -423,6 +454,8 @@ try {
         loaded_startallback = $loadedStartAllBack.FileName; loaded_startallback_version = $loadedStartAllBack.FileVersionInfo.FileVersion
         scale_percent = [TaskbarSmokeNative]::GetDpiForWindow($parent) * 100 / 96
         taskbar = Get-Geometry $root; parent = $hostGeometry; task_buttons_before = $before; desktop_details = $details
+        physical_mouse_click_tested = $false; shortcut_double_click_tested = $false
+        notification_width_evidence = Get-NotificationWidthEvidence @()
     }
     if ($DataRoot) {
         Assert-IndependentDataRoot $details $independentRoot
@@ -529,6 +562,7 @@ try {
                     $actualView = Get-Geometry $observedView
                     $actualParent = Get-Geometry $observedParent
                     $actualButtons = Get-Geometry $observedButtons
+                    $actualRoot = Get-Geometry $observedRoot
                 } catch {
                     # Destruction can race enumeration. Preserve the observation and rediscover;
                     # the same finite recovery/layout deadline still applies on the next pass.
@@ -554,16 +588,16 @@ try {
                         $events.Add([ordered]@{ event = 'visible_recovered'; utc = [DateTime]::UtcNow.ToString('o'); elapsed_ms = $watch.ElapsedMilliseconds; recovery_ms = $recoveryMs; taskbar = (Get-Geometry $observedRoot); parent = $actualParent; view = $actualView; text = [TaskbarSmokeNative]::Text($observedView); child_count = $count })
                         $pendingAt = $null
                     }
-                    $layout = "$($actualParent | ConvertTo-Json -Compress):$($actualView | ConvertTo-Json -Compress):$($actualButtons | ConvertTo-Json -Compress)"
-                    if ($layout -ne $lastLayout) {
-                        $notify = [TaskbarSmokeNative]::FindWindowEx($observedRoot, [IntPtr]::Zero, 'TrayNotifyWnd', [NullString]::Value)
-                        $notifyGeometry = $null
-                        if ($notify -ne [IntPtr]::Zero) {
-                            try { $notifyGeometry = Get-Geometry $notify } catch {
-                                $events.Add([ordered]@{ event = 'notification_query_raced_destruction'; utc = [DateTime]::UtcNow.ToString('o'); elapsed_ms = $watch.ElapsedMilliseconds; reason = $_.Exception.Message })
-                            }
+                    $notify = [TaskbarSmokeNative]::FindWindowEx($observedRoot, [IntPtr]::Zero, 'TrayNotifyWnd', [NullString]::Value)
+                    $notifyGeometry = $null
+                    if ($notify -ne [IntPtr]::Zero) {
+                        try { $notifyGeometry = Get-Geometry $notify } catch {
+                            $events.Add([ordered]@{ event = 'notification_query_raced_destruction'; utc = [DateTime]::UtcNow.ToString('o'); elapsed_ms = $watch.ElapsedMilliseconds; reason = $_.Exception.Message })
                         }
-                        $events.Add([ordered]@{ event = 'visible_layout'; utc = [DateTime]::UtcNow.ToString('o'); elapsed_ms = $watch.ElapsedMilliseconds; parent = $actualParent; view = $actualView; task_buttons = $actualButtons; notification_area = $notifyGeometry; text = [TaskbarSmokeNative]::Text($observedView) })
+                    }
+                    $layout = [ordered]@{taskbar=$actualRoot;parent=$actualParent;view=$actualView;buttons=$actualButtons;notification_area=$notifyGeometry} | ConvertTo-Json -Compress
+                    if ($layout -ne $lastLayout) {
+                        $events.Add([ordered]@{ event = 'visible_layout'; utc = [DateTime]::UtcNow.ToString('o'); elapsed_ms = $watch.ElapsedMilliseconds; taskbar = $actualRoot; parent = $actualParent; view = $actualView; task_buttons = $actualButtons; notification_area = $notifyGeometry; text = [TaskbarSmokeNative]::Text($observedView) })
                         if ($ExerciseOccupancy) {
                             $phaseScreenshot = [IO.Path]::ChangeExtension([IO.Path]::GetFullPath($Report), ".phase-$occupancyPhase.png")
                             Save-TaskbarScreenshot $observedRoot $phaseScreenshot
@@ -584,6 +618,7 @@ try {
                 Start-Sleep -Milliseconds 25
             }
             $record.recovery_observations = $events.ToArray()
+            $record.notification_width_evidence = Get-NotificationWidthEvidence @($events | Where-Object event -eq 'visible_layout')
             if ($detailsProcess) { $record.details_at_watch_end = Get-DetailsObservation $detailsProcess $detailsWindow }
             $record.root_observation_poll_ms = 25
             $record.explorer_restart_performed_by_script = $false
@@ -591,10 +626,8 @@ try {
             if ($null -ne $pendingAt) { throw 'Observation ended before pending taskbar recovery completed' }
             if (-not [TaskbarSmokeNative]::IsWindowVisible($view)) { throw 'Taskbar view is not visible after observation' }
         }
-        [TaskbarSmokeNative]::SendOwn($controller, $appProcess.Id, 16, [UIntPtr]::Zero, [IntPtr]::Zero)
-        [TaskbarSmokeNative]::SendOwn($view, $appProcess.Id, 515, [UIntPtr]::Zero, [IntPtr]::Zero)
-        Start-Sleep -Milliseconds 200
-        if (-not [TaskbarSmokeNative]::IsWindowVisible($controller)) { throw 'Taskbar double-click did not open desktop' }
+        Open-OwnedDesktop $appProcess $controller
+        $record.controller_open_command_opens_desktop = $true
         [TaskbarSmokeNative]::SendOwn($controller, $appProcess.Id, 16, [UIntPtr]::Zero, [IntPtr]::Zero)
         $screenshot = [IO.Path]::ChangeExtension([IO.Path]::GetFullPath($Report), '.png')
         Save-TaskbarScreenshot $root $screenshot
@@ -610,7 +643,7 @@ try {
         }
         if ($menu -eq [IntPtr]::Zero) { throw 'Taskbar native context menu did not open' }
         $record.view = $viewGeometry; $record.task_buttons_during = $during; $record.samples = $samples
-        $record.double_click_dispatch_opens_desktop = $true; $record.native_context_menu_shown = $true
+        $record.native_context_menu_shown = $true
         $record.physical_mouse_click_tested = $false; $record.screenshot = $screenshot
     }
     [TaskbarSmokeNative]::SendOwn($controller, $appProcess.Id, 273, [UIntPtr]40002, [IntPtr]::Zero)
@@ -626,15 +659,19 @@ try {
     if (-not $ExpectOccupied -and -not ($logRecords | Where-Object { $_ -match 'module=taskbar operation=detach .*Restored' })) { throw 'Taskbar restoration was not logged' }
     if (-not ($logRecords | Where-Object { $_ -match 'operation=normal_exit' })) { throw 'Normal exit was not logged' }
     $record.log_path = $logPath; $record.log_records = $logRecords
-    $record.result = 'passed'
+    $record.runtime_checks_result = 'passed'
+    $record.result = if ($ExerciseOccupancy -and $record.notification_width_evidence.state -ne 'exercised') { 'partial' } else { 'passed' }
     $record | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Report -Encoding UTF8
-    Write-Output "Taskbar smoke passed: $Report"
+    Write-Output "Taskbar smoke runtime checks passed; result=$($record.result), notification_width=$($record.notification_width_evidence.state): $Report"
 } catch {
     if ($null -ne $record) {
         $record.result = 'failed'
         $record.failure = $_.Exception.Message
         $record.startup_observations = $startupTrace.ToArray()
-        if ($null -ne $events) { $record.recovery_observations = $events.ToArray() }
+        if ($null -ne $events) {
+            $record.recovery_observations = $events.ToArray()
+            $record.notification_width_evidence = Get-NotificationWidthEvidence @($events | Where-Object event -eq 'visible_layout')
+        }
         $record | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Report -Encoding UTF8
     }
     throw
