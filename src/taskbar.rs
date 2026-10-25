@@ -239,39 +239,9 @@ impl TaskbarDisplay {
         if original_buttons.right - original_buttons.left <= width {
             return Err("taskbar has insufficient space for the monitor".into());
         }
-        // SAFETY: the module handle remains valid for the lifetime of the registered class.
-        let instance = HINSTANCE(
-            unsafe { GetModuleHandleW(None) }
-                .map_err(|e| failure("module", e))?
-                .0,
-        );
-        let class = WNDCLASSW {
-            style: CS_DBLCLKS,
-            lpfnWndProc: Some(view_proc),
-            hInstance: instance,
-            lpszClassName: CLASS,
-            ..Default::default()
-        };
-        // SAFETY: registration stores static class/callback values. Reusing our class is expected.
-        if unsafe { RegisterClassW(&raw const class) } == 0 {
-            let error = windows::core::Error::from_thread();
-            if error.code() != windows::Win32::Foundation::ERROR_CLASS_ALREADY_EXISTS.to_hresult() {
-                return Err(failure("register taskbar class", error));
-            }
-        }
+        register_view_class()?;
         let text = wide(&content.text());
-        let mut graphs = GraphHistory::default();
-        if let Some(frame) = content.taskbar_frame() {
-            graphs.observe(frame);
-        }
-        let state = Box::new(ViewState {
-            controller,
-            font,
-            font_spec,
-            content: RefCell::new(content),
-            graphs: RefCell::new(graphs),
-            column_widths: Cell::new(column_widths),
-        });
+        let state = view_state(controller, font, font_spec, content, column_widths);
         let view_rect = RECT {
             left: original_buttons.right - width,
             right: original_buttons.right - area_width,
@@ -633,6 +603,45 @@ impl Drop for TaskbarDisplay {
 
 fn failure(operation: &str, error: impl std::fmt::Display) -> String {
     format!("{operation}: {error}")
+}
+fn register_view_class() -> Result<(), String> {
+    // SAFETY: static class/callback values and borrowed module remain valid through all views.
+    unsafe {
+        let class = WNDCLASSW {
+            style: CS_DBLCLKS,
+            lpfnWndProc: Some(view_proc),
+            hInstance: HINSTANCE(GetModuleHandleW(None).map_err(|e| failure("module", e))?.0),
+            lpszClassName: CLASS,
+            ..Default::default()
+        };
+        if RegisterClassW(&raw const class) == 0 {
+            let error = windows::core::Error::from_thread();
+            if error.code() != windows::Win32::Foundation::ERROR_CLASS_ALREADY_EXISTS.to_hresult() {
+                return Err(failure("register taskbar class", error));
+            }
+        }
+    }
+    Ok(())
+}
+fn view_state(
+    controller: HWND,
+    font: Font,
+    font_spec: TaskbarFont,
+    content: DisplayContent,
+    column_widths: [i32; DISPLAY_COLUMNS],
+) -> Box<ViewState> {
+    let mut graphs = GraphHistory::default();
+    if let Some(frame) = content.taskbar_frame() {
+        graphs.observe(frame);
+    }
+    Box::new(ViewState {
+        controller,
+        font,
+        font_spec,
+        content: RefCell::new(content),
+        graphs: RefCell::new(graphs),
+        column_widths: Cell::new(column_widths),
+    })
 }
 fn opacity(content: &DisplayContent) -> (COLORREF, LAYERED_WINDOW_ATTRIBUTES_FLAGS) {
     content

@@ -1,12 +1,11 @@
 //! Narrow lease for the observed native bridge shape. This is not a public Shell contract.
 use super::{
-    CLASS, CS_DBLCLKS, Cell, DestroyWindow, DetachOutcome, DisplayContent, DpiContext,
-    FindWindowExW, FindWindowW, GW_CHILD, GW_HWNDNEXT, GetClientRect, GetDpiForWindow,
-    GetModuleHandleW, GetParent, GetWindow, GetWindowDpiAwarenessContext, GraphHistory, HINSTANCE,
-    HWND, InvalidateRect, IsWindowVisible, PCWSTR, POINT, RECT, ReconcileOutcome, RefCell,
-    RegisterClassW, Reservation, SW_SHOWNOACTIVATE, SetLayeredWindowAttributes, ShowWindow,
-    TaskbarDisplay, TaskbarFont, ViewState, WNDCLASSW, create_child, create_font, failure, measure,
-    opacity, pid, rect, set_rect, view_proc, w, wide,
+    DestroyWindow, DetachOutcome, DisplayContent, DpiContext, FindWindowExW, FindWindowW, GW_CHILD,
+    GW_HWNDNEXT, GetClientRect, GetDpiForWindow, GetParent, GetWindow,
+    GetWindowDpiAwarenessContext, HWND, InvalidateRect, IsWindowVisible, PCWSTR, POINT, RECT,
+    ReconcileOutcome, Reservation, SW_SHOWNOACTIVATE, SetLayeredWindowAttributes, ShowWindow,
+    TaskbarDisplay, TaskbarFont, create_child, create_font, failure, measure, opacity, pid, rect,
+    register_view_class, set_rect, view_state, w, wide,
 };
 use windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT;
 use windows::Win32::{
@@ -47,12 +46,15 @@ impl NativeLease {
                         })
                         .ok()
                 });
-            if let Some(buttons) = classic {
-                let surface = FindWindowExW(Some(buttons), None, w!("MSTaskListWClass"), None)
-                    .unwrap_or(buttons);
-                if IsWindowVisible(surface).as_bool() {
-                    return Ok(None);
+            let surface = classic.and_then(|buttons| {
+                if class_name(buttons) == "MSTaskListWClass" {
+                    Some(buttons)
+                } else {
+                    FindWindowExW(Some(buttons), None, w!("MSTaskListWClass"), None).ok()
                 }
+            });
+            if surface.is_some_and(|surface| IsWindowVisible(surface).as_bool()) {
+                return Ok(None);
             }
             let mut bridge = None;
             let mut next = FindWindowExW(Some(root), None, BRIDGE, None).ok();
@@ -63,12 +65,20 @@ impl NativeLease {
                 next = FindWindowExW(Some(root), Some(window), BRIDGE, None).ok();
             }
             let Some(bridge) = bridge else {
-                return if classic.is_some() {
+                return if classic
+                    .is_some_and(|buttons| surface.is_none() && IsWindowVisible(buttons).as_bool())
+                {
+                    // Preserve the established wrapper-only classic path when no native bridge exists.
+                    Ok(None)
+                } else if classic.is_some() {
                     Err("classic task-list surface is hidden and no native content bridge is visible".into())
                 } else {
                     Ok(None)
                 };
             };
+            if classic.is_some() && surface.is_none() {
+                return Err("native/classic taskbar layout is ambiguous: legacy container has no task-list surface".into());
+            }
             let context = GetWindowDpiAwarenessContext(root);
             let _context = DpiContext::enter(context)?;
             let original = client_bounds(root)?;
@@ -209,7 +219,10 @@ impl NativeLease {
     pub fn restore(&mut self, witness: bool) -> Result<DetachOutcome, String> {
         let result = if self.active && witness && self.geometry_owned() {
             set_rect(self.bridge, self.root, self.original)?;
-            if rect(self.bridge)? != self.original {
+            if !self.same_host()
+                || client_bounds(self.root)? != self.original
+                || rect(self.bridge)? != self.original
+            {
                 return Err("native taskbar bridge restoration verification failed".into());
             }
             DetachOutcome::Restored
@@ -240,37 +253,9 @@ impl TaskbarDisplay {
         let ranking =
             i32::from(content.ranking_area_width()) * i32::try_from(lease.dpi).unwrap_or(96) / 96;
         let (view, area, reserved) = lease.bounds(columns.iter().sum(), ranking)?;
-        // SAFETY: static class/callback, borrowed module handle; registration can already exist.
-        unsafe {
-            let class = WNDCLASSW {
-                style: CS_DBLCLKS,
-                lpfnWndProc: Some(view_proc),
-                hInstance: HINSTANCE(GetModuleHandleW(None).map_err(|e| failure("module", e))?.0),
-                lpszClassName: CLASS,
-                ..Default::default()
-            };
-            if RegisterClassW(&raw const class) == 0 {
-                let error = windows::core::Error::from_thread();
-                if error.code()
-                    != windows::Win32::Foundation::ERROR_CLASS_ALREADY_EXISTS.to_hresult()
-                {
-                    return Err(failure("register taskbar class", error));
-                }
-            }
-        }
+        register_view_class()?;
         let text = wide(&content.text());
-        let mut graphs = GraphHistory::default();
-        if let Some(frame) = content.taskbar_frame() {
-            graphs.observe(frame);
-        }
-        let state = Box::new(ViewState {
-            controller,
-            font,
-            font_spec,
-            content: RefCell::new(content),
-            graphs: RefCell::new(graphs),
-            column_widths: Cell::new(columns),
-        });
+        let state = view_state(controller, font, font_spec, content, columns);
         let window = create_child(lease.root, view, &state, &text)?;
         let mut display = Self {
             window,

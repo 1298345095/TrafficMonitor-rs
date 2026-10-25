@@ -329,6 +329,27 @@ fn native_bridge_presence_keeps_a_visible_classic_surface_on_the_classic_path() 
 }
 
 #[test]
+fn native_bridge_with_a_legacy_container_but_no_list_is_ambiguous_without_writes() {
+    on_host(|host| {
+        let legacy = host.buttons_rect();
+        let bridge = host.native_bridge();
+        let original = window_rect(bridge);
+        // SAFETY: remove only this fixture's inner task-list surface.
+        unsafe {
+            DestroyWindow(
+                FindWindowExW(Some(host.buttons), None, w!("MSTaskListWClass"), None).unwrap(),
+            )
+            .unwrap();
+        }
+        assert!(
+            TaskbarDisplay::attach(host.root, DisplaySettings::default().content(None)).is_err()
+        );
+        assert_eq!(host.buttons_rect(), legacy);
+        assert_eq!(window_rect(bridge), original);
+    });
+}
+
+#[test]
 fn native_bridge_refuses_preexisting_shift_and_unknown_visible_root_occupants() {
     on_host(|host| {
         let bridge = host.native_bridge();
@@ -432,10 +453,40 @@ fn native_bridge_detach_without_owned_witness_never_restores_foreign_geometry() 
     });
 }
 
+#[test]
+fn native_bridge_restore_rejects_a_root_layout_change_during_the_write() {
+    on_host(|host| {
+        let bridge = host.native_bridge();
+        let original = window_rect(bridge);
+        let display =
+            TaskbarDisplay::attach(host.root, DisplaySettings::default().content(None)).unwrap();
+        RESIZE_ROOT_ON_NATIVE_RESTORE.set(true);
+        assert!(
+            display.detach().is_err(),
+            "a matching bridge rectangle cannot verify a changed root generation/layout"
+        );
+        assert_eq!(window_rect(bridge), original);
+        assert_eq!(window_rect(host.root).right, original.right + 100);
+        // SAFETY: only the fixture root is queried; error cleanup still removes its owned view.
+        unsafe {
+            assert!(
+                FindWindowExW(
+                    Some(host.root),
+                    None,
+                    w!("TrafficMonitorRs.Taskbar.v1"),
+                    None
+                )
+                .is_err()
+            );
+        }
+    });
+}
+
 thread_local! {
     static FAIL_NATIVE_ATTACH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static TRACE_NATIVE_RESTORE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static NATIVE_RESTORE_SAW_VIEW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static RESIZE_ROOT_ON_NATIVE_RESTORE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[test]
@@ -864,10 +915,23 @@ unsafe extern "system" fn fixture_proc(
                             SWP_NOACTIVATE | SWP_NOZORDER,
                         )
                         .unwrap();
-                    } else if TRACE_NATIVE_RESTORE.get()
-                        && window_rect(hwnd).left == window_rect(root).left
-                    {
-                        NATIVE_RESTORE_SAW_VIEW.set(true);
+                    } else if window_rect(hwnd).left == window_rect(root).left {
+                        if TRACE_NATIVE_RESTORE.get() {
+                            NATIVE_RESTORE_SAW_VIEW.set(true);
+                        }
+                        if RESIZE_ROOT_ON_NATIVE_RESTORE.replace(false) {
+                            let bounds = window_rect(root);
+                            SetWindowPos(
+                                root,
+                                None,
+                                bounds.left,
+                                bounds.top,
+                                bounds.right - bounds.left + 100,
+                                bounds.bottom - bounds.top,
+                                SWP_NOACTIVATE | SWP_NOZORDER,
+                            )
+                            .unwrap();
+                        }
                     }
                 }
             }
