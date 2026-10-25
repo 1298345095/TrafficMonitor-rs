@@ -29,3 +29,5 @@
 
 2026-10-24：45bd只读观察准备随已审e92组合ff-only合入；原partial计数P2修正、两轴closure及8项离线记录保留，组合门禁见[42/34/49 merger收据](../evidence/42-34-49-combined-merger-review.md)。工具default-off、真实probe未执行，Native11嵌入尚未实现；本票六AC、Blocked by及in-progress保持，不能把组合95 harness /415 passed当Native11实机支持，31/55不增。
 
+2026-10-25：上述“真实probe未执行”为准备时点历史。用户禁用SAB任务栏增强并重启后，旧只读capture暴露同HWND的Win32/UIA坐标不一致；旧raw及截图原样保留。独立双审PASS0的UIA worker PMv2修正 `9166abab433c1bbb2a16044c49efa7b5cbd659b0` 已由专属merger ff-only合入，四条observer Rust路径+214/-2，16项包hash及RED→GREEN实际UIA10项、strict bin Clippy/正常build原log已核。根已执行一次授权冻结包只读capture，exit0/observed、两侧verified true、同HWND物理root `(0,1528)-(2560,1600)`；见[窄合流及观察收据](../evidence/20261025-native11-uia-dpi-acceptance.md)。Explorer仍有SAB DLL加载，不宣称未注入/卸载；原版随后由用户关闭、根只读确认0进程。工具修正与观察不完成Native11嵌入/预约/占用变化/菜单/恢复，原六AC仍全部未勾、Blocked by03/05及in-progress、35/56（主线31/48）均不变；未合另行准备实验，未重跑全suite/build或执行新桌面/几何/系统动作。
+
