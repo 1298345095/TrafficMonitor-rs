@@ -513,7 +513,7 @@ try {
                 }
                 if ($ExerciseOccupancy -and $occupancyPhase -eq 0 -and $watch.Elapsed.TotalSeconds -ge 1) {
                     $occupancy = [TaskbarOccupancyFixture]::new()
-                    $events.Add([ordered]@{ event = 'test_occupants_created'; utc = [DateTime]::UtcNow.ToString('o'); elapsed_ms = $watch.ElapsedMilliseconds; windows = $occupancy.Windows; minimized_taskbar_windows = 12; notification_icons = 3; notification_visibility_policy_changed = $false })
+                    $events.Add([ordered]@{ event = 'test_occupants_created'; utc = [DateTime]::UtcNow.ToString('o'); elapsed_ms = $watch.ElapsedMilliseconds; windows = $occupancy.Windows; minimized_taskbar_windows = 12; notification_icon_visible_requests = 3; notification_icon_registration_verified = $false; notification_visibility_policy_changed = $false })
                     $occupancyPhase = 1
                     $occupancySteadyAt = $watch.ElapsedMilliseconds + 2000
                     $lastLayout = ''
