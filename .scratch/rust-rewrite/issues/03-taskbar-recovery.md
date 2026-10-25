@@ -16,6 +16,8 @@
 
 ## Comments
 
+- 2026-10-25 run02 observer 窄修复：真实附着成功但 pre-READY 因 `Memory 38 %` 被无空格 regex 拒绝，未创建 occupants；与 desktop 38% 无数值冲突。仅允许 formatter 已支持的单 ASCII 空格，actual-function 捕获回放 RED→GREEN（145 brackets：142 matching / 1 sampling / 2 race；修改数值仍拒绝），30 bilingual checks / 9 私有 cases / parse / diff通过。无 Rust/build/fullgate/currentdesktop retry；run01、run02 failed和正常退出清理限定均保留，03 AC与35/56不变，见[证据](../evidence/03-observer-percent-space.md)。
+
 - 2026-10-25 startup 窄修复：`4d6ee551` 修正 actual observer 的中英日志路径/内存解析，并为普通 Cargo example 嵌入现有 app manifest。实际 example 在不可见私有 desktop 两次复现与 live 相同的 layered-child 错误，manifest-only 后通过；27 parsing checks、9 私有 observer cases、19 taskbar tests、strict all-target Clippy/fmt 通过。未重试 current desktop/SAB 或创建 occupants，不改变本票进度/AC；独立两轴审查与合流仍由根执行，见[源码、hash、边界](../evidence/03-acceptance-startup-fix.md)。
 
 - 2026-10-23 v2最终：39 raw大小/hash已核，同原details PID4060/HWND264102、taskbar PID2820/HWND528842完成120→144，capture前双144稳定43.8354475秒；四实际PNG由根两次独立视读接受，三原handle exit0、03:49:27实际144 / owned0 / 数据Run未变。当前parent/buttons.right同为2193，绝对旧基线不全等不改写。详见 [v2最终证据](../evidence/03-11-dpi-1216818c-v2-final.md)。该DPI部分补齐11缺口，但03通知区宽度等AC未齐，保持in-progress；03不随11 / 13 / 37闭票，23 / 48仍未完成。

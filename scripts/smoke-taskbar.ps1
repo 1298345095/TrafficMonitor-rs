@@ -245,7 +245,7 @@ function Assert-TaskbarReservation($Parent, $Buttons, $View, $Before) {
 function Get-MemoryBracketState($Bracket) {
     if ($Bracket.desktop_before -cne $Bracket.desktop_after -or $Bracket.view_before -cne $Bracket.view_after) { return 'read_race' }
     $desktop = [regex]::Match($Bracket.desktop_after, '^(?:内存：|Memory: ).*\(([0-9]+)%\)$')
-    $view = [regex]::Match($Bracket.view_after, '(?:^|\s)(?:内存|Memory) ([0-9]+)%(?:\s|$)')
+    $view = [regex]::Match($Bracket.view_after, '(?:^|\s)(?:内存|Memory) ([0-9]+) ?%(?:\s|$)')
     if (-not $desktop.Success -or -not $view.Success) { return 'await_numeric' }
     if ($desktop.Groups[1].Value -ne $view.Groups[1].Value) { throw "Stable numeric memory mismatch: $($Bracket.view_after) / $($Bracket.desktop_after)" }
     return 'matched_numeric'
