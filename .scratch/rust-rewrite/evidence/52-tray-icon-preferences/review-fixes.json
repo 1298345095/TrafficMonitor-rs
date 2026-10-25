@@ -1,0 +1,63 @@
+{
+  "kind": "ticket52-author-review-remediation-candidate",
+  "original_candidate": "78a6590ef65824db0e2ee0a6beeefa1393dfcb1b",
+  "canonical_documentation_commit": "ed0929ecb0215d5311e80e55ec99757d5cec8686",
+  "canonical_merge": "5f2f39ea932ff236569742ce5f22f4b4d0459d64",
+  "unchanged_original_evidence": {
+    "manifest_worktree_sha256": "F24EDB30D1D5398ED0D65B0D0F43C91773E700342673596F3DA60A3CDAEB2AD2",
+    "spec_review_sha256": "5373F40CEEDD683D7841514671BF0FA99435BF6939BDFC19C66D54B105750FD0",
+    "standards_review_sha256": "B5591EED74CD8550CEB916399B4FCBC5BA1BE89780533FDB5D9FAA3C1B587DCE",
+    "original_targeted_log_sha256": "5102C724DF695A8411E96DEB5AC6AEFE4B9E32C8D5210D65A5132D36DE8DDCFE",
+    "original_final_tray_log_sha256": "E44BE1B46A6CB28ED1EA6C7645E987C0937668EECC27953942F1DA204FAE95D2",
+    "original_final_strict_log_sha256": "CEDC061B840170F6E7353B4BE8039D5823BC527791E11953CB24B1629A1B54B1",
+    "supplemental_recovery_red_log": "E:/RIIR/TrafficMonitor-rs-notes/ticket52-tray-preferences-supplement-desktop-exit-78a6590.log",
+    "supplemental_recovery_red_sha256": "50DC52E7750E3B3C7AF9391CA4298678DF11FFF9CBA2C4369AEC2EB1475E62E7",
+    "supplemental_private_app_log": "E:/RIIR/TrafficMonitor-rs-notes/ticket52-tray-preferences-supplement-desktop-exit-78a6590-app-26100.log",
+    "supplemental_private_app_sha256": "0D1285969982E35F2FE280E4199E7A0063E9E8589F3FA319FC32EFAE5CA74D11"
+  },
+  "build": {"target":"E:/RIIR/TrafficMonitor-rs-notes/build-ticket20-target","incremental":false,"jobs":2},
+  "restart_red": {
+    "log": "E:/RIIR/TrafficMonitor-rs-notes/ticket52-review-fix-import-restart-red.log",
+    "sha256": "909D3E0164B6F1920372C1738FAF6707B63DE2675917D9C53EF2E82B8356BED9",
+    "result": "0 passed, 1 failed at explicit invalid-index diagnosis after startup promotion"
+  },
+  "menu_owner_red": {
+    "log": "E:/RIIR/TrafficMonitor-rs-notes/ticket52-review-fix-menu-owner-red.log",
+    "sha256": "E050C762AEF02965F5335E10176D3421CCFD7657AD861F345BD92E5AD4D1668E",
+    "result": "0 passed, 1 failed; real native USER resource count 2 to 3 on failed parent attachment"
+  },
+  "tray_green": {
+    "command": "cargo test --test tray_preferences",
+    "log": "E:/RIIR/TrafficMonitor-rs-notes/ticket52-review-fix-tray-green.log",
+    "sha256": "B6E6AF6D7938E3E205E6EBDBB18DB7717B9F894CA598743C518C93F87C1BCC61",
+    "passed":8,"failed":0,"ignored":0
+  },
+  "menu_owner_green": {
+    "command": "cargo test --test desktop_exit tray_submenu_attachment_failure_releases_its_native_menu_resource -- --exact --nocapture --test-threads=1",
+    "log": "E:/RIIR/TrafficMonitor-rs-notes/ticket52-review-fix-menu-owner-green.log",
+    "sha256": "195FB660B20A3F4BB9B020D8FFEEF929F87C9FE76A683F16E939251927E41447",
+    "passed":1,"failed":0,"ignored":0,"filtered":9
+  },
+  "recovery_green": {
+    "command": "cargo test --test desktop_exit menu_exit_succeeds_after_notification_icon_recovers -- --exact --nocapture --test-threads=1",
+    "log": "E:/RIIR/TrafficMonitor-rs-notes/ticket52-review-fix-desktop-exit-green.log",
+    "sha256": "E8E9E7926C2066B2189AAEE15E04491B53F06DCB4A9FEB2A2E302041985A5762",
+    "passed":1,"failed":0,"ignored":0,"filtered":9
+  },
+  "strict": {
+    "command": "cargo clippy --bin TrafficMonitor-rs --test tray_preferences --test desktop_exit -- -D warnings",
+    "log": "E:/RIIR/TrafficMonitor-rs-notes/ticket52-review-fix-strict.log",
+    "sha256": "6ACFD85288EA0EE5571A259A8983458C089E04EFBD1B42099410F51E0B142617",
+    "passed":true
+  },
+  "format": {
+    "command": "cargo fmt --check",
+    "log": "E:/RIIR/TrafficMonitor-rs-notes/ticket52-review-fix-fmt.log",
+    "sha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855",
+    "passed":true
+  },
+  "post_fix_focused_total": {"passed":10,"failed":0},
+  "full_suite": "not run",
+  "independent_closure_review": "pending coordinating agent",
+  "physical_acceptance_and_six_AC": "pending, unchanged"
+}

@@ -130,6 +130,44 @@ impl Drop for PopupMenu {
     }
 }
 
+pub(crate) fn create_tray_menu(parent: HMENU) -> windows::core::Result<HMENU> {
+    // SAFETY: the fixed submenu is created on the calling UI thread, with strings copied by Win32.
+    let tray_owner = PopupMenu(unsafe { CreatePopupMenu()? });
+    let tray_menu = tray_owner.0;
+    // SAFETY: the temporary menu is owned here and each string survives its synchronous copy;
+    // Win32 rejects an invalid parent before transferring any submenu ownership.
+    unsafe {
+        for (command, label) in [
+            (TRAY_ICON_FIRST, "默认托盘图标（白色）"),
+            (TRAY_ICON_FIRST + 1, "托盘图标 1（白色）"),
+            (TRAY_ICON_FIRST + 2, "托盘图标 2（蓝色）"),
+            (TRAY_ICON_FIRST + 3, "托盘图标 3（应用图标）"),
+            (TRAY_ICON_FIRST + 4, "托盘图标 4（黑色）"),
+            (TRAY_ICON_FIRST + 5, "托盘图标 5（黑色）"),
+            (TRAY_AUTO, "托盘图标自动适配系统主题"),
+            (TRAY_SHOW, "显示托盘图标"),
+        ] {
+            let label = wide(localization::text(label));
+            AppendMenuW(
+                tray_menu,
+                MF_STRING,
+                usize::from(command),
+                PCWSTR(label.as_ptr()),
+            )?;
+        }
+        AppendMenuW(
+            parent,
+            MF_POPUP,
+            tray_menu.0 as usize,
+            PCWSTR(wide(localization::text("托盘图标设置")).as_ptr()),
+        )?;
+    }
+    // Successful attachment transfers submenu destruction to the parent. Until then every `?`
+    // retains this guard, including a failed item insertion or failed parent attachment.
+    std::mem::forget(tray_owner);
+    Ok(tray_menu)
+}
+
 struct DesktopWindow(HWND);
 
 impl Drop for DesktopWindow {
@@ -1000,6 +1038,7 @@ impl WindowState {
         }
         let revision = self.shell_revision.get();
         let mut registration = self.tray.get();
+        let was_registered = registration.present() && registration.version4();
         let result = registration.reconcile(selected, visible, |operation| {
             let mut data = self.tray_data(hwnd);
             let (action, name) = match operation {
@@ -1038,6 +1077,23 @@ impl WindowState {
             self.tray.set(registration);
         } else {
             return Err("Shell reconstruction interrupted the tray request".into());
+        }
+        if result.is_ok() && !was_registered && registration.present() && registration.version4() {
+            self.record_event(Event {
+                level: Level::Info,
+                module: "desktop",
+                operation: if revision != 0 || self.tray_error.borrow().is_some() {
+                    "tray_recovery"
+                } else {
+                    "tray_register"
+                },
+                result: "ok",
+                windows_error: None,
+                details: &format!(
+                    "notification registration and version negotiation completed; actual_icon={:?}",
+                    registration.icon()
+                ),
+            });
         }
         result
     }
@@ -2464,34 +2520,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     };
     // SAFETY: menu construction is synchronous and occurs on its owning UI thread.
     let popup = PopupMenu(unsafe { CreatePopupMenu()? });
-    // SAFETY: submenu is created on this thread and transferred to popup by AppendMenuW below.
-    let tray_menu = unsafe { CreatePopupMenu()? };
-    unsafe {
-        for (command, label) in [
-            (TRAY_ICON_FIRST, "默认托盘图标（白色）"),
-            (TRAY_ICON_FIRST + 1, "托盘图标 1（白色）"),
-            (TRAY_ICON_FIRST + 2, "托盘图标 2（蓝色）"),
-            (TRAY_ICON_FIRST + 3, "托盘图标 3（应用图标）"),
-            (TRAY_ICON_FIRST + 4, "托盘图标 4（黑色）"),
-            (TRAY_ICON_FIRST + 5, "托盘图标 5（黑色）"),
-            (TRAY_AUTO, "托盘图标自动适配系统主题"),
-            (TRAY_SHOW, "显示托盘图标"),
-        ] {
-            let label = wide(localization::text(label));
-            AppendMenuW(
-                tray_menu,
-                MF_STRING,
-                usize::from(command),
-                PCWSTR(label.as_ptr()),
-            )?;
-        }
-        AppendMenuW(
-            popup.0,
-            MF_POPUP,
-            tray_menu.0 as usize,
-            PCWSTR(wide(localization::text("托盘图标设置")).as_ptr()),
-        )?;
-    }
+    let tray_menu = create_tray_menu(popup.0)?;
     // SAFETY: popup is valid and each owned translated UTF-16 buffer survives AppendMenuW.
     unsafe {
         for (command, label) in [

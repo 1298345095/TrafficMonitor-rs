@@ -140,6 +140,50 @@ fn menu_exit_succeeds_after_notification_icon_recovers() {
 }
 
 #[test]
+fn tray_submenu_attachment_failure_releases_its_native_menu_resource() {
+    use windows::Win32::System::{
+        StationsAndDesktops::{CloseDesktop, GetThreadDesktop},
+        Threading::{GR_USEROBJECTS, GetCurrentProcess, GetGuiResources},
+    };
+    // SAFETY: this fresh test thread owns no HWND. It joins only its own invisible desktop,
+    // restores its original desktop, and never registers an icon or displays a popup.
+    let (before, after, failed) = unsafe {
+        let original = GetThreadDesktop(GetCurrentThreadId()).unwrap();
+        let name: Vec<_> = format!("TrafficMonitor.TrayMenu.Test.{}", std::process::id())
+            .encode_utf16()
+            .chain(Some(0))
+            .collect();
+        let private = CreateDesktopW(
+            PCWSTR(name.as_ptr()),
+            None,
+            None,
+            DESKTOP_CONTROL_FLAGS(0),
+            0x01ff,
+            None,
+        )
+        .unwrap();
+        SetThreadDesktop(private).unwrap();
+        // Initialize USER menu allocation before measuring this call's ownership boundary.
+        let warmup = CreatePopupMenu().unwrap();
+        DestroyMenu(warmup).unwrap();
+        let before = GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS);
+        let failed = desktop::create_tray_menu(HMENU::default()).is_err();
+        let after = GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS);
+        SetThreadDesktop(original).unwrap();
+        CloseDesktop(private).unwrap();
+        (before, after, failed)
+    };
+    assert!(
+        failed,
+        "invalid parent must fail the real AppendMenuW attachment"
+    );
+    assert_eq!(
+        after, before,
+        "failed attachment must release the created submenu"
+    );
+}
+
+#[test]
 fn menu_exit_reports_failure_when_the_normal_exit_marker_cannot_be_written() {
     run_exit_scenario(true, false, false, false, false);
 }

@@ -179,12 +179,38 @@ fn confirmed_import_retains_invalid_index_and_reports_saved_valid_switches_befor
         TrayStore::new(&root).load().unwrap(),
         TraySettings::new(0, false, false).unwrap()
     );
+    // Startup repeats promotion from the independent receipt after valid switches have created
+    // the native file. The invalid fixed index must remain diagnosed on that second pass.
+    let restarted = HostSettingsStore::new(&data);
+    assert!(!restarted.promote_retained_tray().unwrap());
+    let after_restart = restarted.retained().unwrap().unwrap();
+    assert!(
+        after_restart.entries[0]
+            .status
+            .starts_with("失败：托盘序号")
+    );
+    assert_eq!(after_restart.entries[0].value, "6");
+    assert_eq!(
+        TrayStore::new(&root).load().unwrap(),
+        TraySettings::new(0, false, false).unwrap()
+    );
     let native = TraySettings::new(3, false, true).unwrap();
     TrayStore::new(&root).save(native).unwrap();
     let again = host
         .commit(&import, ReimportPolicy::ReplaceChanges)
         .unwrap();
     assert!(!again.tray_applied);
+    assert_eq!(TrayStore::new(&root).load().unwrap(), native);
+    assert!(
+        !HostSettingsStore::new(&data)
+            .promote_retained_tray()
+            .unwrap()
+    );
+    assert!(
+        host.retained().unwrap().unwrap().entries[0]
+            .status
+            .starts_with("失败：托盘序号")
+    );
     assert_eq!(TrayStore::new(&root).load().unwrap(), native);
     assert_eq!(std::fs::read(source).unwrap(), bytes);
     std::fs::remove_dir_all(root).unwrap();

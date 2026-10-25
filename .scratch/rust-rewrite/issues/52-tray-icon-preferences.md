@@ -33,3 +33,5 @@
 
 2026-10-25：独立工作树形成52实现候选，复用现有桌面托盘与原生菜单，嵌入固定Lite六项资源原序，接入SystemUsesLightTheme的0↔4/1↔5适配、独立显示偏好及实际恢复入口保护、Shell请求实际状态、保留快照导入与新版原生选择保护。作者定向46项自动化检查通过，包含真实HICON资源解码与注入Shell边界fixture；未执行当前输入桌面、实际托盘Shell注册/删除、Explorer重启或系统主题/DPI变化。源资源及许可、精确测试数/外部日志、待执行实机包见[候选验收记录](../evidence/52-tray-icon-preferences/acceptance.md)及[manifest](../evidence/52-tray-icon-preferences/manifest.json)。Status/Progress、Blocked by及六项原AC不变；独立Spec/Standards双审与受控实机验收由根代理继续协调，不在此宣告resolved或兼容完成。
 
+2026-10-25：依据78a候选的独立Spec两项P2及Standards一项P3，提交窄修复候选：保留无效旧图标序号的跨启动明确诊断；实际注册/版本协商完成后恢复稳定tray_recovery事件，初次注册另记tray_register；新托盘子菜单在父菜单成功接管前由既有PopupMenu守卫。新增启动重试RED与真实原生菜单资源泄漏RED均有对应GREEN，原私有桌面恢复退出RED的同一用例GREEN；本轮仅定向10项通过，严格lint/格式检查通过，不扩为全套或实机矩阵。原manifest/报告/日志保持，补充[review-fixes](../evidence/52-tray-icon-preferences/review-fixes.md)及[精确日志与hash](../evidence/52-tray-icon-preferences/review-fixes.json)。独立原轴关闭复核、正式实机验收及六项原AC仍待根代理协调；Status/Progress与原AC不变。
+

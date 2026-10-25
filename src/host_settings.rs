@@ -743,14 +743,6 @@ impl HostSettingsStore {
             {
                 continue;
             }
-            if native_exists {
-                if !entry.status.starts_with("已保存选择：托盘") {
-                    let status = "未生效：已有新版托盘选择；原值保留";
-                    changed |= entry.status != status;
-                    entry.status = status.into();
-                }
-                continue;
-            }
             let valid = match entry.key.as_str() {
                 "notify_icon_selected" => entry
                     .value
@@ -777,11 +769,18 @@ impl HostSettingsStore {
                 }),
                 _ => false,
             };
-            mapped |= valid;
-            let status = if valid {
-                "已保存选择：托盘；实际显示受恢复入口保护，Shell结果见运行诊断"
-            } else {
+            // Validation describes the retained source independently of native precedence. A
+            // switch imported earlier may create the native file while this old index is invalid.
+            let status = if !valid {
                 "失败：托盘序号须为 0–5，开关须为布尔值；原值保留"
+            } else if native_exists {
+                if entry.status.starts_with("已保存选择：托盘") {
+                    continue;
+                }
+                "未生效：已有新版托盘选择；原值保留"
+            } else {
+                mapped = true;
+                "已保存选择：托盘；实际显示受恢复入口保护，Shell结果见运行诊断"
             };
             changed |= entry.status != status;
             entry.status = status.into();
