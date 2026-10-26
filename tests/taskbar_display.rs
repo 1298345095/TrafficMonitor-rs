@@ -2329,6 +2329,268 @@ fn updated_memory_and_unavailability_replace_content_without_another_reservation
     });
 }
 
+/// Read existing client pixels; this deliberately does not send `WM_PRINT`/`WM_PAINT` or redraw.
+fn retained_taskbar_pixels(window: HWND) -> Vec<u32> {
+    use windows::Win32::Graphics::Gdi::*;
+    // SAFETY: this fixture owns the live window and temporary DC/bitmap. Copy completion is
+    // flushed before reading the DIB, and original objects are restored before deletion.
+    unsafe {
+        let mut client = RECT::default();
+        GetClientRect(window, &raw mut client).unwrap();
+        let width = client.right - client.left;
+        let height = client.bottom - client.top;
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: u32::try_from(std::mem::size_of::<BITMAPINFOHEADER>()).unwrap(),
+                biWidth: width,
+                biHeight: -height,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bits = std::ptr::null_mut();
+        let bitmap = CreateDIBSection(
+            None,
+            &raw const info,
+            DIB_RGB_COLORS,
+            &raw mut bits,
+            None,
+            0,
+        )
+        .unwrap();
+        let memory = CreateCompatibleDC(None);
+        let source = GetDC(Some(window));
+        let previous = SelectObject(memory, bitmap.into());
+        let copy = BitBlt(memory, 0, 0, width, height, Some(source), 0, 0, SRCCOPY);
+        GdiFlush().ok().unwrap();
+        let pixels = std::slice::from_raw_parts(
+            bits.cast::<u32>(),
+            usize::try_from(width * height).unwrap(),
+        )
+        .to_vec();
+        SelectObject(memory, previous);
+        DeleteObject(bitmap.into()).ok().unwrap();
+        DeleteDC(memory).ok().unwrap();
+        ReleaseDC(Some(window), source);
+        copy.unwrap();
+        pixels
+    }
+}
+
+fn save_temporal_frame(name: &str, bounds: RECT, pixels: &[u32]) {
+    let Some(directory) = std::env::var_os("TM_TASKBAR_TEMPORAL_OUTPUT") else {
+        return;
+    };
+    let width = bounds.right - bounds.left;
+    let height = bounds.bottom - bounds.top;
+    let mut bytes = Vec::new();
+    bytes.extend(b"BM");
+    bytes.extend(u32::try_from(54 + pixels.len() * 4).unwrap().to_le_bytes());
+    bytes.extend(0_u32.to_le_bytes());
+    bytes.extend(54_u32.to_le_bytes());
+    bytes.extend(40_u32.to_le_bytes());
+    bytes.extend(width.to_le_bytes());
+    bytes.extend((-height).to_le_bytes());
+    bytes.extend(1_u16.to_le_bytes());
+    bytes.extend(32_u16.to_le_bytes());
+    bytes.extend([0_u8; 24]);
+    for pixel in pixels {
+        bytes.extend(pixel.to_le_bytes());
+    }
+    let directory = std::path::PathBuf::from(directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(directory.join(format!("{name}.bmp")), bytes).unwrap();
+}
+
+#[test]
+fn temporal_metric_updates_retain_actual_text_pixels() {
+    assert_temporal_metric_text(true);
+}
+
+#[test]
+fn temporal_constant_updates_retain_actual_text_pixels() {
+    assert_temporal_metric_text(false);
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "keep one private raster sampler, stable glyph baseline and real metric updates together"
+)]
+fn assert_temporal_metric_text(changing: bool) {
+    use std::{sync::mpsc, time::Instant};
+    use traffic_monitor_rs::taskbar_appearance::{Appearance, ThemeState};
+    on_host(|host| {
+        let mut appearance = Appearance::default();
+        appearance.colors.background = 0xff_ff_ff;
+        appearance.colors.per_item = true;
+        appearance.colors.items[MonitorItem::Memory as usize] = [0, 0];
+        let content = |value| {
+            appearance.content(
+                memory_content(MemoryReading::Available {
+                    used_bytes: value,
+                    total_bytes: 100,
+                }),
+                None,
+                1,
+                ThemeState::default(),
+            )
+        };
+        let mut display = TaskbarDisplay::attach(host.root, content(40)).unwrap();
+        let status = display.status().unwrap();
+        // SAFETY: complete initial painting only on the fixture's owned invisible window.
+        unsafe {
+            windows::Win32::Graphics::Gdi::UpdateWindow(status.window)
+                .ok()
+                .unwrap();
+        };
+        let baseline = retained_taskbar_pixels(status.window);
+        let dark = |pixels: &[u32]| {
+            pixels
+                .iter()
+                .filter(|&&pixel| pixel & 0x00ff_ffff < 0x0040_4040)
+                .count()
+        };
+        let light = |pixels: &[u32]| {
+            pixels
+                .iter()
+                .filter(|&&pixel| pixel & 0x00ff_ffff == 0x00ff_ffff)
+                .count()
+        };
+        let baseline_dark = dark(&baseline);
+        let baseline_light = light(&baseline);
+        println!(
+            "TEMPORAL baseline dark={baseline_dark} white={baseline_light} pixels={}",
+            baseline.len()
+        );
+        assert!(
+            baseline_dark > 20 && baseline_light > 20,
+            "private layered-window DC does not expose a valid rendered text baseline; this seam cannot establish temporal absence"
+        );
+        // Intersect all ten final rasters: this mask contains only glyph pixels retained across
+        // the changing values. Numeric changes outside these stable anchors are not flicker.
+        let mut anchors: Vec<_> = baseline
+            .iter()
+            .map(|pixel| pixel & 0x00ff_ffff < 0x0040_4040)
+            .collect();
+        for value in 40..50 {
+            display.update(content(value)).unwrap();
+            display.reconcile().unwrap();
+            // SAFETY: establish each completed baseline on our owned private window only.
+            unsafe {
+                windows::Win32::Graphics::Gdi::UpdateWindow(status.window)
+                    .ok()
+                    .unwrap();
+            };
+            let pixels = retained_taskbar_pixels(status.window);
+            assert_eq!(pixels.len(), anchors.len());
+            for (anchor, pixel) in anchors.iter_mut().zip(pixels) {
+                *anchor &= pixel & 0x00ff_ffff < 0x0040_4040;
+            }
+        }
+        let anchor_count = anchors.iter().filter(|&&anchor| anchor).count();
+        assert!(
+            anchor_count > 20,
+            "no adequate stable label anchors across changing numbers"
+        );
+        save_temporal_frame("baseline", status.view, &baseline);
+        println!("TEMPORAL changing={changing} stable_glyph_anchors={anchor_count}");
+        let desktop = host.desktop.0 as isize;
+        let window = status.window.0 as isize;
+        let original_bounds = status.view;
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let raster_worker = std::thread::spawn(move || {
+            // SAFETY: this fresh thread has no windows and joins the fixture's still-live private
+            // desktop. It reads only the owned window; it never switches the input desktop.
+            unsafe { SetThreadDesktop(HDESK(desktop as *mut _)).unwrap() };
+            let window = HWND(window as *mut _);
+            let start = Instant::now();
+            let mut samples = Vec::new();
+            let mut missing_saved = false;
+            let mut returned_saved = false;
+            ready_tx.send(()).unwrap();
+            while start.elapsed().as_secs_f64() < 2.0 {
+                let before = window_rect(window);
+                let pixels = retained_taskbar_pixels(window);
+                let after = window_rect(window);
+                let retained = pixels
+                    .iter()
+                    .zip(&anchors)
+                    .filter(|(pixel, anchor)| **anchor && **pixel & 0x00ff_ffff < 0x0040_4040)
+                    .count();
+                if retained < anchor_count / 3 && !missing_saved {
+                    save_temporal_frame("first-missing", before, &pixels);
+                    missing_saved = true;
+                } else if retained == anchor_count && missing_saved && !returned_saved {
+                    save_temporal_frame("first-returned", before, &pixels);
+                    returned_saved = true;
+                }
+                samples.push((
+                    start.elapsed().as_micros(),
+                    retained,
+                    dark(&pixels),
+                    light(&pixels),
+                    before,
+                    after,
+                ));
+                std::thread::yield_now();
+            }
+            samples
+        });
+        ready_rx.recv().unwrap();
+        for index in 0..200 {
+            display
+                .update(content(if changing { 40 + index % 10 } else { 40 }))
+                .unwrap();
+            display.reconcile().unwrap();
+            // SAFETY: dispatch only this private fixture thread's natural queued update messages.
+            unsafe {
+                let mut message = MSG::default();
+                while PeekMessageW(&raw mut message, None, 0, 0, PM_REMOVE).as_bool() {
+                    let _ = TranslateMessage(&raw const message);
+                    DispatchMessageW(&raw const message);
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let samples = raster_worker.join().unwrap();
+        let missing: Vec<_> = samples
+            .iter()
+            .filter(|sample| sample.1 < anchor_count / 3)
+            .collect();
+        let moved: Vec<_> = samples
+            .iter()
+            .filter(|sample| sample.4 != original_bounds || sample.5 != original_bounds)
+            .collect();
+        let returns = samples
+            .windows(2)
+            .filter(|pair| pair[0].1 < anchor_count / 3 && pair[1].1 >= anchor_count / 3)
+            .count();
+        println!(
+            "TEMPORAL samples={} missing_text={} blank_then_return={} bounds_changed={} minimum_retained={:?}",
+            samples.len(),
+            missing.len(),
+            returns,
+            moved.len(),
+            samples.iter().map(|sample| sample.1).min()
+        );
+        for sample in missing.iter().take(10) {
+            println!("TEMPORAL missing {sample:?}");
+        }
+        assert!(samples.len() >= 100, "insufficient temporal coverage");
+        assert!(
+            moved.is_empty(),
+            "owned text window moved under equal-width metric updates"
+        );
+        assert!(
+            missing.is_empty(),
+            "actual rendered text disappeared during metric updates"
+        );
+    });
+}
+
 #[test]
 fn taskbar_mouse_actions_reach_the_existing_desktop_controller() {
     on_host(|host| {

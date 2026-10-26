@@ -86,11 +86,16 @@ use windows::{
         Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::Gdi::{
             BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET,
-            DeleteObject, EndPaint, FillRect, GetDC, GetStockObject, HBRUSH, HFONT, InvalidateRect,
-            OUT_DEFAULT_PRECIS, PAINTSTRUCT, ReleaseDC, ScreenToClient, SelectObject,
+            DeleteObject, EndPaint, FillRect, GetDC, GetStockObject, HBRUSH, HDC, HFONT,
+            InvalidateRect, OUT_DEFAULT_PRECIS, PAINTSTRUCT, ReleaseDC, ScreenToClient,
+            SelectObject,
         },
         System::LibraryLoader::GetModuleHandleW,
         UI::{
+            Controls::{
+                BPBF_COMPATIBLEBITMAP, BeginBufferedPaint, BufferedPaintInit, BufferedPaintUnInit,
+                EndBufferedPaint,
+            },
             HiDpi::{
                 DPI_AWARENESS_CONTEXT, GetDpiForWindow, GetWindowDpiAwarenessContext,
                 SetThreadDpiAwarenessContext,
@@ -1088,16 +1093,32 @@ unsafe extern "system" fn view_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                     let dc = BeginPaint(hwnd, &raw mut paint);
                     let mut client = RECT::default();
                     let _ = GetClientRect(hwnd, &raw mut client);
-                    let content = state.content.borrow();
-                    let _ = paint::draw(
-                        dc,
-                        client,
-                        state.font.0,
-                        GetDpiForWindow(hwnd),
-                        state.layout.get(),
-                        &content,
-                        &state.graphs.borrow(),
-                    );
+                    // Compose the background and glyphs away from the visible client. A failed
+                    // composition keeps the previous frame; normal metric updates invalidate again.
+                    if BufferedPaintInit().is_ok() {
+                        let mut buffered_dc = HDC::default();
+                        let buffer = BeginBufferedPaint(
+                            dc,
+                            &raw const client,
+                            BPBF_COMPATIBLEBITMAP,
+                            None,
+                            &raw mut buffered_dc,
+                        );
+                        if buffer != 0 {
+                            let content = state.content.borrow();
+                            let result = paint::draw(
+                                buffered_dc,
+                                client,
+                                state.font.0,
+                                GetDpiForWindow(hwnd),
+                                state.layout.get(),
+                                &content,
+                                &state.graphs.borrow(),
+                            );
+                            let _ = EndBufferedPaint(buffer, result.is_ok());
+                        }
+                        let _ = BufferedPaintUnInit();
+                    }
                     let _ = EndPaint(hwnd, &raw const paint);
                 }
                 return LRESULT(0);
