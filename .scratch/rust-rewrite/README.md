@@ -18,6 +18,8 @@
 
 随后clean5a18145 corrected formal static RC已成功：staticCRT /release、BuildID `0.1.0-5a1814595a7b-1792980825292`、35,463,209B ZIP及12项文件 /symbols /saved-import证据由独立artifact两轴PASS0和合并者核准，见[21静态RC收据](evidence/21-static-rc-5a18145.md)。此为普通main＋相邻service供15绑定的artifact就绪；未launch任何产品 /probe /--version、未做15 /22运行验收或公开发布。上述“待正式pipeline”为先前历史；36/56（主线32/48）不变，10 /15 /19 /20 /22 /23等缺口保持，新的辅助人工packet仍仅准备 /preflight未执行。
 
+15后续准备：绑定该RC的packet两轴PASS0 /保存ValidateOnly通过，根另显式执行一次只读baseline exit0，记录SCM /fixed file缺失、0monitor、两个Run缺失、原91字节startup /collection=false备份及单次history /legacy边界；无产品 /Run /偏好 /服务变更。根已提出具体10–15分钟、两次UAC与临时Run /偏好 /真实注销登录 /verified-owned-main断连 /恢复的时段，用户答复pending；本次不记录未来许可。见[15绑定与baseline收据](evidence/15-bound-packet-and-baseline.md)。15仍in-progress /六框未勾、36/56（主线32/48）及原依赖不变。
+
 2026-10-15 用户指定后续子代理使用 GPT-6 Astra；新启动的实现、合并和审查子代理均使用该模型。指定时已经运行的任务 01 实现继续完成其当前工作。
 
 2026-10-15 后续更新：额度中断后用户要求继续，现有子代理保持 GPT-6 Astra，下一轮新建子代理改用 GPT-6.1 Sol。已存在的代理通过原任务恢复，不改变模型。

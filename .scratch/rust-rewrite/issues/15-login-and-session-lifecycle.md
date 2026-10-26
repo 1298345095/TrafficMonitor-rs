@@ -35,3 +35,7 @@
 
 
 2026-10-25 code-only progress: complete quoted Run-command UTF-16 length validation and restoration compatibility are accepted at root-tested `d8d25ff`; all six gate phases exited 0. See [code acceptance receipt](../evidence/20261025-run-startup-two-fix-acceptance.md). No real Run/login/logout or disconnect acceptance is claimed; original ACs/dependencies and in-progress state remain unchanged.
+
+## Comments
+
+- 2026-10-25 绑定5a静态RC的15 packet已两轴PASS0 /七文件hash匹配，保存ValidateOnly通过；根另显式执行一次只读SnapshotBaseline exit0：SCM /fixed file缺失、0monitor、两个Run不存在、91字节原startup /collection=false偏好已raw备份、host history存在 /process history缺失。仅single boundary，非历史稳定或生命周期验收，未改产品 /Run /偏好 /服务。根已询问具体10–15分钟、两次UAC安装 /卸载、临时Run /偏好、一次真实注销 /登录、一次verified owned-main断连及恢复时段；本记录时答复pending，不据准备包授予运行许可。原六AC /Progress /Status /依赖及36/56（主线32/48）不变，见[packet与baseline收据](../evidence/15-bound-packet-and-baseline.md)。
