@@ -51,3 +51,5 @@
 
 2026-10-25代码准备合流：Linux peer preparation `712da736ca33c653c32474466afdda817c8285fe` 经独立Spec/Standards PASS后，随根受测 `b97d2ba023121705fdefd4a70ce082fb7b5e8c32` ff-only合入canonical；merger独立核根100目标485/0/7，见[代码合流收据](../evidence/20261025-tray-refresh-peer-merger.md)。六条peer准备路径保持审查对象，Linux receipt与Windows native capture target分离，旧/新Windows birth及一Arm/原deadline/回复上限保持。没有实际Linux receiver、上传/SSH执行/listener/传输或TUN穿越；SSH仍仅只读授权，后续receiver/流量操作另协调。AC3及其他原框、Status、Blocked by、Progress不变，本次只合准备源码，不把本地pure/loopback结果当物理provenance。
 
+2026-10-26离线mapper准备 `95131d437e4c6e32238ddf330de16662c253047d` 已由专属merger在五文件hash/blob、patch、日志及独立Spec/Standards PASS0核对后ff-only合入；根独立完整mapper gate由merger重汇为43/43，无重复测试或Cargo/build。仅PowerShell与文档变化，native声明仅编译检查；无native查询、产品、controller、SSH、listener、传输、服务或网络操作，见[离线合流收据](../evidence/10-mapper-offline-preparation.md)。AC3仍未勾选，真实同传输provenance及最终same-socket receipt比较继续待另行授权；不新增验收门槛，Status / Progress / Blocked by及37/56（主线33/48）不变，旧失败与mutation证据保留。
+

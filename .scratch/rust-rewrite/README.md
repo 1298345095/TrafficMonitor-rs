@@ -28,6 +28,8 @@
 
 随后主控制台 /浮窗 /原生黄色tooltip修正最终ad079c6已ff-only合入：STATIC原生buffer＋变化文本去重、浮窗完整buffer /无单独erase、tracking tip文本 /激活去重。独立两轴最终PASS0、同生产唯一full suite103 results /540/0/7独立重汇、final17/0窄复验 /fmt /strictClippy /main＋既有wrapper build均通过；首个Clippy失败与旧失败反馈保留。精确dev冻结包 /两EXE hash及BuildID核准，随后用户另批准约67秒fixed-only真实可见观察并确认 **“三处均看不到之前的闪烁”**，正常菜单Exit一次 /原handle0 /无monitor或service /taskbar Restored；见[代码及实际人证收据](evidence/window-flicker-code-acceptance.md#后续实际可见观察与用户确认)。无OLD /FIXED同sessionpair或连续screenframes，不泛称全部theme /skin /DPI及collector动态top已验；旧taskbar与15接受范围不扩大，37/56（主线33/48）及原依赖保持，无新票闭合。
 
+2026-10-26后续10离线mapper准备 `95131d4` 经独立Spec/Standards PASS0及专属merger核五文件hash/blob、patch、保存日志后ff-only合入；根独立完整43项mapper检查由merger重汇43/43，native声明仅编译，Rust及既有脚本未变，无重复测试/build或live/native/controller/SSH/传输/服务/网络操作。见[离线准备合流收据](evidence/10-mapper-offline-preparation.md)。10 AC3仍未勾选、in-progress，实际TUN同传输及最终same-socket provenance继续待另授权；所有Status / AC /依赖及37/56（主线33/48）保持，不增验收门槛，用户所有的未跟踪`.codegraph/`与旧失败证据保留。
+
 2026-10-15 用户指定后续子代理使用 GPT-6 Astra；新启动的实现、合并和审查子代理均使用该模型。指定时已经运行的任务 01 实现继续完成其当前工作。
 
 2026-10-15 后续更新：额度中断后用户要求继续，现有子代理保持 GPT-6 Astra，下一轮新建子代理改用 GPT-6.1 Sol。已存在的代理通过原任务恢复，不改变模型。
