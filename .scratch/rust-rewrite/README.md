@@ -16,6 +16,8 @@
 
 同日既有21打包BuildID工具修正 `5a18145` 已双审PASS0并ff-only合入：Cargo root build-script JSON权威＋双产品已知字节核对替代二进制regex发现，实际旧EXE回放RED /十项新边界反馈及3AST解析通过；Rust仍68c，36/56（主线32/48）不变。旧静态编译成功后的身份检查失败保留，修正后的正式pipeline /ZIP待根另行放行和记证，不宣称已完成22。见[21工具合流收据](evidence/21-package-buildid-merger.md)。
 
+随后clean5a18145 corrected formal static RC已成功：staticCRT /release、BuildID `0.1.0-5a1814595a7b-1792980825292`、35,463,209B ZIP及12项文件 /symbols /saved-import证据由独立artifact两轴PASS0和合并者核准，见[21静态RC收据](evidence/21-static-rc-5a18145.md)。此为普通main＋相邻service供15绑定的artifact就绪；未launch任何产品 /probe /--version、未做15 /22运行验收或公开发布。上述“待正式pipeline”为先前历史；36/56（主线32/48）不变，10 /15 /19 /20 /22 /23等缺口保持，新的辅助人工packet仍仅准备 /preflight未执行。
+
 2026-10-15 用户指定后续子代理使用 GPT-6 Astra；新启动的实现、合并和审查子代理均使用该模型。指定时已经运行的任务 01 实现继续完成其当前工作。
 
 2026-10-15 后续更新：额度中断后用户要求继续，现有子代理保持 GPT-6 Astra，下一轮新建子代理改用 GPT-6.1 Sol。已存在的代理通过原任务恢复，不改变模型。

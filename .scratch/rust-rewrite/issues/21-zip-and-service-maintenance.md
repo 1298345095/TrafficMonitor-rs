@@ -26,6 +26,8 @@
 
 ## Comments
 
+- 2026-10-25 corrected formal static RC：精确clean5a18145以static CRT release成功完成既有pipeline，唯一Cargo BuildID `0.1.0-5a1814595a7b-1792980825292`；ZIP35,463,209B /SHA76593E41…85E4190，12项stage /已解压size /hash、双产品 /PDB /symbol GUIDage1及保存imports核准，独立artifact两轴PASS0。仅普通main＋相邻service静态就绪供15绑定，没有产品 /--version /probe launch或15 /22运行验收 /公开发布；旧68c身份regex失败及产物保留。21原resolved /AC /依赖与36/56（主线32/48）不变，见[静态RC收据](../evidence/21-static-rc-5a18145.md)。
+
 - 2026-10-25 既有打包工具bugfix：`5a18145` 从clean f64fbc2 ff-only合入，改以exact root Cargo build-script JSON为BuildID权威并在两个EXE核对已知字节，保留静态CRT /symbols /ZIP /clean-source检查。旧68c编译成功但regex因相邻0虚增ID而停止的失败 /产物不改写；原assignment实际EXE回放RED、新边界10case及3AST解析通过，独立Spec /Standards PASS0、handoff /source /反馈pins已核。无Rust或依赖变化，21原resolved /AC /依赖与36/56（主线32/48）不变；修正后的正式pipeline /ZIP待根另行放行及记证，未在本次执行。见[合流接受收据](../evidence/21-package-buildid-merger.md)及[修正依据](../evidence/21-package-buildid-authority.md)。
 
 - 2026-10-17：独立审查 P2 已修复：维护辅助进程不再使用 collector 的运行标记，改为独立 maintenance 日志/保留预算/`last-maintenance-run`。实际文件 red→green 回归证明成功及失败维护均逐字节保留活动 collector 的 `last-service-run`，后续仍能发现 collector 缺失正常退出。全目标 90 个测试及严格 Clippy/fmt 通过。旧候选 4 仅保留历史证据、不得安装；当前候选 5 的干净源码为 `19e4af4`，完整冻结身份见 [21 verification](../evidence/21-verification.md)。未操作真实 SCM/UAC，验收仍未完成。
