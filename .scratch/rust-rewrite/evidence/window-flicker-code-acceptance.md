@@ -38,3 +38,17 @@
 | 既有skin_desktop_probe wrapper | 15239168 | `DF70E9AE02C056FD90F7E0194542BF084171C48C9D9F27818F112C7601FC290B` |
 
 wrapper需显式独立data root；它编译同一生产controller /floating /tooltip代码。包为后续协调实际观察冻结，不冒称新的正式static ZIP或旧5a相同身份；本合并者未启动任何包。根随后另协调约1分钟实际观察；当前视觉未验，**37/56（原主线33/48）**不变，不关闭其他票或变更Blocked by。34原生满栏延期、10实际TUN及19 /20 /22 /23等缺口保留；15原库存与全部失败raw未改。
+
+## 后续实际可见观察与用户确认
+
+同日用户另批准1–2分钟观察（“现在可以观察”），根使用同一冻结wrapper在普通Explorer23844 /session3上下文实际运行；[started.json](E:/RIIR/TrafficMonitor-rs-notes/window-flicker-live-ad079c6-20261026-run01/started.json)记录PID24956、native birth FILETIME134374659490009507、非提权、精确wrapper SHA /完整command、main HWND16712898及有效基础内存16857 /65150 MiB。显式使用external E:独立data root，日志记录collection=false /desired_startup=false，无服务采集；BuildID与上述ad079c6冻结包一致。
+
+用户实际确认 **“三处均看不到之前的闪烁”**，覆盖主控制台（类似设置界面的主窗口）、浮窗及黄色tooltip。[completed.json](E:/RIIR/TrafficMonitor-rs-notes/window-flicker-live-ad079c6-20261026-run01/completed.json)关联同PID /birth；start观察至Exit请求66.6138109秒，约67秒。这是当前桌面的**fixed-only实际人证**，没有同session OLD /FIXED pair或连续screen frames，不泛称全部theme /skin /DPI或启用collector的动态top列表已验。前文“待协调 /视觉未验”为代码合流时的阶段历史，本轮当前观察已获用户确认。
+
+正常Exit菜单仅一次，原handle等待exit0，RemainingMonitors /RemainingService均为空；[同run desktop log](E:/RIIR/TrafficMonitor-rs-notes/window-flicker-live-ad079c6-20261026-run01/data/logs/desktop-1792992349108-24956-0_rCURRENT.log)有user_exit /taskbar detach `Ok(Restored)` /normal_exit。独立测试数据和日志保留，实测已退出清理，不需新测试或重复询问。本合并者只读三原件并重新核对manifest /两EXE pins匹配，没有产品 /native /系统query /build /test动作；源码 /旧raw /15闭票与库存不变，**37/56（原主线33/48）**不变。
+
+| 实测保存文件 | Bytes | SHA256 |
+| --- | ---: | --- |
+| started.json | 926 | `CFB2866FD523847CAD3256DDB4ED576BC59DB47A0093A1595D8EBD8E5F4AD56F` |
+| completed.json | 620 | `6D2D857FA26AB1A1CF5041F27131D298717E51F6CE42E886423FB158F5B1BD97` |
+| desktop log | 12029 | `5885661D77BD9F4731E0BD72CC35DB00BEAFD611B0D27A25E7B9A00E8058BEC8` |

@@ -4,7 +4,7 @@
 
 **当前执行状态：已恢复实施，37 / 56 resolved（原48张主线33 /48，另有49–55号基准补漏及用户明确授权的56日志迁移）。** 2026-10-23 用户再次要求“go on”，从下述暂停点继续；集成分支为 `codex/rust-rewrite`。本轮依原六AC完成11 /13 /37、39 /46，2026-10-24再完成38 /40正式合流及14的run03闭票，2026-10-25第一批合流后完成50/51/53及用户明确要求的56 tracing迁移，随后03实际通知宽度与文字闪烁对照 /人证及独立原六AC审计完成闭票；2026-10-26再依正确Explorer上下文真实生命周期及独立六AC审计闭15。之前held及旧完成数均为过程历史。当前证据与剩余前沿见下方最终记录；不把人工试用或缺失的实机验证标完成，新启动子代理仍使用GPT-6.1 Sol。
 
-**2026-10-26 当前交付路线：用户明确选择先完成 StartAllBack 首个预览版，再处理原生 Windows 11 满栏适配，并继续其余票。** 保留普通权限 Rust 桌面主程序＋可选权限采集服务两个进程；03 /15已闭票，首版继续10真实TUN、19 /20依赖及22集成等既有缺口，新报主控制台 /浮窗 /黄色tooltip闪烁修正代码已合、实际观感待协调，按原任务图、实施许可与独立Spec/Standards双审推进。主屏横向classic SAB3.9.27 /150%；15的成功依据另一次明确授权的真实生命周期记录；先前away免询时段授权已结束。34仍in-progress /原生满栏deferred未通过，最终原生目标、原AC /依赖及全部失败证据保留，不批准Explorer DLL；依据[路线选项1](E:/RIIR/TrafficMonitor-rs-notes/native34-next-route-options-20261025.md)。当前生产a6f32fd /最终源码ad079c6，37/56 resolved（主线33/48）。
+**2026-10-26 当前交付路线：用户明确选择先完成 StartAllBack 首个预览版，再处理原生 Windows 11 满栏适配，并继续其余票。** 保留普通权限 Rust 桌面主程序＋可选权限采集服务两个进程；03 /15已闭票，首版继续10真实TUN、19 /20依赖及22集成等既有缺口。主控制台 /浮窗 /黄色tooltip修正已合，随后当前桌面约67秒实际观察获用户“三处均看不到之前的闪烁”确认并正常清理，范围见下方收据；继续按原任务图、实施许可与独立Spec/Standards双审推进。主屏横向classic SAB3.9.27 /150%；15的成功依据另一次明确授权的真实生命周期记录；先前away免询时段授权已结束。34仍in-progress /原生满栏deferred未通过，最终原生目标、原AC /依赖及全部失败证据保留，不批准Explorer DLL；依据[路线选项1](E:/RIIR/TrafficMonitor-rs-notes/native34-next-route-options-20261025.md)。当前生产a6f32fd /最终源码ad079c6，37/56 resolved（主线33/48）。
 
 `Status` 保留分流标签；各票的 `Progress` 记录 `pending`、`in-progress` 或 `resolved`，完成证据写在票内 `Answer`。勾选全部验收并记录证据后才可置为 `resolved`，仅代码编写完成不能解除阻塞。
 
@@ -26,7 +26,7 @@
 
 **2026-10-26 15最终闭票：** 正确ordinary Explorer上下文真实登录自动8760、普通权限 /无UAC /保存采集自动恢复、详情Close /正常Exit /真实注销 /一次精确owned断连及Idle /历史边界齐备，独立原六AC Spec /Standards PASS0与65项size /hash核准，15 resolved /六框勾选，**37/56（原主线33/48）**。own Run /测试偏好恢复缺失，第二UAC卸载exit0 /无main或service，普通根 /历史 /日志 /cache /legacy选择保留；7.295报告间隔与实际host7.1385684 /process7.1383313秒、签出no-writer推断及previous_exit marker局限见[闭票收据](evidence/15-corrected-login-and-closure.md)。旧失败 /准备阶段原样保留；新报主控制台（类似设置界面） /浮窗 /黄色tooltip闪烁独立未解决，不宣全部UI无闪烁。34延期及10 /19 /20 /22 /23等原缺口不随15完成，不改任何Blocked by。
 
-随后主控制台 /浮窗 /原生黄色tooltip修正最终ad079c6已ff-only合入：STATIC原生buffer＋变化文本去重、浮窗完整buffer /无单独erase、tracking tip文本 /激活去重。独立两轴最终PASS0、同生产唯一full suite103 results /540/0/7独立重汇、final17/0窄复验 /fmt /strictClippy /main＋既有wrapper build均通过；首个Clippy失败与旧失败反馈保留。精确dev冻结包 /两EXE hash及BuildID核准，见[代码接受收据](evidence/window-flicker-code-acceptance.md)。**三个位置实际DWM观感仍待协调验证，未获用户确认消除**；旧taskbar与15接受范围不扩大，37/56（主线33/48）及原依赖保持，无新票闭合。
+随后主控制台 /浮窗 /原生黄色tooltip修正最终ad079c6已ff-only合入：STATIC原生buffer＋变化文本去重、浮窗完整buffer /无单独erase、tracking tip文本 /激活去重。独立两轴最终PASS0、同生产唯一full suite103 results /540/0/7独立重汇、final17/0窄复验 /fmt /strictClippy /main＋既有wrapper build均通过；首个Clippy失败与旧失败反馈保留。精确dev冻结包 /两EXE hash及BuildID核准，随后用户另批准约67秒fixed-only真实可见观察并确认 **“三处均看不到之前的闪烁”**，正常菜单Exit一次 /原handle0 /无monitor或service /taskbar Restored；见[代码及实际人证收据](evidence/window-flicker-code-acceptance.md#后续实际可见观察与用户确认)。无OLD /FIXED同sessionpair或连续screenframes，不泛称全部theme /skin /DPI及collector动态top已验；旧taskbar与15接受范围不扩大，37/56（主线33/48）及原依赖保持，无新票闭合。
 
 2026-10-15 用户指定后续子代理使用 GPT-6 Astra；新启动的实现、合并和审查子代理均使用该模型。指定时已经运行的任务 01 实现继续完成其当前工作。
 
