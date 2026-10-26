@@ -5,6 +5,7 @@ param(
     [string]$PdbUtil = 'D:/LLVM/bin/llvm-pdbutil.exe'
 )
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/package-build-id.ps1"
 $sourceRoot = Split-Path $PSScriptRoot -Parent
 if (Test-Path -LiteralPath $OutputRoot) { throw 'Use a fresh package output directory' }
 if (-not [IO.Path]::IsPathRooted($OutputRoot) -or -not [IO.Path]::IsPathRooted($TargetDirectory)) { throw 'Output and target directories must be absolute' }
@@ -25,17 +26,17 @@ try {
     # The ZIP must run on Windows without a separate Visual C++ Redistributable install.
     $env:RUSTFLAGS = '-C target-feature=+crt-static'
     $env:CARGO_ENCODED_RUSTFLAGS = $null
-    & cargo build --locked --offline --release --bins --target x86_64-pc-windows-msvc *> (Join-Path $output 'build.log')
-    if ($LASTEXITCODE -ne 0) { throw "Release build failed: $output/build.log" }
+    & cargo metadata --locked --offline --no-deps --format-version 1 1> (Join-Path $output 'cargo-metadata.json') 2> (Join-Path $output 'metadata.log')
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot identify the root Cargo package; inspect metadata.log' }
+    $metadata = Get-Content -LiteralPath (Join-Path $output 'cargo-metadata.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $rootManifest = [IO.Path]::GetFullPath((Join-Path $sourceRoot 'Cargo.toml'))
+    $packages = @($metadata.packages | Where-Object { [IO.Path]::GetFullPath($_.manifest_path) -eq $rootManifest })
+    if ($packages.Count -ne 1) { throw 'Expected one Cargo package for the root manifest' }
+    & cargo build --locked --offline --release --bins --target x86_64-pc-windows-msvc --message-format=json 1> (Join-Path $output 'build.jsonl') 2> (Join-Path $output 'build.log')
+    if ($LASTEXITCODE -ne 0) { throw "Release build failed: inspect $output/build.log and $output/build.jsonl" }
     $release = Join-Path $TargetDirectory 'x86_64-pc-windows-msvc/release'
-    $buildIds = foreach ($name in @('TrafficMonitor-rs', 'traffic-monitor-service')) {
-        $bytes = [IO.File]::ReadAllBytes((Join-Path $release "$name.exe"))
-        $ids = @([regex]::Matches([Text.Encoding]::ASCII.GetString($bytes), '\d+\.\d+\.\d+-[a-f0-9]{12}-\d{13,}') | ForEach-Object { $_.Value } | Sort-Object -Unique)
-        if ($ids.Count -ne 1 -or -not $ids[0].Contains("-$($commit.Substring(0,12))-")) { throw "Missing or stale build identity in $name.exe" }
-        $ids[0]
-    }
-    if ($buildIds[0] -ne $buildIds[1]) { throw 'Product binary build identities differ' }
-    $buildId = $buildIds[0]
+    $productExecutables = @('TrafficMonitor-rs.exe','traffic-monitor-service.exe') | ForEach-Object { Join-Path $release $_ }
+    $buildId = Get-PackageBuildId -CargoMessages (Join-Path $output 'build.jsonl') -PackageId $packages[0].id -PackageVersion $packages[0].version -Commit $commit -Executables $productExecutables
     $package = Join-Path $output "TrafficMonitor-rs-$buildId-windows-x64"
     New-Item -ItemType Directory -Path $package | Out-Null
     foreach ($entry in @(@{name='TrafficMonitor-rs'; role='desktop'}, @{name='traffic-monitor-service'; role='service'})) {

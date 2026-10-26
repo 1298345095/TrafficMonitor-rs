@@ -1,0 +1,15 @@
+# 21: package compiler-identity authority correction
+
+2026-10-25, tools-only correction. Original ticket21 stays resolved; no original AC/dependency/count changes. Root's static release pipeline from clean68c compiled successfully but stopped at `tools/package.ps1`'s binary-regex uniqueness check. Frozen main contained the exact compiler ID `0.1.0-68c287b6cd9d-1792979553002`, plus an occurrence preceded by ASCII `0`; discovery therefore returned both `0.1.0-…` and `00.1.0-…`. The service contained the correct ID. This was not evidence of stale compilation.
+
+The original pipeline, failed EXE/PDB pairs, compiler build-script output and hashes remain untouched at `E:/RIIR/TrafficMonitor-rs-notes/preview-static-package-68c287b-20261025/failed-artifacts/`; its failure receipt SHA256 is `5AF1C41DCB5A358CAF0ED75A15AC4A8D58655619FE83984AB09A83A602646E0A`.
+
+The corrected existing packager records locked/offline `cargo metadata` for the exact root package/version, and Cargo build JSON separately from the human stderr log. `Get-PackageBuildId` requires one build-script event for that exact package and one build-ID environment pair, validates the expected version/commit prefix and timestamp shape, then checks the known ASCII identity bytes in both product EXEs using a byte-preserving Latin1 view. It does not discover identities in arbitrary binary strings. Static CRT, symbols, import rejection, same product identity, ZIP inventory/fresh extraction and clean-source guards remain in the original pipeline.
+
+Feedback uses no Cargo build or product execution:
+
+- `E:/RIIR/TrafficMonitor-rs-notes/fix21-package-buildid-red-replay-20261025.ps1` extracts and executes only the original frozen packager's identity assignment against the actual frozen EXEs; the original missing/stale exception is the recorded RED.
+- `tools/verify-package-build-id.ps1` exercises the same new boundary used by the packager. The positive case reads the actual frozen failed-release EXEs. Its JSON fixture is explicitly adapted from the real recorded **dev** Cargo build-script message shape, replacing its ID with the separately saved **release build-script output** authority. The old release pipeline did not capture Cargo JSON; none is invented as historical runtime evidence.
+- Negative cases cover missing/foreign/duplicate authority, wrong source/version, and missing identity in either product. A foreign event alongside the correct root event is ignored; duplicate root events are rejected. Inputs and cases are retained in the feedback result.
+
+The local feedback command supplies fresh OutputRoot, frozen DesktopExecutable/ServiceExecutable, saved CompilerOutput, recorded CapturedCargoMessages, ExpectedCommit68c and ExpectedVersion0.1.0. Raw feedback/logs live outside the build cache under external `fix21-package-buildid-*` names. No Rust/dependency edits, service/UAC/Run/GUI/network operation or full suite occurred. No corrected formal-package retry has run: commit/reviews and root integration must precede a new-source release build/BuildID; old68c EXEs cannot be relabelled as that candidate.
