@@ -190,7 +190,7 @@ fn production_tracking_tooltip_fits_the_anchor_work_area_at_recorded_pointer() {
                     hwnd,
                     GWLP_WNDPROC,
                     observe_tip_messages as *const () as isize,
-                ))
+                ));
             });
             TIP_MESSAGES.with(|messages| messages.set((0, 0)));
             tip.observe(

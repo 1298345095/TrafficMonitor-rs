@@ -211,7 +211,7 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
                     view.hwnd(),
                     GWLP_WNDPROC,
                     count as *const () as isize,
-                ))
+                ));
             });
             let settings = DisplaySettings::default()
                 .with_items(vec![

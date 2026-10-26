@@ -147,7 +147,7 @@ fn changing_controller_readings_retain_rendered_label_pixels() {
             let desktop_handle = private.0 as usize;
             let label_handle = label.0 as usize;
             let (ready_tx, ready_rx) = mpsc::channel();
-            let sampler = thread::spawn(move || {
+            let raster_worker = thread::spawn(move || {
                 SetThreadDesktop(HDESK(desktop_handle as *mut _)).unwrap();
                 ready_tx.send(()).unwrap();
                 let started = Instant::now();
@@ -168,7 +168,7 @@ fn changing_controller_readings_retain_rendered_label_pixels() {
                 UpdateWindow(label).ok().unwrap();
                 thread::sleep(Duration::from_millis(5));
             }
-            let (samples, missing) = sampler.join().unwrap();
+            let (samples, missing) = raster_worker.join().unwrap();
             println!("CONTROLLER TEMPORAL samples={samples} missing_glyphs={missing} anchors={anchor_count}");
             DestroyWindow(parent).unwrap();
             SetThreadDesktop(original).unwrap();
@@ -250,7 +250,7 @@ fn repeated_controller_metric_text_does_not_repaint_native_labels() {
                     label,
                     GWLP_WNDPROC,
                     count as *const () as isize,
-                ))
+                ));
             });
             desktop::update_metric_label(label, "内存：42%").unwrap();
             for _ in 0..8 {
