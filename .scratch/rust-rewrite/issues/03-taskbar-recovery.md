@@ -10,11 +10,13 @@
 
 **依据：** [已确认规格](../spec.md)、[领域术语](../../../GLOSSARY.md)及规格引用的现行 ADR。ADR 0004 已被 ADR 0007 替代。
 
-**Progress:** in-progress
+**Progress:** resolved
 
-**执行状态：** 2026-10-23 d066重入修复121已合；v2真实同原PID/HWND完成双窗口120→144及四张实际像素由根独立接受，三原handle exit0 / 当前宿主detach=Ok(Restored)，用户恢复150 / owned0 / 数据Run未变；绝对旧基线不全等仍保留。DPI部分已补，但通知区宽度等本票条件未全部满足，Progress仍in-progress；旧失败 / partial / 参数错误不改写，不因11 / 13 / 37完成而resolve03。
+**执行状态：** 2026-10-25 原六AC累计验收完成。实际SAB通知区367↔403px、既有Explorer311 /248 /419ms及121实际120→144证据保留各自源码身份；68c287b实际屏幕OLD /FIXED对照和用户“已看不到之前的闪烁”补齐文字闪烁问题，经独立最终审计及专属合并者复核正式resolved。原失败 /partial /INCONCLUSIVE及DPI绝对旧边界不全等限定原样保留；见[最终验收收据](../evidence/03-final-screen-and-closure.md)。
 
 ## Comments
+
+- 2026-10-25 正式闭票：OLD9a5实际743帧中四次静态CPU字形变白，FIXED68c727帧全91 dark pixels /0缺失；独立视读及用户对第二段“已看不到之前的闪烁”确认，有限采样范围保留。两阶段normal exit0 /menu /child removal /space restore、十五路径 /两个Run保留通过，1507项原件size /hash复核匹配；结合既有占用 /通知宽度 /DPI /Explorer三次及恢复修正，独立审计原AC1–6累计Yes。父02已resolved，现仅关闭03 /勾原六框，总数36/56（主线32/48）；原Status /Blocked by /AC文字不改，22 /23 /34及其他票不自动完成。见[最终实际证据与逐项映射](../evidence/03-final-screen-and-closure.md)。
 
 - 2026-10-25 文字闪烁代码合流：`68c287b6cd9dfd500aaeef4148375b72df77218b` 已从clean f5dcbde ff-only合入，仅WM_PAINT buffered presentation及两条constant /changing实际栅格回归。私有同边界字形→白→返回的changing三次RED与update-only RED，经单变量buffer修正GREEN；原56项相关通过、test-only lint清理后精确两目标strict Clippy /fmt及最终2项temporal通过，两轴产品审查PASS0、48项冻结size/hash已核。根精确源码main＋wrapper build exit0另留JSON证据；没有重复全suite或当前屏幕验收。实际屏幕 /DWM与用户所见闪烁是否消除仍待协调，03仍in-progress /六框未勾、原依赖及35/56（主线31/48）不变；见[代码接受收据](../evidence/03-taskbar-flicker-code-acceptance.md)。
 
@@ -52,14 +54,18 @@
 
 当前限定：`23609f7d` 完整 pre-READY 修复已两轴 PASS 0 并无冲突合入 `a95abec988f1b6f15f183a712657e6f438d59da0`。两例各三次匹配且间隔 >=1100 ms、七例失败的私有摘要/source identity 已核对，未改变产品或旧冻结双 EXE；第二次 live 是 child1002 gate 通过后 taskbar 内存不可用 / desktop1001 采样中，不能再称 both sampling。历史延期/失败记录保留，当前原因由上方执行状态及[完整 pre-READY 合流记录](../evidence/03-dpi-preready-merger.md)说明。未新增 live / scaling 验收，Progress 和以下框不变。
 
-- [ ] 在首版目标环境调整任务栏按钮占用、通知区域及显示缩放后，监控内容保持可见可操作，不把持续重叠、裁切或仅托盘运行视为通过。
-- [ ] Explorer 重启期间允许任务栏消失；从任务栏窗口重新建立起计时，5 秒内恢复嵌入显示。
-- [ ] 重建后恢复同一监控内容和菜单入口，不产生重复窗口；不要求消失期间显示临时悬浮窗。
-- [ ] 捕获并记录附着、环境变化、重建、恢复结果和失败原因，时间证据足以计算恢复耗时。
-- [ ] 反复执行重建和布局变化仍可正常退出；保留实际版本、步骤与逐次恢复耗时的记录。
-- [ ] 若目标环境无法满足持续嵌入或恢复时限，保留未通过状态并说明约束，不降格为托盘验收。
+- [x] 在首版目标环境调整任务栏按钮占用、通知区域及显示缩放后，监控内容保持可见可操作，不把持续重叠、裁切或仅托盘运行视为通过。
+- [x] Explorer 重启期间允许任务栏消失；从任务栏窗口重新建立起计时，5 秒内恢复嵌入显示。
+- [x] 重建后恢复同一监控内容和菜单入口，不产生重复窗口；不要求消失期间显示临时悬浮窗。
+- [x] 捕获并记录附着、环境变化、重建、恢复结果和失败原因，时间证据足以计算恢复耗时。
+- [x] 反复执行重建和布局变化仍可正常退出；保留实际版本、步骤与逐次恢复耗时的记录。
+- [x] 若目标环境无法满足持续嵌入或恢复时限，保留未通过状态并说明约束，不降格为托盘验收。
 
 2026-10-25：用户新授权的一次当前SAB占用检查在创建occupants前停止。独立根诊断为英文，旧observer仅匹配中文日志前缀；同次另有layered child创建失败/错误码0，尚不归因。app正常退出/PID8060消失，原数据/Run快照相同，无自动实测重试；[失败与准备边界](../evidence/03-notify-width-run01-startup.md)保留13份原始材料及实际函数离线RED。03/32/49及原AC/依赖/35-of-56均不变，现转入隔离修复和双审。
 
 
 2026-10-25 code-only progress: bilingual observer parsing and ordinary example manifest/private startup fixes are accepted at root-tested `d8d25ff`; all six gate phases exited 0. See [code acceptance receipt](../evidence/20261025-run-startup-two-fix-acceptance.md), including the eight-second initial-wait qualification. Failed SAB run01 remains failed; no actual retry has run, and coordinated live authorization is pending. Original ACs/dependencies and in-progress state remain unchanged.
+
+## Answer
+
+2026-10-25，依据[最终实际屏幕及原六AC映射](../evidence/03-final-screen-and-closure.md)正式完成03。占用、实际通知区宽度、实际DPI过渡、三次Explorer恢复、公共操作及正常退出证据累计覆盖原票；最新文字闪烁由私有production-path RED→GREEN、实际OLD复现 /FIXED有限采样和用户直接确认支持关闭。源码 /采样 /交互阶段限定、旧失败及raw分类保留，不称全部最新源码物理矩阵或全环境保证；22首版、23七天、34原生Win11满栏及48仍未完成。上方各次in-progress /pending记录为其当时历史。
