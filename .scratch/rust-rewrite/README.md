@@ -10,6 +10,8 @@
 
 2026-10-25 后续实际状态：用户已自行注销/登录，主屏横向 classic SAB3.9.27 /150% 已确认，更新上方 pending application 历史。一次明确授权的180秒宽度 session 保存同root /DPI144 下367↔403px变化、独立稳定403px像素、正常退出 /清理及preservation通过；随后用户报告持续刷新闪烁，澄清主要为文字。静态帧PASS不能证明无闪烁，先前累计六AC闭票建议已有独立addendum限定；03仍in-progress /六框未勾，35/56（主线31/48）不变，当前先隔离修复。见[03宽度证据与未解决文字闪烁](evidence/03-sab-width-and-open-flicker.md)；原生Win11满栏仍deferred未完成、无Explorer DLL，原AC/依赖与runtime9a5不变。
 
+同日文字闪烁修正 `68c287b` 已ff-only合入：WM_PAINT改为现有Windows buffered-paint完成帧后提交，私有实际栅格RED→GREEN、56项相关检查及最终2项temporal /精确两目标strict Clippy /fmt、独立两轴PASS0与根main＋wrapper build exit0已核，见[03代码接受收据](evidence/03-taskbar-flicker-code-acceptance.md)。当前代码已更新，实际屏幕 /DWM与用户所见闪烁是否消除仍待协调；03保持in-progress /六框未勾、35/56（主线31/48）及原依赖不变，不用私有像素或build成功提前闭票。
+
 2026-10-15 用户指定后续子代理使用 GPT-6 Astra；新启动的实现、合并和审查子代理均使用该模型。指定时已经运行的任务 01 实现继续完成其当前工作。
 
 2026-10-15 后续更新：额度中断后用户要求继续，现有子代理保持 GPT-6 Astra，下一轮新建子代理改用 GPT-6.1 Sol。已存在的代理通过原任务恢复，不改变模型。

@@ -16,6 +16,8 @@
 
 ## Comments
 
+- 2026-10-25 文字闪烁代码合流：`68c287b6cd9dfd500aaeef4148375b72df77218b` 已从clean f5dcbde ff-only合入，仅WM_PAINT buffered presentation及两条constant /changing实际栅格回归。私有同边界字形→白→返回的changing三次RED与update-only RED，经单变量buffer修正GREEN；原56项相关通过、test-only lint清理后精确两目标strict Clippy /fmt及最终2项temporal通过，两轴产品审查PASS0、48项冻结size/hash已核。根精确源码main＋wrapper build exit0另留JSON证据；没有重复全suite或当前屏幕验收。实际屏幕 /DWM与用户所见闪烁是否消除仍待协调，03仍in-progress /六框未勾、原依赖及35/56（主线31/48）不变；见[代码接受收据](../evidence/03-taskbar-flicker-code-acceptance.md)。
+
 - 2026-10-25 实际SAB宽度与新闪烁报告：用户自行重新登录后确认 classic SAB3.9.27 / 主屏横向150%；一次新授权180秒 session 的同root / Explorer birth / DPI144下通知区宽367/367/403/367/403/367/367，稳定403px独立像素接受，observer / runtime passed、正常exit0 / child removed / fixture joined、preservation true。随后用户报告持续刷新闪烁并澄清主要为文字；静态帧不能排除该实际时间维度缺陷，旧累计六AC审计的闭票建议已被独立addendum限定为不足以正式闭票，原PASS/raw/hash不改。03仍in-progress、以下六框全不勾、原AC/依赖与35/56（主线31/48）不变；先隔离修复，不猜原因或增加新物理门槛。见[证据收据及未解决文字闪烁](../evidence/03-sab-width-and-open-flicker.md)。
 
 - 2026-10-25 run03有效 partial / observer窄修复：20秒占用与12 owned按钮可见性已有根独立capture/geometry证据，但3次notify宽均367px，实际通知区宽度未变；整体仍failed于过时双击=>主界面断言。产品默认Connection正常，observer改用40001公共Open并如实记录；新增actual root/notify宽度证据和notify-only fingerprint，缺证时occupancy smoke仅partial。捕获回放/受控宽变及unknown/root/DPI、9私有case、旧locale regressions与parse/diff通过；无Cargo/build/currentdesktop retry，不关闭03AC或改变35/56，见[证据及边界](../evidence/03-postwatch-observer.md)。
