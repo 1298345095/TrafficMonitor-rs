@@ -39,3 +39,5 @@
 ## Comments
 
 - 2026-10-25 绑定5a静态RC的15 packet已两轴PASS0 /七文件hash匹配，保存ValidateOnly通过；根另显式执行一次只读SnapshotBaseline exit0：SCM /fixed file缺失、0monitor、两个Run不存在、91字节原startup /collection=false偏好已raw备份、host history存在 /process history缺失。仅single boundary，非历史稳定或生命周期验收，未改产品 /Run /偏好 /服务。根已询问具体10–15分钟、两次UAC安装 /卸载、临时Run /偏好、一次真实注销 /登录、一次verified owned-main断连及恢复时段；本记录时答复pending，不据准备包授予运行许可。原六AC /Progress /Status /依赖及36/56（主线32/48）不变，见[packet与baseline收据](../evidence/15-bound-packet-and-baseline.md)。
+
+- 2026-10-26 首次授权真实注销 /登录run01未通过：用户未看到Rust /UAC，查询范围无自动main /新log；旧31584在注销时session_ending并释放Idle0。15 /16保存反馈确认Codex与实际Explorer文件 /非启动HKCU视图不同，但恢复前Explorer旧Run未捕获，不能证明确切历史原因或归因legacy。09精确恢复own Run /91字节偏好，10第二次实际UAC卸载exit0，17无monitor /service且cached历史两边界稳定；用户legacy自启选择与两份变化历史保留。62项hash全匹配、独立Spec /Standards PASS0仅审失败 /清理，见[run01证据](../evidence/15-login-run01-context-mismatch.md)。无替补手动main /owned kill，断连未执行；修正packet仅准备草稿，无新UAC /注销授权。原六AC全未勾 /in-progress /Status /依赖及36/56（主线32/48）不变。

@@ -20,6 +20,8 @@
 
 15后续准备：绑定该RC的packet两轴PASS0 /保存ValidateOnly通过，根另显式执行一次只读baseline exit0，记录SCM /fixed file缺失、0monitor、两个Run缺失、原91字节startup /collection=false备份及单次history /legacy边界；无产品 /Run /偏好 /服务变更。根已提出具体10–15分钟、两次UAC与临时Run /偏好 /真实注销登录 /verified-owned-main断连 /恢复的时段，用户答复pending；本次不记录未来许可。见[15绑定与baseline收据](evidence/15-bound-packet-and-baseline.md)。15仍in-progress /六框未勾、36/56（主线32/48）及原依赖不变。
 
+2026-10-26 随后获授权并实际执行15 run01：真实注销 /登录未观察到Rust自动启动，15 /16确认准备上下文与实际Explorer文件 /非启动HKCU可见性不同；旧Run未在恢复前由Explorer捕获，确切历史原因未证。own Run /精确91字节偏好已恢复、第二次实际UAC卸载exit0，最终0monitor /service；用户legacy选择及两份变化历史保留。62项原件hash和独立两轴PASS0已核，见[失败、诊断与清理](evidence/15-login-run01-context-mismatch.md)。断连未执行，修正packet只是准备草稿，无新UAC /注销授权；15原六框 /in-progress、依赖及36/56（主线32/48）不变。上段pending是当时历史。
+
 2026-10-15 用户指定后续子代理使用 GPT-6 Astra；新启动的实现、合并和审查子代理均使用该模型。指定时已经运行的任务 01 实现继续完成其当前工作。
 
 2026-10-15 后续更新：额度中断后用户要求继续，现有子代理保持 GPT-6 Astra，下一轮新建子代理改用 GPT-6.1 Sol。已存在的代理通过原任务恢复，不改变模型。
