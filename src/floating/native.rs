@@ -18,28 +18,32 @@ use windows::{
             BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET,
             DEFAULT_QUALITY, DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW, EndPaint,
             FF_SWISS, FillRect, GetDC, GetMonitorInfoW, GetStockObject, GetTextExtentPoint32W,
-            HBRUSH, HFONT, InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect,
-            MonitorFromWindow, OUT_DEFAULT_PRECIS, ReleaseDC, SelectObject, SetBkMode,
-            SetTextColor, TRANSPARENT, WHITE_BRUSH,
+            HBRUSH, HDC, HFONT, InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+            MonitorFromRect, MonitorFromWindow, OUT_DEFAULT_PRECIS, ReleaseDC, SelectObject,
+            SetBkMode, SetTextColor, TRANSPARENT, WHITE_BRUSH,
         },
         System::LibraryLoader::GetModuleHandleW,
         UI::{
+            Controls::{
+                BPBF_COMPATIBLEBITMAP, BeginBufferedPaint, BufferedPaintInit, BufferedPaintUnInit,
+                EndBufferedPaint,
+            },
             HiDpi::{
                 DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
                 SetThreadDpiAwarenessContext,
             },
             WindowsAndMessaging::{
                 CREATESTRUCTW, CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DestroyWindow,
-                GWL_EXSTYLE, GWLP_USERDATA, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW,
-                GetWindowRect, HTCAPTION, HTCLIENT, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW,
-                IsWindow, LWA_ALPHA, LoadCursorW, PostMessageW, RegisterClassW, SW_HIDE,
-                SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-                SWP_NOZORDER, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos,
-                SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU,
-                WM_DPICHANGED, WM_EXITSIZEMOVE, WM_LBUTTONDBLCLK, WM_MOVING, WM_NCCREATE,
-                WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCRBUTTONUP, WM_PAINT,
-                WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
-                WS_POPUP,
+                GWL_EXSTYLE, GWLP_USERDATA, GetClassNameW, GetClientRect, GetForegroundWindow,
+                GetWindowLongPtrW, GetWindowRect, HTCAPTION, HTCLIENT, HWND_NOTOPMOST,
+                HWND_TOPMOST, IDC_ARROW, IsWindow, LWA_ALPHA, LoadCursorW, PostMessageW,
+                RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+                SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetLayeredWindowAttributes,
+                SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE,
+                WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_DPICHANGED, WM_EXITSIZEMOVE,
+                WM_LBUTTONDBLCLK, WM_MOVING, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST,
+                WM_NCLBUTTONDBLCLK, WM_NCRBUTTONUP, WM_PAINT, WNDCLASSW, WS_EX_LAYERED,
+                WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
             },
         },
     },
@@ -514,7 +518,7 @@ impl State {
         // SAFETY: synchronous text copying and invalidation on this view's live UI-thread HWND.
         unsafe {
             SetWindowTextW(hwnd, PCWSTR(text.as_ptr()))?;
-            let _ = InvalidateRect(Some(hwnd), None, true);
+            let _ = InvalidateRect(Some(hwnd), None, false);
         }
         Ok(())
     }
@@ -664,11 +668,25 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 unsafe {
                     let mut paint = windows::Win32::Graphics::Gdi::PAINTSTRUCT::default();
                     let dc = BeginPaint(hwnd, &raw mut paint);
-                    let _ = FillRect(
-                        dc,
-                        &raw const paint.rcPaint,
-                        HBRUSH(GetStockObject(WHITE_BRUSH).0),
-                    );
+                    let mut client = RECT::default();
+                    let _ = GetClientRect(hwnd, &raw mut client);
+                    // Compose the complete background and text before exposing the next frame.
+                    // Native allocation failure falls back to the current complete frame.
+                    let initialized = BufferedPaintInit().is_ok();
+                    let mut buffered_dc = HDC::default();
+                    let buffer = if initialized {
+                        BeginBufferedPaint(
+                            dc,
+                            &raw const client,
+                            BPBF_COMPATIBLEBITMAP,
+                            None,
+                            &raw mut buffered_dc,
+                        )
+                    } else {
+                        0
+                    };
+                    let dc = if buffer != 0 { buffered_dc } else { dc };
+                    let _ = FillRect(dc, &raw const client, HBRUSH(GetStockObject(WHITE_BRUSH).0));
                     let previous = SelectObject(dc, s.font.get().into());
                     SetTextColor(dc, COLORREF(0x0020_2020));
                     SetBkMode(dc, TRANSPARENT);
@@ -696,6 +714,12 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                         }
                     }
                     SelectObject(dc, previous);
+                    if buffer != 0 {
+                        let _ = EndBufferedPaint(buffer, true);
+                    }
+                    if initialized {
+                        let _ = BufferedPaintUnInit();
+                    }
                     let _ = EndPaint(hwnd, &raw const paint);
                 }
                 return LRESULT(0);

@@ -2,6 +2,10 @@
 #![allow(unsafe_code, reason = "audited native Win32 UI resource owner")]
 #![deny(unsafe_op_in_unsafe_fn)]
 
+#[path = "desktop_metric_label.rs"]
+pub(crate) mod metric_label;
+pub(crate) use metric_label::update as update_metric_label;
+
 use crate::geolocation_settings_window::{GeoDatabaseWindow, OPEN_GEO_DATABASE};
 use crate::help_window::{HelpWindow, OPEN_HELP};
 use crate::history_import_window::{
@@ -94,12 +98,12 @@ use windows::{
                 LoadCursorW, LoadIconW, MB_ICONERROR, MB_OK, MF_POPUP, MF_STRING, MSG, MessageBoxW,
                 PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SW_HIDE,
                 SW_RESTORE, SW_SHOWNORMAL, SendMessageW, SetForegroundWindow, SetTimer,
-                SetWindowLongPtrW, SetWindowTextW, ShowWindow, TPM_RIGHTBUTTON, TrackPopupMenu,
-                TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CLOSE, WM_COMMAND,
-                WM_CONTEXTMENU, WM_CREATE, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED,
-                WM_ENDSESSION, WM_NCCREATE, WM_NCDESTROY, WM_NULL, WM_POWERBROADCAST,
-                WM_QUERYENDSESSION, WM_SETTINGCHANGE, WM_THEMECHANGED, WM_TIMER, WNDCLASSW,
-                WS_CHILD, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+                SetWindowLongPtrW, ShowWindow, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
+                WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU,
+                WM_CREATE, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_NCCREATE,
+                WM_NCDESTROY, WM_NULL, WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_SETTINGCHANGE,
+                WM_THEMECHANGED, WM_TIMER, WNDCLASSW, WS_CHILD, WS_OVERLAPPEDWINDOW, WS_TABSTOP,
+                WS_VISIBLE, WS_VSCROLL,
             },
         },
     },
@@ -2273,18 +2277,8 @@ impl WindowState {
                 ],
             ),
         ];
-        let selection_unchanged = self
-            .snapshot
-            .borrow()
-            .as_ref()
-            .is_some_and(|previous| previous.selection_text() == texts[2]);
-        for (index, (label, text)) in self.metric_labels.get().into_iter().zip(texts).enumerate() {
-            if index == 2 && selection_unchanged {
-                continue;
-            }
-            let text = wide(&text);
-            // SAFETY: labels belong to this window and the UTF-16 buffer lives through the call.
-            let _ = unsafe { SetWindowTextW(label, PCWSTR(text.as_ptr())) };
+        for (label, text) in self.metric_labels.get().into_iter().zip(texts) {
+            let _ = update_metric_label(label, &text);
         }
         let mut items = vec![
             (
@@ -2390,11 +2384,10 @@ impl WindowState {
             windows_error: None,
             details: &self.memory_reading.get().display_text(),
         });
-        let text = wide(&self.memory_reading.get().display_text());
-        // SAFETY: the child HWND is created on this thread; text lives through the call.
-        if let Err(error) =
-            unsafe { SetWindowTextW(self.memory_label.get(), PCWSTR(text.as_ptr())) }
-        {
+        if let Err(error) = update_metric_label(
+            self.memory_label.get(),
+            &self.memory_reading.get().display_text(),
+        ) {
             self.windows_failure("SetWindowTextW", &error);
         }
         if self.tray.get().present() {
@@ -3594,6 +3587,9 @@ fn create_metric_controls(hwnd: HWND, state: &WindowState) -> windows::core::Res
                 None,
                 None,
             )?;
+            if index != 2 {
+                metric_label::install(*label)?;
+            }
         }
         state.metric_labels.set(labels);
         CreateWindowExW(
@@ -3735,7 +3731,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 match label {
                     Ok(label) => {
                         state.memory_label.set(label);
-                        if let Err(error) = create_metric_controls(hwnd, state) {
+                        if let Err(error) = metric_label::install(label)
+                            .and_then(|()| create_metric_controls(hwnd, state))
+                        {
                             state.failure("create metric controls", error);
                             return LRESULT(-1);
                         }

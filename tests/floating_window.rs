@@ -171,6 +171,89 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
             )
         );
         assert!(IsWindowVisible(view.hwnd()).as_bool());
+        {
+            use std::cell::Cell;
+            use windows::Win32::{
+                Foundation::{HWND, LRESULT},
+                Graphics::Gdi::UpdateWindow,
+            };
+            thread_local! {
+                static PREVIOUS: Cell<isize> = const { Cell::new(0) };
+                static MESSAGES: Cell<(usize, usize)> = const { Cell::new((0, 0)) };
+            }
+            unsafe extern "system" fn count(
+                hwnd: HWND,
+                message: u32,
+                wp: WPARAM,
+                lp: LPARAM,
+            ) -> LRESULT {
+                MESSAGES.with(|messages| {
+                    let (erase, paint) = messages.get();
+                    messages.set((
+                        erase + usize::from(message == WM_ERASEBKGND),
+                        paint + usize::from(message == WM_PAINT),
+                    ));
+                });
+                // SAFETY: saved live same-thread window procedure; fixture storage outlives HWND.
+                unsafe {
+                    CallWindowProcW(
+                        std::mem::transmute::<isize, WNDPROC>(PREVIOUS.with(Cell::get)),
+                        hwnd,
+                        message,
+                        wp,
+                        lp,
+                    )
+                }
+            }
+            UpdateWindow(view.hwnd()).ok().unwrap();
+            PREVIOUS.with(|previous| {
+                previous.set(SetWindowLongPtrW(
+                    view.hwnd(),
+                    GWLP_WNDPROC,
+                    count as *const () as isize,
+                ))
+            });
+            let settings = DisplaySettings::default()
+                .with_items(vec![
+                    traffic_monitor_rs::display_settings::MonitorItem::TodayTraffic,
+                ])
+                .unwrap();
+            let first = settings.content(None).with_today_traffic(Some(1024 * 1024));
+            view.update(first.clone()).unwrap();
+            UpdateWindow(view.hwnd()).ok().unwrap();
+            MESSAGES.with(|messages| messages.set((0, 0)));
+            view.update(first).unwrap();
+            UpdateWindow(view.hwnd()).ok().unwrap();
+            assert_eq!(
+                MESSAGES.with(Cell::get),
+                (0, 0),
+                "identical floating content must not paint"
+            );
+            let second = settings
+                .content(None)
+                .with_today_traffic(Some(2 * 1024 * 1024));
+            let bounds = view.bounds().unwrap();
+            view.update(second.clone()).unwrap();
+            UpdateWindow(view.hwnd()).ok().unwrap();
+            assert_eq!(
+                view.bounds().unwrap(),
+                bounds,
+                "equal-width metric updates preserve geometry"
+            );
+            let mut output = [0; 256];
+            let length = GetWindowTextW(view.hwnd(), &mut output);
+            assert_eq!(
+                String::from_utf16_lossy(&output[..usize::try_from(length).unwrap()]),
+                second.text()
+            );
+            assert_eq!(
+                MESSAGES.with(Cell::get),
+                (0, 1),
+                "changed floating content paints without a separate background erase"
+            );
+            SetWindowLongPtrW(view.hwnd(), GWLP_WNDPROC, PREVIOUS.with(Cell::get));
+            view.update(content.clone()).unwrap();
+        }
         let mut settings = view.settings();
         settings.opacity = Some(80);
         settings.allow_outside = Some(true);

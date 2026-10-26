@@ -25,6 +25,7 @@ pub(crate) struct NativeTip {
     parent: HWND,
     text: Vec<u16>,
     hovering: Option<(HWND, u64)>,
+    active: bool,
 }
 impl NativeTip {
     pub(crate) fn create(parent: HWND) -> windows::core::Result<Self> {
@@ -54,6 +55,7 @@ impl NativeTip {
                 parent,
                 text: vec![0],
                 hovering: None,
+                active: false,
             };
             let info = tip.info();
             if SendMessageW(
@@ -86,6 +88,9 @@ impl NativeTip {
     }
     pub(crate) fn hide(&mut self) {
         self.hovering = None;
+        if !self.active {
+            return;
+        }
         let info = self.info();
         // SAFETY: synchronous native message reads this local structure only.
         unsafe {
@@ -96,6 +101,7 @@ impl NativeTip {
                 Some(LPARAM((&raw const info) as isize)),
             );
         }
+        self.active = false;
     }
     pub(crate) fn observe(
         &mut self,
@@ -111,6 +117,7 @@ impl NativeTip {
         let since = match self.hovering {
             Some((old, since)) if old == anchor => since,
             _ => {
+                self.hide();
                 self.hovering = Some((anchor, now));
                 now
             }
@@ -140,25 +147,36 @@ impl NativeTip {
             next.extend_from_slice(ch.encode_utf16(&mut encoded));
         }
         next.push(0);
-        self.text = next;
-        let info = self.info();
-        // SAFETY: text stays owned through synchronous update/destruction.
-        unsafe {
-            SendMessageW(
-                self.hwnd,
-                TTM_UPDATETIPTEXTW,
-                None,
-                Some(LPARAM((&raw const info) as isize)),
-            );
+        if self.text != next {
+            // Keep the old retained pointer valid until the native control accepts its replacement.
+            let previous = std::mem::replace(&mut self.text, next);
+            let info = self.info();
+            // SAFETY: both old and new text allocations live through the synchronous replacement.
+            unsafe {
+                SendMessageW(
+                    self.hwnd,
+                    TTM_UPDATETIPTEXTW,
+                    None,
+                    Some(LPARAM((&raw const info) as isize)),
+                );
+            }
+            drop(previous);
+        }
+        if !self.active {
+            let info = self.info();
             // Reuse the measured previous size before activation, avoiding a jump
             // back to an unclamped point on every 100-ms observation.
             self.position(point, monitor.rcWork)?;
-            SendMessageW(
-                self.hwnd,
-                TTM_TRACKACTIVATE,
-                Some(WPARAM(1)),
-                Some(LPARAM((&raw const info) as isize)),
-            );
+            // SAFETY: tool identity and its retained text stay owned until native destruction.
+            unsafe {
+                SendMessageW(
+                    self.hwnd,
+                    TTM_TRACKACTIVATE,
+                    Some(WPARAM(1)),
+                    Some(LPARAM((&raw const info) as isize)),
+                );
+            }
+            self.active = true;
         }
         // First activation (and changed text) can establish a new native extent.
         // TTF_ABSOLUTE does not clamp that extent for us.

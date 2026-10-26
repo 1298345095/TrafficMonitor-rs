@@ -18,7 +18,9 @@ use windows::{
             Threading::GetCurrentThreadId,
         },
         UI::{
-            Controls::{TOOLTIPS_CLASS, TTM_GETTEXTW, TTTOOLINFOW},
+            Controls::{
+                TOOLTIPS_CLASS, TTM_GETTEXTW, TTM_TRACKACTIVATE, TTM_UPDATETIPTEXTW, TTTOOLINFOW,
+            },
             HiDpi::{
                 AreDpiAwarenessContextsEqual, DPI_AWARENESS_CONTEXT,
                 DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetThreadDpiAwarenessContext,
@@ -29,6 +31,35 @@ use windows::{
     },
     core::{PCWSTR, PWSTR, w},
 };
+thread_local! {
+    static ORIGINAL_PROC: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    static TIP_MESSAGES: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
+}
+unsafe extern "system" fn observe_tip_messages(
+    hwnd: HWND,
+    message: u32,
+    wp: WPARAM,
+    lp: LPARAM,
+) -> windows::Win32::Foundation::LRESULT {
+    TIP_MESSAGES.with(|messages| {
+        let (updates, activations) = messages.get();
+        messages.set((
+            updates + usize::from(message == TTM_UPDATETIPTEXTW),
+            activations + usize::from(message == TTM_TRACKACTIVATE),
+        ));
+    });
+    // SAFETY: this fixture saves the live same-thread tooltip procedure before subclassing;
+    // the tooltip is destroyed before the thread-local storage is released.
+    unsafe {
+        CallWindowProcW(
+            std::mem::transmute::<isize, WNDPROC>(ORIGINAL_PROC.with(std::cell::Cell::get)),
+            hwnd,
+            message,
+            wp,
+            lp,
+        )
+    }
+}
 struct Desktop(HDESK, HDESK);
 impl Drop for Desktop {
     fn drop(&mut self) {
@@ -154,6 +185,14 @@ fn production_tracking_tooltip_fits_the_anchor_work_area_at_recorded_pointer() {
             );
             assert!(String::from_utf16_lossy(&output).starts_with("TrafficMonitor Rust"));
             let stable = rect;
+            ORIGINAL_PROC.with(|original| {
+                original.set(SetWindowLongPtrW(
+                    hwnd,
+                    GWLP_WNDPROC,
+                    observe_tip_messages as *const () as isize,
+                ))
+            });
+            TIP_MESSAGES.with(|messages| messages.set((0, 0)));
             tip.observe(
                 700,
                 Some(parent.0),
@@ -166,9 +205,18 @@ fn production_tracking_tooltip_fits_the_anchor_work_area_at_recorded_pointer() {
                 rect, stable,
                 "repeated observations keep the measured clamped position"
             );
+            assert_eq!(
+                TIP_MESSAGES.with(std::cell::Cell::get),
+                (0, 0),
+                "stationary unchanged tooltip must not update text or restart native tracking"
+            );
             let longer = format!("TrafficMonitor Rust\n{}", "更长的状态文本。".repeat(35));
             tip.observe(800, Some(parent.0), POINT { x: 2103, y: 1570 }, &longer)
                 .unwrap();
+            assert!(
+                IsWindowVisible(hwnd).as_bool(),
+                "changed text preserves active native visibility"
+            );
             GetWindowRect(hwnd, &raw mut rect).unwrap();
             assert!(
                 rect.bottom - rect.top > stable.bottom - stable.top,
@@ -180,8 +228,32 @@ fn production_tracking_tooltip_fits_the_anchor_work_area_at_recorded_pointer() {
                     && rect.left >= monitor.rcWork.left
                     && rect.right <= monitor.rcWork.right
             );
+            assert_eq!(
+                TIP_MESSAGES.with(std::cell::Cell::get),
+                (1, 0),
+                "changed text updates the visible tooltip without restarting tracking"
+            );
+            tip.observe(900, Some(parent.0), POINT { x: 100, y: 100 }, &longer)
+                .unwrap();
+            GetWindowRect(hwnd, &raw mut rect).unwrap();
+            assert_ne!(
+                rect.left, stable.left,
+                "pointer changes still reposition the tooltip"
+            );
             tip.hide();
             assert!(!IsWindowVisible(hwnd).as_bool());
+            tip.observe(1000, Some(parent.0), POINT { x: 100, y: 100 }, &longer)
+                .unwrap();
+            assert!(
+                !IsWindowVisible(hwnd).as_bool(),
+                "a new hover retains the delay"
+            );
+            tip.observe(1600, Some(parent.0), POINT { x: 100, y: 100 }, &longer)
+                .unwrap();
+            assert!(
+                IsWindowVisible(hwnd).as_bool(),
+                "same text can reactivate after leaving"
+            );
             drop(tip);
             assert!(!IsWindow(Some(hwnd)).as_bool());
             drop(parent);

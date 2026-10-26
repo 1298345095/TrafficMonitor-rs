@@ -65,6 +65,231 @@ use windows::{
 static REJECT_NOTIFICATION: AtomicBool = AtomicBool::new(false);
 static REENTER_TASKBAR_CREATED: AtomicBool = AtomicBool::new(false);
 static TASKBAR_CREATED_REENTERED: AtomicBool = AtomicBool::new(false);
+
+fn retained_label_pixels(window: HWND) -> Vec<u32> {
+    use windows::Win32::{Foundation::RECT, Graphics::Gdi::*};
+    // SAFETY: read only the fixture's live private HWND; restore and release temporary GDI objects.
+    unsafe {
+        let mut client = RECT::default();
+        GetClientRect(window, &raw mut client).unwrap();
+        let (width, height) = (client.right, client.bottom);
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: u32::try_from(std::mem::size_of::<BITMAPINFOHEADER>()).unwrap(),
+                biWidth: width,
+                biHeight: -height,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bits = std::ptr::null_mut();
+        let bitmap = CreateDIBSection(
+            None,
+            &raw const info,
+            DIB_RGB_COLORS,
+            &raw mut bits,
+            None,
+            0,
+        )
+        .unwrap();
+        let memory = CreateCompatibleDC(None);
+        let source = GetDC(Some(window));
+        let previous = SelectObject(memory, bitmap.into());
+        BitBlt(memory, 0, 0, width, height, Some(source), 0, 0, SRCCOPY).unwrap();
+        GdiFlush().ok().unwrap();
+        let pixels = std::slice::from_raw_parts(
+            bits.cast::<u32>(),
+            usize::try_from(width * height).unwrap(),
+        )
+        .to_vec();
+        SelectObject(memory, previous);
+        DeleteObject(bitmap.into()).ok().unwrap();
+        DeleteDC(memory).ok().unwrap();
+        ReleaseDC(Some(window), source);
+        pixels
+    }
+}
+
+#[test]
+fn changing_controller_readings_retain_rendered_label_pixels() {
+    thread::spawn(|| {
+        use windows::Win32::{Graphics::Gdi::UpdateWindow, System::StationsAndDesktops::{CloseDesktop, GetThreadDesktop}};
+        // SAFETY: this fresh worker creates all windows on its own invisible private desktop.
+        unsafe {
+            let original = GetThreadDesktop(GetCurrentThreadId()).unwrap();
+            let name: Vec<_> = format!("TrafficMonitor.MetricPixels.{}", std::process::id()).encode_utf16().chain(Some(0)).collect();
+            let private = CreateDesktopW(PCWSTR(name.as_ptr()), None, None, DESKTOP_CONTROL_FLAGS(0), 0x01ff, None).unwrap();
+            SetThreadDesktop(private).unwrap();
+            let class = WNDCLASSW {
+                lpfnWndProc: Some(fixture_proc),
+                lpszClassName: w!("TrafficMonitor.MetricPixels.Parent"),
+                hbrBackground: windows::Win32::Graphics::Gdi::HBRUSH((windows::Win32::Graphics::Gdi::COLOR_WINDOW.0 + 1) as usize as *mut _),
+                ..Default::default()
+            };
+            assert_ne!(RegisterClassW(&raw const class), 0);
+            let parent = CreateWindowExW(WINDOW_EX_STYLE::default(), class.lpszClassName, w!(""), WS_POPUP | WS_VISIBLE, 0, 0, 320, 80, None, None, None, None).unwrap();
+            let label = CreateWindowExW(WINDOW_EX_STYLE::default(), w!("STATIC"), w!("Memory: 40%"), WS_CHILD | WS_VISIBLE, 10, 10, 300, 40, Some(parent), None, None, None).unwrap();
+            desktop::metric_label::install(label).unwrap();
+            UpdateWindow(parent).ok().unwrap();
+            UpdateWindow(label).ok().unwrap();
+            let dark = |pixel: u32| pixel & 0x00ff_ffff < 0x0040_4040;
+            let mut anchors: Vec<_> = retained_label_pixels(label).into_iter().map(dark).collect();
+            for value in 40..50 {
+                desktop::update_metric_label(label, &format!("Memory: {value}%")).unwrap();
+                UpdateWindow(label).ok().unwrap();
+                for (anchor, pixel) in anchors.iter_mut().zip(retained_label_pixels(label)) { *anchor &= dark(pixel); }
+            }
+            let anchor_count = anchors.iter().filter(|&&anchor| anchor).count();
+            assert!(anchor_count > 20, "private native STATIC cannot expose a valid stable glyph baseline");
+            let desktop_handle = private.0 as usize;
+            let label_handle = label.0 as usize;
+            let (ready_tx, ready_rx) = mpsc::channel();
+            let sampler = thread::spawn(move || {
+                SetThreadDesktop(HDESK(desktop_handle as *mut _)).unwrap();
+                ready_tx.send(()).unwrap();
+                let started = Instant::now();
+                let mut samples = 0;
+                let mut missing = 0;
+                while started.elapsed() < Duration::from_secs(2) {
+                    let pixels = retained_label_pixels(HWND(label_handle as *mut _));
+                    let retained = pixels.iter().zip(&anchors).filter(|(pixel, anchor)| **anchor && dark(**pixel)).count();
+                    samples += 1;
+                    missing += usize::from(retained < anchor_count / 3);
+                    thread::yield_now();
+                }
+                (samples, missing)
+            });
+            ready_rx.recv().unwrap();
+            for value in 0..200 {
+                desktop::update_metric_label(label, &format!("Memory: {}%", 40 + value % 10)).unwrap();
+                UpdateWindow(label).ok().unwrap();
+                thread::sleep(Duration::from_millis(5));
+            }
+            let (samples, missing) = sampler.join().unwrap();
+            println!("CONTROLLER TEMPORAL samples={samples} missing_glyphs={missing} anchors={anchor_count}");
+            DestroyWindow(parent).unwrap();
+            SetThreadDesktop(original).unwrap();
+            CloseDesktop(private).unwrap();
+            assert!(samples >= 100, "insufficient temporal native STATIC coverage");
+            assert_eq!(missing, 0, "actual controller label glyphs disappeared during changed readings");
+        }
+    }).join().unwrap();
+}
+
+#[test]
+fn repeated_controller_metric_text_does_not_repaint_native_labels() {
+    thread::spawn(|| {
+        use std::cell::Cell;
+        use windows::Win32::System::StationsAndDesktops::{CloseDesktop, GetThreadDesktop};
+        thread_local! {
+            static PREVIOUS: Cell<isize> = const { Cell::new(0) };
+            static TEXT_MESSAGES: Cell<usize> = const { Cell::new(0) };
+        }
+        unsafe extern "system" fn count(
+            hwnd: HWND,
+            message: u32,
+            wp: WPARAM,
+            lp: LPARAM,
+        ) -> LRESULT {
+            if message == WM_SETTEXT {
+                TEXT_MESSAGES.with(|messages| messages.set(messages.get() + 1));
+            }
+            // SAFETY: saved same-thread STATIC procedure remains live for the fixture HWND.
+            unsafe {
+                CallWindowProcW(
+                    std::mem::transmute::<isize, WNDPROC>(PREVIOUS.with(Cell::get)),
+                    hwnd,
+                    message,
+                    wp,
+                    lp,
+                )
+            }
+        }
+        // SAFETY: this new thread owns only its private desktop windows; input desktop is untouched.
+        unsafe {
+            let original = GetThreadDesktop(GetCurrentThreadId()).unwrap();
+            let name: Vec<_> = format!("TrafficMonitor.MetricUpdates.{}", std::process::id())
+                .encode_utf16()
+                .chain(Some(0))
+                .collect();
+            let private = CreateDesktopW(
+                PCWSTR(name.as_ptr()),
+                None,
+                None,
+                DESKTOP_CONTROL_FLAGS(0),
+                0x01ff,
+                None,
+            )
+            .unwrap();
+            SetThreadDesktop(private).unwrap();
+            let label = CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                w!("STATIC"),
+                w!("采样中"),
+                WS_POPUP,
+                0,
+                0,
+                300,
+                40,
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+            desktop::metric_label::install(label).unwrap();
+            PREVIOUS.with(|previous| {
+                previous.set(SetWindowLongPtrW(
+                    label,
+                    GWLP_WNDPROC,
+                    count as *const () as isize,
+                ))
+            });
+            desktop::update_metric_label(label, "内存：42%").unwrap();
+            for _ in 0..8 {
+                desktop::update_metric_label(label, "内存：42%").unwrap();
+            }
+            assert_eq!(
+                TEXT_MESSAGES.with(Cell::get),
+                1,
+                "identical controller observations must preserve the current native text"
+            );
+            desktop::update_metric_label(label, "内存：43%").unwrap();
+            assert_eq!(
+                TEXT_MESSAGES.with(Cell::get),
+                2,
+                "changed readings still update immediately"
+            );
+            let mut text = [0; 64];
+            let length = GetWindowTextW(label, &mut text);
+            assert_eq!(
+                String::from_utf16_lossy(&text[..usize::try_from(length).unwrap()]),
+                "内存：43%"
+            );
+            ShowWindow(label, SW_HIDE);
+            desktop::update_metric_label(label, "Memory: 44%").unwrap();
+            assert_eq!(
+                GetWindowLongPtrW(label, GWL_STYLE) & isize::try_from(WS_VISIBLE.0).unwrap(),
+                0,
+                "a changed reading must not reveal a hidden control"
+            );
+            ShowWindow(label, SW_SHOWNOACTIVATE);
+            desktop::update_metric_label(label, "Memory: 45%").unwrap();
+            assert!(
+                IsWindowVisible(label).as_bool(),
+                "changed readings preserve a visible control"
+            );
+            DestroyWindow(label).unwrap();
+            SetThreadDesktop(original).unwrap();
+            CloseDesktop(private).unwrap();
+        }
+    })
+    .join()
+    .unwrap();
+}
 struct ExitOnDrop(HWND);
 impl Drop for ExitOnDrop {
     fn drop(&mut self) {
