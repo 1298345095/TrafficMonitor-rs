@@ -30,6 +30,8 @@
 
 2026-10-26后续10离线mapper准备 `95131d4` 经独立Spec/Standards PASS0及专属merger核五文件hash/blob、patch、保存日志后ff-only合入；根独立完整43项mapper检查由merger重汇43/43，native声明仅编译，Rust及既有脚本未变，无重复测试/build或live/native/controller/SSH/传输/服务/网络操作。见[离线准备合流收据](evidence/10-mapper-offline-preparation.md)。10 AC3仍未勾选、in-progress，实际TUN同传输及最终same-socket provenance继续待另授权；所有Status / AC /依赖及37/56（主线33/48）保持，不增验收门槛，用户所有的未跟踪`.codegraph/`与旧失败证据保留。
 
+随后10 mapper针对已安装CVR仅暴露local named pipe的实际适用性修正 `3b7cbec` 已双审PASS0并ff-only合入：同一connected pipe的server PID绑定所选core，原birth /liveness /cutoff /单GET /隐私保留。根完整离线gate由merger重汇57/57（含原43），未重跑测试或执行native /API /pipe /SSH /UAC；产品Rust未变，用户未提交的`.gitignore`及ignored `.codegraph/`保留。见[兼容准备收据](evidence/10-mapper-offline-preparation.md#subsequent-installed-controller-compatibility-preparation)。后续live虽已另授权，实际TUN proof仍未接受；AC3仍未勾、37/56（主线33/48）和全部状态 /依赖保持。
+
 2026-10-15 用户指定后续子代理使用 GPT-6 Astra；新启动的实现、合并和审查子代理均使用该模型。指定时已经运行的任务 01 实现继续完成其当前工作。
 
 2026-10-15 后续更新：额度中断后用户要求继续，现有子代理保持 GPT-6 Astra，下一轮新建子代理改用 GPT-6.1 Sol。已存在的代理通过原任务恢复，不改变模型。

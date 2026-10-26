@@ -53,3 +53,5 @@
 
 2026-10-26离线mapper准备 `95131d437e4c6e32238ddf330de16662c253047d` 已由专属merger在五文件hash/blob、patch、日志及独立Spec/Standards PASS0核对后ff-only合入；根独立完整mapper gate由merger重汇为43/43，无重复测试或Cargo/build。仅PowerShell与文档变化，native声明仅编译检查；无native查询、产品、controller、SSH、listener、传输、服务或网络操作，见[离线合流收据](../evidence/10-mapper-offline-preparation.md)。AC3仍未勾选，真实同传输provenance及最终same-socket receipt比较继续待另行授权；不新增验收门槛，Status / Progress / Blocked by及37/56（主线33/48）不变，旧失败与mutation证据保留。
 
+随后已安装CVR的controller实际仅有local named pipe、HTTP为空，ordinary core OpenProcess被拒；尚未启动UAC /服务 /设置变更 /传输。针对该实际适用性缺口的 `3b7cbec` 经独立双审PASS0和专属merger核hash/blob/patch/日志后ff-only合入，以同一已连接pipe的server PID绑定core，保留birth /liveness /cutoff /单GET及隐私范围。完整mapper离线gate由merger重汇57/57（含原43），没有重跑测试或native /pipe /API /实机动作；见同一[收据后续节](../evidence/10-mapper-offline-preparation.md#subsequent-installed-controller-compatibility-preparation)。后续live已另获授权但尚无接受的物理proof；AC3 / Status / Progress /依赖及37/56（主线33/48）保持，用户未提交的.gitignore与.codegraph保留。
+
