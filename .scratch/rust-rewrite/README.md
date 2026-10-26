@@ -22,6 +22,8 @@
 
 2026-10-26 随后获授权并实际执行15 run01：真实注销 /登录未观察到Rust自动启动，15 /16确认准备上下文与实际Explorer文件 /非启动HKCU可见性不同；旧Run未在恢复前由Explorer捕获，确切历史原因未证。own Run /精确91字节偏好已恢复、第二次实际UAC卸载exit0，最终0monitor /service；用户legacy选择及两份变化历史保留。62项原件hash和独立两轴PASS0已核，见[失败、诊断与清理](evidence/15-login-run01-context-mismatch.md)。断连未执行，修正packet只是准备草稿，无新UAC /注销授权；15原六框 /in-progress、依赖及36/56（主线32/48）不变。上段pending是当时历史。
 
+随后[Explorer准备](evidence/15-explorer-preparation.md)已完成：operator /exact restore各双审PASS0、context GREEN及独立一次普通Explorer baseline（普通profile /偏好 /历史 /两Run缺失，SCM Missing /0monitor）保存pins全核；restore未执行，首次token失败与run01原件保留。根新提8–12分钟 /两UAC /一次真实注销登录 /一次owned-main断连恢复，用户随后明确“现在可以复测”，该时段已授权；此前pending /草稿为阶段历史，本条不预写run02结果。15六原AC /in-progress、依赖及36/56（主线32/48）不变。
+
 2026-10-15 用户指定后续子代理使用 GPT-6 Astra；新启动的实现、合并和审查子代理均使用该模型。指定时已经运行的任务 01 实现继续完成其当前工作。
 
 2026-10-15 后续更新：额度中断后用户要求继续，现有子代理保持 GPT-6 Astra，下一轮新建子代理改用 GPT-6.1 Sol。已存在的代理通过原任务恢复，不改变模型。
