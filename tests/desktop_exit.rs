@@ -180,6 +180,10 @@ fn changing_controller_readings_retain_rendered_label_pixels() {
 }
 
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one private fixture keeps native subclass, visibility and desktop lifetimes together"
+)]
 fn repeated_controller_metric_text_does_not_repaint_native_labels() {
     thread::spawn(|| {
         use std::cell::Cell;
@@ -269,14 +273,14 @@ fn repeated_controller_metric_text_does_not_repaint_native_labels() {
                 String::from_utf16_lossy(&text[..usize::try_from(length).unwrap()]),
                 "内存：43%"
             );
-            ShowWindow(label, SW_HIDE);
+            let _ = ShowWindow(label, SW_HIDE);
             desktop::update_metric_label(label, "Memory: 44%").unwrap();
             assert_eq!(
                 GetWindowLongPtrW(label, GWL_STYLE) & isize::try_from(WS_VISIBLE.0).unwrap(),
                 0,
                 "a changed reading must not reveal a hidden control"
             );
-            ShowWindow(label, SW_SHOWNOACTIVATE);
+            let _ = ShowWindow(label, SW_SHOWNOACTIVATE);
             desktop::update_metric_label(label, "Memory: 45%").unwrap();
             assert!(
                 IsWindowVisible(label).as_bool(),
