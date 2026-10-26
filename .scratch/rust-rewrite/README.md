@@ -2,9 +2,9 @@
 
 2026-10-13，用户认可 48 张任务的粒度和阻塞关系。本索引仅导航；每张任务的交付行为、阻塞链接和验收条件分别保存在独立文件中。
 
-**当前执行状态：已恢复实施，36 / 56 resolved（原48张主线32 /48，另有49–55号基准补漏及用户明确授权的56日志迁移）。** 2026-10-23 用户再次要求“go on”，从下述暂停点继续；集成分支为 `codex/rust-rewrite`。本轮依原六AC完成11 /13 /37、39 /46，2026-10-24再完成38 /40正式合流及14的run03闭票，2026-10-25第一批合流后完成50/51/53及用户明确要求的56 tracing迁移，随后03实际通知宽度与文字闪烁对照 /人证及独立原六AC审计完成闭票；之前held及旧完成数均为过程历史。当前证据与剩余前沿见下方最终记录；不把人工试用或缺失的实机验证标完成，新启动子代理仍使用GPT-6.1 Sol。
+**当前执行状态：已恢复实施，37 / 56 resolved（原48张主线33 /48，另有49–55号基准补漏及用户明确授权的56日志迁移）。** 2026-10-23 用户再次要求“go on”，从下述暂停点继续；集成分支为 `codex/rust-rewrite`。本轮依原六AC完成11 /13 /37、39 /46，2026-10-24再完成38 /40正式合流及14的run03闭票，2026-10-25第一批合流后完成50/51/53及用户明确要求的56 tracing迁移，随后03实际通知宽度与文字闪烁对照 /人证及独立原六AC审计完成闭票；2026-10-26再依正确Explorer上下文真实生命周期及独立六AC审计闭15。之前held及旧完成数均为过程历史。当前证据与剩余前沿见下方最终记录；不把人工试用或缺失的实机验证标完成，新启动子代理仍使用GPT-6.1 Sol。
 
-**2026-10-25 当前交付路线：用户明确选择先完成 StartAllBack 首个预览版，再处理原生 Windows 11 满栏适配，并继续其余票。** 保留普通权限 Rust 桌面主程序＋可选权限采集服务两个进程；03现已闭票，首版继续10真实TUN、15登录生命周期、19 /20依赖及22集成等既有缺口，按原任务图、实施许可与独立Spec/Standards双审推进。用户自行注销/登录后已确认主屏横向classic SAB3.9.27 /150%，不据此完成15登录测试；先前away免询时段授权已结束。34仍in-progress /原生满栏deferred未通过，最终原生目标、原AC /依赖及全部失败证据保留，不批准Explorer DLL；依据[路线选项1](E:/RIIR/TrafficMonitor-rs-notes/native34-next-route-options-20261025.md)。当前runtime68c287b，36/56 resolved（主线32/48）。
+**2026-10-26 当前交付路线：用户明确选择先完成 StartAllBack 首个预览版，再处理原生 Windows 11 满栏适配，并继续其余票。** 保留普通权限 Rust 桌面主程序＋可选权限采集服务两个进程；03 /15已闭票，首版继续10真实TUN、19 /20依赖及22集成等既有缺口，并处理新报主控制台 /浮窗 /黄色tooltip闪烁，按原任务图、实施许可与独立Spec/Standards双审推进。主屏横向classic SAB3.9.27 /150%；15的成功依据另一次明确授权的真实生命周期记录；先前away免询时段授权已结束。34仍in-progress /原生满栏deferred未通过，最终原生目标、原AC /依赖及全部失败证据保留，不批准Explorer DLL；依据[路线选项1](E:/RIIR/TrafficMonitor-rs-notes/native34-next-route-options-20261025.md)。当前runtime68c287b，37/56 resolved（主线33/48）。
 
 `Status` 保留分流标签；各票的 `Progress` 记录 `pending`、`in-progress` 或 `resolved`，完成证据写在票内 `Answer`。勾选全部验收并记录证据后才可置为 `resolved`，仅代码编写完成不能解除阻塞。
 
@@ -23,6 +23,8 @@
 2026-10-26 随后获授权并实际执行15 run01：真实注销 /登录未观察到Rust自动启动，15 /16确认准备上下文与实际Explorer文件 /非启动HKCU可见性不同；旧Run未在恢复前由Explorer捕获，确切历史原因未证。own Run /精确91字节偏好已恢复、第二次实际UAC卸载exit0，最终0monitor /service；用户legacy选择及两份变化历史保留。62项原件hash和独立两轴PASS0已核，见[失败、诊断与清理](evidence/15-login-run01-context-mismatch.md)。断连未执行，修正packet只是准备草稿，无新UAC /注销授权；15原六框 /in-progress、依赖及36/56（主线32/48）不变。上段pending是当时历史。
 
 随后[Explorer准备](evidence/15-explorer-preparation.md)已完成：operator /exact restore各双审PASS0、context GREEN及独立一次普通Explorer baseline（普通profile /偏好 /历史 /两Run缺失，SCM Missing /0monitor）保存pins全核；restore未执行，首次token失败与run01原件保留。根新提8–12分钟 /两UAC /一次真实注销登录 /一次owned-main断连恢复，用户随后明确“现在可以复测”，该时段已授权；此前pending /草稿为阶段历史，本条不预写run02结果。15六原AC /in-progress、依赖及36/56（主线32/48）不变。
+
+**2026-10-26 15最终闭票：** 正确ordinary Explorer上下文真实登录自动8760、普通权限 /无UAC /保存采集自动恢复、详情Close /正常Exit /真实注销 /一次精确owned断连及Idle /历史边界齐备，独立原六AC Spec /Standards PASS0与65项size /hash核准，15 resolved /六框勾选，**37/56（原主线33/48）**。own Run /测试偏好恢复缺失，第二UAC卸载exit0 /无main或service，普通根 /历史 /日志 /cache /legacy选择保留；7.295报告间隔与实际host7.1385684 /process7.1383313秒、签出no-writer推断及previous_exit marker局限见[闭票收据](evidence/15-corrected-login-and-closure.md)。旧失败 /准备阶段原样保留；新报主控制台（类似设置界面） /浮窗 /黄色tooltip闪烁独立未解决，不宣全部UI无闪烁。34延期及10 /19 /20 /22 /23等原缺口不随15完成，不改任何Blocked by。
 
 2026-10-15 用户指定后续子代理使用 GPT-6 Astra；新启动的实现、合并和审查子代理均使用该模型。指定时已经运行的任务 01 实现继续完成其当前工作。
 
