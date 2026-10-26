@@ -9,6 +9,7 @@ param(
     [string]$ReadyPath,
     [string]$PeerEventsPath,
     [uri]$Controller,
+    [string]$ControllerPipe,
     [securestring]$ControllerSecret
 )
 $ErrorActionPreference = 'Stop'
@@ -21,8 +22,8 @@ if ($Mode -ceq 'Validate') {
     $receipt.evidence_kind = 'offline-fixture'
     Publish-TunMapping $receipt $ReceiptPath $ReplyPath { $inputData.now_unix_ms } | ConvertTo-Json -Compress
 } else {
-    if (-not $ReadyPath -or -not $PeerEventsPath -or $null -eq $Controller -or $null -eq $ControllerSecret) {
-        throw 'Live requires explicit ready/events paths, controller origin and caller-supplied in-memory SecureString'
+    if (-not $ReadyPath -or -not $PeerEventsPath -or (($null -ne $Controller) -eq ($ControllerPipe -ne '')) -or $null -eq $ControllerSecret) {
+        throw 'Live requires explicit ready/events paths, one controller origin or local pipe, and caller-supplied in-memory SecureString'
     }
-    Invoke-TunMapperLive $inputData $ReadyPath $PeerEventsPath $Controller $ControllerSecret $ReceiptPath $ReplyPath | ConvertTo-Json -Compress
+    Invoke-TunMapperLive $inputData $ReadyPath $PeerEventsPath $Controller $ControllerSecret $ReceiptPath $ReplyPath $ControllerPipe | ConvertTo-Json -Compress
 }

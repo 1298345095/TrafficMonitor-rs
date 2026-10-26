@@ -44,15 +44,37 @@ function Assert-TunReady($Expected, $Ready, [long]$NowUnixMs) {
     Assert-Tun ($NowUnixMs -lt [long]$Ready.deadline_unix_ms) 'unchanged mapping cutoff expired'
 }
 
+function ConvertTo-TunPipeName([string]$Path) {
+    Assert-Tun ($Path -cmatch '^\\\\\.\\pipe\\[^\\/\x00-\x1F]+$') 'explicit local named pipe required'
+    return $Path.Substring(9)
+}
+
+function Get-TunControllerEndpoint($Evidence, [uint32]$CorePid) {
+    if ($Evidence.Contains('controller_endpoint')) {
+        $endpoint = $Evidence.controller_endpoint
+        Assert-Tun ($endpoint.Contains('transport') -and $endpoint.Contains('server_pid') -and
+            [uint32]$endpoint.server_pid -eq $CorePid) 'controller transport/server identity mismatch'
+        if ($endpoint.transport -ceq 'named_pipe') {
+            $null = ConvertTo-TunPipeName $endpoint.path
+        } elseif ($endpoint.transport -ceq 'http') {
+            Assert-Tun ($endpoint.origin -cmatch '^http://127\.0\.0\.1:[0-9]+/$') 'explicit loopback controller origin required'
+        } else { throw 'unknown controller transport' }
+        return $endpoint
+    }
+    # Preserve existing offline fixtures and their original native listener fence.
+    Assert-Tun ($Evidence.controller_listener.pid -eq $CorePid -and
+        $Evidence.controller_listener.state -ceq 'Listen' -and
+        $Evidence.controller_listener.origin -cmatch '^http://127\.0\.0\.1:[0-9]+/$') 'controller origin must be bound to selected native core'
+    return @{ transport = 'http'; server_pid = $CorePid; origin = $Evidence.controller_listener.origin }
+}
+
 function New-TunMapping($Expected, $Ready, $Evidence, [long]$NowUnixMs) {
     # Pure join: input objects only, no file/process/network/clock operations.
     Assert-TunReady $Expected $Ready $NowUnixMs
     Assert-TunIdentity $Expected.client $Evidence.client
     Assert-TunIdentity $Expected.core $Evidence.core
     Assert-Tun ($Expected.client.pid -ne $Expected.core.pid) 'client/core must be distinct processes'
-    Assert-Tun ($Evidence.controller_listener.pid -eq $Expected.core.pid -and
-        $Evidence.controller_listener.state -ceq 'Listen' -and
-        $Evidence.controller_listener.origin -cmatch '^http://127\.0\.0\.1:[0-9]+/$') 'controller origin must be bound to selected native core'
+    $controllerEndpoint = Get-TunControllerEndpoint $Evidence $Expected.core.pid
     Assert-Tun ($Evidence.native_complete -eq $true -and $Evidence.controller_complete -eq $true) 'incomplete evidence cannot establish uniqueness'
     Assert-Tun (@($Evidence.client_sockets).Count -eq 1) 'unique client socket required'
     $inner = $Evidence.client_sockets[0]
@@ -86,7 +108,7 @@ function New-TunMapping($Expected, $Ready, $Evidence, [long]$NowUnixMs) {
         schema = 'tun-mapper-prearm-v1'; connection_ready = $Ready
         evidence_kind = 'unverified-input-join'
         observed_at_unix_ms = $NowUnixMs; client = $Evidence.client; core = $Evidence.core
-        controller_listener = $Evidence.controller_listener
+        controller_endpoint = $controllerEndpoint
         inner = $inner; outer = $outer
         ingress = [ordered]@{ id = $row.id; type = 'Tun'; network = 'tcp'; chains = @('DIRECT') }
         peer_ready = $peerReady; peer_accepted = $accepted
@@ -219,20 +241,76 @@ function Get-TunSockets([uint32]$Owner, [string]$Peer, [string]$Local = '') {
     })
 }
 
-function Get-TunControllerConnections([uri]$Controller, [securestring]$ControllerSecret, $Ready) {
-    Assert-Tun ($Controller.Scheme -ceq 'http' -and $Controller.Host -ceq '127.0.0.1' -and
-        $Controller.AbsolutePath -ceq '/' -and $Controller.UserInfo -eq '' -and
-        $Controller.Query -eq '' -and $Controller.Fragment -eq '') 'explicit loopback HTTP controller origin required'
-    $handler = [System.Net.Http.HttpClientHandler]::new()
-    $handler.UseProxy = $false; $handler.AllowAutoRedirect = $false
+function Initialize-TunPipeTransport {
+    if ('TunMapperPipeTransport' -as [type]) { return }
+    Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.IO.Pipes;
+using System.Net.Http;
+using System.Runtime.InteropServices;
+using System.Threading;
+using Microsoft.Win32.SafeHandles;
+public sealed class TunMapperPipeTransport {
+    [DllImport("kernel32.dll", SetLastError=true)]
+    static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out uint pid);
+    public SocketsHttpHandler Handler { get; }
+    public uint ServerPid { get; private set; }
+    int attempts;
+    public static void RequireServer(uint expected, uint actual) {
+        if (expected == 0 || actual != expected) throw new IOException("controller pipe server identity mismatch");
+    }
+    public TunMapperPipeTransport(string localName, uint corePid) {
+        if (String.IsNullOrWhiteSpace(localName) || localName.IndexOfAny(new[] {'\\', '/'}) >= 0)
+            throw new ArgumentException("local pipe name required");
+        Handler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false };
+        Handler.ConnectCallback = async (context, cancellation) => {
+            if (Interlocked.Exchange(ref attempts, 1) != 0) throw new IOException("controller reconnect forbidden");
+            var pipe = new NamedPipeClientStream(".", localName, PipeDirection.InOut, PipeOptions.Asynchronous);
+            try {
+                await pipe.ConnectAsync(cancellation).ConfigureAwait(false);
+                uint actual;
+                if (!GetNamedPipeServerProcessId(pipe.SafePipeHandle, out actual))
+                    throw new System.ComponentModel.Win32Exception();
+                RequireServer(corePid, actual);
+                ServerPid = actual;
+                return (Stream)pipe;
+            } catch { pipe.Dispose(); throw; }
+        };
+    }
+}
+'@
+}
+
+function Invoke-TunControllerRequest([uri]$Controller, [string]$ControllerPipe,
+    [securestring]$ControllerSecret, [uint32]$CorePid, [long]$Cutoff,
+    [ValidateSet('connections', 'version', 'configs', 'proxies/GLOBAL')][string]$Resource = 'connections') {
+    # Internal scoped preflight seam; user CLI only requests connections.
+    Assert-Tun (($null -ne $Controller) -xor ($ControllerPipe -ne '')) 'select exactly one explicit controller transport'
+    $pipeTransport = $null
+    if ($ControllerPipe -ne '') {
+        $name = ConvertTo-TunPipeName $ControllerPipe
+        Initialize-TunPipeTransport
+        $pipeTransport = [TunMapperPipeTransport]::new($name, $CorePid)
+        $handler = $pipeTransport.Handler
+        # HTTP authority is a label only. ConnectCallback supplies the verified pipe stream.
+        $origin = [uri]'http://tun-controller.invalid/'
+    } else {
+        Assert-Tun ($Controller.Scheme -ceq 'http' -and $Controller.Host -ceq '127.0.0.1' -and
+            $Controller.AbsolutePath -ceq '/' -and $Controller.UserInfo -eq '' -and
+            $Controller.Query -eq '' -and $Controller.Fragment -eq '') 'explicit loopback HTTP controller origin required'
+        $handler = [System.Net.Http.HttpClientHandler]::new()
+        $handler.UseProxy = $false; $handler.AllowAutoRedirect = $false
+        $origin = $Controller
+    }
     $client = [System.Net.Http.HttpClient]::new($handler)
-    $request = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Get, [uri]::new($Controller, 'connections'))
+    $request = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Get, [uri]::new($origin, $Resource))
     $bstr = [IntPtr]::Zero
     try {
         $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($ControllerSecret)
         $secret = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
         if ($secret.Length -gt 0) { $request.Headers.Authorization = [System.Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer', $secret) }
-        $remaining = $Ready.deadline_unix_ms - [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        $remaining = $Cutoff - [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
         Assert-Tun ($remaining -gt 0) 'unchanged mapping cutoff expired'
         $client.Timeout = [TimeSpan]::FromMilliseconds($remaining)
         $client.MaxResponseContentBufferSize = 4MB
@@ -240,8 +318,11 @@ function Get-TunControllerConnections([uri]$Controller, [securestring]$Controlle
         try {
             Assert-Tun ($response.IsSuccessStatusCode) 'controller request failed'
             $data = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json -AsHashtable -Depth 32
-            # Immediately discard unrelated rows. Never return or serialize the full response.
-            return @(Select-TunIngress $data.connections $Ready)
+            $endpoint = if ($null -ne $pipeTransport) {
+                [TunMapperPipeTransport]::RequireServer($CorePid, $pipeTransport.ServerPid)
+                @{ transport = 'named_pipe'; path = $ControllerPipe; server_pid = $pipeTransport.ServerPid }
+            } else { @{ transport = 'http'; origin = $Controller.AbsoluteUri; server_pid = $CorePid } }
+            return @{ data = $data; controller_endpoint = $endpoint }
         } finally { $response.Dispose() }
     } catch { throw 'controller snapshot unavailable; no response or authentication data retained' }
     finally {
@@ -252,7 +333,7 @@ function Get-TunControllerConnections([uri]$Controller, [securestring]$Controlle
 }
 
 function Invoke-TunMapperLive($Expected, [string]$ReadyPath, [string]$PeerEventsPath,
-    [uri]$Controller, [securestring]$ControllerSecret, [string]$ReceiptPath, [string]$ReplyPath) {
+    [uri]$Controller, [securestring]$ControllerSecret, [string]$ReceiptPath, [string]$ReplyPath, [string]$ControllerPipe = '') {
     # One observation, no polling/retry, no payload/prelude, no configuration discovery.
     Assert-Tun ($IsWindows) 'live native adapter requires Windows'
     $ready = Read-TunJson $ReadyPath
@@ -268,12 +349,18 @@ function Invoke-TunMapperLive($Expected, [string]$ReadyPath, [string]$PeerEvents
         Assert-TunIdentity $Expected.core $coreIdentity
         $inner = @(Get-TunSockets $Expected.client.pid $Expected.peer $ready.local)
         $outer = @(Get-TunSockets $Expected.core.pid $Expected.peer)
-        Assert-Tun ($Controller.Host -ceq '127.0.0.1') 'explicit IPv4 loopback controller origin required'
-        $listeners = @(Get-NetTCPConnection -OwningProcess $Expected.core.pid -LocalPort $Controller.Port -State Listen -ErrorAction Stop |
-            Where-Object { $_.LocalAddress -cin @('127.0.0.1', '0.0.0.0') })
-        Assert-Tun ($listeners.Count -eq 1) 'selected core must own unique controller listener'
-        $controllerListener = @{ pid = $listeners[0].OwningProcess; state = 'Listen'; origin = $Controller.AbsoluteUri }
-        $connections = @(Get-TunControllerConnections $Controller $ControllerSecret $ready)
+        if ($ControllerPipe -eq '') {
+            Assert-Tun ($null -ne $Controller -and $Controller.Host -ceq '127.0.0.1') 'explicit IPv4 loopback controller origin required'
+            $listeners = @(Get-NetTCPConnection -OwningProcess $Expected.core.pid -LocalPort $Controller.Port -State Listen -ErrorAction Stop |
+                Where-Object { $_.LocalAddress -cin @('127.0.0.1', '0.0.0.0') })
+            Assert-Tun ($listeners.Count -eq 1 -and $listeners[0].OwningProcess -eq $Expected.core.pid) 'selected core must own unique controller listener'
+        }
+        $controllerReply = Invoke-TunControllerRequest -Controller $Controller -ControllerPipe $ControllerPipe -ControllerSecret $ControllerSecret `
+            -CorePid $Expected.core.pid -Cutoff $ready.deadline_unix_ms -Resource connections
+        # Immediately discard unrelated rows. Never retain or serialize the full response.
+        $connections = @(Select-TunIngress $controllerReply.data.connections $ready)
+        $controllerEndpoint = $controllerReply.controller_endpoint
+        $controllerReply = $null
         # Receiver stdout must contain exactly ready + accepted at this pre-Arm seam.
         $peerLines = Read-TunText $PeerEventsPath
         $peerEvents = @($peerLines.Split("`n", [StringSplitOptions]::RemoveEmptyEntries) | ForEach-Object { $_ | ConvertFrom-Json -AsHashtable -Depth 16 })
@@ -282,7 +369,7 @@ function Invoke-TunMapperLive($Expected, [string]$ReadyPath, [string]$PeerEvents
         Assert-TunIdentity $Expected.core (Get-TunPinnedIdentity $core $Expected.core.pid)
         $receipt = New-TunMapping $Expected $ready @{
             client = $clientIdentity; core = $coreIdentity; native_complete = $true; controller_complete = $true
-            controller_listener = $controllerListener
+            controller_endpoint = $controllerEndpoint
             client_sockets = $inner; core_sockets = $outer; connections = $connections
             peer_ready = $peerEvents[0]; peer_accepted = $peerEvents[1]
         } ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())

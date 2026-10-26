@@ -120,5 +120,34 @@ Check (($cliOutput | ConvertFrom-Json).tun_verified -eq $false -and -not ('TunMa
 $module = Get-Module TunMapper
 & $module { Initialize-TunNative }
 Check ($null -ne ('TunMapperNative' -as [type])) 'native declarations compile without queries'
+# Named-pipe transport checks are pure/compile-only; no named pipe or HTTP connection.
+& $module { Initialize-TunPipeTransport }
+Check ($null -ne ('TunMapperPipeTransport' -as [type])) 'named-pipe HTTP adapter compiles without native calls'
+$pipePath = '\\.\pipe\fixture-controller-only'
+$pipeFixture = Fixture
+$pipeFixture.evidence.controller_endpoint = @{ transport = 'named_pipe'; path = $pipePath; server_pid = 73 }
+$pipeReceipt = Join-Fixture $pipeFixture
+Check ($pipeReceipt.controller_endpoint.transport -ceq 'named_pipe' -and $pipeReceipt.controller_endpoint.server_pid -eq 73 -and
+    $pipeReceipt.controller_endpoint.path -ceq $pipePath -and $pipeReceipt.tun_verified -eq $false) 'named-pipe receipt binds explicit endpoint and selected native core'
+Reject 'wrong named-pipe server PID' { param($f) $f.evidence.controller_endpoint = @{ transport = 'named_pipe'; path = '\\.\pipe\fixture'; server_pid = 74 } }
+Reject 'remote named pipe rejected' { param($f) $f.evidence.controller_endpoint = @{ transport = 'named_pipe'; path = '\\remote\pipe\fixture'; server_pid = 73 } }
+Reject 'nested/rewritten pipe path rejected' { param($f) $f.evidence.controller_endpoint = @{ transport = 'named_pipe'; path = '\\.\pipe\sub\fixture'; server_pid = 73 } }
+Reject 'empty pipe name rejected' { param($f) $f.evidence.controller_endpoint = @{ transport = 'named_pipe'; path = '\\.\pipe\'; server_pid = 73 } }
+Reject 'missing explicit controller transport rejected' { param($f) $f.evidence.controller_endpoint = @{ path = '\\.\pipe\fixture'; server_pid = 73 } }
+Reject 'unknown explicit controller transport rejected' { param($f) $f.evidence.controller_endpoint = @{ transport = 'other'; path = '\\.\pipe\fixture'; server_pid = 73 } }
+Reject 'named-pipe transport cannot bypass TCP Tun guard' { param($f) $f.evidence.controller_endpoint = @{ transport = 'named_pipe'; path = '\\.\pipe\fixture'; server_pid = 73 }; $f.evidence.connections[0].metadata.type = 'Mixed' }
+Reject 'missing Tun type cannot pass named-pipe join' { param($f) $f.evidence.controller_endpoint = @{ transport = 'named_pipe'; path = '\\.\pipe\fixture'; server_pid = 73 }; $f.evidence.connections[0].metadata.Remove('type') }
+$rejected = $false
+try { [TunMapperPipeTransport]::RequireServer(73, 74) } catch { $rejected = $true }
+Check $rejected 'same adapter pure server check rejects wrong connected server'
+[TunMapperPipeTransport]::RequireServer(73, 73)
+Check $true 'same adapter pure server check accepts selected core PID'
+$transport = [TunMapperPipeTransport]::new('fixture-controller-only', 73)
+Check ($transport.ServerPid -eq 0 -and -not $transport.Handler.UseProxy -and -not $transport.Handler.AllowAutoRedirect -and
+    $null -ne $transport.Handler.ConnectCallback) 'handler creation is inert and installs explicit no-proxy/no-redirect callback'
+$transport.Handler.Dispose()
+$rejected = $false
+try { $null = & $module { ConvertTo-TunPipeName '\\remote\pipe\fixture' } } catch { $rejected = $true }
+Check $rejected 'live path parser rejects nonlocal pipe before adapter creation'
 Remove-Item Function:/Get-NetTCPConnection, Function:/Get-FileHash
 Write-Output "RESULT: $script:passed checks passed; offline only; no native/controller/SSH/listener/transfer/service action"
