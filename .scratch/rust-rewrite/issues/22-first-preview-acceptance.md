@@ -17,7 +17,7 @@
 ## 验收条件
 
 - [ ] 用实际交付包验证未安装服务时的普通权限启动、基础指标、设置和导入；取消服务安装授权后仍可使用基础功能。
-- [ ] 在首版目标 Windows/StartAllBack 环境验证持续嵌入，记录 Explorer 重建到恢复显示的实际耗时，每次要求不超过 5 秒。
+- [x] 在首版目标 Windows/StartAllBack 环境验证持续嵌入，记录 Explorer 重建到恢复显示的实际耗时，每次要求不超过 5 秒。
 - [ ] 安装服务后验证进程排行、实时详情、连接、历史及已支持的协议/地址族，并确认登录、退出和注销期间的采集行为。
 - [ ] 分别验证主程序配置、主程序历史、进程监控设置和进程历史的导入、重复导入及重启恢复，核对原数据未变。
 - [ ] 执行服务退出、采集停滞、网络切换和休眠恢复检查；基础监控持续可用，恢复不重复提权或累计。
@@ -38,4 +38,6 @@ restore01为RESTORED：19settings原presence/bytes、两owned import null、宿�
 2026-10-27最新正式静态包：b618 clean source /tree已由现有pipeline一次构建完成、独立artifact Spec /Standards PASS0；BuildID `0.1.0-b618b2f571e5-1793128295145`，ZIP 35,544,875B /SHA256 `D00D509BF025D6AEE3B452BC15A8C77FD8CF204F677A6CFB997AD1622E43D03F`，receipt `9005E9D1EAC44012160E71A84501AE87868079679280719C24B0B03DBBDD23CF`，12文件及符号 /compiler-authoritative身份齐备，见[最新正式包收据](../evidence/22-current-static-package-preparation.md#2026-10-27后续b618当前正式静态包)。`binary_launch_performed=false`；FB799 devwrapper人证及旧255 actual phase1不移作此新release ZIP运行结论，上段“pipeline尚未完成”为当时历史。当前stageA仅离线准备新ZIP基本 /单次Explorer重建最小计划；本包普通 /SAB、服务 /生命周期、网络 /sleep /diagnostics等原runtime条件仍需具体后续窗口。原八AC /Progress pending /Status /Blocked by、23未始和40/56（主线36/48）不变；无新full suite、产品 /GUI /profile /服务 /Run或实际操作。
 
 2026-10-27 b618正式ZIP StageA已实际完成普通基础显示、一次用户手动Explorer重建后恢复并继续更新、原handle exit0及19settings /历史 /Run保全，无清理义务；45文件manifest `0F8BAB67E509C4D866BFA1B5C8AB8CFF2A494CE4A161FB8B21CEB7B742D132D5`及实际双审接受限定结果，见[StageA实际收据](../evidence/22-b618-stageA-result.md)。watch在新Explorer birth之前timeout，click time未知，≤5秒NOT_ESTABLISHED，日志531ms不替代new-root→visible时钟，也不据此判产品>5秒FAIL。旧255 / devwrapper结果独立，原八框 /Progress pending /Status /Blocked by、23未开始和40/56（主线36/48）保持。
+
+2026-10-27 timing-only v4补测经实际双审PASS，Spec明确原AC2可单独勾选：新root43473→首次有效visible44910为1437ms≤5秒，独立old-loss43171；1314 samples /相邻loop-start最大149ms不约束最后body，1437包含1403.6011ms新epoch验证、first_visible_sample_after_verification=true，不冒称精确render /持续25ms或用内部日志508ms替代。58文件manifest `7EA437F28836C16FE5B75818E4CC6DBC084024A2299B4F66B6A6305D61784B10`、用户一次重启恢复 /继续更新、原handle exit0及保全见[计时恢复收据](../evidence/22-b618-timed-recovery.md)。仅勾AC2；其余七框 /Progress pending /Status /Blocked by、23未开始和40/56（主线36/48）保持。旧0F8BAB未建立时序与v3拒绝不回填，产品 /source /正式ZIP未变。
 
