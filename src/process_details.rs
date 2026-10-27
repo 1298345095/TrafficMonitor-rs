@@ -122,7 +122,7 @@ struct ProcessKey {
     born: Option<u64>,
     unresolved_observation: Option<(u64, u64)>,
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ProcessDetailsRow {
     pub identity: Option<ProcessIdentity>,
     pub name: String,

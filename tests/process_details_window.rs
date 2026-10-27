@@ -6,7 +6,7 @@
 mod process_details_window;
 use process_details_window::ProcessDetailsWindow;
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     fs,
     rc::Rc,
     time::{Duration, Instant},
@@ -19,12 +19,355 @@ use traffic_monitor_rs::{
 };
 use windows::{
     Win32::{
-        Foundation::{HWND, LPARAM, RECT, WPARAM},
+        Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
+        Graphics::Gdi::{GetUpdateRect, UpdateWindow, ValidateRect},
         System::StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop},
-        UI::{Controls::*, WindowsAndMessaging::*},
+        UI::{
+            Controls::*,
+            Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
+            WindowsAndMessaging::*,
+        },
     },
     core::{PCWSTR, PWSTR, w},
 };
+
+thread_local! {
+    static REFRESH_MESSAGES: Cell<[usize; 6]> = const { Cell::new([0; 6]) };
+}
+
+unsafe extern "system" fn count_refresh(
+    hwnd: HWND,
+    message: u32,
+    wp: WPARAM,
+    lp: LPARAM,
+    id: usize,
+    role: usize,
+) -> LRESULT {
+    REFRESH_MESSAGES.with(|messages| {
+        let mut counts = messages.get();
+        if role == 0 {
+            counts[0] += usize::from(message == LVM_SETITEMCOUNT);
+            counts[1] += usize::from(message == WM_ERASEBKGND);
+            counts[2] += usize::from(message == WM_PAINT);
+        } else if role == 1 {
+            counts[3] += usize::from(message == WM_ERASEBKGND);
+            counts[4] += usize::from(message == WM_PAINT);
+        } else {
+            counts[5] += usize::from(message == WM_SETTEXT);
+        }
+        messages.set(counts);
+    });
+    // SAFETY: all callbacks and counters belong to this private UI thread, with no borrowed data.
+    unsafe {
+        if message == WM_NCDESTROY {
+            let _ = RemoveWindowSubclass(hwnd, Some(count_refresh), id);
+        }
+        DefSubclassProc(hwnd, message, wp, lp)
+    }
+}
+
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one isolated desktop lifetime captures the selected historical table refresh"
+)]
+fn unchanged_selected_history_timer_does_not_invalidate_the_window() {
+    use traffic_monitor_rs::{
+        geolocation::GeoSettings,
+        process_history::{HistoryTime, ProcessHistory},
+    };
+    if std::env::var_os("TM_DETAILS_FLICKER_CHILD").is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "unchanged_selected_history_timer_does_not_invalidate_the_window",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env("TM_DETAILS_FLICKER_CHILD", "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        eprint!("{}", String::from_utf8_lossy(&output.stderr));
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("tm-details-flicker-{}", std::process::id()));
+    fs::create_dir_all(&root).unwrap();
+    GeoSettings { enabled: false }.save(&root).unwrap();
+    let mut history = ProcessHistory::open(&root).unwrap();
+    let sample = ProcessSnapshot {
+        session_id: 900,
+        sequence: 1,
+        interval_ns: 1_000_000_000,
+        state: CaptureState::Available,
+        processes: vec![ProcessTraffic {
+            identity: ProcessIdentity {
+                pid: 42,
+                started_at_100ns: Some(100),
+                name: "worker.exe".into(),
+            },
+            upload_bytes: 120,
+            download_bytes: 240,
+        }],
+        ..ProcessSnapshot::idle()
+    };
+    history
+        .observe(&sample, HistoryTime::now().unwrap())
+        .unwrap();
+    drop(history);
+    let controller = ProcessMonitorController::start_with_history(root.clone()).unwrap();
+    // SAFETY: all owned windows live on an invisible, non-input desktop in this child.
+    // No collector lease is acquired and no real profile or foreground desktop is used.
+    unsafe {
+        let name: Vec<_> = format!("TrafficMonitor.Details.Flicker.{}", std::process::id())
+            .encode_utf16()
+            .chain(Some(0))
+            .collect();
+        let desktop = CreateDesktopW(
+            PCWSTR(name.as_ptr()),
+            None,
+            None,
+            DESKTOP_CONTROL_FLAGS(0),
+            0x01ff,
+            None,
+        )
+        .unwrap();
+        SetThreadDesktop(desktop).unwrap();
+        let owner = CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            w!("STATIC"),
+            w!("private flicker fixture"),
+            WS_OVERLAPPEDWINDOW,
+            0,
+            0,
+            800,
+            600,
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        let view = ProcessDetailsWindow::create(
+            owner,
+            root.clone(),
+            Rc::new(RefCell::new(ProcessDetailsModel::default())),
+            controller.handle(),
+        )
+        .unwrap();
+        view.show();
+        let hwnd = view.hwnd();
+        let range = GetDlgItem(Some(hwnd), 2809).unwrap();
+        SendMessageW(range, CB_SETCURSEL, Some(WPARAM(5)), None);
+        SendMessageW(
+            hwnd,
+            WM_COMMAND,
+            Some(WPARAM(0x0af9 | ((CBN_SELCHANGE as usize) << 16))),
+            Some(LPARAM(range.0 as isize)),
+        );
+        let list = GetDlgItem(Some(hwnd), 2800).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while SendMessageW(list, LVM_GETITEMCOUNT, None, None).0 != 1 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+            view.refresh();
+        }
+        assert_eq!(text(hwnd, 0, 0), "worker.exe");
+        assert_eq!(
+            (text(hwnd, 0, 5), text(hwnd, 0, 6)),
+            ("120".into(), "240".into())
+        );
+        let selected_flags = LIST_VIEW_ITEM_STATE_FLAGS(LVIS_SELECTED.0 | LVIS_FOCUSED.0);
+        let selected = LVITEMW {
+            stateMask: selected_flags,
+            state: selected_flags,
+            ..Default::default()
+        };
+        SendMessageW(
+            list,
+            LVM_SETITEMSTATE,
+            Some(WPARAM(0)),
+            Some(LPARAM((&raw const selected) as isize)),
+        );
+        let controls: Vec<_> = (2800..=2809)
+            .map(|id| GetDlgItem(Some(hwnd), id).unwrap())
+            .collect();
+        SetWindowSubclass(list, Some(count_refresh), 100, 0)
+            .ok()
+            .unwrap();
+        SetWindowSubclass(hwnd, Some(count_refresh), 100, 1)
+            .ok()
+            .unwrap();
+        SetWindowSubclass(controls[1], Some(count_refresh), 100, 2)
+            .ok()
+            .unwrap();
+        for control in controls.iter().copied().chain(Some(hwnd)) {
+            assert!(ValidateRect(Some(control), None).as_bool());
+            assert!(!GetUpdateRect(control, None, false).as_bool());
+        }
+        REFRESH_MESSAGES.with(|messages| messages.set([0; 6]));
+        for _ in 0..3 {
+            // The production periodic-refresh message, with unchanged history and selected row.
+            SendMessageW(hwnd, WM_TIMER, Some(WPARAM(2810)), None);
+            let _ = UpdateWindow(hwnd);
+            for control in &controls {
+                let _ = UpdateWindow(*control);
+            }
+        }
+        let invalidated: Vec<_> = controls
+            .iter()
+            .enumerate()
+            .filter(|(_, control)| GetUpdateRect(**control, None, false).as_bool())
+            .map(|(index, _)| index + 2800)
+            .collect();
+        let counts = REFRESH_MESSAGES.with(Cell::get);
+        eprintln!(
+            "unchanged history timer [list-count, list-erase, list-paint, parent-erase, parent-paint, status-text]={counts:?}"
+        );
+        eprintln!(
+            "unchanged history timer invalidated controls: {invalidated:?}; parent={}",
+            GetUpdateRect(hwnd, None, false).as_bool()
+        );
+        assert!(
+            counts == [0; 6]
+                && invalidated.is_empty()
+                && !GetUpdateRect(hwnd, None, false).as_bool(),
+            "unchanged historical rows/status must not rebuild or repaint: {counts:?} / {invalidated:?}"
+        );
+        assert_eq!(
+            SendMessageW(
+                list,
+                LVM_GETNEXTITEM,
+                Some(WPARAM(usize::MAX)),
+                Some(LPARAM(isize::try_from(LVNI_SELECTED).unwrap()))
+            )
+            .0,
+            0
+        );
+        // A real range change must still replace the presentation, including an empty result.
+        SendMessageW(range, CB_SETCURSEL, Some(WPARAM(2)), None);
+        SendMessageW(
+            hwnd,
+            WM_COMMAND,
+            Some(WPARAM(0x0af9 | ((CBN_SELCHANGE as usize) << 16))),
+            Some(LPARAM(range.0 as isize)),
+        );
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while controller.handle().history_snapshot().is_none_or(|view| {
+            view.range != traffic_monitor_rs::process_history::HistoryRange::Yesterday
+        }) && Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(5));
+            view.refresh();
+        }
+        view.refresh();
+        assert_eq!(SendMessageW(list, LVM_GETITEMCOUNT, None, None).0, 0);
+        SendMessageW(range, CB_SETCURSEL, Some(WPARAM(5)), None);
+        SendMessageW(
+            hwnd,
+            WM_COMMAND,
+            Some(WPARAM(0x0af9 | ((CBN_SELCHANGE as usize) << 16))),
+            Some(LPARAM(range.0 as isize)),
+        );
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while SendMessageW(list, LVM_GETITEMCOUNT, None, None).0 != 1 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+            view.refresh();
+        }
+        assert_eq!(
+            (text(hwnd, 0, 5), text(hwnd, 0, 6)),
+            ("120".into(), "240".into())
+        );
+        // A new history payload with the same range/sort must still reach the owner-data cells.
+        let now = u64::try_from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis(),
+        )
+        .unwrap();
+        let mut source = Vec::new();
+        for value in [0x504e_4d48_u32, 4, 1] {
+            source.extend(value.to_le_bytes());
+        }
+        for value in ["worker.exe", "C:\\fixture\\worker.exe"] {
+            let words: Vec<_> = value.encode_utf16().collect();
+            source.extend(u32::try_from(words.len()).unwrap().to_le_bytes());
+            for word in words {
+                source.extend(word.to_le_bytes());
+            }
+        }
+        source.extend(1_u32.to_le_bytes());
+        for value in [now, 240, 120] {
+            source.extend(value.to_le_bytes());
+        }
+        source.extend([0; 12]);
+        let path = root.join("selected-history.dat");
+        fs::write(&path, source).unwrap();
+        controller.handle().import_history(
+            traffic_monitor_rs::process_import::ProcessHistoryImport::read(
+                &path,
+                traffic_monitor_rs::process_import::LegacyClock {
+                    wall_unix_ms: now,
+                    uptime_ms: 0,
+                },
+            )
+            .unwrap(),
+        );
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while text(hwnd, 0, 5) != "240" && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+            SendMessageW(hwnd, WM_TIMER, Some(WPARAM(2810)), None);
+        }
+        assert_eq!(
+            (text(hwnd, 0, 5), text(hwnd, 0, 6)),
+            ("240".into(), "480".into())
+        );
+        let mut sort = NMLISTVIEW {
+            hdr: NMHDR {
+                hwndFrom: list,
+                idFrom: 2800,
+                code: LVN_COLUMNCLICK,
+            },
+            iSubItem: 0,
+            ..Default::default()
+        };
+        SendMessageW(
+            hwnd,
+            WM_NOTIFY,
+            Some(WPARAM(2800)),
+            Some(LPARAM((&raw mut sort) as isize)),
+        );
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while (controller
+            .handle()
+            .history_snapshot()
+            .is_none_or(|view| view.sort != ProcessSort::Name)
+            || text(hwnd, 0, 0) != "worker.exe")
+            && Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(5));
+            view.refresh();
+        }
+        assert_eq!(
+            controller.handle().history_snapshot().unwrap().sort,
+            ProcessSort::Name
+        );
+        assert_eq!(
+            (text(hwnd, 0, 5), text(hwnd, 0, 6)),
+            ("240".into(), "480".into())
+        );
+        drop(view);
+        DestroyWindow(owner).unwrap();
+    }
+    controller.finish_history().unwrap();
+    drop(controller);
+    fs::remove_dir_all(root).unwrap();
+}
 
 unsafe fn text(window: HWND, row: i32, column: i32) -> String {
     let mut buffer = [0_u16; 256];

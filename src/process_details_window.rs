@@ -217,6 +217,8 @@ struct State {
     theme_brushes: Option<[ThemeBrush; 2]>,
     theme_error: RefCell<Option<String>>,
     history_range: Cell<Option<HistoryRange>>,
+    rendered_history: Cell<Option<(HistoryRange, ProcessSort, bool)>>,
+    status_text: RefCell<String>,
     model: Rc<RefCell<ProcessDetailsModel>>,
     monitor: ProcessMonitorHandle,
     settings: RefCell<ProcessDetailsSettings>,
@@ -452,6 +454,8 @@ impl ProcessDetailsWindow {
             theme_brushes: theme_brushes.ok(),
             theme_error: RefCell::new(theme_error),
             history_range: Cell::new(None),
+            rendered_history: Cell::new(None),
+            status_text: RefCell::new(String::new()),
             model,
             monitor,
             settings: RefCell::new(settings.clone()),
@@ -1017,6 +1021,8 @@ impl State {
         }
         let settings = self.settings.borrow();
         let historical = self.history_range.get();
+        let history_presentation =
+            historical.map(|range| (range, settings.history_sort, settings.history_descending));
         let history = self.monitor.history_snapshot();
         let rows = if let Some(range) = historical {
             if history.as_ref().is_none_or(|view| {
@@ -1046,7 +1052,6 @@ impl State {
         } else {
             self.signature_text.replace(Vec::new());
         }
-        self.rows.replace(rows);
         let snapshot = self.monitor.snapshot();
         let mut text = if historical.is_some() {
             l10n::text("进程历史流量；按进程名合计。平均速度按所选自然日跨度计算，含无采样时段。")
@@ -1076,6 +1081,15 @@ impl State {
         if let Some(error) = self.theme_error.borrow().as_ref() {
             text.push_str(&l10n::format("进程主题未应用；暂用原生颜色：{0}", &[error]));
         }
+        // History snapshots often stay identical for many timer deliveries. Preserve the
+        // selected native table and its existing frame instead of relaying the same text,
+        // count, header and geometry updates (MoveWindow can erase even at equal bounds).
+        if self.unchanged_history(history_presentation, &rows, &text) {
+            return;
+        }
+        self.rendered_history.set(history_presentation);
+        self.rows.replace(rows);
+        self.status_text.replace(text.clone());
         let text = wide(&text);
         let action_text = self
             .action_dirty
@@ -1102,6 +1116,18 @@ impl State {
         self.sort_indicator();
         self.render_connections();
         self.layout(hwnd);
+    }
+    fn unchanged_history(
+        &self,
+        presentation: Option<(HistoryRange, ProcessSort, bool)>,
+        rows: &[ProcessDetailsRow],
+        text: &str,
+    ) -> bool {
+        presentation.is_some()
+            && self.rendered_history.get() == presentation
+            && *self.rows.borrow() == rows
+            && *self.status_text.borrow() == text
+            && !self.action_dirty.get()
     }
     fn rate_headers(&self, historical: bool) {
         let labels = if historical {
