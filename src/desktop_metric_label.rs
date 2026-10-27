@@ -1,4 +1,8 @@
 //! Preserve the native STATIC renderer while presenting each changed metric as one frame.
+#![allow(
+    unsafe_code,
+    reason = "owned UI-thread native label subclass and paired buffered-paint resources"
+)]
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
@@ -19,12 +23,21 @@ use windows::{
     core::PCWSTR,
 };
 
-pub(crate) fn install(hwnd: HWND) -> windows::core::Result<()> {
+/// Buffer the native STATIC renderer on an owned UI-thread label.
+/// # Errors
+/// Returns the native subclass installation failure.
+pub fn install(hwnd: HWND) -> windows::core::Result<()> {
     // SAFETY: install only on owned UI-thread STATICs; no callback data or borrowed pointers escape.
     unsafe { SetWindowSubclass(hwnd, Some(paint), 1, 0).ok() }
 }
 
-pub(crate) fn update(label: HWND, text: &str) -> windows::core::Result<()> {
+/// Replace changed text on an owned UI-thread control without intermediate drawing.
+/// # Errors
+/// Returns the native text replacement failure.
+/// # Panics
+/// Panics if the Win32 visible-style flag cannot fit a pointer-sized integer.
+/// The flag fits on every supported Windows target.
+pub fn update(label: HWND, text: &str) -> windows::core::Result<()> {
     let text: Vec<_> = text.encode_utf16().chain(Some(0)).collect();
     // SAFETY: the UI-thread caller owns the live control; strings are copied synchronously.
     unsafe {

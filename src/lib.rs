@@ -10,6 +10,8 @@ pub mod host_shortcuts;
 pub mod localization;
 pub mod login;
 pub mod monitor;
+#[path = "desktop_metric_label.rs"]
+pub mod native_metric_label;
 pub mod network_details;
 pub mod notifications;
 pub mod process_actions;

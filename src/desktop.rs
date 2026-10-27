@@ -2,9 +2,8 @@
 #![allow(unsafe_code, reason = "audited native Win32 UI resource owner")]
 #![deny(unsafe_op_in_unsafe_fn)]
 
-#[path = "desktop_metric_label.rs"]
-pub(crate) mod metric_label;
 pub(crate) use metric_label::update as update_metric_label;
+pub(crate) use traffic_monitor_rs::native_metric_label as metric_label;
 
 use crate::geolocation_settings_window::{GeoDatabaseWindow, OPEN_GEO_DATABASE};
 use crate::help_window::{HelpWindow, OPEN_HELP};

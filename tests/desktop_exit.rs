@@ -66,6 +66,240 @@ static REJECT_NOTIFICATION: AtomicBool = AtomicBool::new(false);
 static REENTER_TASKBAR_CREATED: AtomicBool = AtomicBool::new(false);
 static TASKBAR_CREATED_REENTERED: AtomicBool = AtomicBool::new(false);
 
+static DETAILS_PREVIOUS: [std::sync::atomic::AtomicIsize; 3] =
+    [const { std::sync::atomic::AtomicIsize::new(0) }; 3];
+static DETAILS_MESSAGES: [std::sync::atomic::AtomicUsize; 8] =
+    [const { std::sync::atomic::AtomicUsize::new(0) }; 8];
+
+unsafe extern "system" fn details_refresh_probe(
+    hwnd: HWND,
+    message: u32,
+    wp: WPARAM,
+    lp: LPARAM,
+) -> LRESULT {
+    // SAFETY: the fixture replaces only its own three private process HWND procedures.
+    // Original procedures are stored before installing this callback and restored before exit.
+    unsafe {
+        let role = match GetDlgCtrlID(hwnd) {
+            2800 => 0,
+            2801 => 2,
+            _ => 1,
+        };
+        let index = match (role, message) {
+            (0, windows::Win32::UI::Controls::LVM_SETITEMCOUNT) => Some(0),
+            (0, WM_ERASEBKGND) => Some(1),
+            (0, WM_PAINT) => Some(2),
+            (1, WM_ERASEBKGND) => Some(3),
+            (1, WM_PAINT) => Some(4),
+            (2, WM_SETTEXT) => Some(5),
+            (2, WM_ERASEBKGND) => Some(6),
+            (2, WM_PAINT) => Some(7),
+            _ => None,
+        };
+        if let Some(index) = index {
+            DETAILS_MESSAGES[index].fetch_add(1, Ordering::SeqCst);
+        }
+        if role == 1 && message == WM_APP + 49 {
+            let status = GetDlgItem(Some(hwnd), 2801).unwrap();
+            let text = PCWSTR(lp.0 as *const u16).to_string().unwrap();
+            process_details_window::metric_label::update(status, &text).unwrap();
+            windows::Win32::Graphics::Gdi::UpdateWindow(status)
+                .ok()
+                .unwrap();
+            return LRESULT(0);
+        }
+        CallWindowProcW(
+            std::mem::transmute::<isize, WNDPROC>(DETAILS_PREVIOUS[role].load(Ordering::SeqCst)),
+            hwnd,
+            message,
+            wp,
+            lp,
+        )
+    }
+}
+
+#[test]
+fn full_controller_details_refresh_preserves_unchanged_live_and_history_frames() {
+    run_exit_scenario(false, false, false, false, false, true);
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "one private full-controller lifetime includes unchanged and changed retained-pixel probes"
+)]
+unsafe fn probe_full_controller_details(controller: HWND) {
+    use windows::Win32::{Graphics::Gdi::UpdateWindow, UI::Controls::*};
+    // SAFETY: the caller's full production controller and driver share only their private desktop.
+    // SendMessage synchronizes each UI command; pixel reads never request repaint.
+    unsafe {
+        SendMessageW(controller, WM_COMMAND, Some(WPARAM(41700)), None);
+        let hwnd = FindWindowW(w!("TrafficMonitorRs.ProcessDetails.v1"), None).unwrap();
+        let list = GetDlgItem(Some(hwnd), 2800).unwrap();
+        let status = GetDlgItem(Some(hwnd), 2801).unwrap();
+        let controls = [list, hwnd, status];
+        for (role, control) in controls.iter().copied().enumerate() {
+            DETAILS_PREVIOUS[role]
+                .store(GetWindowLongPtrW(control, GWLP_WNDPROC), Ordering::SeqCst);
+            SetWindowLongPtrW(
+                control,
+                GWLP_WNDPROC,
+                details_refresh_probe as *const () as isize,
+            );
+        }
+        let range = GetDlgItem(Some(hwnd), 2809).unwrap();
+        let mut observations = Vec::new();
+        for mode in [0, 5] {
+            if mode != 0 {
+                SendMessageW(range, CB_SETCURSEL, Some(WPARAM(mode)), None);
+                SendMessageW(
+                    hwnd,
+                    WM_COMMAND,
+                    Some(WPARAM(0x0af9 | ((CBN_SELCHANGE as usize) << 16))),
+                    Some(LPARAM(range.0 as isize)),
+                );
+                wait_until(|| SendMessageW(list, LVM_GETITEMCOUNT, None, None).0 == 1);
+                let selected = LVITEMW {
+                    stateMask: LVIS_SELECTED,
+                    state: LVIS_SELECTED,
+                    ..Default::default()
+                };
+                SendMessageW(
+                    list,
+                    LVM_SETITEMSTATE,
+                    Some(WPARAM(0)),
+                    Some(LPARAM((&raw const selected) as isize)),
+                );
+            }
+            thread::sleep(Duration::from_millis(350));
+            for control in controls {
+                let _ = UpdateWindow(control);
+            }
+            let dark = |pixel: u32| pixel & 0x00ff_ffff < 0x0040_4040;
+            let anchors: Vec<_> = retained_label_pixels(status)
+                .into_iter()
+                .map(dark)
+                .collect();
+            let anchor_count = anchors.iter().filter(|&&value| value).count();
+            assert!(
+                anchor_count > 20,
+                "full-controller status requires actual retained glyph pixels"
+            );
+            for count in &DETAILS_MESSAGES {
+                count.store(0, Ordering::SeqCst);
+            }
+            let start = Instant::now();
+            let mut samples = 0;
+            let mut missing = 0;
+            while start.elapsed() < Duration::from_secs(2) {
+                let pixels = retained_label_pixels(status);
+                let retained = pixels
+                    .iter()
+                    .zip(&anchors)
+                    .filter(|(pixel, anchor)| **anchor && dark(**pixel))
+                    .count();
+                samples += 1;
+                missing += usize::from(retained < anchor_count / 3);
+                thread::sleep(Duration::from_millis(1));
+            }
+            let counts: Vec<_> = DETAILS_MESSAGES
+                .iter()
+                .map(|count| count.load(Ordering::SeqCst))
+                .collect();
+            eprintln!(
+                "FULL CONTROLLER mode={mode} native={counts:?} status_samples={samples} missing_glyphs={missing} anchors={anchor_count}"
+            );
+            observations.push((mode, counts, missing));
+        }
+        let mut original = vec![0; usize::try_from(GetWindowTextLengthW(status)).unwrap() + 1];
+        let length = usize::try_from(GetWindowTextW(status, &mut original)).unwrap();
+        let original = String::from_utf16_lossy(&original[..length]);
+        let set_status = |value| {
+            let text: Vec<_> = format!("{original} {value}%")
+                .encode_utf16()
+                .chain(Some(0))
+                .collect();
+            SendMessageW(
+                hwnd,
+                WM_APP + 49,
+                None,
+                Some(LPARAM(text.as_ptr() as isize)),
+            );
+            let mut current = vec![0; text.len()];
+            GetWindowTextW(status, &mut current);
+            assert_eq!(
+                current, text,
+                "changed status must reach its native control"
+            );
+        };
+        let dark = |pixel: u32| pixel & 0x00ff_ffff < 0x0040_4040;
+        set_status(40);
+        let mut anchors: Vec<_> = retained_label_pixels(status)
+            .into_iter()
+            .map(dark)
+            .collect();
+        for value in 40..50 {
+            set_status(value);
+            for (anchor, pixel) in anchors.iter_mut().zip(retained_label_pixels(status)) {
+                *anchor &= dark(pixel);
+            }
+        }
+        let anchor_count = anchors.iter().filter(|&&anchor| anchor).count();
+        assert!(anchor_count > 20);
+        let private =
+            windows::Win32::System::StationsAndDesktops::GetThreadDesktop(GetCurrentThreadId())
+                .unwrap()
+                .0 as usize;
+        let status_handle = status.0 as usize;
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let sampler = thread::spawn(move || {
+            SetThreadDesktop(HDESK(private as *mut _)).unwrap();
+            ready_tx.send(()).unwrap();
+            let start = Instant::now();
+            let mut samples = 0;
+            let mut missing = 0;
+            while start.elapsed() < Duration::from_secs(2) {
+                let pixels = retained_label_pixels(HWND(status_handle as *mut _));
+                let retained = pixels
+                    .iter()
+                    .zip(&anchors)
+                    .filter(|(pixel, anchor)| **anchor && dark(**pixel))
+                    .count();
+                samples += 1;
+                missing += usize::from(retained < anchor_count / 3);
+                thread::yield_now();
+            }
+            (samples, missing)
+        });
+        ready_rx.recv().unwrap();
+        for value in 0..200 {
+            set_status(40 + value % 10);
+            thread::sleep(Duration::from_millis(5));
+        }
+        let (changed_samples, changed_missing) = sampler.join().unwrap();
+        eprintln!(
+            "FULL CONTROLLER changed status samples={changed_samples} missing_glyphs={changed_missing} anchors={anchor_count}"
+        );
+        for (role, control) in controls.iter().copied().enumerate() {
+            SetWindowLongPtrW(
+                control,
+                GWLP_WNDPROC,
+                DETAILS_PREVIOUS[role].load(Ordering::SeqCst),
+            );
+        }
+        assert!(
+            observations.iter().all(
+                |(_, counts, missing)| counts.iter().all(|&count| count == 0) && *missing == 0
+            ),
+            "unchanged full-controller details must preserve its existing frame: {observations:?}"
+        );
+        assert!(changed_samples >= 100);
+        assert_eq!(
+            changed_missing, 0,
+            "changed details status must retain stable glyph pixels"
+        );
+    }
+}
+
 fn retained_label_pixels(window: HWND) -> Vec<u32> {
     use windows::Win32::{Foundation::RECT, Graphics::Gdi::*};
     // SAFETY: read only the fixture's live private HWND; restore and release temporary GDI objects.
@@ -367,7 +601,7 @@ fn log_text(directory: &std::path::Path) -> String {
 
 #[test]
 fn menu_exit_succeeds_after_notification_icon_recovers() {
-    run_exit_scenario(false, false, false, false, false);
+    run_exit_scenario(false, false, false, false, false, false);
 }
 
 #[test]
@@ -416,17 +650,17 @@ fn tray_submenu_attachment_failure_releases_its_native_menu_resource() {
 
 #[test]
 fn menu_exit_reports_failure_when_the_normal_exit_marker_cannot_be_written() {
-    run_exit_scenario(true, false, false, false, false);
+    run_exit_scenario(true, false, false, false, false, false);
 }
 
 #[test]
 fn floating_and_taskbar_commands_preserve_collection_and_tray_recovery() {
-    run_exit_scenario(false, true, false, false, false);
+    run_exit_scenario(false, true, false, false, false, false);
 }
 
 #[test]
 fn taskbar_created_during_native_reservation_change_recovers_and_exits() {
-    run_exit_scenario(false, false, false, false, true);
+    run_exit_scenario(false, false, false, false, true, false);
 }
 
 #[allow(
@@ -551,12 +785,12 @@ fn run_hidden_fixture(name: &str) {
 
 #[test]
 fn successful_import_logs_completed_when_source_and_value_contain_failure_word() {
-    run_exit_scenario(false, false, true, false, false);
+    run_exit_scenario(false, false, true, false, false, false);
 }
 
 #[test]
 fn committed_session_message_stops_desktop_after_cancelled_query_kept_it_running() {
-    run_exit_scenario(false, false, false, true, false);
+    run_exit_scenario(false, false, false, true, false, false);
 }
 
 #[test]
@@ -566,7 +800,7 @@ fn failed_retained_activation_survives_shutdown_and_applies_on_next_start() {
         host_settings::{HostSettingsImport, HostSettingsStore, ReimportPolicy},
     };
     if std::env::var_os("TM_EXIT_CHILD").is_some() {
-        run_exit_scenario(false, false, false, false, false);
+        run_exit_scenario(false, false, false, false, false, false);
         return;
     }
     let root = std::env::temp_dir().join(format!("tm-floating-restart-{}", std::process::id()));
@@ -633,6 +867,7 @@ fn run_exit_scenario(
     exercise_import: bool,
     session_ending: bool,
     exercise_reentrant_taskbar: bool,
+    exercise_details: bool,
 ) {
     if std::env::var_os("TM_EXIT_CHILD").is_none() {
         let current = thread::current();
@@ -656,6 +891,9 @@ fn run_exit_scenario(
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
+        if exercise_details {
+            eprint!("{}", String::from_utf8_lossy(&output.stderr));
+        }
         return;
     }
     let retry_phase = std::env::var("TM_FLOATING_RETRY_PHASE").ok();
@@ -673,6 +911,34 @@ fn run_exit_scenario(
         std::path::PathBuf::from,
     );
     let data = UserData::open_at(&root).unwrap();
+    if exercise_details {
+        use traffic_monitor_rs::{
+            process_history::{HistoryTime, ProcessHistory},
+            process_monitor::{CaptureState, ProcessIdentity, ProcessSnapshot, ProcessTraffic},
+        };
+        let mut history = ProcessHistory::open(data.root()).unwrap();
+        history
+            .observe(
+                &ProcessSnapshot {
+                    session_id: 900,
+                    sequence: 1,
+                    interval_ns: 1_000_000_000,
+                    state: CaptureState::Available,
+                    processes: vec![ProcessTraffic {
+                        identity: ProcessIdentity {
+                            pid: 42,
+                            started_at_100ns: Some(100),
+                            name: "worker.exe".into(),
+                        },
+                        upload_bytes: 120,
+                        download_bytes: 240,
+                    }],
+                    ..ProcessSnapshot::idle()
+                },
+                HistoryTime::now().unwrap(),
+            )
+            .unwrap();
+    }
     // This existing driver identifies its own confirmation by Chinese caption. Its independent
     // preferences must pin that fixture locale instead of inheriting the machine's System choice.
     traffic_monitor_rs::localization::LanguageStore::new(data.root())
@@ -816,6 +1082,12 @@ fn run_exit_scenario(
         // SAFETY: the desktop is private; this exact class is the runner's controller window.
         let hwnd = unsafe { FindWindowW(w!("TrafficMonitorRs.Desktop.v1"), None).unwrap() };
         let _exit = ExitOnDrop(hwnd);
+        if exercise_details {
+            // SAFETY: only the private full-controller fixture is driven and sampled.
+            unsafe {
+                probe_full_controller_details(hwnd);
+            }
+        }
         if exercise_reentrant_taskbar {
             // Keep this aborting regression's verdict bounded: an in-process dump can suspend
             // the fake shell that synchronously waits for the UI. Do not catch either panic.

@@ -11,6 +11,7 @@ use std::{
     path::PathBuf,
     rc::Rc,
 };
+pub(crate) use traffic_monitor_rs::native_metric_label as metric_label;
 use traffic_monitor_rs::{
     diagnostics::{Event, Level, RunLog},
     geolocation::update::GeoUpdateManager,
@@ -211,14 +212,25 @@ impl Drop for DpiContext {
         }
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Layout {
+    width: i32,
+    height: i32,
+    dpi: i32,
+    status_height: i32,
+    connections: bool,
+    historical: bool,
+}
 struct State {
     color_mode: Cell<RankingColorMode>,
     dark: Cell<bool>,
     theme_brushes: Option<[ThemeBrush; 2]>,
     theme_error: RefCell<Option<String>>,
     history_range: Cell<Option<HistoryRange>>,
-    rendered_history: Cell<Option<(HistoryRange, ProcessSort, bool)>>,
+    rendered_sort: Cell<Option<(bool, ProcessSort, bool)>>,
+    rendered_cells: RefCell<Vec<[String; 10]>>,
     status_text: RefCell<String>,
+    last_layout: Cell<Option<Layout>>,
     model: Rc<RefCell<ProcessDetailsModel>>,
     monitor: ProcessMonitorHandle,
     settings: RefCell<ProcessDetailsSettings>,
@@ -454,8 +466,10 @@ impl ProcessDetailsWindow {
             theme_brushes: theme_brushes.ok(),
             theme_error: RefCell::new(theme_error),
             history_range: Cell::new(None),
-            rendered_history: Cell::new(None),
+            rendered_sort: Cell::new(None),
+            rendered_cells: RefCell::new(Vec::new()),
             status_text: RefCell::new(String::new()),
+            last_layout: Cell::new(None),
             model,
             monitor,
             settings: RefCell::new(settings.clone()),
@@ -517,6 +531,7 @@ impl ProcessDetailsWindow {
             STATUS,
             WS_CHILD | WS_VISIBLE,
         )?);
+        metric_label::install(window.state.status.get())?;
         window.state.action_status.set(child(
             hwnd,
             "EDIT",
@@ -1021,8 +1036,11 @@ impl State {
         }
         let settings = self.settings.borrow();
         let historical = self.history_range.get();
-        let history_presentation =
-            historical.map(|range| (range, settings.history_sort, settings.history_descending));
+        let sorting = if historical.is_some() {
+            (true, settings.history_sort, settings.history_descending)
+        } else {
+            (false, settings.sort, settings.descending)
+        };
         let history = self.monitor.history_snapshot();
         let rows = if let Some(range) = historical {
             if history.as_ref().is_none_or(|view| {
@@ -1052,6 +1070,7 @@ impl State {
         } else {
             self.signature_text.replace(Vec::new());
         }
+        self.render_rows(rows, sorting);
         let snapshot = self.monitor.snapshot();
         let mut text = if historical.is_some() {
             l10n::text("进程历史流量；按进程名合计。平均速度按所选自然日跨度计算，含无采样时段。")
@@ -1081,53 +1100,90 @@ impl State {
         if let Some(error) = self.theme_error.borrow().as_ref() {
             text.push_str(&l10n::format("进程主题未应用；暂用原生颜色：{0}", &[error]));
         }
-        // History snapshots often stay identical for many timer deliveries. Preserve the
-        // selected native table and its existing frame instead of relaying the same text,
-        // count, header and geometry updates (MoveWindow can erase even at equal bounds).
-        if self.unchanged_history(history_presentation, &rows, &text) {
-            return;
-        }
-        self.rendered_history.set(history_presentation);
-        self.rows.replace(rows);
+        let status_changed = *self.status_text.borrow() != text;
         self.status_text.replace(text.clone());
-        let text = wide(&text);
         let action_text = self
             .action_dirty
             .replace(false)
             .then(|| wide(&self.action_feedback.borrow()));
-        let count = self.rows.borrow().len();
-        self.rate_headers(historical.is_some());
-        // SAFETY: UI thread owns controls; virtual item count refers to the retained row vector.
+        // SAFETY: UI thread owns these labels; strings live through each synchronous copy.
         unsafe {
-            let _ = SetWindowTextW(self.status.get(), PCWSTR(text.as_ptr()));
+            if status_changed {
+                let _ = metric_label::update(self.status.get(), &text);
+            }
             if let Some(action_text) = action_text {
                 let _ = SetWindowTextW(self.action_status.get(), PCWSTR(action_text.as_ptr()));
             }
-            SendMessageW(
-                self.list.get(),
-                LVM_SETITEMCOUNT,
-                Some(WPARAM(count)),
-                Some(LPARAM(
-                    isize::try_from(LVSICF_NOINVALIDATEALL | LVSICF_NOSCROLL).expect("list flags"),
-                )),
-            );
-            let _ = InvalidateRect(Some(self.list.get()), None, false);
         }
-        self.sort_indicator();
         self.render_connections();
         self.layout(hwnd);
     }
-    fn unchanged_history(
-        &self,
-        presentation: Option<(HistoryRange, ProcessSort, bool)>,
-        rows: &[ProcessDetailsRow],
-        text: &str,
-    ) -> bool {
-        presentation.is_some()
-            && self.rendered_history.get() == presentation
-            && *self.rows.borrow() == rows
-            && *self.status_text.borrow() == text
-            && !self.action_dirty.get()
+    fn render_rows(&self, rows: Vec<ProcessDetailsRow>, sorting: (bool, ProcessSort, bool)) {
+        let cells: Vec<_> = rows
+            .iter()
+            .enumerate()
+            .map(|(index, row)| {
+                std::array::from_fn(|column| {
+                    self.row_text(row, index, i32::try_from(column).expect("column"))
+                })
+            })
+            .collect();
+        let changed = *self.rendered_cells.borrow() != cells;
+        let count_changed = self.rows.borrow().len() != rows.len();
+        let count = rows.len();
+        // Keep precise current identities/rates for actions and sorting even when rounding
+        // produces the same display. Historical averages change as the current day advances.
+        self.rows.replace(rows);
+        self.rendered_cells.replace(cells);
+        // SAFETY: no model/cell borrow survives these synchronous owner-data notifications.
+        unsafe {
+            if count_changed {
+                SendMessageW(
+                    self.list.get(),
+                    LVM_SETITEMCOUNT,
+                    Some(WPARAM(count)),
+                    Some(LPARAM(
+                        isize::try_from(LVSICF_NOINVALIDATEALL | LVSICF_NOSCROLL)
+                            .expect("list flags"),
+                    )),
+                );
+            }
+            if changed {
+                let _ = InvalidateRect(Some(self.list.get()), None, false);
+            }
+        }
+        if self.rendered_sort.replace(Some(sorting)) != Some(sorting) {
+            self.rate_headers(sorting.0);
+            self.sort_indicator();
+        }
+    }
+    fn row_text(&self, row: &ProcessDetailsRow, index: usize, column: i32) -> String {
+        if self.history_range.get().is_some() && matches!(column, 2 | 7 | 8 | 9) {
+            if column == 7 {
+                l10n::text("历史流量").into()
+            } else {
+                "—".into()
+            }
+        } else if column == 9 {
+            self.signature_text
+                .borrow()
+                .get(index)
+                .cloned()
+                .unwrap_or_else(|| l10n::text("待定").into())
+        } else if column == 7
+            && row
+                .identity
+                .as_ref()
+                .is_some_and(|identity| self.model.borrow().is_exited(identity))
+        {
+            l10n::text("已退出；累计流量记录保留").into()
+        } else {
+            cell(
+                row,
+                column,
+                self.expanded.borrow().contains(&row.name.to_lowercase()),
+            )
+        }
     }
     fn rate_headers(&self, historical: bool) {
         let labels = if historical {
@@ -1706,6 +1762,9 @@ impl State {
         }
     }
     fn layout(&self, hwnd: HWND) {
+        if self.list.get().is_invalid() {
+            return;
+        }
         let Ok(_dpi_context) = DpiContext::enter() else {
             return;
         };
@@ -1719,6 +1778,25 @@ impl State {
             let scale = |value| value * dpi / 96;
             let margin = scale(12);
             let status_height = self.status_height(rect.right - 2 * margin, scale(52));
+            let layout = Layout {
+                width: rect.right,
+                height: rect.bottom,
+                dpi,
+                status_height,
+                connections: self.connection_open.get(),
+                historical: self.history_range.get().is_some(),
+            };
+            if self.last_layout.replace(Some(layout)) == Some(layout) {
+                return;
+            }
+            self.position_controls(hwnd, rect, dpi, status_height);
+        }
+    }
+    fn position_controls(&self, hwnd: HWND, rect: RECT, dpi: i32, status_height: i32) {
+        let scale = |value| value * dpi / 96;
+        let margin = scale(12);
+        // SAFETY: the UI owner measured these bounds and still owns every child control.
+        unsafe {
             let status_growth = status_height - scale(52);
             let buttons_y = scale(68) + status_growth;
             let actions_top = scale(100) + status_growth;
@@ -2151,41 +2229,18 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                                 && !info.item.pszText.is_null()
                                 && info.item.cchTextMax > 0
                             {
-                                if let Some(row) = usize::try_from(info.item.iItem)
+                                if let Some(text) = usize::try_from(info.item.iItem)
                                     .ok()
-                                    .and_then(|index| state.rows.borrow().get(index).cloned())
+                                    .zip(usize::try_from(info.item.iSubItem).ok())
+                                    .and_then(|(row, column)| {
+                                        state
+                                            .rendered_cells
+                                            .borrow()
+                                            .get(row)
+                                            .and_then(|cells| cells.get(column))
+                                            .cloned()
+                                    })
                                 {
-                                    let text = if state.history_range.get().is_some()
-                                        && matches!(info.item.iSubItem, 2 | 7 | 8 | 9)
-                                    {
-                                        if info.item.iSubItem == 7 {
-                                            l10n::text("历史流量").into()
-                                        } else {
-                                            "—".into()
-                                        }
-                                    } else if info.item.iSubItem == 9 {
-                                        usize::try_from(info.item.iItem)
-                                            .ok()
-                                            .and_then(|index| {
-                                                state.signature_text.borrow().get(index).cloned()
-                                            })
-                                            .unwrap_or_else(|| l10n::text("待定").into())
-                                    } else if info.item.iSubItem == 7
-                                        && row.identity.as_ref().is_some_and(|identity| {
-                                            state.model.borrow().is_exited(identity)
-                                        })
-                                    {
-                                        l10n::text("已退出；累计流量记录保留").into()
-                                    } else {
-                                        cell(
-                                            &row,
-                                            info.item.iSubItem,
-                                            state
-                                                .expanded
-                                                .borrow()
-                                                .contains(&row.name.to_lowercase()),
-                                        )
-                                    };
                                     let text: Vec<_> = text.encode_utf16().collect();
                                     let count = text.len().min(
                                         usize::try_from(info.item.cchTextMax - 1).unwrap_or(0),
