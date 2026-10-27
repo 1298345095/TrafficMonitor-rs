@@ -33,3 +33,5 @@
 
 restore01为RESTORED：19settings原presence/bytes、两owned import null、宿主新增native与进程19rows /原3sessions保留；最终Main0 /SCM0 /fixedfalse /own Run absent，无未完成清理。默认日志仅metadata /normal markers，不冒称AC6。本票原八框 /Progress pending /Status /Blocked by、23及40/56（主线36/48）不变；其他现场项仍待后续协调，旧包结果和原失败不回填，本次merger无新测试 /build /native /产品或实际操作。
 
+2026-10-27后续ProcessDetails：5fa正确wrapper实际观察仍闪烁，默认页 /近30天均失败，冻结manifest `6C3127CE66FF1F2CB9F997EB31404F79D89E1E357B44C473502791EDA7B3F494` /34文件和用户原话保留。完整controller路径修正`b618b2f`经独立源码双审PASS0、16项不同测试 /最终八项复验后ff-only合入；随后正确dev wrapper固定两模式观察获用户“没问题了”，manifest `FB79961C55B1ABD58AD021103B5674F967CF646DC2EE63D8A8DDC417592F622A` /36文件及实际双审PASS，原handle exit0 /user_exit /taskbar Restored /normal_exit，无本轮清理义务，详见[失败保留、完整路径修复与限定人证](../evidence/process-details-history-flicker-code-acceptance.md#后续5fa实际观察失败原结果保留)。50.151267秒是lifecycle，不是单页连续观察计时；无active collector /全theme /actual ZIP或整票接受推论。新static ZIP仍另行pipeline，尚不记通过；先前255 phase1恢复独立保留。本票原八框 /Progress pending /Status /Blocked by、23未开始及40/56（主线36/48）保持。
+
