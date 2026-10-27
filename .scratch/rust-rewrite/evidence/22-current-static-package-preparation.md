@@ -26,3 +26,17 @@ pipeline使用 `CARGO_INCREMENTAL=1`、jobs2和固定E盘build-ticket49 target�
 旧5a正式静态包、ad079 development main / explicit-data-root wrapper及所有旧失败保留原身份；当前包不混入wrapper。实际ZIP的normal main固定使用KnownFolder LocalAppData，没有portable / data-dir入口，不能用wrapper替代本票actual ZIP，也不能以normal `--version`作只读检查。详见[当前ZIP readiness](E:/RIIR/TrafficMonitor-rs-notes/ticket22-current-zip-readiness-20261026.md)，SHA256 `A0814BF5D6FF8C70E91E96D575E67E99F9D4D7F79A79A6BA91E14CBB0502F7D3`。
 
 22下一步仍须具体协调本包普通Explorer上下文、profile精确保全与已审来源样本、实际主程序/服务集成的原八AC窗口；TUN轮次授权不自动延伸到22。尚无本包产品launch、GUI/UAC、Explorer、注销登录、网络/休眠或实际用户目录操作。本次merger仅保存三份Markdown，全部Status / Progress / AC / Blocked by及23保持不变；产品/源码非Markdown对象与前置214714b相同，ignored `.codegraph/`不触碰。
+
+## 2026-10-27后续：b618当前正式静态包
+
+上文2550111为先前包的历史静态准备；该包后来的[phase1实际结果](22-current-zip-phase1-result.md)仍独立保留。当前新正式包来自clean source **`b618b2f571e55c0b02ac6b2115b1909d25892456`**、tree `f4f98b74f533aa75a16c71ea2255210b6f336d03`，包含已审完整controller ProcessDetails修复；后续`bf6c788`只补文档，不冒充本包编译source。
+
+- BuildID **`0.1.0-b618b2f571e5-1793128295145`**；[ZIP](E:/RIIR/TrafficMonitor-rs-notes/preview-static-package-b618b2f-20261027-run01/TrafficMonitor-rs-0.1.0-b618b2f571e5-1793128295145-windows-x64.zip)为 **35,544,875B**，SHA256 `D00D509BF025D6AEE3B452BC15A8C77FD8CF204F677A6CFB997AD1622E43D03F`。
+- [receipt.json](E:/RIIR/TrafficMonitor-rs-notes/preview-static-package-b618b2f-20261027-run01/receipt.json) SHA256 `9005E9D1EAC44012160E71A84501AE87868079679280719C24B0B03DBBDD23CF`；[fresh extraction验证](E:/RIIR/TrafficMonitor-rs-notes/preview-static-package-b618b2f-20261027-run01/extraction-verification.json) SHA256 `A69F013BCF8AB21AFAAC434EB4BB3E565467F08943317305AA462FA66EE3F04D`，12文件、`binary_launch_performed=false`。
+- main SHA256 `D54B0EBA3D90591AD06DC8C850320D4E2DEAEC60B9D132B947D8165EFC988EF4`；service SHA256 `C2BD060B89F9CF2377220EA0C8F6EF506C857A0AA58DD7F30E572CE1F3447B22`。正式解压产品在上述root的`clean-extraction/`，不混入dev wrapper。
+
+[artifact Spec](E:/RIIR/TrafficMonitor-rs-notes/ticket22-static-b618b2f-spec-review-9005E9-20261027.md) SHA256 `9A239C29C6677112C2AB3C360A6FB90EC16B1D2084C65470A38AA6574A5955C4`；[artifact Standards](E:/RIIR/TrafficMonitor-rs-notes/ticket22-static-b618b2f-standards-review-9005E9-20261027.md) SHA256 `79E0B68DA03C4F7E14D09C3536FBA6953D215709EBB28DD3EF583E111280D053`，均PASS0。两轴各自核ZIP / staging / fresh extraction的12文件大小/hash、PACKAGE及root Cargo JSON唯一compiler-authoritative BuildID、两产品已知BuildID字节与正确EXE/PDB GUID-age：desktop `{FE14CFA6-B90D-4113-A704-AACB8CE5AB2F}`/1，service `{AD882B30-EE1C-4E8A-B054-BD43CB0054F1}`/1。x64、staticCRT，normal / delay imports无外置VC运行库依赖，delay list为空；这仍是静态依赖证据。
+
+root只执行既有`tools/package.ps1`一次locked/offline release `--bins` pipeline，exit0，编译约1分13秒；incremental1 / jobs2 /固定E盘target49，日志和冻结输出在target外保留，打包完成后target已释放。`--bins`的compile-only native probe不进入ZIP是预期；包内仅两产品EXE/PDB对、六symbol metadata、README和PACKAGE。未新full suite，也未运行任何包内产品、`--version`、helper或probe。merger仅核必要收据 / 审查报告hash、source tree与非Markdown对象身份，未重跑pipeline或静态工具。
+
+[FB799受限fixed-only人证](process-details-history-flicker-code-acceptance.md#b618实际fixed-only人证与正常退出)属于b618 dev wrapper及其不同BuildID；旧255 phase1是旧release包的实际事实，均不改称此新release ZIP已完成runtime验收。没有新增portable / data-dir入口，normal main仍用KnownFolder LocalAppData。当前仅离线准备stageA新actual ZIP基本使用与单次用户Explorer重建的最小计划，没有本新ZIP的live操作；普通 / SAB恢复、服务及生命周期、网络 / sleep和诊断等剩余原要求仍需后续具体窗口。22仍pending / 八框未勾，23未开始，40/56（原主线36/48）保持；旧包 / 源码PASS / 失败原件不改写。本次仅两份Markdown，所有非Markdown对象与前置bf6c788及包source b618一致，`.gitignore`和ignored `.codegraph/`不动。
