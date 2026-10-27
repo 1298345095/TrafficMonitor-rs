@@ -29,3 +29,7 @@
 
 2026-10-26：当前正式静态ZIP已pipeline成功并独立Spec / Standards PASS0；clean source `2550111aa6631a6cea4ff7c332a021a7111dfb4a`、BuildID `0.1.0-2550111aa663-1793078419179`、ZIP SHA256 `25420ED2B655F2E4C5DD299DA4A1ACEC0A4F0569E7C22D66811F5259EFE45265` /35,473,045B及12文件fresh extraction身份已核。source包含已接受flicker修复，后来214714b仅.gitignore不冒称编译source；见[当前静态包准备收据](../evidence/22-current-static-package-preparation.md)。`binary_launch_performed=false`，没有产品 /GUI /UAC或本包运行接受；既有540/0/7及17项回归只是历史证据。本票原八AC / Progress pending / Status /依赖和40/56（主线36/48）保持，23七日未开始。实际ZIP normal main固定KnownFolder LocalAppData，不支持portable/data-dir，旧dev wrapper不替代actual ZIP；现场窗口另协调，TUN许可不自动沿用。
 
+2026-10-27：实际2550111 ZIP phase1已在明确授权下完成普通无服务启动 /唯一一次安装UAC取消、四类样本首次及重复导入、两次原handle正常exit0 /重启存储读回；59文件冻结manifest `957513B3392BF220FFAFC95693AB03BED89E2EA544FC6C4F6F76F7F2F38889DD`及独立实际双审接受限定组件事实，详见[阶段结果与已完成清理](../evidence/22-current-zip-phase1-result.md)。近30天截图为进程名汇总worker.exe上行120 /下行240、无逐日日期列；此前让用户找日期的说明已纠正，主500ms /宿主各UI值不扩大成人证。用户报告ProcessDetails闪烁，该未通过项转最小修复；`5fa549b`固定三文件已独立双审PASS0并ff-only合入，见[代码接受收据](../evidence/process-details-history-flicker-code-acceptance.md)，实际可见fixed-only观察仍pending，dev冻包不是新正式ZIP。
+
+restore01为RESTORED：19settings原presence/bytes、两owned import null、宿主新增native与进程19rows /原3sessions保留；最终Main0 /SCM0 /fixedfalse /own Run absent，无未完成清理。默认日志仅metadata /normal markers，不冒称AC6。本票原八框 /Progress pending /Status /Blocked by、23及40/56（主线36/48）不变；其他现场项仍待后续协调，旧包结果和原失败不回填，本次merger无新测试 /build /native /产品或实际操作。
+
