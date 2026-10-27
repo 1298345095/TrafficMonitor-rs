@@ -2,9 +2,9 @@
 
 2026-10-13，用户认可 48 张任务的粒度和阻塞关系。本索引仅导航；每张任务的交付行为、阻塞链接和验收条件分别保存在独立文件中。
 
-**当前执行状态：已恢复实施，37 / 56 resolved（原48张主线33 /48，另有49–55号基准补漏及用户明确授权的56日志迁移）。** 2026-10-23 用户再次要求“go on”，从下述暂停点继续；集成分支为 `codex/rust-rewrite`。本轮依原六AC完成11 /13 /37、39 /46，2026-10-24再完成38 /40正式合流及14的run03闭票，2026-10-25第一批合流后完成50/51/53及用户明确要求的56 tracing迁移，随后03实际通知宽度与文字闪烁对照 /人证及独立原六AC审计完成闭票；2026-10-26再依正确Explorer上下文真实生命周期及独立六AC审计闭15。之前held及旧完成数均为过程历史。当前证据与剩余前沿见下方最终记录；不把人工试用或缺失的实机验证标完成，新启动子代理仍使用GPT-6.1 Sol。
+**当前执行状态：已恢复实施，40 / 56 resolved（原48张主线36 /48，另有49–55号基准补漏及用户明确授权的56日志迁移）。** 2026-10-23 用户再次要求“go on”，从下述暂停点继续；集成分支为 `codex/rust-rewrite`。本轮依原六AC完成11 /13 /37、39 /46，2026-10-24再完成38 /40正式合流及14的run03闭票，2026-10-25第一批合流后完成50/51/53及用户明确要求的56 tracing迁移，随后03实际通知宽度与文字闪烁对照 /人证及独立原六AC审计完成闭票；2026-10-26再依正确Explorer上下文真实生命周期及独立六AC审计闭15，并由唯一实际TUN run04原AC3双审PASS闭10，依原证据与解除的依赖顺序闭19/20。之前held及旧完成数均为过程历史。当前证据与剩余前沿见下方最终记录；不把人工试用或缺失的实机验证标完成，新启动子代理仍使用GPT-6.1 Sol。
 
-**2026-10-26 当前交付路线：用户明确选择先完成 StartAllBack 首个预览版，再处理原生 Windows 11 满栏适配，并继续其余票。** 保留普通权限 Rust 桌面主程序＋可选权限采集服务两个进程；03 /15已闭票，首版继续10真实TUN、19 /20依赖及22集成等既有缺口。主控制台 /浮窗 /黄色tooltip修正已合，随后当前桌面约67秒实际观察获用户“三处均看不到之前的闪烁”确认并正常清理，范围见下方收据；继续按原任务图、实施许可与独立Spec/Standards双审推进。主屏横向classic SAB3.9.27 /150%；15的成功依据另一次明确授权的真实生命周期记录；先前away免询时段授权已结束。34仍in-progress /原生满栏deferred未通过，最终原生目标、原AC /依赖及全部失败证据保留，不批准Explorer DLL；依据[路线选项1](E:/RIIR/TrafficMonitor-rs-notes/native34-next-route-options-20261025.md)。当前生产a6f32fd /最终源码ad079c6，37/56 resolved（主线33/48）。
+**2026-10-26 当前交付路线：用户明确选择先完成 StartAllBack 首个预览版，再处理原生 Windows 11 满栏适配，并继续其余票。** 保留普通权限 Rust 桌面主程序＋可选权限采集服务两个进程；03 /15及10 /19 /20已闭票，首版链进入22实际ZIP /对应构建集成，23仍等待22后真实七日试用。主控制台 /浮窗 /黄色tooltip修正已合，随后当前桌面约67秒实际观察获用户“三处均看不到之前的闪烁”确认并正常清理，范围见下方收据；继续按原任务图、实施许可与独立Spec/Standards双审推进。主屏横向classic SAB3.9.27 /150%；15的成功依据另一次明确授权的真实生命周期记录；先前away免询时段授权已结束。34仍in-progress /原生满栏deferred未通过，最终原生目标、原AC /依赖及全部失败证据保留，不批准Explorer DLL；依据[路线选项1](E:/RIIR/TrafficMonitor-rs-notes/native34-next-route-options-20261025.md)。当前生产a6f32fd /最终Rust源码ad079c6，40/56 resolved（主线36/48）；mapper工具接受与实际TUN范围见最新收据。
 
 `Status` 保留分流标签；各票的 `Progress` 记录 `pending`、`in-progress` 或 `resolved`，完成证据写在票内 `Answer`。勾选全部验收并记录证据后才可置为 `resolved`，仅代码编写完成不能解除阻塞。
 
@@ -31,6 +31,8 @@
 2026-10-26后续10离线mapper准备 `95131d4` 经独立Spec/Standards PASS0及专属merger核五文件hash/blob、patch、保存日志后ff-only合入；根独立完整43项mapper检查由merger重汇43/43，native声明仅编译，Rust及既有脚本未变，无重复测试/build或live/native/controller/SSH/传输/服务/网络操作。见[离线准备合流收据](evidence/10-mapper-offline-preparation.md)。10 AC3仍未勾选、in-progress，实际TUN同传输及最终same-socket provenance继续待另授权；所有Status / AC /依赖及37/56（主线33/48）保持，不增验收门槛，用户所有的未跟踪`.codegraph/`与旧失败证据保留。
 
 随后10 mapper针对已安装CVR仅暴露local named pipe的实际适用性修正 `3b7cbec` 已双审PASS0并ff-only合入：同一connected pipe的server PID绑定所选core，原birth /liveness /cutoff /单GET /隐私保留。根完整离线gate由merger重汇57/57（含原43），未重跑测试或执行native /API /pipe /SSH /UAC；产品Rust未变，用户未提交的`.gitignore`及ignored `.codegraph/`保留。见[兼容准备收据](evidence/10-mapper-offline-preparation.md#subsequent-installed-controller-compatibility-preparation)。后续live虽已另授权，实际TUN proof仍未接受；AC3仍未勾、37/56（主线33/48）和全部状态 /依赖保持。
+
+**2026-10-26 最新10→19→20闭票：** 唯一实际TUN run04的manifest `419A1AE0C27A7AC13489CCD7EF14FF4F4FFDB40D40ED2C2F111CDDFF2E920396` /45文件经最终独立Spec /Standards PASS0及merger核验；应用4096/2048、wire4200/2324、client/core同区间源记录各4200/2324与Automatic物理Accepted /tunnel NotSelected相符，补齐10唯一AC3。原handle退出0、Idle /release0、精确恢复 /卸载及最终无collector /fixture /main保留。producer flags false、schema null、connid不可用、topology /connection table部分性和旧失败不改写，不泛称全TUN矩阵。继原AC map及已解除依赖，19/20各六AC闭合，**40/56（主线36/48）**；见[脱敏最终收据](evidence/10-19-20-final-tun-and-closure.md)。22全部依赖解除但原八项实际ZIP集成未完成，23仍blocked22 /七日未完成；41/55不自动关闭或认领，全部Blocked by /Status分流标签不改。本次仅五份Markdown，无新测试/build/actual操作，用户未提交`.gitignore`原样保留；上段pending是准备阶段历史。
 
 2026-10-15 用户指定后续子代理使用 GPT-6 Astra；新启动的实现、合并和审查子代理均使用该模型。指定时已经运行的任务 01 实现继续完成其当前工作。
 

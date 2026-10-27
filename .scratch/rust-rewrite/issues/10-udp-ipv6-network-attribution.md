@@ -10,7 +10,7 @@
 
 **依据：** [已确认规格](../spec.md)、[领域术语](../../../GLOSSARY.md)及规格引用的现行 ADR。ADR 0004 已被 ADR 0007 替代。
 
-**Progress:** in-progress
+**Progress:** resolved
 
 **执行状态：** 2026-10-15 用户已授权按 implement-spec 开始实施；本票等待其阻塞任务完成后进入执行前沿。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
 
@@ -18,7 +18,7 @@
 
 - [x] 验证 TCP/UDP、IPv4/IPv6 的进程归属与上下行方向，不能仅根据协议存在就声称该组合已通过。
 - [x] 进程采集使用与基础监控一致的自动、指定及全部网络选择语义，选择变化能传递并生效。
-- [ ] 按基准行为处理虚拟网卡和 TUN 重复流量，记录取舍依据；不能通过一律忽略虚拟网卡掩盖漏计。
+- [x] 按基准行为处理虚拟网卡和 TUN 重复流量，记录取舍依据；不能通过一律忽略虚拟网卡掩盖漏计。
 - [x] 网络切换、接口变化和计数器重置后重新建立必要状态，不重复累计旧快照。
 - [x] 不支持或暂不可用的采集组合在状态与日志中明确呈现，不显示为真实零流量。
 - [x] 保留覆盖双协议、双地址族及 TUN 重复计数的针对性验证；这些语义继续用于后续历史统计。
@@ -54,4 +54,10 @@
 2026-10-26离线mapper准备 `95131d437e4c6e32238ddf330de16662c253047d` 已由专属merger在五文件hash/blob、patch、日志及独立Spec/Standards PASS0核对后ff-only合入；根独立完整mapper gate由merger重汇为43/43，无重复测试或Cargo/build。仅PowerShell与文档变化，native声明仅编译检查；无native查询、产品、controller、SSH、listener、传输、服务或网络操作，见[离线合流收据](../evidence/10-mapper-offline-preparation.md)。AC3仍未勾选，真实同传输provenance及最终same-socket receipt比较继续待另行授权；不新增验收门槛，Status / Progress / Blocked by及37/56（主线33/48）不变，旧失败与mutation证据保留。
 
 随后已安装CVR的controller实际仅有local named pipe、HTTP为空，ordinary core OpenProcess被拒；尚未启动UAC /服务 /设置变更 /传输。针对该实际适用性缺口的 `3b7cbec` 经独立双审PASS0和专属merger核hash/blob/patch/日志后ff-only合入，以同一已连接pipe的server PID绑定core，保留birth /liveness /cutoff /单GET及隐私范围。完整mapper离线gate由merger重汇57/57（含原43），没有重跑测试或native /pipe /API /实机动作；见同一[收据后续节](../evidence/10-mapper-offline-preparation.md#subsequent-installed-controller-compatibility-preparation)。后续live已另获授权但尚无接受的物理proof；AC3 / Status / Progress /依赖及37/56（主线33/48）保持，用户未提交的.gitignore与.codegraph保留。
+
+## Answer
+
+2026-10-26：run04唯一实际TUN同传输由冻结manifest `419A1AE0C27A7AC13489CCD7EF14FF4F4FFDB40D40ED2C2F111CDDFF2E920396` 的45份文件、最终独立Spec / Standards PASS0接受，补齐唯一剩余AC3，原六框全部满足，Progress置为resolved。应用payload4096/2048、wire4200/2324与client/core各自原生源记录及同一service bucket一致；Automatic只接受物理core投影、tunnel client为NotSelected，未重复累计。最终同socket peer/content、原handle退出、Idle、精确恢复及卸载均有证据。见[脱敏接受与10→19→20收口收据](../evidence/10-19-20-final-tun-and-closure.md)。
+
+本次为单一Automatic受控比较，producer capture/tun flags仍false，nullable schema计数、connid不可用、部分topology / connection table等限定和run01–03 /错误方向聚合均保留；不将其提升为全局完整或全TUN矩阵。既有其他五AC及旧失败不改写，上述“待实测/AC3未完成”是对应日期的历史。Status / Blocked by保持；继而按原依赖收口19/20后合计40/56（主线36/48），22实际ZIP集成及23七日试用继续待完成。
 
