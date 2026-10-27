@@ -6,6 +6,8 @@
 
 **2026-10-26 当前交付路线：用户明确选择先完成 StartAllBack 首个预览版，再处理原生 Windows 11 满栏适配，并继续其余票。** 保留普通权限 Rust 桌面主程序＋可选权限采集服务两个进程；03 /15及10 /19 /20已闭票，首版链进入22实际ZIP /对应构建集成，23仍等待22后真实七日试用。主控制台 /浮窗 /黄色tooltip修正已合，随后当前桌面约67秒实际观察获用户“三处均看不到之前的闪烁”确认并正常清理，范围见下方收据；继续按原任务图、实施许可与独立Spec/Standards双审推进。主屏横向classic SAB3.9.27 /150%；15的成功依据另一次明确授权的真实生命周期记录；先前away免询时段授权已结束。34仍in-progress /原生满栏deferred未通过，最终原生目标、原AC /依赖及全部失败证据保留，不批准Explorer DLL；依据[路线选项1](E:/RIIR/TrafficMonitor-rs-notes/native34-next-route-options-20261025.md)。当前生产a6f32fd /最终Rust源码ad079c6，40/56 resolved（主线36/48）；mapper工具接受与实际TUN范围见最新收据。
 
+**当前正式静态ZIP：** source `2550111`、BuildID `0.1.0-2550111aa663-1793078419179`，35,473,045B /SHA256 `25420ED2B655F2E4C5DD299DA4A1ACEC0A4F0569E7C22D66811F5259EFE45265`；包含已接受flicker修复，12文件fresh extraction及独立Spec /Standards PASS0，见[当前包准备收据与外部文件指针](evidence/22-current-static-package-preparation.md)。后续214714b仅提交用户要求的.gitignore，不冒充包source；旧5a静态与ad079 dev wrapper保留历史身份。`binary_launch_performed=false`，22八项现场接受和23七日仍未完成，40/56（主线36/48）不变；实际ZIP normal main固定KnownFolder LocalAppData，无portable/data-dir入口，现场操作另协调。
+
 `Status` 保留分流标签；各票的 `Progress` 记录 `pending`、`in-progress` 或 `resolved`，完成证据写在票内 `Answer`。勾选全部验收并记录证据后才可置为 `resolved`，仅代码编写完成不能解除阻塞。
 
 2026-10-25 后续实际状态：用户已自行注销/登录，主屏横向 classic SAB3.9.27 /150% 已确认，更新上方 pending application 历史。一次明确授权的180秒宽度 session 保存同root /DPI144 下367↔403px变化、独立稳定403px像素、正常退出 /清理及preservation通过；随后用户报告持续刷新闪烁，澄清主要为文字。静态帧PASS不能证明无闪烁，先前累计六AC闭票建议已有独立addendum限定；03仍in-progress /六框未勾，35/56（主线31/48）不变，当前先隔离修复。见[03宽度证据与未解决文字闪烁](evidence/03-sab-width-and-open-flicker.md)；原生Win11满栏仍deferred未完成、无Explorer DLL，原AC/依赖与runtime9a5不变。

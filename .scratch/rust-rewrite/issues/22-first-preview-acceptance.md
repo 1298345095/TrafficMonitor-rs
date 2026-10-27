@@ -25,3 +25,7 @@
 - [ ] 记录构建、环境、步骤、预期、实测、日志位置与未通过项，未实测的场景不标通过；这里只验证，不把遗漏功能揉成无边界实现任务。
 - [ ] 只有首版要求全部通过才交给 23 日常试用；本票的专项检查不能替代 7 天真实试用。
 
+## Comments
+
+2026-10-26：当前正式静态ZIP已pipeline成功并独立Spec / Standards PASS0；clean source `2550111aa6631a6cea4ff7c332a021a7111dfb4a`、BuildID `0.1.0-2550111aa663-1793078419179`、ZIP SHA256 `25420ED2B655F2E4C5DD299DA4A1ACEC0A4F0569E7C22D66811F5259EFE45265` /35,473,045B及12文件fresh extraction身份已核。source包含已接受flicker修复，后来214714b仅.gitignore不冒称编译source；见[当前静态包准备收据](../evidence/22-current-static-package-preparation.md)。`binary_launch_performed=false`，没有产品 /GUI /UAC或本包运行接受；既有540/0/7及17项回归只是历史证据。本票原八AC / Progress pending / Status /依赖和40/56（主线36/48）保持，23七日未开始。实际ZIP normal main固定KnownFolder LocalAppData，不支持portable/data-dir，旧dev wrapper不替代actual ZIP；现场窗口另协调，TUN许可不自动沿用。
+
