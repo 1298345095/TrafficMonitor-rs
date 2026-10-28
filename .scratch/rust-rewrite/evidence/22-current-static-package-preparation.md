@@ -40,3 +40,7 @@ pipeline使用 `CARGO_INCREMENTAL=1`、jobs2和固定E盘build-ticket49 target�
 root只执行既有`tools/package.ps1`一次locked/offline release `--bins` pipeline，exit0，编译约1分13秒；incremental1 / jobs2 /固定E盘target49，日志和冻结输出在target外保留，打包完成后target已释放。`--bins`的compile-only native probe不进入ZIP是预期；包内仅两产品EXE/PDB对、六symbol metadata、README和PACKAGE。未新full suite，也未运行任何包内产品、`--version`、helper或probe。merger仅核必要收据 / 审查报告hash、source tree与非Markdown对象身份，未重跑pipeline或静态工具。
 
 [FB799受限fixed-only人证](process-details-history-flicker-code-acceptance.md#b618实际fixed-only人证与正常退出)属于b618 dev wrapper及其不同BuildID；旧255 phase1是旧release包的实际事实，均不改称此新release ZIP已完成runtime验收。没有新增portable / data-dir入口，normal main仍用KnownFolder LocalAppData。当前仅离线准备stageA新actual ZIP基本使用与单次用户Explorer重建的最小计划，没有本新ZIP的live操作；普通 / SAB恢复、服务及生命周期、网络 / sleep和诊断等剩余原要求仍需后续具体窗口。22仍pending / 八框未勾，23未开始，40/56（原主线36/48）保持；旧包 / 源码PASS / 失败原件不改写。本次仅两份Markdown，所有非Markdown对象与前置bf6c788及包source b618一致，`.gitignore`和ignored `.codegraph/`不动。
+
+## 2026-10-27最新：82c布局修复正式静态包
+
+上文255 / b618的静态与后续实际记录保留历史身份。当前新正式包source `82c403d6ec199572e0ba6de0e28518c3391ec7ef`、BuildID `0.1.0-82c403d6ec19-1793163600085`，ZIP35,394,270B /SHA256 `3639CF06F1D6902FC1F124936198E8E63404178876FAA68A20D4604598390D96`，receipt `7A53CDD667A9BE86F7DABC0F056F16F812BC01215E580F9FAFB30CD4313FEBD7`，12文件fresh extraction /binarylaunchfalse及独立artifact双审PASS0，详见[布局源码与新包接受收据](22-process-details-layout-code-and-static-package.md)。新包尚无live /DWM /actual-package接受，normal KnownFolder /无portable入口不变；原StageB失败不回填，仅既有AC2checked，其余七框 /22pending /23未始和40/56（主线36/48）保持。
