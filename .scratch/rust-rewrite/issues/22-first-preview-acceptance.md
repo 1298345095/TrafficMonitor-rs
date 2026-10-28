@@ -41,3 +41,5 @@ restore01为RESTORED：19settings原presence/bytes、两owned import null、宿�
 
 2026-10-27 timing-only v4补测经实际双审PASS，Spec明确原AC2可单独勾选：新root43473→首次有效visible44910为1437ms≤5秒，独立old-loss43171；1314 samples /相邻loop-start最大149ms不约束最后body，1437包含1403.6011ms新epoch验证、first_visible_sample_after_verification=true，不冒称精确render /持续25ms或用内部日志508ms替代。58文件manifest `7EA437F28836C16FE5B75818E4CC6DBC084024A2299B4F66B6A6305D61784B10`、用户一次重启恢复 /继续更新、原handle exit0及保全见[计时恢复收据](../evidence/22-b618-timed-recovery.md)。仅勾AC2；其余七框 /Progress pending /Status /Blocked by、23未开始和40/56（主线36/48）保持。旧0F8BAB未建立时序与v3拒绝不回填，产品 /source /正式ZIP未变。
 
+2026-10-27 StageB因两项observer假设中止：合法多maintenance run被single-run拒、真实Auto被误要求Manual，path假设已被probe否定；collection /health /fixture未执行，状态NOT_EXECUTED_OBSERVER_ABORT。确切包安装exit0、主普通Exit0及唯一第二UAC卸载exit0，cleanup-only真实Stopped /每file5225 /5222ms稳定但not_idle0 /run-request null，19settings /history-Run保全与最终absence齐备，无清理义务。172文件manifest `53726F276CE899B9C47F78E3DE6F2AD9B055D6E5C24AEC4E9C9D0CE4077F0E2B`及实际双审只接受该失败 /清理链，见[中止与恢复收据](../evidence/22-b618-stageB-aborted-and-restored.md)。既有AC2 /其余七框 /Progress pending /Status /Blocked by、23与40/56（主线36/48）不变；未来v3仅离线修operator，不回填实际结果。
+
