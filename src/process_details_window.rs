@@ -38,8 +38,8 @@ use windows::{
             COLOR_WINDOW, COLOR_WINDOWTEXT, CreateFontIndirectW, CreateSolidBrush, DEFAULT_CHARSET,
             DEFAULT_GUI_FONT, DT_CALCRECT, DT_WORDBREAK, DeleteObject, DrawTextW, FillRect, GetDC,
             GetStockObject, GetSysColor, GetSysColorBrush, HBRUSH, HDC, HFONT, HGDIOBJ,
-            InvalidateRect, LOGFONTW, ReleaseDC, ScreenToClient, SelectObject, SetBkColor,
-            SetTextColor,
+            InvalidateRect, LOGFONTW, RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE, RDW_UPDATENOW,
+            RedrawWindow, ReleaseDC, ScreenToClient, SelectObject, SetBkColor, SetTextColor,
         },
         UI::{
             Controls::{
@@ -768,6 +768,10 @@ impl ProcessDetailsWindow {
         if self.state.visible.get() {
             self.state.render(self.hwnd);
         }
+    }
+    #[cfg(test)]
+    pub(crate) fn disable_process_lookups_for_test(&self) {
+        self.state.signatures.replace(None);
     }
     /// Apply the one already saved process theme without changing collection or view state.
     pub fn apply_color_mode(&self, mode: RankingColorMode) -> windows::core::Result<()> {
@@ -1807,7 +1811,7 @@ impl State {
                 margin,
                 rect.right - 2 * margin,
                 status_height,
-                true,
+                false,
             );
             for (id, x) in [
                 (ENABLE, 12),
@@ -1817,14 +1821,15 @@ impl State {
             ] {
                 if let Ok(control) = GetDlgItem(Some(hwnd), i32::try_from(id).expect("id")) {
                     let width = if id == GEO_TOGGLE { 132 } else { 144 };
-                    let _ = MoveWindow(control, scale(x), buttons_y, scale(width), scale(28), true);
+                    let _ =
+                        MoveWindow(control, scale(x), buttons_y, scale(width), scale(28), false);
                     if id == CONNECTION_TOGGLE {
                         let _ = EnableWindow(control, self.history_range.get().is_none());
                     }
                 }
             }
             if let Ok(control) = GetDlgItem(Some(hwnd), HISTORY_RANGE) {
-                let _ = MoveWindow(control, margin, actions_top, scale(300), scale(220), true);
+                let _ = MoveWindow(control, margin, actions_top, scale(300), scale(220), false);
             }
             let _ = MoveWindow(
                 self.action_status.get(),
@@ -1832,7 +1837,7 @@ impl State {
                 actions_top,
                 rect.right - scale(336),
                 scale(48),
-                true,
+                false,
             );
             let available = (rect.bottom - top - margin).max(1);
             let main_height = if self.connection_open.get() {
@@ -1846,7 +1851,7 @@ impl State {
                 top,
                 rect.right - 2 * margin,
                 main_height.max(1),
-                true,
+                false,
             );
             let info_top = top + main_height + scale(4);
             let connection_top = info_top + scale(64) + scale(4);
@@ -1856,7 +1861,7 @@ impl State {
                 info_top,
                 rect.right - 2 * margin,
                 scale(64),
-                true,
+                false,
             );
             let _ = MoveWindow(
                 self.connection_list.get(),
@@ -1864,7 +1869,7 @@ impl State {
                 connection_top,
                 rect.right - 2 * margin,
                 (rect.bottom - margin - connection_top).max(1),
-                true,
+                false,
             );
             let visible = if self.connection_open.get() {
                 windows::Win32::UI::WindowsAndMessaging::SW_SHOWNA
@@ -1883,6 +1888,14 @@ impl State {
                 }));
                 let _ = SetWindowTextW(button, PCWSTR(text.as_ptr()));
             }
+            // A growing status moves controls across each other's former bounds. Repaint the
+            // completed layout together so copied child pixels cannot survive in another control.
+            let _ = RedrawWindow(
+                Some(hwnd),
+                None,
+                None,
+                RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW,
+            );
         }
     }
     fn toggle(&self, hwnd: HWND, index: i32) {

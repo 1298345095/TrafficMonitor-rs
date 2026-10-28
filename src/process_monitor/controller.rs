@@ -79,6 +79,25 @@ pub struct ProcessMonitorHandle {
     history: Option<ProcessHistoryHandle>,
 }
 impl ProcessMonitorHandle {
+    /// A private-desktop view test publishes snapshots without any worker, SCM or IPC backend.
+    #[cfg(test)]
+    pub(crate) fn in_memory_for_test(
+        initial: ProcessMonitorView,
+    ) -> (Self, impl Fn(ProcessMonitorView)) {
+        let (commands, _requests) = mpsc::channel();
+        let view = Arc::new(Mutex::new(Arc::new(initial)));
+        let handle = Self {
+            root: None,
+            commands,
+            view: Arc::clone(&view),
+            stopped: Arc::new(AtomicBool::new(false)),
+            history: None,
+        };
+        (handle, move |snapshot| {
+            *view.lock().expect("private test view lock") = Arc::new(snapshot);
+        })
+    }
+
     /// Persists explicit native intent before requesting the shared collector cadence.
     /// # Errors
     /// Reports invalid choices, save failures or a stopped controller without false success.

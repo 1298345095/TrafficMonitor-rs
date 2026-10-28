@@ -2,6 +2,8 @@
 mod attribution;
 pub(crate) mod connections;
 mod controller;
+#[cfg(test)]
+pub(crate) use controller::ProcessRefreshStatus;
 mod coordinator;
 pub(crate) use coordinator::CaptureCollector;
 mod etw;

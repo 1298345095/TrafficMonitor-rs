@@ -32,3 +32,8 @@ pub mod taskbar_target;
 pub mod tray;
 pub mod updates;
 pub mod user_data;
+
+#[cfg(test)]
+extern crate self as traffic_monitor_rs;
+#[cfg(test)]
+mod process_details_paint_test;
