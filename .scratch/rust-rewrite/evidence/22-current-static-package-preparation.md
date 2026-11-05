@@ -1,5 +1,11 @@
 # 22：当前正式静态包准备
 
+## 2026-11-05 当前 c95 回环归属修复包
+
+当前编译source为clean `c95d04c8de30718cc813ed42006e952fa0211840`，BuildID `0.1.0-c95d04c8de30-1793873275185`，ZIP35,433,019B /SHA256 `6969DA1FBC095518D1939DAD58DF72D54A792A96DBBC34277ECCC72F260D4403`。源码与Artifact各经独立Spec/Standards PASS0；12文件与符号/静态CRT/编译权威身份已核，详见[当前包收据](22-c95-static-package.md)。本包运行验收待新窗口，binary_launch_performed=false。22仅原AC2checked、其余七项/Progress pending/23/40of56保持。
+
+以下原批次按其时间保留历史身份与结论。
+
 2026-10-26。当前正式静态候选已由既有pipeline完成并通过独立Spec / Standards静态审查，均PASS、零阻断发现。**这是静态准备，不是22原八AC的现场接受；22仍pending、八框未勾，23七日试用尚未开始，完成数40/56（原主线36/48）不变。**
 
 ## 冻结交付身份

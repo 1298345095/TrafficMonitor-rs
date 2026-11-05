@@ -26,4 +26,4 @@ $env:CARGO_TARGET_DIR = 'E:/RIIR/TrafficMonitor-rs-notes/build-ticket49-target'
 cargo test --locked --offline --test network_protocols loopback_
 ```
 
-当前为源码及离线回归结果，独立规格/规范复核与新正式 ZIP 实测继续进行。既有82c布局人证和原失败记录保留；22仅原AC2已勾选，其余七项、Progress pending、23未开始与40/56（原主线36/48）保持。
+源码候选c95d04c的独立规格/规范复核各PASS0，已精确ff-only合流。新正式ZIP完成并通过独立Artifact双审，身份见[静态包收据](22-c95-static-package.md)；本包运行验收继续进行。既有82c布局人证和原失败记录保留；22仅原AC2已勾选，其余七项、Progress pending、23未开始与40/56（原主线36/48）保持。

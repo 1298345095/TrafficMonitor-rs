@@ -49,3 +49,5 @@ restore01为RESTORED：19settings原presence/bytes、两owned import null、宿�
 
 2026-11-05：82c正式ZIP取得TCP4/UDP4速率、Top5、连接协议/端口的限定可见性结果，随后复现周期性 network attribution Interrupted，完整StageB仍未通过。独立诊断保存选中回环时6条范围外LAN mDNS接收的拒绝记录与同期拓扑；两次窗口均已完成原handle退出、实际Idle0/历史稳定、授权卸载及19settings恢复。针对范围过滤顺序的最小回归在原源码RED，修复后26项针对性测试及严格Clippy/fmt通过；见[范围修复与保留的实际结果](../evidence/22-loopback-attribution-scope-fix.md)。源码双轴复核和新ZIP实测继续进行，原七个未勾选AC、Progress pending、Status/依赖、23及40/56（主线36/48）保持。
 
+2026-11-05后续：c95d04c经source Spec/Standards各PASS0后ff-only合流，既有pipeline一次生成新正式静态ZIP；BuildID `0.1.0-c95d04c8de30-1793873275185`、ZIP35,433,019B/SHA6969DA1F…260D4403、receipt257853C2…64F92E及12文件/符号/静态CRT/编译权威身份均经Artifact双轴PASS0，详见[当前包收据](../evidence/22-c95-static-package.md)。binary_launch_performed=false；新窗口将核验回环采样连续性和四组合，原失败不回填。原七个未勾选AC/Progress pending/Status/依赖、23及40/56（主线36/48）保持，无遗留清理。
+
