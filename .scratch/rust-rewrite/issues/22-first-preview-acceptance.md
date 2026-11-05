@@ -47,3 +47,5 @@ restore01为RESTORED：19settings原presence/bytes、两owned import null、宿�
 
 2026-10-27布局最小修复候选1a06a0a经source双审PASS0后精确cherry-pick为82c403d；完成child layout后统一repaint、保留unchanged cache，私有GDI RED3888 stale ROI→最终自包含ROI0 /static paint0 /resources released，full-client0仅diagnostic。现有pipeline一次生成新正式ZIP BuildID `0.1.0-82c403d6ec19-1793163600085`、35,394,270B /SHA256 `3639CF06F1D6902FC1F124936198E8E63404178876FAA68A20D4604598390D96`，receipt7A53CDD… /12files /binary_launch_performed=false及artifact双审PASS0，见[源码修复与新包收据](../evidence/22-process-details-layout-code-and-static-package.md)。没有新live /DWM /package运行接受或full suite，先前StageB布局失败保留原结论；仅既有AC2checked /其余七框 /Progress pending /Status /Blocked by、23未始及40/56（主线36/48）保持，后续实际窗口另协调。
 
+2026-11-05：82c正式ZIP取得TCP4/UDP4速率、Top5、连接协议/端口的限定可见性结果，随后复现周期性 network attribution Interrupted，完整StageB仍未通过。独立诊断保存选中回环时6条范围外LAN mDNS接收的拒绝记录与同期拓扑；两次窗口均已完成原handle退出、实际Idle0/历史稳定、授权卸载及19settings恢复。针对范围过滤顺序的最小回归在原源码RED，修复后26项针对性测试及严格Clippy/fmt通过；见[范围修复与保留的实际结果](../evidence/22-loopback-attribution-scope-fix.md)。源码双轴复核和新ZIP实测继续进行，原七个未勾选AC、Progress pending、Status/依赖、23及40/56（主线36/48）保持。
+

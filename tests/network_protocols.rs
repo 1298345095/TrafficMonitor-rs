@@ -164,6 +164,182 @@ fn snapshot() -> traffic_monitor_rs::process_monitor::ProcessSnapshot {
     }
     sampler.sample(std::time::Duration::from_secs(2), 2000)
 }
+fn loopback_mdns_topology() -> traffic_monitor_rs::process_monitor::NetworkTopology {
+    use traffic_monitor_rs::process_monitor::{NetworkInterface, NetworkTopology};
+    NetworkTopology {
+        automatic_interface: Some(2),
+        interfaces: vec![
+            NetworkInterface {
+                id: 1,
+                connected: true,
+                loopback: true,
+                tunnel: false,
+                addresses: vec![
+                    ("127.0.0.1".parse().unwrap(), 8),
+                    ("::1".parse().unwrap(), 128),
+                ],
+            },
+            NetworkInterface {
+                id: 2,
+                connected: true,
+                loopback: false,
+                tunnel: false,
+                addresses: vec![("192.0.2.36".parse().unwrap(), 24)],
+            },
+        ],
+    }
+}
+
+fn loopback_mdns_interval(
+    sequence: u64,
+    mdns: bool,
+) -> traffic_monitor_rs::process_monitor::ProcessSnapshot {
+    use traffic_monitor_rs::process_monitor::{NetworkEventBytes, ProcessIdentity, TcpSampler};
+    let mut sampler = TcpSampler::new(77);
+    sampler.record_network(
+        ProcessIdentity {
+            pid: 7,
+            started_at_100ns: Some(70),
+            name: "loopback.exe".into(),
+        },
+        NetworkEventBytes {
+            pid: 7,
+            bytes: 4096,
+            direction: Direction::Upload,
+            protocol: Protocol::Tcp,
+            source: "127.0.0.1:50000".parse().unwrap(),
+            destination: "127.0.0.1:50001".parse().unwrap(),
+        },
+    );
+    if mdns {
+        // Anonymised captured LAN receive: neither endpoint is a local interface address.
+        sampler.record_network(
+            ProcessIdentity {
+                pid: 8,
+                started_at_100ns: Some(80),
+                name: "mdns.exe".into(),
+            },
+            NetworkEventBytes {
+                pid: 8,
+                bytes: 136,
+                direction: Direction::Download,
+                protocol: Protocol::Udp,
+                source: "192.0.2.1:5353".parse().unwrap(),
+                destination: "224.0.0.251:5353".parse().unwrap(),
+            },
+        );
+    }
+    let mut snapshot = sampler.sample(std::time::Duration::from_secs(1), sequence * 1000);
+    snapshot.sequence = sequence;
+    snapshot
+}
+
+#[test]
+fn loopback_scope_is_not_interrupted_by_an_unattributed_lan_mdns_receive() {
+    use traffic_monitor_rs::{
+        monitor::NetworkSelection,
+        process_monitor::{CaptureState, select_snapshot},
+    };
+    let mut input = loopback_mdns_interval(1, true);
+    input.flows.retain(|flow| flow.protocol == Protocol::Udp);
+    input.processes.retain(|row| row.identity.pid == 8);
+    let mut table = loopback_mdns_topology();
+    table.interfaces.retain(|interface| interface.loopback);
+    table.automatic_interface = None;
+    let output = select_snapshot(input, NetworkSelection::Interface(1), &table);
+    assert_eq!(output.state, CaptureState::Available);
+    assert_eq!(output.unattributed_events, 0);
+    assert!(output.processes.is_empty());
+    assert!(output.flows.is_empty());
+}
+
+#[test]
+fn loopback_top5_stays_live_when_lan_mdns_receives_recur() {
+    use traffic_monitor_rs::{
+        monitor::NetworkSelection,
+        process_monitor::{CaptureState, select_snapshot},
+        process_ranking::ProcessRanking,
+    };
+    for mdns_recurs in [false, true] {
+        let mut ranking = ProcessRanking::default();
+        for sequence in 1..=4 {
+            let input = loopback_mdns_interval(sequence, mdns_recurs && sequence % 2 == 0);
+            let output = select_snapshot(
+                input,
+                NetworkSelection::Interface(1),
+                &loopback_mdns_topology(),
+            );
+            ranking.observe(Some(&output));
+            assert_eq!(
+                ranking.state(),
+                CaptureState::Available,
+                "interval {sequence}, mDNS={mdns_recurs}"
+            );
+            let rows = ranking.top(Direction::Upload);
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].identity.pid, 7);
+            assert!((rows[0].upload_bytes_per_second - 4096.0).abs() < f64::EPSILON);
+            assert_eq!(output.unattributed_events, 0);
+            assert_eq!(output.flows.len(), 1);
+        }
+    }
+}
+
+#[test]
+fn non_loopback_selections_keep_unattributed_multicast_unavailable() {
+    use traffic_monitor_rs::{
+        monitor::NetworkSelection,
+        process_monitor::{CaptureState, select_snapshot},
+    };
+    for selection in [
+        NetworkSelection::Automatic,
+        NetworkSelection::Interface(2),
+        NetworkSelection::All,
+    ] {
+        let output = select_snapshot(
+            loopback_mdns_interval(1, true),
+            selection,
+            &loopback_mdns_topology(),
+        );
+        assert_eq!(output.state, CaptureState::Interrupted);
+        assert_eq!(output.unattributed_events, 1);
+        assert!(output.error.is_some());
+        assert!(output.flows.is_empty());
+    }
+}
+
+#[test]
+fn loopback_scope_keeps_unresolved_local_endpoints_and_prior_gaps_unavailable() {
+    use traffic_monitor_rs::{
+        monitor::NetworkSelection,
+        process_monitor::{CaptureState, select_snapshot},
+    };
+    for source in [None, Some("0.0.0.0:5353"), Some("[::ffff:127.0.0.1]:5353")] {
+        let mut input = loopback_mdns_interval(1, source.is_some());
+        if let Some(source) = source {
+            let flow = input
+                .flows
+                .iter_mut()
+                .find(|flow| flow.protocol == Protocol::Udp)
+                .unwrap();
+            flow.source = source.parse().unwrap();
+            if source.starts_with('[') {
+                flow.destination = "[::ffff:127.0.0.1]:5354".parse().unwrap();
+            }
+        } else {
+            input.unattributed_events = 1;
+        }
+        let output = select_snapshot(
+            input,
+            NetworkSelection::Interface(1),
+            &loopback_mdns_topology(),
+        );
+        assert_eq!(output.state, CaptureState::Interrupted);
+        assert_eq!(output.unattributed_events, 1);
+        assert_eq!(output.flows.len(), 1);
+    }
+}
+
 #[test]
 fn auto_specific_and_all_preserve_distinct_same_process_tun_and_physical_transports() {
     use traffic_monitor_rs::{

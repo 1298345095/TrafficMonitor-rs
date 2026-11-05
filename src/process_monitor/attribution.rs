@@ -336,6 +336,8 @@ fn copy_address(address: SOCKET_ADDRESS) -> Option<IpAddr> {
 }
 
 /// Applies one desktop's connection choice to a service interval, without accumulating old intervals.
+/// A loopback-only choice excludes definite non-loopback endpoints before interface attribution.
+/// Unresolved endpoints and existing capture gaps retain their unavailable state.
 #[must_use]
 pub fn select_snapshot(
     snapshot: ProcessSnapshot,
@@ -365,8 +367,25 @@ fn select_interval(
     if matches!(snapshot.state, CaptureState::Idle | CaptureState::Failed) {
         return snapshot;
     }
+    let loopback_only = !snapshot.effective_interfaces.is_empty()
+        && topology
+            .interfaces
+            .iter()
+            .filter(|interface| snapshot.effective_interfaces.contains(&interface.id))
+            .all(|interface| interface.loopback);
     let mut evidence = diagnostics.then(|| AttributionDiagnostics::new(topology));
     snapshot.flows.retain_mut(|flow| {
+        // Multicast receives may have no endpoint matching a local address.
+        // A loopback-only view can exclude two definite non-loopback endpoints
+        // before resolving their physical interface.
+        if loopback_only
+            && [flow.source.ip(), flow.destination.ip()]
+                .into_iter()
+                .map(|ip| ip.to_canonical())
+                .all(|ip| !ip.is_unspecified() && !ip.is_loopback())
+        {
+            return false;
+        }
         let interface = match topology.locate(flow.source.ip(), flow.destination.ip()) {
             Ok(interface) => interface,
             Err(reason) => {
