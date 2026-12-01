@@ -246,6 +246,34 @@ impl Editor {
         self.appearance.presets[self.preset_destination] = self.appearance.colors.clone();
     }
 
+    fn active_preset(
+        &self,
+        theme: traffic_monitor_rs::taskbar_appearance::ThemeState,
+    ) -> Option<usize> {
+        let actual = self.appearance.resolved_colors(theme);
+        let matches = |preset: &traffic_monitor_rs::taskbar_appearance::Colors| {
+            let mut preset = preset.clone();
+            if self.appearance.graph_follow_system {
+                preset.graph = actual.graph;
+            }
+            preset == actual
+        };
+        let preferred = usize::from(if self.appearance.follow_system {
+            if theme.light {
+                self.appearance.light_preset
+            } else {
+                self.appearance.dark_preset
+            }
+        } else {
+            self.appearance.selected_preset
+        });
+        if self.appearance.presets.get(preferred).is_some_and(matches) {
+            Some(preferred)
+        } else {
+            self.appearance.presets.iter().position(matches)
+        }
+    }
+
     fn saved_skins(&self) -> Vec<Option<PathBuf>> {
         let mut directories: Vec<_> = self
             .skin
@@ -725,6 +753,7 @@ impl Editor {
             let a = &self.appearance;
             let theme = traffic_monitor_rs::taskbar_appearance::ThemeState::read();
             let palette = a.resolved_colors(theme);
+            let active_preset = self.active_preset(theme);
             let preview = a.content(
                 snapshot.display.content(snapshot.base.as_deref()),
                 snapshot.base.as_deref(),
@@ -761,7 +790,7 @@ impl Editor {
                                     .on_click(context.message(super::Message::Appearance(
                                         Message::ApplyPreset(index),
                                     )));
-                                if usize::from(a.selected_preset) == index {
+                                if active_preset == Some(index) {
                                     button.style(ButtonStyle::Accent).into()
                                 } else {
                                     button.into()
@@ -1172,6 +1201,49 @@ fn styles(context: &ViewContext<DialogWindow>, value: u8) -> Vec<View> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_selector_does_not_highlight_a_preset_other_than_the_visible_palette() {
+        use traffic_monitor_rs::taskbar_appearance::ThemeState;
+        let snapshot = super::super::super::native_tests::snapshot();
+        let mut editor = Editor::new(&snapshot, Feature::Appearance);
+        editor.appearance.apply_preset(1).unwrap();
+        // Old files use this field for the last selector/storage target, not the loaded palette.
+        editor.appearance.selected_preset = 2;
+        assert_eq!(editor.active_preset(ThemeState::default()), Some(1));
+        editor.appearance.colors.items[0][0] = 0x12_34_56;
+        assert_eq!(editor.active_preset(ThemeState::default()), None);
+    }
+
+    #[test]
+    fn preset_highlight_follows_effective_theme_and_retains_duplicate_slot_identity() {
+        use traffic_monitor_rs::taskbar_appearance::ThemeState;
+        let snapshot = super::super::super::native_tests::snapshot();
+        let mut editor = Editor::new(&snapshot, Feature::Appearance);
+        editor.appearance.follow_system = true;
+        editor.appearance.dark_preset = 1;
+        editor.appearance.light_preset = 2;
+        editor.appearance.graph_follow_system = true;
+        assert_eq!(
+            editor.active_preset(ThemeState {
+                light: true,
+                accent: 0x12_34_56
+            }),
+            Some(2)
+        );
+        assert_eq!(
+            editor.active_preset(ThemeState {
+                light: false,
+                accent: 0x12_34_56
+            }),
+            Some(1)
+        );
+        editor.appearance.follow_system = false;
+        editor.appearance.graph_follow_system = false;
+        editor.appearance.presets[3] = editor.appearance.presets[2].clone();
+        editor.load_preset(3);
+        assert_eq!(editor.active_preset(ThemeState::default()), Some(3));
+    }
 
     #[test]
     fn direct_preset_load_clears_color_editing_and_storage_target_does_not_load_colors() {
