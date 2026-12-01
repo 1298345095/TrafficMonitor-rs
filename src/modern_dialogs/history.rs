@@ -122,7 +122,7 @@ impl History {
                 }
             }
             Message::Unit(Some(index)) => {
-                if let Some(unit) = [Unit::Bytes, Unit::KiB, Unit::MiB, Unit::GiB].get(index) {
+                if let Some(unit) = Unit::ALL.get(index) {
                     self.settings.unit = *unit;
                     self.revision += 1;
                     save = true;
@@ -378,10 +378,11 @@ impl History {
                                 })),
                             ComboBox::new()
                                 .header(tr("ui.unit"))
+                                .automation_id("history-unit")
                                 .grid_column(1)
-                                .items_source(["B", "KiB", "MiB", "GiB"])
+                                .items_source(Unit::ALL.map(Unit::label))
                                 .selected_index(
-                                    [Unit::Bytes, Unit::KiB, Unit::MiB, Unit::GiB]
+                                    Unit::ALL
                                         .iter()
                                         .position(|value| *value == self.settings.unit),
                                 )

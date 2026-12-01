@@ -223,7 +223,7 @@ fn linear_and_logarithmic_bars_preserve_zero_and_range_maximum_in_every_unit() {
         .unwrap();
     assert_eq!(result.rows[0].traffic.upload_bytes, None);
     assert_eq!(result.rows[0].traffic.download_bytes, None);
-    for unit in [Unit::Bytes, Unit::KiB, Unit::MiB, Unit::GiB] {
+    for unit in Unit::ALL {
         let _ = unit.format(Some(result.rows[0].traffic.total_bytes));
         assert_eq!(
             BarScale::Logarithmic.fraction(result.rows[0].traffic.total_bytes, 100),
@@ -241,6 +241,8 @@ fn older_view_preferences_default_to_linear_and_invalid_new_scale_is_rejected() 
     let mut value: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     value.as_object_mut().unwrap().remove("scale");
+    value["version"] = 1.into();
+    value["unit"] = 0.into();
     std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
     assert_eq!(
         BrowserSettings::load(&root).unwrap().scale,
@@ -249,5 +251,64 @@ fn older_view_preferences_default_to_linear_and_invalid_new_scale_is_rejected() 
     value["scale"] = 3.into();
     std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
     assert!(BrowserSettings::load(&root).is_err());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn automatic_units_cover_binary_boundaries_large_totals_and_unknown_directions() {
+    for (bytes, expected) in [
+        (0, "0 B"),
+        (1023, "1023 B"),
+        (1024, "1.00 KiB"),
+        (1536, "1.50 KiB"),
+        (1_048_575, "1023.99 KiB"),
+        (1_048_576, "1.00 MiB"),
+        (1_073_741_824, "1.00 GiB"),
+        (1_099_511_627_776, "1.00 TiB"),
+        (1_u128 << 80, "1.00 YiB"),
+        (u128::MAX, "281474976710655.99 YiB"),
+    ] {
+        assert_eq!(Unit::Automatic.format(Some(bytes)), expected);
+    }
+    assert_eq!(Unit::Automatic.format(None), "未知");
+    assert_eq!(Unit::Bytes.format(Some(1_073_741_824)), "1073741824 B");
+    assert_eq!(BrowserSettings::default().unit, Unit::Automatic);
+}
+
+#[test]
+fn legacy_bytes_preferences_become_automatic_and_new_explicit_units_round_trip() {
+    let root = std::env::temp_dir().join(format!("tm-history-auto-units-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let path = root.join("history-view.json");
+    for (legacy_unit, expected) in [
+        (0, Unit::Automatic),
+        (1, Unit::KiB),
+        (2, Unit::MiB),
+        (3, Unit::GiB),
+    ] {
+        let original = serde_json::json!({"version":1,"calendar":true,"grouping":2,"sort":3,"descending":false,"unit":legacy_unit,"sunday_first":false});
+        let bytes = serde_json::to_vec(&original).unwrap();
+        std::fs::write(&path, &bytes).unwrap();
+        let loaded = BrowserSettings::load(&root).unwrap();
+        assert_eq!(loaded.unit, expected);
+        assert!(loaded.calendar);
+        assert_eq!(loaded.grouping, Grouping::Month);
+        assert_eq!(loaded.sort, SortColumn::Total);
+        assert!(!loaded.descending && !loaded.sunday_first);
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            bytes,
+            "loading must not write preferences or traffic"
+        );
+    }
+    for unit in Unit::ALL {
+        let settings = BrowserSettings {
+            unit,
+            ..BrowserSettings::default()
+        };
+        settings.save(&root).unwrap();
+        assert_eq!(BrowserSettings::load(&root).unwrap(), settings);
+    }
+    assert!(!root.join("host-traffic.json").exists());
     std::fs::remove_dir_all(root).unwrap();
 }

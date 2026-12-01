@@ -714,6 +714,30 @@ fn close_to_tray_reopen_and_shutdown() {
                             .unwrap();
                     let id = format!("history-bar-{first_day}");
                     wait_until(&ui, || find_automation(&automation, handle, &id).is_some());
+                    use traffic_monitor_rs::history_browser::Unit;
+                    assert!(window_text_contains(&automation, handle, "1000.00 MiB"));
+                    assert!(window_text_contains(&automation, handle, "1.95 GiB"));
+                    for unit in [Unit::Bytes, Unit::Automatic] {
+                        select_combo(&ui, &automation, handle, "history-unit", unit.label());
+                        let (command, reply) = next_dialog_command(&ui);
+                        let dialogs::Command::HistoryView(settings) = command else {
+                            panic!("wrong history unit preference command");
+                        };
+                        assert_eq!(settings.unit, unit);
+                        settings.save(&feature_root).unwrap();
+                        reply.send(Ok("Fixture saved".into())).unwrap();
+                        let expected = unit.format(Some(1_048_576_000));
+                        wait_until(&ui, || window_text_contains(&automation, handle, &expected));
+                        assert_eq!(
+                            traffic_monitor_rs::history_browser::BrowserSettings::load(
+                                &feature_root
+                            )
+                            .unwrap()
+                            .unit,
+                            unit
+                        );
+                        assert!(window_text_contains(&automation, handle, &expected));
+                    }
                     let bar: IUIAutomationRangeValuePattern =
                         find_automation(&automation, handle, &id)
                             .unwrap()

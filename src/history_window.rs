@@ -259,7 +259,7 @@ impl HistoryWindow {
             ),
             (
                 UNIT,
-                vec!["ui.bytes_b", "KiB", "MiB", "GiB"],
+                vec!["ui.auto", "ui.bytes_b", "KiB", "MiB", "GiB"],
                 [301, 40, 125, 180],
             ),
             (
@@ -291,7 +291,14 @@ impl HistoryWindow {
         let settings = self.state.settings.borrow().clone();
         set_combo(hwnd, VIEW, usize::from(settings.calendar));
         set_combo(hwnd, GROUP, settings.grouping as usize);
-        set_combo(hwnd, UNIT, settings.unit as usize);
+        set_combo(
+            hwnd,
+            UNIT,
+            Unit::ALL
+                .iter()
+                .position(|unit| *unit == settings.unit)
+                .unwrap_or_default(),
+        );
         set_combo(hwnd, WEEK_START, usize::from(!settings.sunday_first));
         child(
             hwnd,
@@ -612,12 +619,10 @@ impl State {
                             }
                         }
                         UNIT => {
-                            settings.unit = match combo(self.hwnd.get(), UNIT) {
-                                1 => Unit::KiB,
-                                2 => Unit::MiB,
-                                3 => Unit::GiB,
-                                _ => Unit::Bytes,
-                            }
+                            settings.unit = Unit::ALL
+                                .get(combo(self.hwnd.get(), UNIT))
+                                .copied()
+                                .unwrap_or_default();
                         }
                         WEEK_START => {
                             settings.sunday_first = combo(self.hwnd.get(), WEEK_START) == 0;

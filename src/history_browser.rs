@@ -51,13 +51,33 @@ impl BarScale {
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Unit {
-    #[default]
     Bytes,
     KiB,
     MiB,
     GiB,
+    #[default]
+    Automatic,
 }
 impl Unit {
+    pub const ALL: [Self; 5] = [
+        Self::Automatic,
+        Self::Bytes,
+        Self::KiB,
+        Self::MiB,
+        Self::GiB,
+    ];
+
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Automatic => crate::localization::text("ui.auto"),
+            Self::Bytes => crate::localization::text("ui.bytes_b"),
+            Self::KiB => "KiB",
+            Self::MiB => "MiB",
+            Self::GiB => "GiB",
+        }
+    }
+
     #[must_use]
     pub fn format(self, value: Option<u128>) -> String {
         let Some(value) = value else {
@@ -68,6 +88,18 @@ impl Unit {
             Self::KiB => (1024, "KiB"),
             Self::MiB => (1_048_576, "MiB"),
             Self::GiB => (1_073_741_824, "GiB"),
+            Self::Automatic => {
+                const SUFFIXES: [&str; 9] =
+                    ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB", "ZiB", "YiB"];
+                const UNIT_BASE: u128 = 1024;
+                let mut divisor = 1;
+                let mut index = 0;
+                while index + 1 < SUFFIXES.len() && value / divisor >= UNIT_BASE {
+                    divisor *= UNIT_BASE;
+                    index += 1;
+                }
+                (divisor, SUFFIXES[index])
+            }
         };
         if divisor == 1 {
             return format!("{value} {suffix}");
@@ -307,6 +339,8 @@ fn week(date: LocalDate, sunday_first: bool) -> u16 {
     (ordinal + offset) / 7 + 1
 }
 
+const HISTORY_VIEW_VERSION: u64 = 2;
+
 /// User preferences only; traffic remains solely in `HistoryRecorder`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BrowserSettings {
@@ -325,7 +359,7 @@ impl Default for BrowserSettings {
             grouping: Grouping::Day,
             sort: SortColumn::Date,
             descending: true,
-            unit: Unit::Bytes,
+            unit: Unit::Automatic,
             sunday_first: true,
             scale: BarScale::Linear,
         }
@@ -347,7 +381,8 @@ impl BrowserSettings {
                 crate::localization::text("ui.invalid_history_view_settings"),
             )
         };
-        if value["version"] != 1 {
+        let version = value["version"].as_u64().ok_or_else(invalid)?;
+        if ![1, HISTORY_VIEW_VERSION].contains(&version) {
             return Err(invalid());
         }
         Ok(Self {
@@ -369,10 +404,13 @@ impl BrowserSettings {
             },
             descending: value["descending"].as_bool().ok_or_else(invalid)?,
             unit: match value["unit"].as_u64() {
+                // Version 1 defaulted to B and did not offer automatic units.
+                Some(0) if version == 1 => Unit::Automatic,
                 Some(0) => Unit::Bytes,
                 Some(1) => Unit::KiB,
                 Some(2) => Unit::MiB,
                 Some(3) => Unit::GiB,
+                Some(4) if version == HISTORY_VIEW_VERSION => Unit::Automatic,
                 _ => return Err(invalid()),
             },
             sunday_first: value["sunday_first"].as_bool().ok_or_else(invalid)?,
@@ -390,7 +428,7 @@ impl BrowserSettings {
         let path = root.join("history-view.json");
         let temporary = root.join(format!("history-view.{}.tmp", std::process::id()));
         let bytes = serde_json::to_vec_pretty(
-            &json!({"version":1,"calendar":self.calendar,"grouping":self.grouping as u8,"sort":self.sort as u8,"descending":self.descending,"unit":self.unit as u8,"sunday_first":self.sunday_first,"scale":self.scale as u8}),
+            &json!({"version":HISTORY_VIEW_VERSION,"calendar":self.calendar,"grouping":self.grouping as u8,"sort":self.sort as u8,"descending":self.descending,"unit":self.unit as u8,"sunday_first":self.sunday_first,"scale":self.scale as u8}),
         )?;
         std::fs::write(&temporary, bytes)?;
         std::fs::rename(&temporary, path)
