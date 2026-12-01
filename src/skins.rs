@@ -1,5 +1,6 @@
 //! Read-only compatibility with `CSkinFile` at Lite baseline 930f1753.
 mod catalog;
+pub(crate) mod direct2d;
 mod ini;
 pub use catalog::bundled_skins;
 pub(crate) use ini::{colors_from, font_from};

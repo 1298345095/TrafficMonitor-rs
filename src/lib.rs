@@ -31,6 +31,7 @@ pub mod process_ranking;
 pub mod process_refresh;
 pub mod process_signatures;
 pub mod ranking_interactions;
+mod rendering;
 pub mod service;
 pub mod skins;
 pub mod taskbar;

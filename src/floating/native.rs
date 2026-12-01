@@ -16,11 +16,8 @@ use windows::{
     Win32::{
         Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM},
         Graphics::Gdi::{
-            BeginPaint, CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET, DEFAULT_QUALITY,
-            DeleteObject, EndPaint, FF_SWISS, FillRect, GetMonitorInfoW, GetStockObject, HBRUSH,
-            HDC, HFONT, InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect,
-            MonitorFromWindow, OUT_DEFAULT_PRECIS, SelectObject, SetBkMode, SetTextColor,
-            TRANSPARENT, UpdateWindow, WHITE_BRUSH,
+            BeginPaint, EndPaint, GetMonitorInfoW, HDC, InvalidateRect, MONITOR_DEFAULTTONEAREST,
+            MONITORINFO, MonitorFromRect, MonitorFromWindow, UpdateWindow,
         },
         System::LibraryLoader::GetModuleHandleW,
         UI::{
@@ -35,15 +32,16 @@ use windows::{
             WindowsAndMessaging::{
                 CREATESTRUCTW, CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DestroyWindow,
                 GWL_EXSTYLE, GWLP_USERDATA, GetClassNameW, GetClientRect, GetForegroundWindow,
-                GetWindowLongPtrW, GetWindowRect, HTCAPTION, HTCLIENT, HWND_NOTOPMOST,
-                HWND_TOPMOST, IDC_ARROW, IsWindow, IsWindowVisible, LWA_ALPHA, LoadCursorW,
-                PostMessageW, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED,
-                SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetLayeredWindowAttributes,
-                SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE,
-                WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_DPICHANGED, WM_EXITSIZEMOVE,
-                WM_LBUTTONDBLCLK, WM_MOVING, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST,
-                WM_NCLBUTTONDBLCLK, WM_NCRBUTTONUP, WM_PAINT, WNDCLASSW, WS_EX_LAYERED,
-                WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
+                GetWindowLongPtrW, GetWindowRect, HTCAPTION, HTCLIENT, HTTRANSPARENT,
+                HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IsWindow, IsWindowVisible, LWA_ALPHA,
+                LoadCursorW, PostMessageW, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE,
+                SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+                SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, SetWindowTextW,
+                ShowWindow, WINDOW_EX_STYLE, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_DPICHANGED,
+                WM_EXITSIZEMOVE, WM_LBUTTONDBLCLK, WM_MOVING, WM_NCCREATE, WM_NCDESTROY,
+                WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCRBUTTONUP, WM_PAINT, WNDCLASSW,
+                WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
+                WS_EX_TRANSPARENT, WS_POPUP,
             },
         },
     },
@@ -77,12 +75,12 @@ struct State {
     controller: HWND,
     settings: RefCell<FloatingSettings>,
     content: RefCell<DisplayContent>,
-    font: Cell<HFONT>,
     renderer: RefCell<Renderer>,
     columns: RefCell<Vec<i32>>,
     fullscreen: Cell<bool>,
     skin: RefCell<Option<NativeSkin>>,
     per_pixel: Cell<bool>,
+    composition_mode: Cell<bool>,
     presentation_enabled: Cell<bool>,
 }
 /// A native floating view, exclusively used and destroyed on its creating UI thread.
@@ -133,18 +131,18 @@ impl FloatingWindow {
             controller,
             settings: RefCell::new(settings),
             content: RefCell::new(content),
-            font: Cell::new(HFONT::default()),
             renderer: RefCell::new(renderer),
             columns: RefCell::new(columns),
             fullscreen: Cell::new(false),
             skin: RefCell::new(None),
             per_pixel: Cell::new(false),
+            composition_mode: Cell::new(true),
             presentation_enabled: Cell::new(false),
         });
         // SAFETY: Box supplies a stable pointer until the window is destroyed before State is dropped.
         let hwnd = unsafe {
             CreateWindowExW(
-                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
+                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
                 CLASS,
                 w!("TrafficMonitor"),
                 WS_POPUP,
@@ -278,6 +276,11 @@ impl FloatingWindow {
     pub fn update(&self, content: DisplayContent) -> windows::core::Result<()> {
         let _dpi = DpiContext::enter()?;
         if *self.state.content.borrow() == content {
+            let rebuild =
+                self.state.skin.borrow().is_none() && !self.state.renderer.borrow().is_valid();
+            if rebuild {
+                self.state.text(self.hwnd)?;
+            }
             return Ok(());
         }
         let resize = self.state.content.borrow().width_hints() != content.width_hints();
@@ -335,20 +338,11 @@ impl FloatingWindow {
 }
 impl Drop for FloatingWindow {
     fn drop(&mut self) {
+        self.state.renderer.borrow_mut().detach();
         // SAFETY: destroys this UI thread's HWND before releasing its callback state.
         unsafe {
             if IsWindow(Some(self.hwnd)).as_bool() {
                 let _ = DestroyWindow(self.hwnd);
-            }
-        }
-    }
-}
-impl Drop for State {
-    fn drop(&mut self) {
-        // SAFETY: window destruction completed; this font is not selected into any live DC.
-        unsafe {
-            if !self.font.get().is_invalid() {
-                let _ = DeleteObject(self.font.get().into());
             }
         }
     }
@@ -373,8 +367,13 @@ impl State {
     }
     fn styles(&self, hwnd: HWND) -> windows::core::Result<()> {
         let s = self.settings.borrow();
+        let composition = self.skin.borrow().is_none();
+        if self.composition_mode.replace(composition) != composition {
+            self.renderer.borrow_mut().detach();
+        }
         let png = self.skin.borrow().as_ref().is_some_and(|s| s.model.png);
-        // SAFETY: this view owns its styles and is always layered, allowing real mouse-through.
+        // SAFETY: the view owns its styles. Mouse-through retains layered-window input routing;
+        // the ordinary view still draws its frame through DirectComposition, without a CPU DIB.
         unsafe {
             if self.per_pixel.replace(png) != png {
                 let old = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
@@ -384,20 +383,23 @@ impl State {
                     old & !isize::try_from(WS_EX_LAYERED.0).expect("style fits"),
                 );
             }
-            let style = WS_EX_TOOLWINDOW
-                | WS_EX_NOACTIVATE
-                | WS_EX_LAYERED
-                | if s.click_through {
-                    WS_EX_TRANSPARENT
-                } else {
-                    WINDOW_EX_STYLE(0)
-                };
+            let presentation_style = if composition && !s.click_through {
+                WS_EX_NOREDIRECTIONBITMAP
+            } else {
+                WS_EX_LAYERED
+            };
+            let input_style = if s.click_through {
+                WS_EX_TRANSPARENT
+            } else {
+                WINDOW_EX_STYLE(0)
+            };
+            let style = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | presentation_style | input_style;
             SetWindowLongPtrW(
                 hwnd,
                 GWL_EXSTYLE,
                 isize::try_from(style.0).expect("styles fit x64 LONG_PTR"),
             );
-            if !png {
+            if (!composition || s.click_through) && !png {
                 SetLayeredWindowAttributes(hwnd, COLORREF(0), s.alpha(), LWA_ALPHA)?;
             }
             SetWindowPos(
@@ -427,40 +429,6 @@ impl State {
         // SAFETY: all GDI objects/DCs are owned or borrowed synchronously on this thread.
         unsafe {
             let skin = self.skin.borrow();
-            // Legacy skins retain their original GDI metrics until the skin migration stage.
-            if let Some(skin) = skin.as_ref() {
-                let skin_font = skin.settings.font.as_ref().unwrap_or(&skin.model.font);
-                let face: Vec<u16> = skin_font.name.encode_utf16().chain(Some(0)).collect();
-                let style = skin_font.style;
-                let font = CreateFontW(
-                    -(skin_font.points * i32::try_from(dpi).unwrap_or(96) + 36) / 72,
-                    0,
-                    0,
-                    0,
-                    if style & 1 != 0 { 700 } else { 400 },
-                    u32::from(style & 2 != 0),
-                    u32::from(style & 4 != 0),
-                    u32::from(style & 8 != 0),
-                    DEFAULT_CHARSET,
-                    OUT_DEFAULT_PRECIS,
-                    CLIP_DEFAULT_PRECIS,
-                    DEFAULT_QUALITY,
-                    u32::from(FF_SWISS.0),
-                    PCWSTR(face.as_ptr()),
-                );
-                if font.is_invalid() {
-                    return Err(windows::core::Error::from_thread());
-                }
-                let old = self.font.replace(font);
-                if !old.is_invalid() {
-                    let _ = DeleteObject(old.into());
-                }
-            } else {
-                let old = self.font.replace(HFONT::default());
-                if !old.is_invalid() {
-                    let _ = DeleteObject(old.into());
-                }
-            }
             // Keep ordinary-view columns valid even while a skin is active: styles() can
             // synchronously repaint during a later skin-to-ordinary transition, before layout().
             let columns = self
@@ -530,6 +498,38 @@ impl State {
         if let Some(skin) = self.skin.borrow().as_ref() {
             let settings = self.settings.borrow();
             skin.update_layer(hwnd, &self.content.borrow(), settings.dpi, settings.alpha())?;
+        } else {
+            let mut client = RECT::default();
+            // SAFETY: the live HWND, immutable display snapshot and renderer belong to this UI thread.
+            unsafe {
+                GetClientRect(hwnd, &raw mut client)?;
+                let settings = self.settings.borrow();
+                self.renderer.borrow_mut().present(
+                    hwnd,
+                    client,
+                    settings.dpi,
+                    if settings.click_through {
+                        255
+                    } else {
+                        settings.alpha()
+                    },
+                    &self.content.borrow(),
+                    &self.columns.borrow(),
+                )?;
+                if settings.click_through {
+                    // Composition submission can refresh HWND redirection flags. Apply the
+                    // layered input policy afterwards so native hit testing still skips this popup.
+                    SetLayeredWindowAttributes(hwnd, COLORREF(0), settings.alpha(), LWA_ALPHA)?;
+                    let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+                    SetWindowLongPtrW(
+                        hwnd,
+                        GWL_EXSTYLE,
+                        style
+                            | isize::try_from((WS_EX_LAYERED | WS_EX_TRANSPARENT).0)
+                                .expect("style fits"),
+                    );
+                }
+            }
         }
         let text: Vec<_> = self
             .content
@@ -581,6 +581,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
         let s = unsafe { &*pointer };
         match message {
             WM_NCHITTEST => {
+                if s.settings.borrow().click_through {
+                    return LRESULT(isize::try_from(HTTRANSPARENT).expect("hit test fits"));
+                }
                 return LRESULT(
                     if s.settings.borrow().locked {
                         HTCLIENT
@@ -687,6 +690,26 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 return LRESULT(0);
             }
             WM_PAINT => {
+                let (composition, per_pixel) = {
+                    let skin = s.skin.borrow();
+                    (
+                        skin.is_none(),
+                        skin.as_ref().is_some_and(|skin| skin.model.png),
+                    )
+                };
+                if composition || per_pixel {
+                    // SAFETY: DWM retains composition/ULW frames; only a lost GPU device needs rebuilding.
+                    unsafe {
+                        let mut paint = windows::Win32::Graphics::Gdi::PAINTSTRUCT::default();
+                        BeginPaint(hwnd, &raw mut paint);
+                        let rebuild = composition && !s.renderer.borrow().is_valid();
+                        if rebuild && let Err(error) = s.text(hwnd) {
+                            tracing::error!(%error,"floating composition recovery failed");
+                        }
+                        let _ = EndPaint(hwnd, &raw const paint);
+                    }
+                    return LRESULT(0);
+                }
                 // SAFETY: Begin/EndPaint are paired; frame borrows end before native presentation.
                 unsafe {
                     let mut paint = windows::Win32::Graphics::Gdi::PAINTSTRUCT::default();
@@ -709,24 +732,11 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                         0
                     };
                     let dc = if buffer != 0 { buffered_dc } else { dc };
-                    let result = if let Some(skin) = s.skin.borrow().as_ref() {
-                        let _ =
-                            FillRect(dc, &raw const client, HBRUSH(GetStockObject(WHITE_BRUSH).0));
-                        let previous = SelectObject(dc, s.font.get().into());
-                        SetTextColor(dc, COLORREF(0x0020_2020));
-                        SetBkMode(dc, TRANSPARENT);
-                        skin.paint(dc, &s.content.borrow(), s.settings.borrow().dpi);
-                        SelectObject(dc, previous);
-                        Ok(())
-                    } else {
-                        s.renderer.borrow_mut().paint(
-                            dc,
-                            client,
-                            s.settings.borrow().dpi,
-                            &s.content.borrow(),
-                            &s.columns.borrow(),
-                        )
-                    };
+                    let result = s.skin.borrow().as_ref().expect("skin paint branch").paint(
+                        dc,
+                        &s.content.borrow(),
+                        s.settings.borrow().dpi,
+                    );
                     if let Err(error) = &result {
                         tracing::error!(%error, "floating Direct2D paint failed");
                     }
@@ -741,6 +751,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 return LRESULT(0);
             }
             WM_NCDESTROY => unsafe {
+                s.renderer.borrow_mut().detach();
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
             },
             _ => {}

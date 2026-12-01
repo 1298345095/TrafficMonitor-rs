@@ -4,14 +4,24 @@
 
 ## 范围与顺序
 
-1. 无皮肤悬浮窗：DirectWrite 文字测量，Direct2D 背景与文字，保留 HWND、双缓冲提交、窗口透明度与交互。
+1. 无皮肤悬浮窗：DirectWrite 文字测量，Direct2D 背景与文字，迁入 D3D11 / DXGI / DirectComposition GPU 呈现，保留 HWND、透明度与交互。
 2. BMP 皮肤：迁移背景和文字，保留遮罩、字体样式、固定文字框、四种对齐及超宽速率减少小数位的行为。
 3. PNG 皮肤：迁移图片解码与绘制，验证预乘 BGRA、每像素透明、整窗透明度和原图片布局。
 4. 任务栏：迁移测量、文字、背景和图表，验证透明背景、预设、主题、悬停、右键及 Explorer 重启恢复。
 
 每阶段独立验证，完成后更新对应 issue。已有 WinUI 3 页面继续使用 WinUI 渲染。
 
-## 首阶段技术边界
+## 正式后端（用户已确认）
+
+使用 D3D11 + DXGI + DirectComposition，配合 Direct2D DeviceContext 与 DirectWrite。针对小面积、低频更新窗口，实时绘制目标采用 `IDCompositionSurface`，不使用交换链或 `HwndRenderTarget`。更新内容时调用 Surface `BeginDraw`，取得临时 `ID2D1DeviceContext`，处理返回的像素偏移、DPI 和更新区域裁剪，再 Surface `EndDraw`、设备 `Commit`。
+
+创建 DirectComposition 设备时传入 `ID2D1Device`；该上下文已经开始绘制，不能再调用它自己的 `BeginDraw` / `EndDraw`，也不能跨更新保存它。首版更新整个小窗口，暂不引入局部更新规划。图像和缓存资源的 GPU 版本按设备 generation 区分。
+
+硬件优先，D3D11 设备创建失败时使用 WARP。普通模式的透明度由合成效果控制，纹理采用预乘 BGRA，窗口使用 `WS_EX_NOREDIRECTIONBITMAP`。鼠标穿透模式保留 Win32 layered / transparent 输入语义及整窗透明度；此时合成效果保持 opacity=1，避免双重淡化。GPU 提交后重新应用输入标志，画面继续由 `IDCompositionSurface` 绘制，没有应用侧 CPU 位图帧复制。
+
+WIC 用于图像解码和离屏预览。尚未迁移的皮肤和任务栏保留现有路径，分别推进，不能将这些中间状态报告为全部 GPU 迁移完成。
+
+## 已提交的早期 DC 过渡阶段
 
 - 复用 `windows = 0.62.2`，只启用 Direct2D / DirectWrite 功能；不增加包装 crate。
 - `ID2D1DCRenderTarget` 接入现有 Buffered Paint DC。该互操作阶段仍依赖 GDI 的窗口提交，不宣称完成 GPU 呈现迁移。
@@ -20,6 +30,8 @@
 - 保留稳定宽度提示、两行列布局、整窗透明度、鼠标穿透、拖动、全屏隐藏、首次显示和 DPI 语义。
 - 不修改采集、历史、设置格式及真实用户目录。不设置 `CARGO_INCREMENTAL`，沿用 Cargo 默认配置。
 
+早期 DC 阶段的回执位于 issue 01；后续普通悬浮窗 GPU 阶段位于 issue 05。以下 DC 内容记录历史实现，不再是正式后端选型。
+
 ## 验证要求
 
 - 实际 DIB 绘制覆盖 96 / 144 / 192 DPI，检查文字、边距和完整背景。
@@ -27,4 +39,10 @@
 - 复用私有非输入桌面浮窗测试，核对首帧、无背景擦除刷新、透明度、BMP/PNG 切换、拖动、鼠标穿透和 DPI。
 - 运行显示投影、皮肤兼容相关测试和 Clippy。
 
+GPU 阶段改用真实 GPU 纹理读回验证文字、预乘 Alpha、96 / 144 / 192 DPI、尺寸变化和资源重建；分别运行硬件和 WARP 后端。模拟设备丢失 HRESULT 的测试明确标注为故障注入，不声称真实重置过显卡驱动。输入桌面上的渲染 fixture 只创建隐藏窗口；可见窗口交互继续使用私有非输入桌面。
+
+WM_PAINT 检查 D3D11 与 DirectComposition 设备状态；读数相同但资源失效时也重新提交当前显示快照。PNG 的 ULW 帧只验证绘制区域，不再做无内容的 GDI 缓冲提交。
+
 参考：[Direct2D 与 GDI 互操作](https://learn.microsoft.com/en-us/windows/win32/direct2d/direct2d-and-gdi-interoperation-overview)、[设备资源重建](https://learn.microsoft.com/en-us/windows/win32/direct2d/direct2d-quickstart)。
+
+正式后端参考：[Surface::BeginDraw](https://learn.microsoft.com/en-us/windows/win32/api/dcomp/nf-dcomp-idcompositionsurface-begindraw)、[DCompositionCreateDevice2](https://learn.microsoft.com/en-us/windows/win32/api/dcomp/nf-dcomp-dcompositioncreatedevice2)。

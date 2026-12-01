@@ -24,4 +24,4 @@ Type: task
 
 ## 后续
 
-首阶段使用 Direct2D DC 互操作，保留 Buffered Paint 和 GDI 提交。BMP / PNG 皮肤及任务栏尚未迁移，对应 issue 02–04。未完成 GPU 直接呈现迁移。
+这是提交 `3ce42d7` 的历史回执。该阶段使用 Direct2D DC 互操作；后续用户确认改用完整 GPU 架构，普通悬浮窗的实时后端由 issue 05 替换，正式绘制目标为 `IDCompositionSurface`。皮肤和任务栏继续由 issue 02–04 跟踪。

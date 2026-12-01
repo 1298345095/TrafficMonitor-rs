@@ -270,8 +270,12 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
         settings.position = Some((-9000, -4000));
         view.apply(settings).unwrap();
         let mut alpha = 0;
-        GetLayeredWindowAttributes(view.hwnd(), None, Some(&raw mut alpha), None).unwrap();
-        assert_eq!(alpha, 204, "80% must apply to the native layered window");
+        assert!(GetLayeredWindowAttributes(view.hwnd(), None, Some(&raw mut alpha), None).is_err());
+        assert_ne!(
+            GetWindowLongW(view.hwnd(), GWL_EXSTYLE).cast_unsigned() & WS_EX_NOREDIRECTIONBITMAP.0,
+            0
+        );
+        assert_eq!(view.settings().alpha(), 204);
         assert_eq!(view.bounds().unwrap().left, -9000);
         view.environment_changed().unwrap();
         assert_eq!(view.bounds().unwrap().left, -9000);
@@ -294,8 +298,11 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
             let mut settings = view.settings();
             settings.opacity = Some(percent);
             view.apply(settings).unwrap();
-            GetLayeredWindowAttributes(view.hwnd(), None, Some(&raw mut alpha), None).unwrap();
-            assert_eq!(alpha, expected);
+            // apply() has submitted the GPU frame and committed composition opacity successfully.
+            assert!(
+                GetLayeredWindowAttributes(view.hwnd(), None, Some(&raw mut alpha), None).is_err()
+            );
+            assert_eq!(view.settings().alpha(), expected);
         }
         assert_eq!(view.settings().allow_outside, Some(true));
         let mut settings = view.settings();
@@ -452,17 +459,81 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
         view.apply(settings).unwrap();
         assert_eq!(
             SendMessageW(view.hwnd(), WM_NCHITTEST, None, None).0,
-            isize::try_from(HTCLIENT).unwrap()
+            isize::try_from(HTTRANSPARENT).unwrap()
         );
         assert_ne!(
             u32::from_ne_bytes(GetWindowLongW(view.hwnd(), GWL_EXSTYLE).to_ne_bytes())
                 & WS_EX_TRANSPARENT.0,
-            0
+            0,
+            "actual extended style={:#x}",
+            GetWindowLongW(view.hwnd(), GWL_EXSTYLE)
         );
+        {
+            use windows::Win32::{Foundation::POINT, UI::Input::KeyboardAndMouse::IsWindowEnabled};
+            assert!(IsWindowEnabled(view.hwnd()).as_bool());
+            assert_ne!(
+                GetWindowLongW(view.hwnd(), GWL_EXSTYLE).cast_unsigned() & WS_EX_LAYERED.0,
+                0
+            );
+            GetLayeredWindowAttributes(view.hwnd(), None, Some(&raw mut alpha), None).unwrap();
+            assert_eq!(alpha, view.settings().alpha());
+            let bounds = view.bounds().unwrap();
+            let underneath = CreateWindowExW(
+                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                w!("BUTTON"),
+                w!("mouse-through target"),
+                WS_POPUP | WS_VISIBLE,
+                bounds.left,
+                bounds.top,
+                bounds.right - bounds.left,
+                bounds.bottom - bounds.top,
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+            let hit = WindowFromPoint(POINT {
+                x: bounds.left + 5,
+                y: bounds.top + 5,
+            });
+            let mut hit_class = [0u16; 256];
+            let hit_length = GetClassNameW(hit, &mut hit_class);
+            assert_eq!(
+                hit,
+                underneath,
+                "mouse-through composition view must let native hit testing reach the window underneath; class={}, view={:?}, bounds={bounds:?}",
+                String::from_utf16_lossy(&hit_class[..usize::try_from(hit_length).unwrap_or(0)]),
+                view.hwnd()
+            );
+            let today = DisplaySettings::default()
+                .with_items(vec![
+                    traffic_monitor_rs::display_settings::MonitorItem::TodayTraffic,
+                ])
+                .unwrap();
+            for bytes in [1024 * 1024, 2 * 1024 * 1024] {
+                view.update(today.content(None).with_today_traffic(Some(bytes)))
+                    .unwrap();
+                windows::Win32::Graphics::Dwm::DwmFlush().unwrap();
+                assert_eq!(
+                    WindowFromPoint(POINT {
+                        x: bounds.left + 5,
+                        y: bounds.top + 5
+                    }),
+                    underneath,
+                    "GPU content submission must preserve native mouse-through routing"
+                );
+            }
+            view.update(content.clone()).unwrap();
+            DestroyWindow(underneath).unwrap();
+        }
         view.observe_fullscreen(true);
         assert!(!IsWindowVisible(view.hwnd()).as_bool());
         view.recover().unwrap();
         assert!(IsWindowVisible(view.hwnd()).as_bool());
+        assert!(
+            windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(view.hwnd()).as_bool()
+        );
         view.observe_fullscreen(false);
         assert!(IsWindowVisible(view.hwnd()).as_bool());
         let mut settings = view.settings();

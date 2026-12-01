@@ -1,0 +1,377 @@
+//! WIC-decoded skin backgrounds, rendered with Direct2D and DirectWrite.
+#![allow(
+    unsafe_code,
+    reason = "thread-owned WIC/Direct2D interfaces with synchronous buffers"
+)]
+#![deny(unsafe_op_in_unsafe_fn)]
+use super::{LegacySkin, RenderedSkin, SkinSettings};
+use crate::{
+    display_settings::DisplayContent,
+    rendering::{Apartment, Font, TextEngine, draw_frame},
+};
+use std::{cell::RefCell, os::windows::ffi::OsStrExt, path::Path};
+use windows::{
+    Win32::{
+        Foundation::{D2DERR_RECREATE_TARGET, E_INVALIDARG, GENERIC_READ},
+        Graphics::{
+            Direct2D::{
+                Common::{
+                    D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT,
+                },
+                D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, D2D1_BITMAP_PROPERTIES,
+                D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_RENDER_TARGET_PROPERTIES,
+                D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateFactory, ID2D1Bitmap, ID2D1Factory,
+                ID2D1RenderTarget,
+            },
+            DirectWrite::{
+                DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
+                DWRITE_TEXT_ALIGNMENT_TRAILING,
+            },
+            Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
+            Imaging::{
+                CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, IWICBitmap,
+                IWICImagingFactory, WICBitmapCacheOnLoad, WICBitmapDitherTypeNone,
+                WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnLoad,
+            },
+        },
+        System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
+    },
+    core::{Error, PCWSTR, Result},
+};
+
+struct Image {
+    width: u32,
+    height: u32,
+    pixels: Vec<u8>,
+}
+impl Image {
+    fn load(wic: &IWICImagingFactory, path: &Path) -> Result<Self> {
+        let path_w: Vec<_> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        // SAFETY: WIC copies the file into an owned initialized byte buffer before releasing COM inputs.
+        unsafe {
+            let decoder = wic.CreateDecoderFromFilename(
+                PCWSTR(path_w.as_ptr()),
+                None,
+                GENERIC_READ,
+                WICDecodeMetadataCacheOnLoad,
+            )?;
+            let frame = decoder.GetFrame(0)?;
+            let converter = wic.CreateFormatConverter()?;
+            converter.Initialize(
+                &frame,
+                &GUID_WICPixelFormat32bppPBGRA,
+                WICBitmapDitherTypeNone,
+                None,
+                0.0,
+                WICBitmapPaletteTypeCustom,
+            )?;
+            let (mut width, mut height) = (0, 0);
+            converter.GetSize(&raw mut width, &raw mut height)?;
+            if width == 0 || height == 0 || width > 16384 || height > 16384 {
+                return Err(Error::new(
+                    E_INVALIDARG,
+                    format!("{} 图片尺寸无效", path.display()),
+                ));
+            }
+            let mut pixels = vec![0; usize::try_from(width * height * 4).expect("bounded image")];
+            converter.CopyPixels(std::ptr::null(), width * 4, &mut pixels)?;
+            Ok(Self {
+                width,
+                height,
+                pixels,
+            })
+        }
+    }
+}
+
+pub(crate) struct Renderer {
+    frame: RefCell<Option<Frame>>,
+    text: RefCell<Option<TextEngine>>,
+    images: [Image; 2],
+    factory: ID2D1Factory,
+    wic: IWICImagingFactory,
+    // COM interfaces above are released before this thread's apartment guard.
+    _apartment: Apartment,
+}
+struct Frame {
+    backgrounds: [ID2D1Bitmap; 2],
+    target: ID2D1RenderTarget,
+    bitmap: IWICBitmap,
+    size: (i32, i32, u32),
+}
+impl Renderer {
+    pub fn new(model: &LegacySkin) -> Result<Self> {
+        let apartment = Apartment::new()?;
+        // SAFETY: apartment remains on this thread until after all its interfaces have been released.
+        unsafe {
+            let wic: IWICImagingFactory =
+                CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+            let factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
+            let images = [
+                Image::load(&wic, &model.background_small)?,
+                Image::load(&wic, &model.background_large)?,
+            ];
+            Ok(Self {
+                frame: RefCell::new(None),
+                text: RefCell::new(None),
+                images,
+                factory,
+                wic,
+                _apartment: apartment,
+            })
+        }
+    }
+    pub fn render(
+        &self,
+        model: &LegacySkin,
+        settings: &SkinSettings,
+        content: &DisplayContent,
+        dpi: u32,
+    ) -> Result<RenderedSkin> {
+        let result = self.render_once(model, settings, content, dpi);
+        if result
+            .as_ref()
+            .is_err_and(|error| error.code() == D2DERR_RECREATE_TARGET)
+        {
+            self.render_once(model, settings, content, dpi)
+        } else {
+            result
+        }
+    }
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "validated skin geometry and font points convert to DIPs"
+    )]
+    fn render_once(
+        &self,
+        model: &LegacySkin,
+        settings: &SkinSettings,
+        content: &DisplayContent,
+        dpi: u32,
+    ) -> Result<RenderedSkin> {
+        if !(48..=960).contains(&dpi) {
+            return Err(Error::new(E_INVALIDARG, "DPI 须为48–960"));
+        }
+        let layout = model.layout(settings.large);
+        let scale = |n: i32| n * i32::try_from(dpi).expect("bounded DPI") / 96;
+        let size = (scale(layout.width), scale(layout.height), dpi);
+        let font = settings.font.as_ref().unwrap_or(&model.font);
+        let spec = Font {
+            name: font.name.clone(),
+            size: font.points as f32 * 96.0 / 72.0,
+            bold: font.style & 1 != 0,
+            italic: font.style & 2 != 0,
+            underline: font.style & 4 != 0,
+            strike: font.style & 8 != 0,
+        };
+        if self
+            .text
+            .borrow()
+            .as_ref()
+            .is_none_or(|text| text.font() != &spec)
+        {
+            self.text.replace(Some(TextEngine::new(spec)?));
+        }
+        if self
+            .frame
+            .borrow()
+            .as_ref()
+            .is_none_or(|frame| frame.size != size)
+        {
+            self.frame.replace(Some(self.create_frame(size)?));
+        }
+        let result = {
+            let frames = self.frame.borrow();
+            let frame = frames.as_ref().expect("frame initialized");
+            let text = self.text.borrow();
+            let text = text.as_ref().expect("text initialized");
+            let draw_result = draw_frame(&frame.target, || {
+                self.draw_background(frame, settings, model.png, dpi);
+                draw_labels(&frame.target, text, model, settings, content, dpi)
+            });
+            draw_result.and_then(|()| {
+                let mut pixels = vec![
+                    0;
+                    usize::try_from(size.0).expect("positive width")
+                        * usize::try_from(size.1).expect("positive height")
+                        * 4
+                ];
+                // SAFETY: EndDraw has completed; the owned WIC bitmap copies into an exact-sized buffer.
+                unsafe {
+                    frame.bitmap.CopyPixels(
+                        std::ptr::null(),
+                        u32::try_from(size.0).unwrap() * 4,
+                        &mut pixels,
+                    )?;
+                }
+                Ok(RenderedSkin {
+                    width: size.0,
+                    height: size.1,
+                    pixels,
+                })
+            })
+        };
+        if result.is_err() {
+            self.frame.replace(None);
+        }
+        result
+    }
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "bounded image geometry and DPI become DIPs"
+    )]
+    fn draw_background(&self, frame: &Frame, settings: &SkinSettings, png: bool, dpi: u32) {
+        let ratio = dpi as f32 / 96.0;
+        let size = frame.size;
+        // SAFETY: target and cached bitmaps share this frame's lifetime and drawing scope.
+        unsafe {
+            frame.target.Clear(None);
+            frame
+                .target
+                .SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+            let image = &self.images[usize::from(settings.large)];
+            let (mut x, mut y, mut width, mut height) = (0, 0, size.0, size.1);
+            if png {
+                let (iw, ih) = (
+                    i32::try_from(image.width).unwrap(),
+                    i32::try_from(image.height).unwrap(),
+                );
+                if iw * height > ih * width {
+                    width = iw * height / ih;
+                    x -= (width - size.0) / 2;
+                } else {
+                    height = ih * width / iw;
+                    y -= (height - size.1) / 2;
+                }
+            }
+            let rect = D2D_RECT_F {
+                left: x as f32 / ratio,
+                top: y as f32 / ratio,
+                right: (x + width) as f32 / ratio,
+                bottom: (y + height) as f32 / ratio,
+            };
+            frame.target.DrawBitmap(
+                &frame.backgrounds[usize::from(settings.large)],
+                Some(&raw const rect),
+                1.0,
+                D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                None,
+            );
+        }
+    }
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "bounded DPI converts to Direct2D's native f32"
+    )]
+    fn create_frame(&self, size: (i32, i32, u32)) -> Result<Frame> {
+        // SAFETY: bitmap dimensions are positive model dimensions; target/bitmap share this owner.
+        unsafe {
+            let bitmap = self.wic.CreateBitmap(
+                u32::try_from(size.0).unwrap(),
+                u32::try_from(size.1).unwrap(),
+                &GUID_WICPixelFormat32bppPBGRA,
+                WICBitmapCacheOnLoad,
+            )?;
+            let properties = D2D1_RENDER_TARGET_PROPERTIES {
+                pixelFormat: pixel_format(),
+                dpiX: size.2 as f32,
+                dpiY: size.2 as f32,
+                ..Default::default()
+            };
+            let target = self
+                .factory
+                .CreateWicBitmapRenderTarget(&bitmap, &raw const properties)?;
+            let load = |image: &Image| {
+                target.CreateBitmap(
+                    D2D_SIZE_U {
+                        width: image.width,
+                        height: image.height,
+                    },
+                    Some(image.pixels.as_ptr().cast()),
+                    image.width * 4,
+                    &D2D1_BITMAP_PROPERTIES {
+                        pixelFormat: pixel_format(),
+                        dpiX: 96.0,
+                        dpiY: 96.0,
+                    },
+                )
+            };
+            let backgrounds = [load(&self.images[0])?, load(&self.images[1])?];
+            Ok(Frame {
+                backgrounds,
+                target,
+                bitmap,
+                size,
+            })
+        }
+    }
+}
+fn pixel_format() -> D2D1_PIXEL_FORMAT {
+    D2D1_PIXEL_FORMAT {
+        format: DXGI_FORMAT_B8G8R8A8_UNORM,
+        alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+    }
+}
+
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "bounded skin text geometry becomes DIPs"
+)]
+fn draw_labels(
+    target: &ID2D1RenderTarget,
+    text: &TextEngine,
+    model: &LegacySkin,
+    settings: &SkinSettings,
+    content: &DisplayContent,
+    dpi: u32,
+) -> Result<()> {
+    let ratio = dpi as f32 / 96.0;
+    let physical_dip = |n: i32| (n * i32::try_from(dpi).unwrap() / 96) as f32 / ratio;
+    for mut item in model.text(content, settings) {
+        let p = &item.placement;
+        let rect = D2D_RECT_F {
+            left: physical_dip(p.x),
+            top: physical_dip(p.y),
+            right: physical_dip(p.x) + physical_dip(p.width),
+            bottom: physical_dip(p.y) + physical_dip(model.text_height),
+        };
+        let mut value = format!("{}{}", item.label, item.value);
+        let mut width = text.measure(&value)?.widthIncludingTrailingWhitespace;
+        if width > rect.right - rect.left
+            && let Some(rounded) = item.rounded_rate_value()
+        {
+            item.value = rounded;
+            value = format!("{}{}", item.label, item.value);
+            width = text.measure(&value)?.widthIncludingTrailingWhitespace;
+        }
+        if p.align == 3 && width < rect.right - rect.left {
+            text.draw(
+                target,
+                &item.label,
+                rect,
+                DWRITE_TEXT_ALIGNMENT_LEADING,
+                item.color,
+            )?;
+            text.draw(
+                target,
+                &item.value,
+                rect,
+                DWRITE_TEXT_ALIGNMENT_TRAILING,
+                item.color,
+            )?;
+        } else {
+            text.draw(
+                target,
+                &value,
+                rect,
+                match p.align {
+                    1 => DWRITE_TEXT_ALIGNMENT_TRAILING,
+                    2 => DWRITE_TEXT_ALIGNMENT_CENTER,
+                    _ => DWRITE_TEXT_ALIGNMENT_LEADING,
+                },
+                item.color,
+            )?;
+        }
+    }
+    Ok(())
+}

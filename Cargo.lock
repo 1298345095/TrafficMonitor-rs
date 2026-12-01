@@ -17,6 +17,7 @@ dependencies = [
  "tracing-subscriber",
  "ureq",
  "windows",
+ "windows-numerics",
  "windows-reactor",
  "windows-reactor-setup",
 ]
