@@ -1,7 +1,7 @@
 # 程序文件与普通窗口图标
 
 Status: ready-for-human
-Progress: verified-source
+Progress: packaged
 
 用户报告程序没有图标，并询问是否已有静默启动。本票补齐图标，核实并说明现有启动功能，不更改登录注册与启动策略。
 
@@ -26,7 +26,7 @@ Progress: verified-source
 - 显式启用的私有桌面 WinUI 夹具以 `TM_WINUI_FEATURE=ranking` 运行通过：设置和排行窗口的大小图标均为有效 HICON，像素尺寸符合窗口 DPI；同一夹具内的隐藏原生窗口用合成 WM_DPICHANGED 验证 144／288 DPI 两种大小，并核对销毁后句柄失效。此为尺寸／生命周期自动验证，不冒称实际跨显示器人工验收。
 - 首次夹具链接校验发现新增 GetWindowSubclass 在系统默认 comctl32 中没有命名导出，启动返回 STATUS_ENTRYPOINT_NOT_FOUND；导入／导出对照确认原因后移除多余的防重复安装查询，沿用窗口创建时只安装一次的策略。最终夹具已实际运行通过，没有为此新增系统控件库加载要求。
 - 旧 `2a476cd` 正式包通过只读 PE 检查明确失败：图标组资源缺失。新测试 EXE 的九个图像资源逐字节匹配原 ICO，Windows Shell 可提取大小图标各一份；验证仅以数据文件方式映射 EXE，不执行程序。
-- 测试构建保留既有 `disable_process_lookups_for_test` 未使用警告；产品 Clippy 无新增警告。最终正式包资源／manifest 核验与收据完成后补记。
+- 测试构建保留既有 `disable_process_lookups_for_test` 未使用警告；产品 Clippy 无新增警告。正式包内两份 EXE 的九幅图标资源均逐字节匹配原 ICO，Shell 均可提取大小图标；桌面 manifest 的 asInvoker 与 Windows 兼容声明保留。
 
 ## Comments
 
@@ -34,3 +34,10 @@ Progress: verified-source
 - 日志：`E:/RIIR/TrafficMonitor-rs-notes/app-icon-{check,clippy,winui}-20261201.log`。
 - 旧包 RED 与新测试 EXE 资源核验日志：`E:/RIIR/TrafficMonitor-rs-notes/app-icon-{old-package,debug-resources}-20261201.log`。只读验证脚本为外部 notes 的 `verify-app-icon-20261201.py`。
 - 不修改真实用户数据、启动项、服务、网络或 Explorer；原生界面检查只使用夹具的非输入私有桌面。
+
+## 交付
+
+- 源码：`77371613ea16c911eb2a61ce1f266c47b3eed7ab`。
+- ZIP：`E:/RIIR/TrafficMonitor-rs-notes/app-icon-package-20261201/TrafficMonitor-rs-0.1.0-77371613ea16-1796153201373-windows-x64.zip`，6,087,120 字节。
+- SHA256：`72488F52304F81087D11B423161A63D5603C3805DCCBE694A8CB43A4912AD481`。
+- 52 个文件干净解压及逐文件哈希核验通过，framework-dependent 分发保持不变，没有外置 ICO／DLL／MUI。最终图标只读核验日志位于输出目录 `icon-resource-verification.log`；核验未启动真实桌面产品或服务。
