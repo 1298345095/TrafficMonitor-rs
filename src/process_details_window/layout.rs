@@ -1,7 +1,7 @@
 //! Native geometry, status measurement, and persisted outer dimensions.
 use super::{
     CONNECTION_TOGGLE, DISABLE, ENABLE, GEO_TOGGLE, HISTORY_RANGE, REFRESH_TIMER, State,
-    resources::DpiContext, wide,
+    geometry::VerticalMetrics, resources::DpiContext, wide,
 };
 use traffic_monitor_rs::{localization as l10n, process_details::ProcessDetailsSettings};
 use windows::{
@@ -12,12 +12,13 @@ use windows::{
             RDW_INVALIDATE, RDW_UPDATENOW, RedrawWindow, ReleaseDC, SelectObject,
         },
         UI::{
-            HiDpi::GetDpiForWindow,
+            HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow},
             Input::KeyboardAndMouse::EnableWindow,
             WindowsAndMessaging::{
-                GetClientRect, GetDlgItem, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
-                IsIconic, IsZoomed, MoveWindow, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER,
-                SendMessageW, SetTimer, SetWindowPos, SetWindowTextW, ShowWindow, WM_GETFONT,
+                GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetDlgItem, GetWindowLongW, GetWindowRect,
+                GetWindowTextLengthW, GetWindowTextW, IsIconic, IsZoomed, MoveWindow, SW_HIDE,
+                SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SendMessageW, SetTimer, SetWindowPos,
+                SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_GETFONT,
             },
         },
     },
@@ -34,6 +35,42 @@ pub(super) struct Layout {
     historical: bool,
 }
 impl State {
+    pub(super) fn minimum_size(&self, hwnd: HWND) -> (i32, i32) {
+        let Ok(_dpi_context) = DpiContext::enter() else {
+            return (640, 360);
+        };
+        // SAFETY: query this owned HWND's actual DPI and non-client frame; no borrowed
+        // model/view data crosses the native calls or the text measurement below.
+        unsafe {
+            let native_dpi = GetDpiForWindow(hwnd).max(96);
+            let dpi = i32::try_from(native_dpi).unwrap_or(96);
+            let scale = |value| value * dpi / 96;
+            let minimum = (scale(640), scale(360));
+            if !self.connections.open.get() {
+                return minimum;
+            }
+            let mut frame = RECT::default();
+            if AdjustWindowRectExForDpi(
+                &raw mut frame,
+                WINDOW_STYLE(GetWindowLongW(hwnd, GWL_STYLE) as u32),
+                false,
+                WINDOW_EX_STYLE(GetWindowLongW(hwnd, GWL_EXSTYLE) as u32),
+                native_dpi,
+            )
+            .is_err()
+            {
+                return minimum;
+            }
+            let client_width = minimum.0 - (frame.right - frame.left);
+            let status_height = self.status_height(client_width - 2 * scale(12), scale(52));
+            let required = VerticalMetrics::new(dpi, status_height).minimum_connection_height();
+            (
+                minimum.0,
+                minimum.1.max(required + frame.bottom - frame.top),
+            )
+        }
+    }
+
     pub(super) fn save(&self, hwnd: HWND) {
         let Ok(_dpi_context) = DpiContext::enter() else {
             return;
@@ -108,6 +145,34 @@ impl State {
             let scale = |value| value * dpi / 96;
             let margin = scale(12);
             let status_height = self.status_height(rect.right - 2 * margin, scale(52));
+            let metrics = VerticalMetrics::new(dpi, status_height);
+            if self.connections.open.get()
+                && rect.bottom < metrics.minimum_connection_height()
+                && !self.presentation.adjusting_connection_bounds.get()
+                && !IsIconic(hwnd).as_bool()
+                && !IsZoomed(hwnd).as_bool()
+            {
+                let mut outer = RECT::default();
+                if GetWindowRect(hwnd, &raw mut outer).is_ok() {
+                    self.presentation.adjusting_connection_bounds.set(true);
+                    let corrected = SetWindowPos(
+                        hwnd,
+                        None,
+                        0,
+                        0,
+                        outer.right - outer.left,
+                        outer.bottom - outer.top + metrics.minimum_connection_height()
+                            - rect.bottom,
+                        SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOZORDER,
+                    );
+                    self.presentation.adjusting_connection_bounds.set(false);
+                    if corrected.is_ok() {
+                        // SetWindowPos synchronously dispatched WM_SIZE using the new client
+                        // bounds. Keep that nested layout; this frame still has the old rectangle.
+                        return;
+                    }
+                }
+            }
             let layout = Layout {
                 width: rect.right,
                 height: rect.bottom,
@@ -119,24 +184,23 @@ impl State {
             if self.presentation.last_layout.replace(Some(layout)) == Some(layout) {
                 return;
             }
-            self.position_controls(hwnd, rect, dpi, status_height);
+            self.position_controls(hwnd, rect, dpi, metrics);
         }
     }
-    pub(super) fn position_controls(&self, hwnd: HWND, rect: RECT, dpi: i32, status_height: i32) {
+    fn position_controls(&self, hwnd: HWND, rect: RECT, dpi: i32, metrics: VerticalMetrics) {
         let scale = |value| value * dpi / 96;
         let margin = scale(12);
         // SAFETY: the UI owner measured these bounds and still owns every child control.
         unsafe {
-            let status_growth = status_height - scale(52);
-            let buttons_y = scale(68) + status_growth;
-            let actions_top = scale(100) + status_growth;
-            let top = scale(156) + status_growth;
+            let buttons_y = metrics.buttons_top;
+            let actions_top = metrics.actions_top;
+            let top = metrics.table_top;
             let _ = MoveWindow(
                 self.controls.status.get(),
                 margin,
                 margin,
                 rect.right - 2 * margin,
-                status_height,
+                metrics.status_height,
                 false,
             );
             for (id, x) in [
@@ -165,36 +229,29 @@ impl State {
                 scale(48),
                 false,
             );
-            let available = (rect.bottom - top - margin).max(1);
-            let main_height = if self.connections.open.get() {
-                (available - scale(72)) / 2
-            } else {
-                available
-            };
+            let panes = metrics.panes(rect.bottom, self.connections.open.get());
             let _ = MoveWindow(
                 self.controls.list.get(),
                 margin,
                 top,
                 rect.right - 2 * margin,
-                main_height.max(1),
+                panes.process_height,
                 false,
             );
-            let info_top = top + main_height + scale(4);
-            let connection_top = info_top + scale(64) + scale(4);
             let _ = MoveWindow(
                 self.controls.connection_info.get(),
                 margin,
-                info_top,
+                panes.information_top,
                 rect.right - 2 * margin,
-                scale(64),
+                metrics.information_height,
                 false,
             );
             let _ = MoveWindow(
                 self.controls.connection_list.get(),
                 margin,
-                connection_top,
+                panes.connections_top,
                 rect.right - 2 * margin,
-                (rect.bottom - margin - connection_top).max(1),
+                panes.connections_height,
                 false,
             );
             let visible = if self.connections.open.get() {

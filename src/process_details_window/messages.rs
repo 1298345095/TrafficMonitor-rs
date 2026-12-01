@@ -15,7 +15,6 @@ use windows::Win32::{
             LVN_GETDISPINFOW, LVN_ITEMCHANGED, LVN_KEYDOWN, LVN_ODSTATECHANGED, LVNI_SELECTED,
             NM_DBLCLK, NMHDR, NMITEMACTIVATE, NMLISTVIEW, NMLVDISPINFOW, NMLVKEYDOWN,
         },
-        HiDpi::GetDpiForWindow,
         WindowsAndMessaging::{
             CB_GETCURSEL, CBN_SELCHANGE, CREATESTRUCTW, DefWindowProcW, GW_OWNER, GWLP_USERDATA,
             GetClientRect, GetDlgItem, GetWindow, GetWindowLongPtrW, GetWindowRect, MINMAXINFO,
@@ -91,9 +90,9 @@ pub(super) unsafe extern "system" fn procedure(
             }
             WM_GETMINMAXINFO => {
                 let bounds = &mut *(lp.0 as *mut MINMAXINFO);
-                let dpi = i32::try_from(GetDpiForWindow(hwnd).max(96)).unwrap_or(96);
-                bounds.ptMinTrackSize.x = 640 * dpi / 96;
-                bounds.ptMinTrackSize.y = 360 * dpi / 96;
+                let (width, height) = state.minimum_size(hwnd);
+                bounds.ptMinTrackSize.x = width;
+                bounds.ptMinTrackSize.y = height;
                 return LRESULT(0);
             }
             WM_DPICHANGED => {

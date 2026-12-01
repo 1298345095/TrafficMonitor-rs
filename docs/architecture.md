@@ -106,6 +106,8 @@ TrafficMonitor-rs 由普通权限桌面进程和可选采集服务组成。桌�
 
 创建、消息分派、布局、主题、连接、签名和动作分别有自己的模块。列表通知读取已准备的单元格，绘制过程使用冻结的显示结果。不同资源继续使用独立 `RefCell`，在调用会泵送消息的原生 API 前释放借用。窗口销毁完成后再释放其字体、画刷、状态和后台所有者。
 
+`geometry.rs` 统一最小客户区预算与控件摆放。连接面板展开时，按状态文字的实际换行高度，为两张列表各保留至少 60 DIP，并将标题栏、边框计入最小外窗尺寸。较小的关闭视图打开连接后会补足高度；同步 `WM_SIZE` 用重入标记限制为一次调整。关闭视图继续使用既有的 640 × 360 DIP 最小尺寸。
+
 ## ETW 原生边界
 
 `process_monitor/etw.rs` 保留采集器与解码器公开入口。`collector.rs` 协调会话、consumer 和采样；`session.rs` 区分 Owned 控制权限与 Attached 只读身份；`consumer.rs` 同时拥有 OpenTrace handle、回调上下文、logger name、logfile 和线程。

@@ -36,6 +36,8 @@ mod connections;
 mod controls;
 #[path = "process_details_window/creation.rs"]
 mod creation;
+#[path = "process_details_window/geometry.rs"]
+mod geometry;
 #[path = "process_details_window/layout.rs"]
 mod layout;
 #[path = "process_details_window/messages.rs"]

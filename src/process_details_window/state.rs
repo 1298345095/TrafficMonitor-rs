@@ -43,6 +43,7 @@ pub(super) struct Presentation {
     pub error: RefCell<Option<String>>,
     pub status_text: RefCell<String>,
     pub last_layout: Cell<Option<Layout>>,
+    pub adjusting_connection_bounds: Cell<bool>,
 }
 impl State {
     pub fn load(

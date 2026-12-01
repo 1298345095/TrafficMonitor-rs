@@ -1,6 +1,8 @@
 //! Exercises the same prepared view data used by native owner-data callbacks without an HWND.
 #[path = "../src/process_details_window/connection_projection.rs"]
 mod connection_projection;
+#[path = "../src/process_details_window/geometry.rs"]
+mod geometry;
 #[path = "../src/process_details_window/table.rs"]
 mod table;
 
@@ -330,4 +332,47 @@ fn connection_cells_freeze_matching_endpoint_and_location_text_before_native_cal
     let unavailable = ConnectionProjection::new(&ProcessDetailsModel::default(), None);
     assert!(unavailable.rows.is_empty());
     assert!(!unavailable.info.is_empty());
+}
+
+#[test]
+fn minimum_connection_budget_preserves_two_readable_lists_at_fractional_dpi_and_after_status_growth()
+ {
+    for dpi in [96, 110, 120, 144, 168, 192] {
+        let scale = |value| value * dpi / 96;
+        for status_height in [scale(52), scale(91), scale(173)] {
+            let metrics = geometry::VerticalMetrics::new(dpi, status_height);
+            let minimum = metrics.minimum_connection_height();
+            let panes = metrics.panes(minimum, true);
+            assert_eq!(
+                panes.process_height,
+                scale(60),
+                "dpi={dpi}, status={status_height}"
+            );
+            assert_eq!(
+                panes.connections_height,
+                scale(60),
+                "dpi={dpi}, status={status_height}"
+            );
+            assert!(metrics.margin + metrics.status_height < metrics.buttons_top);
+            assert!(metrics.buttons_top + scale(28) < metrics.actions_top);
+            assert!(metrics.actions_top + scale(48) < metrics.table_top);
+            assert!(metrics.table_top + panes.process_height < panes.information_top);
+            assert!(panes.information_top + metrics.information_height < panes.connections_top);
+            assert_eq!(
+                panes.connections_top + panes.connections_height + metrics.margin,
+                minimum
+            );
+        }
+    }
+}
+
+#[test]
+fn closed_connection_view_keeps_the_full_remaining_process_list_height() {
+    let metrics = geometry::VerticalMetrics::new(96, 52);
+    let panes = metrics.panes(321, false);
+    assert_eq!(panes.process_height, 153);
+    assert_eq!(
+        metrics.table_top + panes.process_height + metrics.margin,
+        321
+    );
 }

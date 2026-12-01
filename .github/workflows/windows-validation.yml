@@ -52,7 +52,7 @@ jobs:
           -- --test-threads=1
       - name: Exercise process details on isolated desktops
         run: >-
-          cargo +1.95.0 test --locked
+          cargo +1.95.0 test --locked --no-fail-fast
           --test process_details_window
           --test process_details_refresh
           --test process_details_dpi
