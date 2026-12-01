@@ -14,6 +14,7 @@
   "ui.pin_hover_card": "固定",
   "ui.unpin_hover_card": "取消固定",
   "ui.hover_cards": "悬停卡片",
+  "ui.show_top_five_on_hover": "鼠标悬停时显示 Top 5",
   "ui.taskbar_hover_card": "任务栏悬停卡片",
   "ui.floating_hover_card": "悬浮窗悬停卡片",
   "ui.hover_card_shows_rates_and_top_five": "悬停时显示当前网速与上传、下载 Top 5",

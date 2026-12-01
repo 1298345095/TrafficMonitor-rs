@@ -14,6 +14,7 @@
   "ui.pin_hover_card": "Pin",
   "ui.unpin_hover_card": "Unpin",
   "ui.hover_cards": "Hover cards",
+  "ui.show_top_five_on_hover": "Show Top 5 on mouse hover",
   "ui.taskbar_hover_card": "Taskbar hover card",
   "ui.floating_hover_card": "Floating window hover card",
   "ui.hover_card_shows_rates_and_top_five": "Show current speeds and upload/download Top 5 on hover",

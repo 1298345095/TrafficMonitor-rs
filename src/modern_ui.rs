@@ -9,6 +9,7 @@ use traffic_monitor_rs::{
     floating::FloatingSettings,
     localization::{LanguageSettings, LanguageStore, text as tr},
     monitor::{CpuUsageMethod, NetworkSelection},
+    ranking_interactions::RankingTarget,
 };
 use windows_reactor::{
     App, Application, ApplicationContext, ApplicationView, ApplicationViewContext, Border, Button,
@@ -151,6 +152,7 @@ pub(super) struct Snapshot {
     pub process: Option<Arc<traffic_monitor_rs::process_monitor::ProcessMonitorView>>,
     pub process_settings: Option<traffic_monitor_rs::process_details::ProcessDetailsSettings>,
     pub process_theme: traffic_monitor_rs::process_ranking::RankingColorMode,
+    pub ranking_settings: traffic_monitor_rs::process_ranking::ProcessRankingSettings,
     pub floating: FloatingSettings,
     pub metrics: Vec<(String, String)>,
     pub networks: Vec<(NetworkSelection, String)>,
@@ -496,6 +498,7 @@ enum Message {
     Taskbar(Option<usize>),
     Network(Option<usize>),
     Floating(u16, bool),
+    HoverEnabled(RankingTarget, bool),
     Debug(bool),
     Command(u16),
     Apply,
@@ -511,6 +514,7 @@ struct SettingsWindow {
     status: String,
     error: bool,
     saving: bool,
+    hover_save: Option<mpsc::Receiver<Result<String, String>>>,
 }
 
 impl Component for SettingsWindow {
@@ -533,6 +537,7 @@ impl Component for SettingsWindow {
             status: String::new(),
             error: false,
             saving: false,
+            hover_save: None,
         }
     }
 
@@ -599,6 +604,9 @@ impl Component for SettingsWindow {
             }
             Message::Floating(command, enabled) => {
                 self.send(context, Action::Floating(command, enabled));
+            }
+            Message::HoverEnabled(target, enabled) => {
+                self.set_hover_enabled(context, target, enabled);
             }
             Message::Debug(enabled) => self.send(context, Action::Debug(enabled)),
             Message::Command(command) => self.send(context, Action::Command(command)),
@@ -676,7 +684,40 @@ impl Component for SettingsWindow {
 }
 
 impl SettingsWindow {
+    fn set_hover_enabled(
+        &mut self,
+        context: &ComponentContext<Self>,
+        target: RankingTarget,
+        enabled: bool,
+    ) {
+        let current = match target {
+            RankingTarget::Floating => self.snapshot.ranking_settings.floating_tooltip_enabled,
+            RankingTarget::Taskbar => self.snapshot.ranking_settings.taskbar_tooltip_enabled,
+        };
+        if current != enabled && self.hover_save.is_none() {
+            let (reply, result) = mpsc::channel();
+            if context.input().controller.send(Action::Dialog(
+                dialogs::Command::HoverEnabled(target, enabled),
+                reply,
+            )) {
+                self.hover_save = Some(result);
+            } else {
+                self.error = true;
+                self.status = tr("ui.cannot_connect_to_the_desktop_controller").into();
+            }
+        }
+    }
+
     fn poll(&mut self, context: &ComponentContext<Self>) {
+        if let Some(result) = self
+            .hover_save
+            .as_ref()
+            .and_then(|reply| reply.try_recv().ok())
+        {
+            self.hover_save = None;
+            self.error = result.is_err();
+            self.status = result.unwrap_or_else(|error| error);
+        }
         let events: Vec<_> = context
             .input()
             .events
@@ -992,6 +1033,7 @@ impl SettingsWindow {
                             SHOW_FLOATING,
                             s.visible,
                         ),
+                        self.hover_toggle(context, RankingTarget::Floating),
                         Self::toggle(
                             context,
                             "ui.always_on_top_4",
@@ -1095,13 +1137,16 @@ impl SettingsWindow {
         StackPanel::new()
             .spacing(20.0)
             .children((
-                card(Self::toggle(
-                    context,
-                    "ui.show_taskbar_window",
-                    "ui.show_monitoring_data_directly_on_the_taskbar",
-                    traffic_monitor_rs::floating::SHOW_TASKBAR,
-                    self.snapshot.floating.taskbar_visible,
-                )),
+                card(StackPanel::new().spacing(16.0).children((
+                    Self::toggle(
+                        context,
+                        "ui.show_taskbar_window",
+                        "ui.show_monitoring_data_directly_on_the_taskbar",
+                        traffic_monitor_rs::floating::SHOW_TASKBAR,
+                        self.snapshot.floating.taskbar_visible,
+                    ),
+                    self.hover_toggle(context, RankingTarget::Taskbar),
+                ))),
                 Self::section(
                     "ui.monitor_items",
                     vec![
@@ -1541,6 +1586,32 @@ impl SettingsWindow {
                 .automation_id(format!("settings-action-{command}"))
                 .automation_name(tr(title))
                 .on_click(context.message(Message::Command(command)))
+                .into(),
+        )
+    }
+
+    fn hover_toggle(&self, context: &ViewContext<Self>, target: RankingTarget) -> View {
+        let (id, enabled) = match target {
+            RankingTarget::Floating => (
+                "floating-hover-top-five",
+                self.snapshot.ranking_settings.floating_tooltip_enabled,
+            ),
+            RankingTarget::Taskbar => (
+                "taskbar-hover-top-five",
+                self.snapshot.ranking_settings.taskbar_tooltip_enabled,
+            ),
+        };
+        row(
+            "ui.show_top_five_on_hover",
+            "ui.hover_card_shows_rates_and_top_five",
+            compact_toggle()
+                .automation_id(id)
+                .automation_name(tr("ui.show_top_five_on_hover"))
+                .is_on(enabled)
+                .is_enabled(self.hover_save.is_none())
+                .on_content(tr("ui.on"))
+                .off_content(tr("ui.off"))
+                .on_toggled(context.callback(move |value| Message::HoverEnabled(target, value)))
                 .into(),
         )
     }

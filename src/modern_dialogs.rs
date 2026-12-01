@@ -136,6 +136,10 @@ pub(crate) enum Command {
     Shortcut(Host, ShortcutChoice),
     Notifications(NotificationSettings),
     Ranking(ProcessRankingSettings),
+    HoverEnabled(
+        traffic_monitor_rs::ranking_interactions::RankingTarget,
+        bool,
+    ),
     HistoryView(traffic_monitor_rs::history_browser::BrowserSettings),
     Geo(
         traffic_monitor_rs::geolocation::update::GeoUpdateSettings,

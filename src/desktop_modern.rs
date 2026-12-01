@@ -304,6 +304,21 @@ impl WindowState {
                     self.refresh_memory(hwnd);
                     self.reconcile_taskbar(hwnd);
                 }
+                Command::HoverEnabled(target, enabled) => {
+                    use traffic_monitor_rs::ranking_interactions::RankingTarget;
+                    let mut settings = self.process_ranking_preferences.borrow().clone();
+                    match target {
+                        RankingTarget::Floating => settings.floating_tooltip_enabled = enabled,
+                        RankingTarget::Taskbar => settings.taskbar_tooltip_enabled = enabled,
+                    }
+                    settings
+                        .save(&self.data_root)
+                        .map_err(|error| error.to_string())?;
+                    self.process_ranking_preferences.replace(settings);
+                    if let Some(ranking) = self.process_ranking.borrow().as_ref() {
+                        ranking.dismiss();
+                    }
+                }
             }
             Ok(localization::text("ui.settings_applied_and_saved").into())
         })();

@@ -499,6 +499,7 @@ impl WindowState {
             process: Some(self.process_monitor.handle().snapshot()),
             process_settings: self.modern_details_settings.borrow().clone(),
             process_theme: self.process_ranking_preferences.borrow().color_mode,
+            ranking_settings: self.process_ranking_preferences.borrow().clone(),
             geo: self.geo_last_status.borrow().clone(),
             geo_enabled: self
                 .geo_updates

@@ -154,6 +154,7 @@ pub(super) fn snapshot() -> Snapshot {
         process: Some(process_fixture()),
         process_settings: None,
         process_theme: Default::default(),
+        ranking_settings: Default::default(),
         floating: FloatingSettings::default(),
         metrics: vec![
             (tr("ui.upload").into(), "12.4 KiB/s".into()),
@@ -339,6 +340,7 @@ fn close_to_tray_reopen_and_shutdown() {
         let automation: IUIAutomation =
             CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).unwrap();
         verify_hover_card(&ui, &automation, window);
+        verify_hover_switches(&ui, &automation, window, &feature_root);
         ui.show_general();
         wait_until(&ui, || {
             find_automation(&automation, window, "silent-startup").is_some()
@@ -1459,6 +1461,112 @@ unsafe fn verify_monitor_check_alignment(
                 (bounds.left - column_lefts[index % 2]).abs() <= 2,
                 "monitor item {index} must align its check box with its column"
             );
+        }
+    }
+}
+
+unsafe fn verify_hover_switches(
+    ui: &ModernUi,
+    automation: &windows::Win32::UI::Accessibility::IUIAutomation,
+    window: HWND,
+    root: &std::path::Path,
+) {
+    use traffic_monitor_rs::process_ranking::ProcessRankingSettings;
+    use windows::Win32::UI::Accessibility::{
+        IUIAutomationTogglePattern, ToggleState_Off, ToggleState_On, UIA_TogglePatternId,
+    };
+    // SAFETY: automation only addresses the fixture's private desktop windows and temporary data.
+    unsafe {
+        for (page, id, target) in [
+            (
+                "floating",
+                "floating-hover-top-five",
+                RankingTarget::Floating,
+            ),
+            ("taskbar", "taskbar-hover-top-five", RankingTarget::Taskbar),
+        ] {
+            ui.events.send(Event::Page(page.into())).unwrap();
+            wait_until(ui, || find_automation(automation, window, id).is_some());
+            for enabled in [false, true] {
+                let toggle: IUIAutomationTogglePattern = find_automation(automation, window, id)
+                    .unwrap()
+                    .GetCurrentPatternAs(UIA_TogglePatternId)
+                    .unwrap();
+                toggle.Toggle().unwrap();
+                let deadline = Instant::now() + Duration::from_secs(10);
+                loop {
+                    let mut handled = false;
+                    for action in ui.actions() {
+                        match action {
+                            Action::Dialog(
+                                dialogs::Command::HoverEnabled(actual, value),
+                                reply,
+                            ) => {
+                                assert_eq!((actual, value), (target, enabled));
+                                let mut settings = ProcessRankingSettings::load(root).unwrap();
+                                match target {
+                                    RankingTarget::Floating => {
+                                        settings.floating_tooltip_enabled = value
+                                    }
+                                    RankingTarget::Taskbar => {
+                                        settings.taskbar_tooltip_enabled = value
+                                    }
+                                }
+                                settings.save(root).unwrap();
+                                let mut next = ui.snapshot.lock().unwrap().clone();
+                                next.ranking_settings = ProcessRankingSettings::load(root).unwrap();
+                                ui.publish(next);
+                                reply
+                                    .send(Ok(tr("ui.settings_applied_and_saved").into()))
+                                    .unwrap();
+                                handled = true;
+                            }
+                            Action::Failed(error) => panic!("hover switch failed: {error}"),
+                            _ => panic!(
+                                "hover switches must only submit the targeted hover preference"
+                            ),
+                        }
+                    }
+                    if handled {
+                        break;
+                    }
+                    assert!(
+                        Instant::now() < deadline,
+                        "no hover preference command from {id}"
+                    );
+                    thread::sleep(Duration::from_millis(25));
+                }
+                wait_until(ui, || {
+                    find_automation(automation, window, id).is_some_and(|element| {
+                        element.CurrentIsEnabled().unwrap().as_bool()
+                            && element
+                                .GetCurrentPatternAs::<IUIAutomationTogglePattern>(
+                                    UIA_TogglePatternId,
+                                )
+                                .unwrap()
+                                .CurrentToggleState()
+                                .unwrap()
+                                == if enabled {
+                                    ToggleState_On
+                                } else {
+                                    ToggleState_Off
+                                }
+                    })
+                });
+                let saved = ProcessRankingSettings::load(root).unwrap();
+                assert_eq!(
+                    saved.floating_tooltip_enabled,
+                    target != RankingTarget::Floating || enabled
+                );
+                assert_eq!(
+                    saved.taskbar_tooltip_enabled,
+                    target != RankingTarget::Taskbar || enabled
+                );
+                assert!(
+                    saved.popup_enabled,
+                    "the explicit Top 5 entry remains enabled"
+                );
+            }
         }
     }
 }
