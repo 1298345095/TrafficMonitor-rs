@@ -76,14 +76,15 @@ fn wait_until(ui: &ModernUi, condition: impl Fn() -> bool) {
 #[test]
 #[ignore = "explicit native WinUI fixture on an invisible private desktop"]
 fn close_to_tray_reopen_and_shutdown() {
-    // Cargo can place the test harness below build/.../out, while the setup helper stages DLLs
-    // in the profile directory. Run the same test bytes beside those DLLs to test deployment too.
+    // Self-contained harnesses need their staged DLLs beside the executable. Default builds
+    // deliberately run here without private DLLs and bootstrap the installed framework.
     let executable = std::env::current_exe().unwrap();
-    if !executable
-        .parent()
-        .unwrap()
-        .join("Microsoft.WindowsAppRuntime.dll")
-        .is_file()
+    if cfg!(feature = "self-contained")
+        && !executable
+            .parent()
+            .unwrap()
+            .join("Microsoft.WindowsAppRuntime.dll")
+            .is_file()
     {
         let runtime = executable
             .ancestors()

@@ -1,4 +1,5 @@
 fn main() {
+    #[cfg(feature = "self-contained")]
     windows_reactor_setup::as_self_contained();
     // The timestamp distinguishes rebuilt binaries, including uncommitted source builds.
     let revision = std::process::Command::new("git")

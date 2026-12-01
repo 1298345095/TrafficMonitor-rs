@@ -21,11 +21,14 @@ foreach ($file in $manifest.files) {
     $path = Join-Path $root $file.name
     if ((Get-Item -LiteralPath $path).Length -ne $file.bytes -or (Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash -ne $file.sha256) { throw "Package hash mismatch: $($file.name)" }
 }
-foreach ($role in @('desktop', 'service')) {
-    $symbols = Get-Content -Raw -LiteralPath (Join-Path $root "symbols/$role/manifest.json") | ConvertFrom-Json
-    if ($symbols.build_id -ne $manifest.build_id -or -not $symbols.pdb_guid -or $symbols.pdb_age -lt 1) { throw 'Invalid symbol identity' }
-    foreach ($file in $symbols.files) {
-        if ((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $root $file.name)).Hash -ne $file.sha256) { throw 'Symbol manifest does not identify packaged binary/PDB' }
+if ($manifest.symbols_bundled -ne $false) {
+    # Older packages carry PDBs; current application ZIPs retain their symbol archives externally.
+    foreach ($role in @('desktop', 'service')) {
+        $symbols = Get-Content -Raw -LiteralPath (Join-Path $root "symbols/$role/manifest.json") | ConvertFrom-Json
+        if ($symbols.build_id -ne $manifest.build_id -or -not $symbols.pdb_guid -or $symbols.pdb_age -lt 1) { throw 'Invalid symbol identity' }
+        foreach ($file in $symbols.files) {
+            if ((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $root $file.name)).Hash -ne $file.sha256) { throw 'Symbol manifest does not identify packaged binary/PDB' }
+        }
     }
 }
 [ordered]@{ verified_utc = [DateTime]::UtcNow.ToString('o'); extraction = $root; build_id = $manifest.build_id; source_commit = $manifest.source_commit; files_verified = $actual.Count; binary_launch_performed = $false } | ConvertTo-Json
