@@ -1,7 +1,7 @@
 # 启动旧配色的可读性与错误高亮
 
-Status: ready-for-agent
-Progress: automated-verification-complete
+Status: ready-for-human
+Progress: packaged
 
 用户报告上一轮 ZIP 在启动后未做操作就出现白色数值难以辨认。只读核对配置，实际 Colors 完整匹配深色彩色预设 2，但旧 `selected_preset` 字段为 2（界面预设 3）；主题跟随关闭，任务栏底色很浅。旧字段原来还被用作选择/保存目标，不代表实际已载入配色。
 
@@ -18,9 +18,16 @@ Progress: automated-verification-complete
 - [x] 旧字段与配色不一致的组件测试先失败：实际为预设 2，却高亮预设 3。
 - [x] 修复后 3 个相关组件测试通过，覆盖旧选择编号、自定义配色、主题/图表跟随、重复槽位和原有直接载入操作。
 - [x] 格式、差异空白检查和 Clippy 通过。
-- [ ] 干净源码构建、ZIP 解压与清单哈希核验。
+- [x] 干净源码构建、ZIP 解压与清单哈希核验。
 
 ## Comments
 
 - 字号偏细属于当前小字号、常规字重和彩色标签对比造成的观感，未据此更改渲染质量或默认字体。
 - 日志：`E:/RIIR/TrafficMonitor-rs-notes/taskbar-startup-palette-{red,green,clippy}-20261201.log`。
+
+## 交付
+
+- 源码：`79e6ba120db895da997e444c97e44883e3675ca3`。
+- ZIP：`E:/RIIR/TrafficMonitor-rs-notes/taskbar-startup-palette-package-20261201/TrafficMonitor-rs-0.1.0-79e6ba120db8-1796147011425-windows-x64.zip`，6,014,916 字节。
+- SHA256：`F67096BB2A47F80213247CB2B8B084C2A457960941099BD9B5827BFFBEFAF149`。
+- 包含原版皮肤的 52 个文件干净解压及哈希核验通过，打包核验未启动产品。
