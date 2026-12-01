@@ -30,3 +30,9 @@ Status: ready-for-human
 - 编译采用incremental=1/jobs=2，复用E:/RIIR/TrafficMonitor-rs-notes/build-ticket49-target。
 
 日志与截图：E:/RIIR/TrafficMonitor-rs-notes/ui-workspace-integration-20261130/。
+
+## 交付
+
+源码b5de72095ec8ed314d07d758fd090d27d995f481；正式ZIP位于
+E:/RIIR/TrafficMonitor-rs-notes/preview-static-package-b5de720-20261130-ui/。
+包的12文件经清洁解压校验，未启动用户桌面的产品程序。

@@ -167,3 +167,14 @@ fmt及diff检查通过。正式ZIP后续记录；实际用户桌面的集中观�
 增量编译=1/jobs=2，串行复用E:上的target49；日志及截图保存于
 `E:/RIIR/TrafficMonitor-rs-notes/ui-workspace-integration-20261130/`。
 旧段落中的源提交、普通桌面观察及恢复收据均为原分支历史；当前包另行记录。
+
+### 当前目录交付包
+
+源码b5de72095ec8ed314d07d758fd090d27d995f481，BuildID
+0.1.0-b5de72095ec8-1796107658701。tools/package.ps1在incremental=1/jobs=2下
+完成静态CRT Release构建，保留target49缓存。包目录为
+`E:/RIIR/TrafficMonitor-rs-notes/preview-static-package-b5de720-20261130-ui/`。
+ZIP35,314,777字节，SHA256
+7356D0081FB8FD1AECA9B1EFF0FC251B22A268A4013313316F1D80A4DC9B787E。
+编译器BuildID、静态导入及EXE/PDB符号检查通过，清洁解压12文件与清单一致。
+没有启动产品程序或触发UAC，当前源码目录在打包完成时干净。
