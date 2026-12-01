@@ -1,8 +1,9 @@
 #![allow(
     unsafe_code,
-    reason = "UI-thread Win32 floating view owns its HWND and GDI resources"
+    reason = "UI-thread Win32 floating view owns its HWND and rendering resources"
 )]
 #![deny(unsafe_op_in_unsafe_fn)]
+use super::direct2d::{ROW_HEIGHT_DIP, Renderer, VERTICAL_PADDING_DIP};
 use super::skin::NativeSkin;
 use super::{FLOATING_CHANGED, FloatingSettings, SHOW_FLOATING, fit_position};
 use crate::skins::{LegacySkin, SkinSettings};
@@ -13,14 +14,13 @@ use crate::{
 use std::cell::{Cell, RefCell};
 use windows::{
     Win32::{
-        Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, SIZE, WPARAM},
+        Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM},
         Graphics::Gdi::{
-            BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET,
-            DEFAULT_QUALITY, DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW, EndPaint,
-            FF_SWISS, FillRect, GetDC, GetMonitorInfoW, GetStockObject, GetTextExtentPoint32W,
-            HBRUSH, HDC, HFONT, InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO,
-            MonitorFromRect, MonitorFromWindow, OUT_DEFAULT_PRECIS, ReleaseDC, SelectObject,
-            SetBkMode, SetTextColor, TRANSPARENT, UpdateWindow, WHITE_BRUSH,
+            BeginPaint, CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET, DEFAULT_QUALITY,
+            DeleteObject, EndPaint, FF_SWISS, FillRect, GetMonitorInfoW, GetStockObject, HBRUSH,
+            HDC, HFONT, InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect,
+            MonitorFromWindow, OUT_DEFAULT_PRECIS, SelectObject, SetBkMode, SetTextColor,
+            TRANSPARENT, UpdateWindow, WHITE_BRUSH,
         },
         System::LibraryLoader::GetModuleHandleW,
         UI::{
@@ -78,6 +78,7 @@ struct State {
     settings: RefCell<FloatingSettings>,
     content: RefCell<DisplayContent>,
     font: Cell<HFONT>,
+    renderer: RefCell<Renderer>,
     columns: RefCell<Vec<i32>>,
     fullscreen: Cell<bool>,
     skin: RefCell<Option<NativeSkin>>,
@@ -126,12 +127,15 @@ impl FloatingWindow {
         unsafe {
             RegisterClassW(&raw const class);
         }
+        let renderer = Renderer::new()?;
+        let columns = renderer.columns(&content, settings.dpi)?;
         let state = Box::new(State {
             controller,
             settings: RefCell::new(settings),
             content: RefCell::new(content),
             font: Cell::new(HFONT::default()),
-            columns: RefCell::new(vec![180, 180]),
+            renderer: RefCell::new(renderer),
+            columns: RefCell::new(columns),
             fullscreen: Cell::new(false),
             skin: RefCell::new(None),
             per_pixel: Cell::new(false),
@@ -362,7 +366,7 @@ impl State {
             let was_visible = IsWindowVisible(hwnd).as_bool();
             let _ = ShowWindow(hwnd, if visible { SW_SHOWNOACTIVATE } else { SW_HIDE });
             if visible && !was_visible {
-                // Startup may still be busy before GetMessage; submit the first complete GDI frame now.
+                // Startup may still be busy before GetMessage; submit the first complete frame now.
                 let _ = UpdateWindow(hwnd);
             }
         }
@@ -414,7 +418,7 @@ impl State {
     }
     #[allow(
         clippy::too_many_lines,
-        reason = "GDI font selection, measurement and native placement share one synchronous lifetime"
+        reason = "skin compatibility resources and native placement share one synchronous lifetime"
     )]
     fn layout(&self, hwnd: HWND) -> windows::core::Result<()> {
         let settings = self.settings.borrow().clone();
@@ -423,69 +427,55 @@ impl State {
         // SAFETY: all GDI objects/DCs are owned or borrowed synchronously on this thread.
         unsafe {
             let skin = self.skin.borrow();
-            let skin_font = skin
-                .as_ref()
-                .map(|s| s.settings.font.as_ref().unwrap_or(&s.model.font));
-            let face: Vec<u16> = skin_font
-                .map_or("Segoe UI", |f| f.name.as_str())
-                .encode_utf16()
-                .chain(Some(0))
-                .collect();
-            let style = skin_font.map_or(0, |f| f.style);
-            let font = CreateFontW(
-                -skin_font.map_or_else(
-                    || scaled(16),
-                    |f| (f.points * i32::try_from(dpi).unwrap_or(96) + 36) / 72,
-                ),
-                0,
-                0,
-                0,
-                if style & 1 != 0 { 700 } else { 400 },
-                u32::from(style & 2 != 0),
-                u32::from(style & 4 != 0),
-                u32::from(style & 8 != 0),
-                DEFAULT_CHARSET,
-                OUT_DEFAULT_PRECIS,
-                CLIP_DEFAULT_PRECIS,
-                if skin_font.is_some() {
-                    DEFAULT_QUALITY
-                } else {
-                    CLEARTYPE_QUALITY
-                },
-                if skin_font.is_some() {
-                    u32::from(FF_SWISS.0)
-                } else {
-                    0
-                },
-                PCWSTR(face.as_ptr()),
-            );
-            if font.is_invalid() {
-                return Err(windows::core::Error::from_thread());
+            // Legacy skins retain their original GDI metrics until the skin migration stage.
+            if let Some(skin) = skin.as_ref() {
+                let skin_font = skin.settings.font.as_ref().unwrap_or(&skin.model.font);
+                let face: Vec<u16> = skin_font.name.encode_utf16().chain(Some(0)).collect();
+                let style = skin_font.style;
+                let font = CreateFontW(
+                    -(skin_font.points * i32::try_from(dpi).unwrap_or(96) + 36) / 72,
+                    0,
+                    0,
+                    0,
+                    if style & 1 != 0 { 700 } else { 400 },
+                    u32::from(style & 2 != 0),
+                    u32::from(style & 4 != 0),
+                    u32::from(style & 8 != 0),
+                    DEFAULT_CHARSET,
+                    OUT_DEFAULT_PRECIS,
+                    CLIP_DEFAULT_PRECIS,
+                    DEFAULT_QUALITY,
+                    u32::from(FF_SWISS.0),
+                    PCWSTR(face.as_ptr()),
+                );
+                if font.is_invalid() {
+                    return Err(windows::core::Error::from_thread());
+                }
+                let old = self.font.replace(font);
+                if !old.is_invalid() {
+                    let _ = DeleteObject(old.into());
+                }
+            } else {
+                let old = self.font.replace(HFONT::default());
+                if !old.is_invalid() {
+                    let _ = DeleteObject(old.into());
+                }
             }
-            let dc = GetDC(Some(hwnd));
-            if dc.is_invalid() {
-                let _ = DeleteObject(font.into());
-                return Err(windows::core::Error::from_thread());
-            }
-            let previous = SelectObject(dc, font.into());
-            let mut columns =
-                vec![scaled(80); self.content.borrow().lines().len().div_ceil(2).max(1)];
-            for (i, text) in self.content.borrow().width_hints().iter().enumerate() {
-                let mut size = SIZE::default();
-                let text: Vec<_> = text.encode_utf16().collect();
-                let _ = GetTextExtentPoint32W(dc, &text, &raw mut size);
-                columns[i / 2] = columns[i / 2].max(size.cx + scaled(20));
-            }
-            SelectObject(dc, previous);
-            ReleaseDC(Some(hwnd), dc);
-            let old = self.font.replace(font);
-            if !old.is_invalid() {
-                let _ = DeleteObject(old.into());
-            }
+            // Keep ordinary-view columns valid even while a skin is active: styles() can
+            // synchronously repaint during a later skin-to-ordinary transition, before layout().
+            let columns = self
+                .renderer
+                .borrow()
+                .columns(&self.content.borrow(), dpi)?;
             let count = self.content.borrow().lines().len();
             let rows = i32::try_from(count.clamp(1, 2)).expect("one or two rows");
             let size = skin.as_ref().map_or_else(
-                || (columns.iter().sum(), scaled(24) * rows + scaled(12)),
+                || {
+                    (
+                        columns.iter().sum(),
+                        scaled(ROW_HEIGHT_DIP) * rows + scaled(VERTICAL_PADDING_DIP),
+                    )
+                },
                 |s| {
                     let l = s.model.layout(s.settings.large);
                     (scaled(l.width), scaled(l.height))
@@ -697,7 +687,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 return LRESULT(0);
             }
             WM_PAINT => {
-                // SAFETY: Begin/EndPaint are paired, and the owned font is restored before return.
+                // SAFETY: Begin/EndPaint are paired; frame borrows end before native presentation.
                 unsafe {
                     let mut paint = windows::Win32::Graphics::Gdi::PAINTSTRUCT::default();
                     let dc = BeginPaint(hwnd, &raw mut paint);
@@ -719,36 +709,29 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                         0
                     };
                     let dc = if buffer != 0 { buffered_dc } else { dc };
-                    let _ = FillRect(dc, &raw const client, HBRUSH(GetStockObject(WHITE_BRUSH).0));
-                    let previous = SelectObject(dc, s.font.get().into());
-                    SetTextColor(dc, COLORREF(0x0020_2020));
-                    SetBkMode(dc, TRANSPARENT);
-                    let dpi = i32::try_from(s.settings.borrow().dpi).unwrap_or(96);
-                    if let Some(skin) = s.skin.borrow().as_ref() {
+                    let result = if let Some(skin) = s.skin.borrow().as_ref() {
+                        let _ =
+                            FillRect(dc, &raw const client, HBRUSH(GetStockObject(WHITE_BRUSH).0));
+                        let previous = SelectObject(dc, s.font.get().into());
+                        SetTextColor(dc, COLORREF(0x0020_2020));
+                        SetBkMode(dc, TRANSPARENT);
                         skin.paint(dc, &s.content.borrow(), s.settings.borrow().dpi);
+                        SelectObject(dc, previous);
+                        Ok(())
                     } else {
-                        for (i, text) in s.content.borrow().lines().iter().enumerate() {
-                            let col = i / 2;
-                            let row = i32::try_from(i % 2).expect("one or two rows");
-                            let columns = s.columns.borrow();
-                            let x: i32 = columns[..col].iter().sum();
-                            let mut bounds = RECT {
-                                left: x + 10 * dpi / 96,
-                                top: (6 + 24 * row) * dpi / 96,
-                                right: x + columns[col],
-                                bottom: (30 + 24 * row) * dpi / 96,
-                            };
-                            DrawTextW(
-                                dc,
-                                &mut text.encode_utf16().collect::<Vec<_>>(),
-                                &raw mut bounds,
-                                DT_SINGLELINE | DT_VCENTER,
-                            );
-                        }
+                        s.renderer.borrow_mut().paint(
+                            dc,
+                            client,
+                            s.settings.borrow().dpi,
+                            &s.content.borrow(),
+                            &s.columns.borrow(),
+                        )
+                    };
+                    if let Err(error) = &result {
+                        tracing::error!(%error, "floating Direct2D paint failed");
                     }
-                    SelectObject(dc, previous);
                     if buffer != 0 {
-                        let _ = EndBufferedPaint(buffer, true);
+                        let _ = EndBufferedPaint(buffer, result.is_ok());
                     }
                     if initialized {
                         let _ = BufferedPaintUnInit();

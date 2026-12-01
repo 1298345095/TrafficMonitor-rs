@@ -5,6 +5,7 @@ use std::{
     io::{self, Write},
     path::{Path, PathBuf},
 };
+mod direct2d;
 mod native;
 mod skin;
 pub use native::{FloatingWindow, foreground_covers_monitor};

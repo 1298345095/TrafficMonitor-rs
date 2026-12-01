@@ -358,7 +358,52 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
             assert!(!PtInRegion(region, 2, 10).as_bool());
             assert!(PtInRegion(region, 80, 10).as_bool());
             let _ = DeleteObject(region.into());
-            view.set_skin(None, SkinSettings::default()).unwrap();
+            // Force the synchronous repaint that native style changes can cause before layout.
+            // Ordinary-view geometry must already be valid when leaving a skin.
+            {
+                use std::cell::Cell;
+                use windows::Win32::{
+                    Foundation::{HWND, LRESULT},
+                    Graphics::Gdi::{InvalidateRect, UpdateWindow},
+                };
+                thread_local! {
+                    static PREVIOUS: Cell<isize> = const { Cell::new(0) };
+                    static TRANSITION_PAINTS: Cell<u32> = const { Cell::new(0) };
+                }
+                unsafe extern "system" fn paint_during_placement(
+                    hwnd: HWND,
+                    message: u32,
+                    wp: WPARAM,
+                    lp: LPARAM,
+                ) -> LRESULT {
+                    // SAFETY: the saved original procedure belongs to this same live fixture HWND.
+                    unsafe {
+                        let result = CallWindowProcW(
+                            std::mem::transmute::<isize, WNDPROC>(PREVIOUS.with(Cell::get)),
+                            hwnd,
+                            message,
+                            wp,
+                            lp,
+                        );
+                        if message == WM_WINDOWPOSCHANGED {
+                            InvalidateRect(Some(hwnd), None, false).ok().unwrap();
+                            UpdateWindow(hwnd).ok().unwrap();
+                            TRANSITION_PAINTS.with(|count| count.set(count.get() + 1));
+                        }
+                        result
+                    }
+                }
+                PREVIOUS.with(|previous| {
+                    previous.set(SetWindowLongPtrW(
+                        view.hwnd(),
+                        GWLP_WNDPROC,
+                        paint_during_placement as *const () as isize,
+                    ))
+                });
+                view.set_skin(None, SkinSettings::default()).unwrap();
+                SetWindowLongPtrW(view.hwnd(), GWLP_WNDPROC, PREVIOUS.with(Cell::get));
+                assert!(TRANSITION_PAINTS.with(Cell::get) > 0);
+            }
             std::fs::remove_dir_all(root).unwrap();
         }
         {
