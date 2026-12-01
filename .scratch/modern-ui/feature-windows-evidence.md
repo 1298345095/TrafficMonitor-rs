@@ -34,4 +34,13 @@
 - 日志：`dialog-migration-check-20261201.log`、`dialog-clippy-20261201.log`、`dialog-regression-20261201.log`、`dialog-lifecycle-en-20261201.log`、`dialog-lifecycle-zh-20261201.log`，均位于 `E:/RIIR/TrafficMonitor-rs-notes/`。
 - 图片：`E:/RIIR/TrafficMonitor-rs-notes/dialog-captures-20261201/`，图片由用户授权的图片子代理检查。英文进程操作按钮已改为纵排，固定底部按钮和分页底图均另行检查。
 - 缓存继续使用 `E:/RIIR/TrafficMonitor-rs-notes/build-ticket49-target`，串行编译。没有设置 `CARGO_INCREMENTAL` 或增量 profile 字段，沿用 Cargo 默认配置。
-- 当前机器已装 Windows App Runtime 2.7；本轮不构成未安装该全局框架的其他机器验收，也未在用户数据根下启动正式产品。正式包及符号核验收据随后补充。
+- 当前机器已装 Windows App Runtime 2.7；本轮不构成未安装该全局框架的其他机器验收，也未在用户数据根下启动正式产品。
+
+## 最终精简包
+
+- 源码：`18b67e04e78263faa8be3c3725ba686d06328bd0`（干净提交）；初始迁移提交 `4151621eb727a1adf46b2ca85987d9b48acbf5a5`。
+- [下载 ZIP](E:/RIIR/TrafficMonitor-rs-notes/feature-windows-final-20261201/TrafficMonitor-rs-0.1.0-18b67e04e782-1796121765628-windows-x64.zip)，约 5.2 MiB。内容仅为桌面/服务两个 EXE、README 和 PACKAGE.json；不含 DLL/MUI/PDB，依赖已安装的 x64 Windows App Runtime 2（最低 2.6.4）。
+- SHA256：`0989F80EFDFA80B1A66BBC6ECA0FDD15A578254C84C2E735E8B9ADB87980279A`。
+- [打包收据](E:/RIIR/TrafficMonitor-rs-notes/feature-windows-final-20261201/receipt.json)记录两个 EXE 及包外 PDB 清单、GUID 与哈希；独立脚本逐一核验通过。
+- [独立验证收据](E:/RIIR/TrafficMonitor-rs-notes/feature-windows-final-20261201/isolated-verification.json)：仅复制最终源码的冻结测试 EXE 至新目录，18 窗口打开/去重/关闭重开/统一退出及保存读回通过（57.73 秒）；实际 XAML 从系统 `Microsoft.WindowsAppRuntime.2_2.7.0.0_x64__8wekyb3d8bbwe` 加载。仅复制服务 EXE 至另一新目录后无参数运行，按预期输出用法并返回 1，没有进入 SCM 操作。
+- 冻结测试构建日志为 `dialog-frozen-test-build-20261201.jsonl`；最终打包和独立验证日志分别为 `dialog-final-package-20261201.log`、`dialog-final-isolated-20261201.log`，均在 notes 目录。先前 `4151621` 包已被此包替代。
