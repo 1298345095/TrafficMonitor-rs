@@ -195,7 +195,7 @@ ZIP 为分发形式。Lite 基础功能解压后以普通权限运行；需要�
 - [ADR 0002：导入后独立保存用户数据](../../docs/adr/0002-independent-user-data.md)
 - [ADR 0003：以 ProcessNetMonitor 功能兼容为接入目标](../../docs/adr/0003-processnetmonitor-functional-compatibility.md)
 - [ADR 0004：以独立进程复用 C++ 插件组件（已被 0007 替代）](../../docs/adr/0004-isolate-cpp-plugin-process.md)
-- [ADR 0005：采用原生 Win32 界面](../../docs/adr/0005-native-win32-ui.md)
+- [ADR 0008：使用 Reactor 迁移普通设置界面](../../docs/adr/0008-reactor-settings-ui.md)
 - [ADR 0006：通过后台服务实现无人值守采集](../../docs/adr/0006-background-service.md)
 - [ADR 0007：全部 Rust 重写并采用两个进程](../../docs/adr/0007-all-rust-two-processes.md)
 

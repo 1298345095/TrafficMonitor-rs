@@ -51,6 +51,14 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect executable dependencies' }
         if (Select-String -LiteralPath (Join-Path $output "$($entry.role)-imports.txt") -Pattern 'Name: (VCRUNTIME|MSVCP|CONCRT)' -Quiet) { throw 'Executable requires an unbundled Visual C++ runtime' }
     }
+    # Keep the exact private runtime layout staged by the pinned Reactor setup helper.
+    $runtimeEntries = @(Get-Content -LiteralPath (Join-Path $sourceRoot 'tools/reactor-runtime-files.txt') | Where-Object { $_.Trim() -and -not $_.StartsWith('#') })
+    foreach ($entry in $runtimeEntries) {
+        $runtimePath = Join-Path $release $entry.Trim()
+        if (-not (Test-Path -LiteralPath $runtimePath)) { throw "Missing staged WinUI runtime entry: $entry" }
+        Copy-Item -LiteralPath $runtimePath -Destination $package -Recurse
+    }
+    Copy-Item -LiteralPath (Join-Path $sourceRoot 'tools/reactor-runtime-files.txt') -Destination (Join-Path $package 'RUNTIME.txt')
     Copy-Item -LiteralPath (Join-Path $sourceRoot 'docs/testing/zip-maintenance.md') -Destination (Join-Path $package 'README.md')
     $inventory = @(Get-ChildItem -LiteralPath $package -File -Recurse | Sort-Object FullName | ForEach-Object {
         [ordered]@{ name = [IO.Path]::GetRelativePath($package, $_.FullName).Replace('\', '/'); bytes = $_.Length; sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash }

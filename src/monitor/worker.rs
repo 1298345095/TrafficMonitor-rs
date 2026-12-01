@@ -200,6 +200,15 @@ impl MonitorWorker {
         }
     }
 
+    /// Returns session disambiguation without probing the GPU or persisting a LUID.
+    #[must_use]
+    pub fn gpu_current_luid(&self) -> Option<String> {
+        self.gpu_device
+            .lock()
+            .ok()
+            .and_then(|selection| selection.1.clone())
+    }
+
     /// Queues the confirmed snapshot on the history owner; never opens a second writer.
     pub fn import_history(&self, import: LegacyHistoryImport) {
         let _ = self.commands.send(Command::Import(import));

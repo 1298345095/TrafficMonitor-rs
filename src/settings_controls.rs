@@ -446,6 +446,14 @@ impl SettingsControls {
         // hardware for this process, and is forgotten when the application exits.
         choice.session_only.then(|| choice.luid.clone()).flatten()
     }
+    /// Reuses the controller's taskbar inventory without sharing native controls with `WinUI`.
+    pub fn taskbar_choices(&self) -> Vec<(TaskbarTargetPreference, String)> {
+        self.target_items
+            .borrow()
+            .iter()
+            .map(|choice| (choice.preference.clone(), choice.label.clone()))
+            .collect()
+    }
     pub fn update_gpu(&self, snapshot: &GpuSnapshot) {
         let old = self.gpu_items.borrow();
         let previous = selected(self.gpu)

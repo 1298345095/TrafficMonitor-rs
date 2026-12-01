@@ -8,6 +8,11 @@ Expand-Archive -LiteralPath $Zip -DestinationPath $ExtractionDirectory
 $root = (Resolve-Path -LiteralPath $ExtractionDirectory).Path
 $manifest = Get-Content -Raw -LiteralPath (Join-Path $root 'PACKAGE.json') | ConvertFrom-Json
 if ($manifest.schema -ne 1 -or $manifest.target -ne 'x86_64-pc-windows-msvc') { throw 'Unsupported package manifest' }
+if (Test-Path -LiteralPath (Join-Path $root 'RUNTIME.txt')) {
+    foreach ($entry in (Get-Content -LiteralPath (Join-Path $root 'RUNTIME.txt') | Where-Object { $_.Trim() -and -not $_.StartsWith('#') })) {
+        if (-not (Test-Path -LiteralPath (Join-Path $root $entry.Trim()))) { throw "Missing packaged WinUI runtime entry: $entry" }
+    }
+}
 $actual = @(Get-ChildItem -LiteralPath $root -File -Recurse | ForEach-Object { [IO.Path]::GetRelativePath($root, $_.FullName).Replace('\', '/') } | Sort-Object)
 $expected = @(@('PACKAGE.json') + @($manifest.files.name) | Sort-Object)
 if (Compare-Object $actual $expected) { throw 'Package inventory differs from manifest' }

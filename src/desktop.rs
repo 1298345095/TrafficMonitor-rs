@@ -28,6 +28,8 @@ use crate::process_ranking_window::{
     APPLY_PROCESS_THEME, OPEN_PROCESS_RANKING, OPEN_RANKING_OPTIONS, ProcessRankingWindow,
 };
 use crate::settings_controls::{APPLY_DISPLAY_SETTINGS, SettingsControls};
+#[path = "modern_ui.rs"]
+mod modern_ui;
 #[path = "desktop_options.rs"]
 mod options;
 use crate::shortcut_window::{APPLY_FLOATING, APPLY_TASKBAR, OPEN_SHORTCUTS, ShortcutWindow};
@@ -115,6 +117,7 @@ const CLASS_NAME: PCWSTR = w!("TrafficMonitorRs.Desktop.v1");
 const TITLE: PCWSTR = w!("TrafficMonitor Rust");
 const MEMORY_LABEL: i32 = 1001;
 const TRAY_MESSAGE: u32 = WM_APP + 1;
+const MODERN_MESSAGE: u32 = WM_APP + 75;
 const TRAY_ID: u32 = 1;
 const OPEN_COMMAND: u16 = 40001;
 const EXIT_COMMAND: u16 = 40002;
@@ -314,6 +317,12 @@ struct DesktopWindow(HWND);
 
 impl Drop for DesktopWindow {
     fn drop(&mut self) {
+        // SAFETY: the boxed state outlives this wrapper. Join WinUI even on an early-return path,
+        // before the controller HWND that receives its value-only messages can be destroyed.
+        let pointer = unsafe { GetWindowLongPtrW(self.0, GWLP_USERDATA) } as *const WindowState;
+        if let Some(state) = unsafe { pointer.as_ref() } {
+            state.modern_ui.borrow_mut().take();
+        }
         // SAFETY: the wrapper only holds this thread's created window; it is destroyed once.
         unsafe {
             if IsWindow(Some(self.0)).as_bool() {
@@ -324,6 +333,7 @@ impl Drop for DesktopWindow {
 }
 
 struct WindowState {
+    modern_ui: RefCell<Option<modern_ui::ModernUi>>,
     shortcut_window: RefCell<Option<ShortcutWindow>>,
     skin_window: RefCell<Option<SkinWindow>>,
     skin_store: SkinSettingsStore,
@@ -396,6 +406,195 @@ struct WindowState {
 struct DesktopShortcutTargets<'a> {
     state: &'a WindowState,
     hwnd: HWND,
+}
+
+impl WindowState {
+    fn modern_snapshot(&self) -> modern_ui::Snapshot {
+        use modern_ui::DeviceChoice;
+        use traffic_monitor_rs::display_settings::MonitorItem;
+        let snapshot = self.snapshot.borrow();
+        let display = self.display_settings.borrow();
+        let mut gpus = vec![DeviceChoice {
+            key: None,
+            session: None,
+            label: localization::text("自动：全部硬件 GPU").into(),
+        }];
+        let mut disks = vec![DeviceChoice {
+            key: None,
+            session: None,
+            label: localization::text("全部物理磁盘").into(),
+        }];
+        if let Some(snapshot) = snapshot.as_ref() {
+            gpus.extend(snapshot.gpu.devices.iter().map(|device| {
+                DeviceChoice {
+                    key: Some(device.key.clone()),
+                    session: (snapshot
+                        .gpu
+                        .devices
+                        .iter()
+                        .filter(|other| other.key == device.key)
+                        .count()
+                        > 1)
+                    .then(|| device.id.clone()),
+                    label: format!("{} ({})", device.name, device.id),
+                }
+            }));
+            disks.extend(snapshot.disk.devices.iter().map(|device| {
+                DeviceChoice {
+                    key: Some(
+                        device
+                            .key
+                            .clone()
+                            .unwrap_or_else(|| format!("unidentified:{}", device.instance)),
+                    ),
+                    session: None,
+                    label: device.instance.clone(),
+                }
+            }));
+        }
+        modern_ui::Snapshot {
+            display: display.clone(),
+            floating: self
+                .floating
+                .borrow()
+                .as_ref()
+                .map_or_else(Default::default, FloatingWindow::settings),
+            metrics: [
+                MonitorItem::Upload,
+                MonitorItem::Download,
+                MonitorItem::Cpu,
+                MonitorItem::Memory,
+            ]
+            .map(|item| {
+                (
+                    item.label().into(),
+                    display.item_value(item, snapshot.as_ref()),
+                )
+            })
+            .into(),
+            networks: self.connection_items.borrow().clone(),
+            network: snapshot
+                .as_ref()
+                .map_or(NetworkSelection::Automatic, |snapshot| snapshot.selection),
+            gpus,
+            disks,
+            collection: self.login_settings.get().process_monitoring_enabled,
+            debug: self.run_log.borrow().debug_enabled(),
+            gpu_session: self.monitor.gpu_current_luid(),
+            taskbars: self
+                .settings_controls
+                .borrow()
+                .as_ref()
+                .map_or_else(Vec::new, SettingsControls::taskbar_choices),
+        }
+    }
+
+    fn modern_actions(&self, hwnd: HWND) {
+        // Release the endpoint borrow before commands that can run a nested native message loop.
+        let actions = self
+            .modern_ui
+            .borrow()
+            .as_ref()
+            .map_or_else(Vec::new, modern_ui::ModernUi::actions);
+        for action in actions {
+            match action {
+                modern_ui::Action::Close => {
+                    let access = self.recovery_access();
+                    if self.tray.get().present()
+                        || access.taskbar_operable
+                        || access.floating_operable
+                    {
+                        if let Some(ui) = self.modern_ui.borrow().as_ref() {
+                            ui.hide();
+                        }
+                    } else {
+                        // SAFETY: the same recovery rule as the legacy close path; exit instead of
+                        // leaving a hidden application with no usable entry point.
+                        unsafe {
+                            let _ = PostMessageW(
+                                Some(hwnd),
+                                WM_COMMAND,
+                                WPARAM(usize::from(EXIT_COMMAND)),
+                                LPARAM(0),
+                            );
+                        }
+                    }
+                }
+                modern_ui::Action::Save(candidate, gpu_session) => {
+                    let result = self
+                        .commit_display_settings(hwnd, candidate.clone(), gpu_session.clone())
+                        .map(|_| (candidate, gpu_session));
+                    if let Some(ui) = self.modern_ui.borrow().as_ref() {
+                        ui.publish(self.modern_snapshot());
+                        ui.saved(result);
+                    }
+                }
+                modern_ui::Action::Network(selection) => {
+                    self.monitor.select(selection);
+                    self.process_monitor.handle().select_network(selection);
+                }
+                modern_ui::Action::Floating(command, enabled) => {
+                    let current = self
+                        .floating
+                        .borrow()
+                        .as_ref()
+                        .map(FloatingWindow::settings);
+                    let current = current.map(|settings| match command {
+                        SHOW_FLOATING => settings.visible,
+                        TOPMOST_FLOATING => settings.always_on_top,
+                        LOCK_FLOATING => settings.locked,
+                        MOUSE_THROUGH_FLOATING => settings.click_through,
+                        FULLSCREEN_FLOATING => settings.hide_fullscreen,
+                        SHOW_TASKBAR => settings.taskbar_visible,
+                        _ => enabled,
+                    });
+                    if current.is_some_and(|current| current != enabled) {
+                        self.floating_command(hwnd, command);
+                    }
+                }
+                modern_ui::Action::Debug(enabled) => {
+                    // SAFETY: the existing logging command reads this owned native checkbox.
+                    unsafe {
+                        SendMessageW(
+                            self.debug_checkbox.get(),
+                            BM_SETCHECK,
+                            Some(WPARAM(usize::from(enabled))),
+                            None,
+                        );
+                    }
+                    self.toggle_debug(hwnd);
+                }
+                modern_ui::Action::Command(command) => {
+                    // SAFETY: posting a value-only command to this live controller avoids retaining
+                    // a state borrow across dialogs, elevation prompts or other nested message loops.
+                    unsafe {
+                        let _ = PostMessageW(
+                            Some(hwnd),
+                            WM_COMMAND,
+                            WPARAM(usize::from(command)),
+                            LPARAM(0),
+                        );
+                    }
+                }
+                modern_ui::Action::Failed(error) => {
+                    self.record_event(Event {
+                        level: Level::Error,
+                        module: "winui",
+                        operation: "startup",
+                        result: "failed",
+                        windows_error: None,
+                        details: &error,
+                    });
+                    self.modern_ui.borrow_mut().take();
+                    // SAFETY: preserve a usable settings entry if WinUI cannot initialize.
+                    unsafe {
+                        let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
+                    }
+                    show_error(&localization::format("WinUI 界面无法启动：{0}", &[&error]));
+                }
+            }
+        }
+    }
 }
 impl ShortcutTargets for DesktopShortcutTargets<'_> {
     fn open(&mut self, target: ExistingWindow) {
@@ -1569,8 +1768,7 @@ impl WindowState {
                     && !self.recovery_access().taskbar_operable
                     && !self.recovery_access().floating_operable
                 {
-                    // SAFETY: when Shell itself is unavailable, retain a visible ordinary settings owner.
-                    let _ = unsafe { ShowWindow(hwnd, SW_SHOWNORMAL) };
+                    restore(hwnd);
                 }
             }
         }
@@ -1713,15 +1911,24 @@ impl WindowState {
                 return;
             }
         };
-        if let Err(error) = self.settings_store.save(&candidate) {
-            self.settings_controls
-                .borrow()
-                .as_ref()
-                .expect("settings controls created")
-                .status(&localization::format(
-                    "未应用、未保存。\r\n{0}",
-                    &[&error.to_string()],
-                ));
+        let gpu_session = self
+            .settings_controls
+            .borrow()
+            .as_ref()
+            .and_then(SettingsControls::gpu_current_luid);
+        let result = self.commit_display_settings(hwnd, candidate, gpu_session);
+        if let Some(controls) = self.settings_controls.borrow().as_ref() {
+            controls.status(&result.unwrap_or_else(|error| error));
+        }
+    }
+
+    fn commit_display_settings(
+        &self,
+        hwnd: HWND,
+        candidate: DisplaySettings,
+        gpu_session: Option<String>,
+    ) -> Result<String, String> {
+        self.settings_store.save(&candidate).map_err(|error| {
             self.record_event(Event {
                 level: Level::Error,
                 module: "settings",
@@ -1730,48 +1937,29 @@ impl WindowState {
                 windows_error: error.windows_error,
                 details: &error.to_string(),
             });
-            return;
-        }
-        if let Err(error) = self
-            .monitor
+            localization::format("未应用、未保存。\r\n{0}", &[&error.to_string()])
+        })?;
+        self.monitor
             .set_refresh_interval(candidate.refresh_interval())
-        {
-            self.settings_controls
-                .borrow()
-                .as_ref()
-                .expect("settings controls created")
-                .status(&localization::format(
-                    "设置已保存，但采样间隔未生效：{0}",
-                    &[&error],
-                ));
-            self.record_event(Event {
-                level: Level::Error,
-                module: "settings",
-                operation: "apply_display",
-                result: "failed",
-                windows_error: None,
-                details: &error,
-            });
-            return;
-        }
-        self.monitor.select_gpu_current(
-            candidate.gpu_device().map(str::to_owned),
-            self.settings_controls
-                .borrow()
-                .as_ref()
-                .and_then(SettingsControls::gpu_current_luid),
-        );
+            .map_err(|error| {
+                self.record_event(Event {
+                    level: Level::Error,
+                    module: "settings",
+                    operation: "apply_display",
+                    result: "failed",
+                    windows_error: None,
+                    details: &error,
+                });
+                localization::format("设置已保存，但采样间隔未生效：{0}", &[&error])
+            })?;
+        self.monitor
+            .select_gpu_current(candidate.gpu_device().map(str::to_owned), gpu_session);
         self.monitor
             .select_disk(candidate.disk_device().map(str::to_owned));
+        if let Some(controls) = self.settings_controls.borrow().as_ref() {
+            controls.set_settings(&candidate);
+        }
         self.display_settings.replace(candidate);
-        self.settings_controls
-            .borrow()
-            .as_ref()
-            .expect("settings controls created")
-            .status(&localization::format(
-                "已应用并保存。\r\n{0}",
-                &[&self.settings_store.path().display().to_string()],
-            ));
         self.record_event(Event {
             level: Level::Info,
             module: "settings",
@@ -1782,6 +1970,10 @@ impl WindowState {
         });
         self.refresh_memory(hwnd);
         self.reconcile_taskbar(hwnd);
+        Ok(localization::format(
+            "已应用并保存。\r\n{0}",
+            &[&self.settings_store.path().display().to_string()],
+        ))
     }
     #[allow(
         clippy::too_many_lines,
@@ -3136,6 +3328,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         settings_store,
         settings_controls: RefCell::new(None),
         options: RefCell::new(None),
+        modern_ui: RefCell::new(None),
         settings_status,
         history: RefCell::new(None),
         history_error: RefCell::new(None),
@@ -3517,8 +3710,24 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         }
         state.floating_menu();
         traffic_monitor_rs::native_ui_font::apply(window.0)?;
-        if !std::env::args_os().any(|argument| argument == "--login-startup") {
+        if cfg!(test) && !std::env::args_os().any(|argument| argument == "--login-startup") {
             let _ = ShowWindow(window.0, SW_SHOWNORMAL);
+        }
+    }
+    if !cfg!(test) {
+        let access = state.recovery_access();
+        let visible = !std::env::args_os().any(|argument| argument == "--login-startup")
+            || (!state.tray.get().present()
+                && !access.taskbar_operable
+                && !access.floating_operable);
+        state.modern_ui.replace(Some(modern_ui::ModernUi::start(
+            state.modern_snapshot(),
+            window.0.0 as isize,
+            visible,
+        )?));
+        // SAFETY: from here the WinUI window is the ordinary settings entry point.
+        unsafe {
+            let _ = ShowWindow(window.0, SW_HIDE);
         }
     }
     state.record_event(Event {
@@ -3620,7 +3829,12 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             }
         }
         state.poll_updates();
+        if let Some(ui) = state.modern_ui.borrow().as_ref() {
+            ui.publish(state.modern_snapshot());
+        }
     }
+    // Join WinUI before releasing the controller HWND and its collection/history owners.
+    state.modern_ui.borrow_mut().take();
     if let Err(error) = state.process_monitor.finish_history() {
         state.record_event(Event {
             level: Level::Error,
@@ -3703,6 +3917,18 @@ fn create_metric_controls(hwnd: HWND, state: &WindowState) -> windows::core::Res
 }
 
 fn restore(hwnd: HWND) {
+    // SAFETY: every caller supplies this controller's live HWND on its owner thread.
+    let pointer = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const WindowState;
+    if let Some(state) = unsafe { pointer.as_ref() } {
+        if state
+            .modern_ui
+            .borrow()
+            .as_ref()
+            .is_some_and(modern_ui::ModernUi::show)
+        {
+            return;
+        }
+    }
     // SAFETY: callback supplies this thread's live top-level window.
     unsafe {
         let _ = ShowWindow(hwnd, SW_RESTORE);
@@ -3982,6 +4208,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 }
                 return LRESULT(0);
             }
+            MODERN_MESSAGE => {
+                state.modern_actions(hwnd);
+                return LRESULT(0);
+            }
             WM_CLOSE => {
                 // SAFETY: hiding keeps the window and its tray callback alive; no ownership transfer.
                 unsafe {
@@ -4079,6 +4309,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                         return LRESULT(0);
                     }
                     OPEN_RANKING_OPTIONS => {
+                        if state.process_ranking.borrow().is_none() {
+                            state.open_process_ranking(None);
+                        }
                         if let Some(window) = state.process_ranking.borrow().as_ref() {
                             if let Err(error) = window.show_options() {
                                 state.windows_failure("ranking_options", &error);
@@ -4257,6 +4490,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 return LRESULT(0);
             }
             WM_DESTROY => {
+                state.modern_ui.borrow_mut().take();
                 state.stop_collection(CollectionStopReason::UserExit);
                 state.save_floating();
                 state.floating.borrow_mut().take();

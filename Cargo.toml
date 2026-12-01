@@ -3,7 +3,7 @@ name = "TrafficMonitor-rs"
 version = "0.1.0"
 edition = "2024"
 default-run = "TrafficMonitor-rs"
-rust-version = "1.85"
+rust-version = "1.95"
 
 [lib]
 name = "traffic_monitor_rs"
@@ -16,6 +16,7 @@ all = "warn"
 pedantic = "warn"
 
 [dependencies]
+windows-reactor = "=0.101.0"
 tracing = { version = "=0.1.44", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["std", "registry"] }
 flexi_logger = { version = "=0.31.8", default-features = false }
@@ -70,8 +71,12 @@ windows = { version = "=0.62.2", features = [
 debug = 2
 strip = "none"
 
+[build-dependencies]
+windows-reactor-setup = "=0.101.0"
+
 [dev-dependencies]
 windows = { version = "=0.62.2", features = [
+    "Win32_Storage_Xps",
     "Win32_Graphics_Direct3D",
     "Win32_Graphics_Direct3D11",
     "Win32_Security",

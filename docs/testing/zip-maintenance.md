@@ -2,6 +2,10 @@
 
 Ticket 21's package is a Windows x64 ZIP containing both product executables, their matched PDBs, symbol manifests, this guide and a content manifest. The desktop runs with the current user's ordinary token. Opening the desktop does not install, update or elevate the service. User settings and history remain in `%LOCALAPPDATA%/TrafficMonitor-rs`, independently of the extracted ZIP and machine service location.
 
+The settings window uses Microsoft `windows-reactor` 0.101.0 and WinUI 3. The ZIP also contains the private Windows App Runtime 2.6.4 and matching WebView2 projection staged by `windows-reactor-setup` 0.101.0. Keep all DLLs, PRI files and resource subdirectories beside the desktop executable; `RUNTIME.txt` records the versioned entry list. No separate runtime installation is required. The application does not host a WebView2 browser. The collector remains a standalone Rust service; installation copies only its executable as before.
+
+Building requires Rust 1.95 or later. The first build of the setup helper needs network access plus Windows `curl.exe` and `tar.exe` to populate its cache; Cargo's `--offline` flag does not control this helper's initial download. Packaging can run without network once both Cargo and runtime caches are populated. Routine development uses Cargo's default incremental behavior, with no manual profile or environment override.
+
 ## Build and clean extraction
 
 From a clean source commit, run `tools/package.ps1 -OutputRoot <fresh-absolute-directory> -TargetDirectory <cargo-build-directory>`. The script builds the locked release binaries offline with a static MSVC C runtime (`-C target-feature=+crt-static`), checks their embedded build identity and EXE/PDB GUID+age pairs, and packages only the verified archive copies. It rejects an unbundled Visual C++ runtime import. `PACKAGE.json` records the source commit/tree, compiler, target, build flags, build identity, file sizes and hashes. The script extracts the ZIP to a new directory and checks the inventory and each hash before returning. Retain the ZIP, external ZIP receipt, and symbol archive together.
