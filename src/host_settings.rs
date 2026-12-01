@@ -361,6 +361,7 @@ impl HostSettingsImport {
         (
             DisplaySettings::new(items, network, memory, refresh)
                 .expect("validated candidate")
+                .with_cpu_usage_method(current.cpu_usage_method())
                 .with_gpu_device(current.gpu_device().map(str::to_owned))
                 .with_disk_device(disk)
                 .with_taskbar_target(target),
@@ -2720,6 +2721,10 @@ fn entries_value(entries: &[ImportedPreference]) -> Value {
 
 fn display_value(settings: &DisplaySettings) -> Value {
     let mut value = json!({"items":settings.items().iter().map(|item| item.key()).collect::<Vec<_>>(), "network":match settings.network_unit() { NetworkUnit::AutomaticBytes => "auto_bytes", NetworkUnit::AutomaticBits => "auto_bits", NetworkUnit::Kibibytes => "kibibytes", NetworkUnit::Mibibytes => "mibibytes" }, "memory":match settings.memory_unit() { MemoryUnit::Percent => "percent",MemoryUnit::Mebibytes => "mebibytes",MemoryUnit::Gibibytes => "gibibytes" }, "refresh_ms":settings.refresh_ms()});
+    // Keep old receipts comparable until an explicit nondefault CPU method is selected.
+    if settings.cpu_usage_method() != crate::monitor::CpuUsageMethod::default() {
+        value["cpu_usage_method"] = json!(settings.cpu_usage_method());
+    }
     // Omit the default automatic choice so receipts from before GPU selection
     // remain comparable; an explicit later choice still protects the whole group.
     if let Some(device) = settings.gpu_device() {

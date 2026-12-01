@@ -1,6 +1,6 @@
 //! One validated display model, shared by native settings, taskbar and persistence.
 use crate::localization::text;
-use crate::monitor::{BaseSnapshot, MemoryReading, Reading};
+use crate::monitor::{BaseSnapshot, CpuUsageMethod, MemoryReading, Reading};
 use crate::process_monitor::{CaptureState, Direction};
 use crate::process_ranking::ProcessRanking;
 use crate::user_data::UserData;
@@ -138,6 +138,7 @@ pub struct DisplaySettings {
     network_unit: NetworkUnit,
     memory_unit: MemoryUnit,
     refresh_ms: u32,
+    cpu_usage_method: CpuUsageMethod,
     gpu_device: Option<String>,
     disk_device: Option<String>,
     taskbar_target: Option<crate::taskbar_target::TaskbarTargetPreference>,
@@ -245,6 +246,7 @@ impl Default for DisplaySettings {
             network_unit: NetworkUnit::Kibibytes,
             memory_unit: MemoryUnit::Percent,
             refresh_ms: 1000,
+            cpu_usage_method: CpuUsageMethod::default(),
             gpu_device: None,
             disk_device: None,
             taskbar_target: None,
@@ -279,6 +281,7 @@ impl DisplaySettings {
             network_unit,
             memory_unit,
             refresh_ms,
+            cpu_usage_method: CpuUsageMethod::default(),
             gpu_device: None,
             disk_device: None,
             taskbar_target: None,
@@ -301,6 +304,15 @@ impl DisplaySettings {
     pub fn with_gpu_device(mut self, device: Option<String>) -> Self {
         self.gpu_device = device;
         self
+    }
+    #[must_use]
+    pub fn with_cpu_usage_method(mut self, method: CpuUsageMethod) -> Self {
+        self.cpu_usage_method = method;
+        self
+    }
+    #[must_use]
+    pub const fn cpu_usage_method(&self) -> CpuUsageMethod {
+        self.cpu_usage_method
     }
     #[must_use]
     pub fn gpu_device(&self) -> Option<&str> {
@@ -630,11 +642,19 @@ impl SettingsStore {
         };
         let target: Option<crate::taskbar_target::TaskbarTargetPreference> =
             serde_json::from_value(value["taskbar_target"].clone()).map_err(|e| e.to_string())?;
+        let cpu_usage_method = value.get("cpu_usage_method").map_or_else(
+            || Ok(CpuUsageMethod::default()),
+            |value| {
+                serde_json::from_value(value.clone())
+                    .map_err(|_| text("ui.unrecognized_cpu_usage_method").to_owned())
+            },
+        )?;
         if let Some(target) = &target {
             target.validate()?;
         }
         DisplaySettings::new(items, network, memory, refresh).map(|s| {
-            s.with_gpu_device(gpu_device)
+            s.with_cpu_usage_method(cpu_usage_method)
+                .with_gpu_device(gpu_device)
                 .with_disk_device(disk_device)
                 .with_taskbar_target(target)
         })
@@ -649,7 +669,7 @@ impl SettingsStore {
                 message,
             })?;
         }
-        let value = json!({"version": 1, "items": settings.items.iter().map(|i| i.key()).collect::<Vec<_>>(), "network_unit": settings.network_unit.key(), "memory_unit": settings.memory_unit.key(), "refresh_ms": settings.refresh_ms, "gpu_device": settings.gpu_device, "disk_device": settings.disk_device, "taskbar_target":settings.taskbar_target});
+        let value = json!({"version": 1, "items": settings.items.iter().map(|i| i.key()).collect::<Vec<_>>(), "network_unit": settings.network_unit.key(), "memory_unit": settings.memory_unit.key(), "refresh_ms": settings.refresh_ms, "cpu_usage_method": settings.cpu_usage_method, "gpu_device": settings.gpu_device, "disk_device": settings.disk_device, "taskbar_target":settings.taskbar_target});
         let temporary = self
             .path
             .with_extension(format!("{}.tmp", std::process::id()));

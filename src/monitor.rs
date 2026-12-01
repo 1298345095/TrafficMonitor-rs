@@ -6,6 +6,8 @@ use std::mem::size_of;
 use std::time::Duration;
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 
+mod cpu;
+pub use cpu::CpuUsageMethod;
 mod disk;
 mod frequency;
 pub use disk::{DiskCounters, DiskDevice, DiskIdleCounter, DiskSnapshot, SystemDiskCounters};

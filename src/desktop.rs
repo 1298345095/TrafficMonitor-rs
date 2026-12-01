@@ -2037,6 +2037,8 @@ impl WindowState {
                 )
             })?;
         self.monitor
+            .set_cpu_usage_method(candidate.cpu_usage_method());
+        self.monitor
             .select_gpu_current(candidate.gpu_device().map(str::to_owned), gpu_session);
         self.monitor
             .select_disk(candidate.disk_device().map(str::to_owned));
@@ -2249,6 +2251,8 @@ impl WindowState {
                     &[&error],
                 ));
             }
+            self.monitor
+                .set_cpu_usage_method(settings.cpu_usage_method());
             self.monitor
                 .select_disk(settings.disk_device().map(str::to_owned));
             self.display_settings.replace(settings.clone());
@@ -3371,6 +3375,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     }
     let monitor = MonitorWorker::start_with_history(data.root().to_path_buf())?;
     monitor.set_refresh_interval(display_settings.refresh_interval())?;
+    monitor.set_cpu_usage_method(display_settings.cpu_usage_method());
     monitor.select_gpu(display_settings.gpu_device().map(str::to_owned));
     monitor.select_disk(display_settings.disk_device().map(str::to_owned));
     let mut version = OSVERSIONINFOW {

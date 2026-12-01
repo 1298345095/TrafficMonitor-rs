@@ -8,7 +8,7 @@ use traffic_monitor_rs::{
     display_settings::{DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit},
     floating::FloatingSettings,
     localization::text as tr,
-    monitor::NetworkSelection,
+    monitor::{CpuUsageMethod, NetworkSelection},
 };
 use windows_reactor::{
     App, Application, ApplicationContext, ApplicationView, ApplicationViewContext, Border, Button,
@@ -281,6 +281,7 @@ struct Draft {
     network_unit: NetworkUnit,
     memory_unit: MemoryUnit,
     refresh_ms: Option<f64>,
+    cpu_usage_method: CpuUsageMethod,
     gpu: Option<String>,
     gpu_session: Option<String>,
     disk: Option<String>,
@@ -303,6 +304,7 @@ impl Draft {
             network_unit: settings.network_unit(),
             memory_unit: settings.memory_unit(),
             refresh_ms: Some(f64::from(settings.refresh_ms())),
+            cpu_usage_method: settings.cpu_usage_method(),
             gpu: settings.gpu_device().map(str::to_owned),
             gpu_session: None,
             disk: settings.disk_device().map(str::to_owned),
@@ -330,6 +332,7 @@ impl Draft {
         )
         .map(|value| {
             value
+                .with_cpu_usage_method(self.cpu_usage_method)
                 .with_gpu_device(self.gpu.clone())
                 .with_disk_device(self.disk.clone())
                 .with_taskbar_target(self.taskbar.clone())
@@ -374,6 +377,7 @@ enum Message {
     NetworkUnit(Option<usize>),
     MemoryUnit(Option<usize>),
     Interval(Option<f64>),
+    CpuUsageMethod(Option<usize>),
     Gpu(Option<usize>),
     Disk(Option<usize>),
     Taskbar(Option<usize>),
@@ -425,6 +429,7 @@ impl Component for SettingsWindow {
             | Message::Navigate(None)
             | Message::NetworkUnit(None)
             | Message::MemoryUnit(None)
+            | Message::CpuUsageMethod(None)
             | Message::Gpu(None)
             | Message::Disk(None)
             | Message::Taskbar(None)
@@ -444,6 +449,11 @@ impl Component for SettingsWindow {
                 }
             }
             Message::Interval(value) => self.draft.refresh_ms = value,
+            Message::CpuUsageMethod(Some(index)) => {
+                if let Some(method) = CpuUsageMethod::ALL.get(index) {
+                    self.draft.cpu_usage_method = *method;
+                }
+            }
             Message::Gpu(Some(index)) => {
                 if let Some(choice) = self.gpu_choices().get(index) {
                     self.draft.gpu.clone_from(&choice.key);
@@ -1093,6 +1103,22 @@ impl SettingsWindow {
                     "ui.sampling_and_devices",
                     vec![
                         row(
+                            "ui.cpu_usage_method",
+                            "ui.pdh_cpu_time_fallback",
+                            ComboBox::new()
+                                .automation_id("cpu-usage-method")
+                                .automation_name(tr("ui.cpu_usage_method"))
+                                .width(300.0)
+                                .items_source(CpuUsageMethod::ALL.map(CpuUsageMethod::label))
+                                .selected_index(
+                                    CpuUsageMethod::ALL
+                                        .iter()
+                                        .position(|method| *method == self.draft.cpu_usage_method),
+                                )
+                                .on_selection_changed(context.callback(Message::CpuUsageMethod))
+                                .into(),
+                        ),
+                        row(
                             "ui.interval",
                             "ui.250_3000_milliseconds",
                             NumberBox::new()
@@ -1435,6 +1461,7 @@ mod tests {
     #[test]
     fn draft_roundtrip_and_invalid_input_preserve_settings() {
         let original = DisplaySettings::default()
+            .with_cpu_usage_method(CpuUsageMethod::Pdh)
             .with_gpu_device(Some("gpu".into()))
             .with_disk_device(Some("disk".into()));
         let mut draft = Draft::new(&original);
@@ -1443,6 +1470,7 @@ mod tests {
         draft.refresh_ms = Some(750.0);
         let candidate = draft.candidate().unwrap();
         assert_eq!(candidate.refresh_ms(), 750);
+        assert_eq!(candidate.cpu_usage_method(), CpuUsageMethod::Pdh);
         assert_eq!(candidate.gpu_device(), Some("gpu"));
         assert_eq!(candidate.disk_device(), Some("disk"));
         for invalid in [
@@ -1456,6 +1484,25 @@ mod tests {
             assert!(draft.candidate().is_err());
             assert_eq!(draft.baseline, original);
         }
+    }
+
+    #[test]
+    fn cpu_usage_method_is_a_revertible_unsaved_draft_choice() {
+        let original = DisplaySettings::default();
+        let mut draft = Draft::new(&original);
+        draft.cpu_usage_method = CpuUsageMethod::Pdh;
+        assert!(draft.dirty());
+        assert_eq!(
+            draft.candidate().unwrap().cpu_usage_method(),
+            CpuUsageMethod::Pdh
+        );
+        assert_eq!(draft.baseline, original);
+        let reverted = Draft::new(&draft.baseline);
+        assert!(!reverted.dirty());
+        assert_eq!(
+            reverted.candidate().unwrap().cpu_usage_method(),
+            CpuUsageMethod::CpuTime
+        );
     }
 
     #[test]

@@ -1178,6 +1178,41 @@ fn probe_controller_fonts(parent: HWND) {
 }
 
 #[test]
+fn native_cpu_method_can_be_selected_and_survives_other_settings_edits() {
+    if std::env::var_os("TM_EXIT_CHILD").is_none() {
+        run_hidden_fixture(thread::current().name().unwrap());
+        return;
+    }
+    with_native_settings(|parent, controls| {
+        use traffic_monitor_rs::{display_settings::MonitorItem, monitor::CpuUsageMethod};
+        assert_eq!(
+            controls.read().unwrap().cpu_usage_method(),
+            CpuUsageMethod::CpuTime
+        );
+        // SAFETY: this fixture owns the live CPU selection combo on a private desktop.
+        unsafe {
+            let combo = GetDlgItem(
+                Some(parent),
+                i32::from(settings_controls::CPU_USAGE_METHOD_CONTROL),
+            )
+            .unwrap();
+            assert_eq!(SendMessageW(combo, CB_GETCOUNT, None, None).0, 2);
+            SendMessageW(combo, CB_SETCURSEL, Some(WPARAM(1)), None);
+        }
+        let selected = controls.read().unwrap();
+        assert_eq!(selected.cpu_usage_method(), CpuUsageMethod::Pdh);
+        let edited = selected
+            .with_items(vec![MonitorItem::Cpu, MonitorItem::Memory])
+            .unwrap();
+        controls.set_settings(&edited);
+        assert_eq!(
+            controls.read().unwrap(),
+            edited.with_taskbar_target(Some(Default::default()))
+        );
+    });
+}
+
+#[test]
 fn native_settings_controls_use_outline_ui_fonts() {
     if std::env::var_os("TM_EXIT_CHILD").is_none() {
         run_hidden_fixture(thread::current().name().unwrap());

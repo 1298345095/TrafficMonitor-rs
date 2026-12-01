@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use traffic_monitor_rs::display_settings::{DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit};
 use traffic_monitor_rs::localization as l10n;
-use traffic_monitor_rs::monitor::{DiskSnapshot, GpuSnapshot, Reading};
+use traffic_monitor_rs::monitor::{CpuUsageMethod, DiskSnapshot, GpuSnapshot, Reading};
 use traffic_monitor_rs::native_ui_dpi::create_window;
 use traffic_monitor_rs::taskbar_target::{TaskbarTarget, TaskbarTargetPreference};
 use windows::{
@@ -20,6 +20,7 @@ use windows::{
 };
 
 pub const APPLY_DISPLAY_SETTINGS: u16 = 40400;
+pub const CPU_USAGE_METHOD_CONTROL: u16 = 3502;
 #[derive(Clone, PartialEq, Eq)]
 struct TargetChoice {
     preference: TaskbarTargetPreference,
@@ -52,6 +53,7 @@ pub struct SettingsControls {
     network: HWND,
     memory: HWND,
     interval: HWND,
+    cpu_usage_method: HWND,
     status: HWND,
     gpu: HWND,
     gpu_status: HWND,
@@ -197,6 +199,19 @@ impl SettingsControls {
         )?;
 
         let mut hardware = ControlGroup::new(parent);
+        hardware.label(l10n::text("ui.cpu_usage_method"), (500, 108, 224, 24))?;
+        let cpu_usage_method =
+            hardware.combo(usize::from(CPU_USAGE_METHOD_CONTROL), 500, 134, 224)?;
+        for method in CpuUsageMethod::ALL {
+            add(cpu_usage_method, method.label());
+        }
+        select(
+            cpu_usage_method,
+            CpuUsageMethod::ALL
+                .iter()
+                .position(|method| *method == settings.cpu_usage_method())
+                .unwrap_or(0),
+        );
         hardware.group(l10n::text("ui.gpu_monitoring"), (20, 170, 704, 150))?;
         hardware.label(l10n::text("ui.gpu_to_monitor"), (32, 193, 680, 24))?;
         let gpu = hardware.combo(2601, 32, 222, 680)?;
@@ -265,6 +280,7 @@ impl SettingsControls {
             network,
             memory,
             interval,
+            cpu_usage_method,
             status,
             gpu,
             gpu_status,
@@ -279,6 +295,13 @@ impl SettingsControls {
         })
     }
     pub fn set_settings(&self, settings: &DisplaySettings) {
+        select(
+            self.cpu_usage_method,
+            CpuUsageMethod::ALL
+                .iter()
+                .position(|method| *method == settings.cpu_usage_method())
+                .unwrap_or(0),
+        );
         for (index, combo) in self.items.iter().enumerate() {
             select(
                 *combo,
@@ -385,8 +408,12 @@ impl SettingsControls {
             .ok_or(l10n::text("ui.select_a_valid_taskbar_display"))?
             .preference
             .clone();
+        let cpu_usage_method = *CpuUsageMethod::ALL
+            .get(selected(self.cpu_usage_method)?)
+            .ok_or(l10n::text("ui.unrecognized_cpu_usage_method"))?;
         DisplaySettings::new(items, network, memory, refresh).map(|s| {
-            s.with_gpu_device(device)
+            s.with_cpu_usage_method(cpu_usage_method)
+                .with_gpu_device(device)
                 .with_disk_device(disk)
                 .with_taskbar_target(Some(target))
         })

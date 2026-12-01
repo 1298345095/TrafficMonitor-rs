@@ -15,6 +15,7 @@ use std::{
 
 enum Command {
     Select(NetworkSelection),
+    CpuUsage(super::CpuUsageMethod),
     RefreshInterval(Duration),
     Reset,
     Import(LegacyHistoryImport),
@@ -92,6 +93,7 @@ impl MonitorWorker {
             .name("base-monitor".into())
             .spawn(move || {
                 let mut source = SystemCounters::new();
+                let mut cpu = super::cpu::CpuUsage::default();
                 let mut monitor = BaseMonitor::new(NetworkSelection::Automatic);
                 let mut refresh_interval = Duration::from_secs(1);
                 let mut recorder = root.as_ref().and_then(|root| {
@@ -111,7 +113,8 @@ impl MonitorWorker {
                 });
                 let mut previous_error = None;
                 loop {
-                    let snapshot = monitor.observe(source.sample());
+                    let mut snapshot = monitor.observe(source.sample());
+                    snapshot.cpu_percent = cpu.sample(snapshot.cpu_percent);
                     let observed_at = Instant::now();
                     if let Some(recorder) = recorder.as_mut() {
                         let save_error = recorder.observe(&snapshot, LocalDate::now()).err();
@@ -134,8 +137,12 @@ impl MonitorWorker {
                     }
                     match receiver.recv_timeout(refresh_interval) {
                         Ok(Command::Select(selection)) => monitor.select(selection),
+                        Ok(Command::CpuUsage(method)) => cpu.select(method),
                         Ok(Command::RefreshInterval(interval)) => refresh_interval = interval,
-                        Ok(Command::Reset) => monitor.reset(),
+                        Ok(Command::Reset) => {
+                            monitor.reset();
+                            cpu.reset();
+                        }
                         Ok(Command::Import(import)) => {
                             let result = recorder.as_mut().map_or_else(|| Err(io::Error::other("历史存储不可用；请先修复读取错误并重启")), |recorder| recorder.import_legacy(&import));
                             let windows_error = result.as_ref().err().and_then(crate::history::windows_error);
@@ -172,6 +179,10 @@ impl MonitorWorker {
 
     pub fn select(&self, selection: NetworkSelection) {
         let _ = self.commands.send(Command::Select(selection));
+    }
+    /// Changes CPU usage collection on its owner thread, without blocking the UI.
+    pub fn set_cpu_usage_method(&self, method: super::CpuUsageMethod) {
+        let _ = self.commands.send(Command::CpuUsage(method));
     }
     pub fn reset(&self) {
         self.disk.reset();

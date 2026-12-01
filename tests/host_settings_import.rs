@@ -10,6 +10,42 @@ use traffic_monitor_rs::{
 };
 
 struct Fixture(PathBuf);
+
+#[test]
+fn imported_display_changes_preserve_the_native_cpu_method_and_protect_new_choices() {
+    use traffic_monitor_rs::monitor::CpuUsageMethod;
+    let fixture = Fixture::new();
+    let source = fixture.0.join("cpu-compat.ini");
+    fs::write(&source, "[general]\nmonitor_time_span=750\n").unwrap();
+    let data = UserData::open_at(fixture.0.join("cpu-compat-user")).unwrap();
+    let store = HostSettingsStore::new(&data);
+    let native = SettingsStore::new(&data);
+    store
+        .commit(
+            &HostSettingsImport::read(&source).unwrap(),
+            ReimportPolicy::PreserveChanges,
+        )
+        .unwrap();
+    let chosen = native
+        .load()
+        .unwrap()
+        .settings
+        .with_cpu_usage_method(CpuUsageMethod::Pdh);
+    native.save(&chosen).unwrap();
+    fs::write(&source, "[general]\nmonitor_time_span=1000\n").unwrap();
+    let import = HostSettingsImport::read(&source).unwrap();
+    store
+        .commit(&import, ReimportPolicy::PreserveChanges)
+        .unwrap();
+    assert_eq!(native.load().unwrap().settings, chosen);
+    store
+        .commit(&import, ReimportPolicy::ReplaceChanges)
+        .unwrap();
+    let replaced = native.load().unwrap().settings;
+    assert_eq!(replaced.refresh_ms(), 1000);
+    assert_eq!(replaced.cpu_usage_method(), CpuUsageMethod::Pdh);
+}
+
 #[test]
 fn host_native_tooltip_switches_apply_and_old_retained_switches_activate_without_plugin_receipts() {
     use traffic_monitor_rs::process_ranking::ProcessRankingSettings;

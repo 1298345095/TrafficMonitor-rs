@@ -6,6 +6,52 @@ use traffic_monitor_rs::{
 };
 
 #[test]
+fn cpu_usage_method_survives_restart_and_unrelated_item_edits() {
+    use traffic_monitor_rs::monitor::CpuUsageMethod;
+    let root = std::env::temp_dir().join(format!("tm-cpu-settings-{}", std::process::id()));
+    let data = UserData::open_at(&root).unwrap();
+    let store = SettingsStore::new(&data);
+    for method in CpuUsageMethod::ALL {
+        let settings = DisplaySettings::default().with_cpu_usage_method(method);
+        store.save(&settings).unwrap();
+        let restarted = store.load().unwrap().settings;
+        assert_eq!(restarted, settings);
+        let edited = restarted.with_items(vec![MonitorItem::Cpu]).unwrap();
+        store.save(&edited).unwrap();
+        assert_eq!(store.load().unwrap().settings.cpu_usage_method(), method);
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn old_display_settings_keep_cpu_time_and_invalid_method_preserves_the_file() {
+    use traffic_monitor_rs::monitor::CpuUsageMethod;
+    let root = std::env::temp_dir().join(format!("tm-cpu-compat-{}", std::process::id()));
+    let data = UserData::open_at(&root).unwrap();
+    let store = SettingsStore::new(&data);
+    store.save(&DisplaySettings::default()).unwrap();
+    let mut document: serde_json::Value =
+        serde_json::from_slice(&fs::read(store.path()).unwrap()).unwrap();
+    document.as_object_mut().unwrap().remove("cpu_usage_method");
+    fs::write(store.path(), serde_json::to_vec(&document).unwrap()).unwrap();
+    let loaded = store.load().unwrap();
+    assert!(!loaded.used_defaults);
+    assert_eq!(loaded.settings.cpu_usage_method(), CpuUsageMethod::CpuTime);
+    for invalid in [
+        serde_json::json!("unknown"),
+        serde_json::json!(1),
+        serde_json::Value::Null,
+    ] {
+        document["cpu_usage_method"] = invalid;
+        let bytes = serde_json::to_vec(&document).unwrap();
+        fs::write(store.path(), &bytes).unwrap();
+        assert!(store.load().err().unwrap().to_string().contains("CPU"));
+        assert_eq!(fs::read(store.path()).unwrap(), bytes);
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn selected_taskbar_device_survives_reopen_and_unrelated_settings_save() {
     let root =
         std::env::temp_dir().join(format!("traffic-monitor-target35-{}", std::process::id()));

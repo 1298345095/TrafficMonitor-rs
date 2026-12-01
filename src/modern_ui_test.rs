@@ -968,6 +968,7 @@ fn close_to_tray_reopen_and_shutdown() {
         wait_until(&ui, || {
             find_automation(&automation, window, "refresh-interval").is_some()
         });
+        select_combo(&ui, &automation, window, "cpu-usage-method", "PDH");
         let interval = find_automation(&automation, window, "refresh-interval").unwrap();
         let range: IUIAutomationRangeValuePattern = interval
             .GetCurrentPatternAs(UIA_RangeValuePatternId)
@@ -994,6 +995,7 @@ fn close_to_tray_reopen_and_shutdown() {
             thread::sleep(Duration::from_millis(50));
         };
         assert_eq!(candidate.refresh_ms(), 750);
+        assert_eq!(candidate.cpu_usage_method(), CpuUsageMethod::Pdh);
         let mut expected_items = snapshot().display.items().to_vec();
         expected_items.swap(0, 1);
         assert_eq!(candidate.items(), expected_items);
