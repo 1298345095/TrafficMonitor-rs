@@ -28,3 +28,9 @@ Progress: automated-verification-complete
 - [ ] 用户在真实 Explorer 任务栏持续悬停、跨字形/空白移动并右键确认。
 
 私有桌面不能读取真实鼠标位置；原生命中样本加领域状态机验证不等于完整物理悬停验证。本次未操作真实 Explorer、物理鼠标、服务/UAC、网络或用户数据目录。使用既有 E: target，保持 Cargo 默认增量配置；没有更改编译 profile 或设置 CARGO_INCREMENTAL。
+
+## 交付
+
+源码提交 `b4901eb258508ee8e5f2adf198ccb805b691bc5c`。从干净源码生成的精简包：`E:/RIIR/TrafficMonitor-rs-notes/taskbar-pointer-package-20261201/TrafficMonitor-rs-0.1.0-b4901eb25850-1796142399492-windows-x64.zip`。
+
+ZIP SHA256：`E34164A1AEED2D18C00DFB5BF288404F5579703033BD6EF068192B97FA4996CE`。解压核验 4 文件及哈希通过；收据与验证日志位于同一输出目录的 `receipt.json`、`extraction-verification.json`。分发依赖既有 x64 Windows App Runtime 2（最低 2.6.4），未附带 DLL/MUI。打包核验没有启动程序，真实任务栏观察仍待用户确认。
