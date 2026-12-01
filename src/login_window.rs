@@ -175,6 +175,7 @@ impl LoginWindow {
                 login_startup_enabled: SendMessageW(login, BM_GETCHECK, None, None).0 == 1,
                 process_monitoring_enabled: SendMessageW(collection, BM_GETCHECK, None, None).0
                     == 1,
+                ..LoginSettings::default()
             }
         }
     }

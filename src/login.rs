@@ -22,8 +22,25 @@ use windows::{
 pub struct LoginSettings {
     pub login_startup_enabled: bool,
     pub process_monitoring_enabled: bool,
+    pub silent_startup: bool,
 }
 impl LoginSettings {
+    /// Explicit login launches and the saved preference both hide settings, provided
+    /// the user has a working monitoring/tray entry from which to reopen them.
+    #[must_use]
+    pub const fn show_settings_on_start(self, login_launch: bool, has_entry: bool) -> bool {
+        !(login_launch || self.silent_startup) || !has_entry
+    }
+
+    /// Saves only the silent-start choice, preserving current login and collection preferences.
+    /// # Errors
+    /// Reports read/save errors without changing Windows startup registration.
+    pub fn save_silent_startup(root: &Path, enabled: bool) -> io::Result<Self> {
+        let mut settings = Self::load(root)?;
+        settings.silent_startup = enabled;
+        settings.save(root)?;
+        Ok(settings)
+    }
     /// Saves an explicit native settings action and applies current-user login registration.
     /// # Errors
     /// Reports load, registry or save errors. Failed saves restore the previous Run value.
@@ -75,7 +92,7 @@ impl LoginSettings {
             .create_new(true)
             .open(&temporary)?;
         let result = (|| {
-            let value = serde_json::json!({"version":1,"login_startup_enabled":self.login_startup_enabled,"process_monitoring_enabled":self.process_monitoring_enabled});
+            let value = serde_json::json!({"version":1,"login_startup_enabled":self.login_startup_enabled,"process_monitoring_enabled":self.process_monitoring_enabled,"silent_startup":self.silent_startup});
             file.write_all(&serde_json::to_vec_pretty(&value)?)?;
             file.sync_all()?;
             drop(file);

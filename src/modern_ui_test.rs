@@ -118,6 +118,7 @@ fn process_fixture() -> Arc<traffic_monitor_rs::process_monitor::ProcessMonitorV
 pub(super) fn snapshot() -> Snapshot {
     Snapshot {
         display: DisplaySettings::default(),
+        silent_startup: true,
         root: None,
         monitor: None,
         base: None,
@@ -294,6 +295,11 @@ fn close_to_tray_reopen_and_shutdown() {
             std::env::temp_dir().join(format!("tm-winui-features-{}", std::process::id()));
         assert!(!feature_root.exists());
         let feature_data = traffic_monitor_rs::user_data::UserData::open_at(&feature_root).unwrap();
+        let launch = traffic_monitor_rs::login::LoginSettings {
+            silent_startup: true,
+            ..Default::default()
+        };
+        launch.save(&feature_root).unwrap();
         let history_source = feature_root.join("original-history.dat");
         std::fs::write(&history_source, b"lines: \"1\"\n2026/10/14 1/2\n").unwrap();
         let host_source = feature_root.join("original.ini");
@@ -302,8 +308,15 @@ fn close_to_tray_reopen_and_shutdown() {
         std::fs::write(&process_source, br#"{"color_mode":1}"#).unwrap();
         let mut initial = snapshot();
         initial.root = Some(feature_root.clone());
-        let ui = ModernUi::start(initial, controller.0 as isize, true).unwrap();
+        let visible = launch.show_settings_on_start(false, true);
+        assert!(!visible);
+        let ui = ModernUi::start(initial, controller.0 as isize, visible).unwrap();
         let find = || FindWindowW(None, w!("TrafficMonitor")).unwrap_or_default();
+        wait_until(&ui, || {
+            let hwnd = find();
+            hwnd != HWND::default() && !IsWindowVisible(hwnd).as_bool()
+        });
+        assert!(ui.show());
         wait_until(&ui, || {
             let hwnd = find();
             hwnd != HWND::default() && IsWindowVisible(hwnd).as_bool()
@@ -325,6 +338,44 @@ fn close_to_tray_reopen_and_shutdown() {
         let automation: IUIAutomation =
             CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).unwrap();
         verify_hover_card(&ui, &automation, window);
+        ui.show_general();
+        wait_until(&ui, || {
+            find_automation(&automation, window, "silent-startup").is_some()
+        });
+        let silent_toggle = find_automation(&automation, window, "silent-startup")
+            .unwrap()
+            .GetCurrentPatternAs::<windows::Win32::UI::Accessibility::IUIAutomationTogglePattern>(
+                windows::Win32::UI::Accessibility::UIA_TogglePatternId,
+            )
+            .unwrap();
+        assert!(
+            !find_automation(&automation, window, "apply-settings")
+                .unwrap()
+                .CurrentIsEnabled()
+                .unwrap()
+                .as_bool()
+        );
+        silent_toggle.Toggle().unwrap();
+        wait_until(&ui, || {
+            find_automation(&automation, window, "apply-settings")
+                .unwrap()
+                .CurrentIsEnabled()
+                .unwrap()
+                .as_bool()
+        });
+        silent_toggle.Toggle().unwrap();
+        wait_until(&ui, || {
+            !find_automation(&automation, window, "apply-settings")
+                .unwrap()
+                .CurrentIsEnabled()
+                .unwrap()
+                .as_bool()
+        });
+        assert!(
+            traffic_monitor_rs::login::LoginSettings::load(&feature_root)
+                .unwrap()
+                .silent_startup
+        );
         let mut feature_windows = Vec::new();
         for feature in dialogs::Feature::ALL {
             if std::env::var("TM_WINUI_FEATURE").is_ok_and(|key| key != feature.key()) {
@@ -1050,6 +1101,17 @@ fn close_to_tray_reopen_and_shutdown() {
         wait_until(&ui, || {
             find_automation(&automation, window, "refresh-interval").is_some()
         });
+        let toggle = find_automation(&automation, window, "silent-startup").unwrap();
+        use windows::Win32::UI::Accessibility::{IUIAutomationTogglePattern, UIA_TogglePatternId};
+        let toggle: IUIAutomationTogglePattern =
+            toggle.GetCurrentPatternAs(UIA_TogglePatternId).unwrap();
+        toggle.Toggle().unwrap();
+        assert!(
+            traffic_monitor_rs::login::LoginSettings::load(&feature_root)
+                .unwrap()
+                .silent_startup,
+            "toggling the draft must not save before Apply"
+        );
         select_combo(&ui, &automation, window, "cpu-usage-method", "PDH");
         let interval = find_automation(&automation, window, "refresh-interval").unwrap();
         let range: IUIAutomationRangeValuePattern = interval
@@ -1090,11 +1152,11 @@ fn close_to_tray_reopen_and_shutdown() {
             button.GetCurrentPatternAs(UIA_InvokePatternId).unwrap();
         invoke.Invoke().unwrap();
         let deadline = Instant::now() + Duration::from_secs(10);
-        let (candidate, session, language) = 'saved: loop {
+        let (candidate, session, language, silent_startup) = 'saved: loop {
             for action in ui.actions() {
                 match action {
-                    Action::Save(candidate, session, language) => {
-                        break 'saved (candidate, session, language);
+                    Action::Save(candidate, session, language, silent_startup) => {
+                        break 'saved (candidate, session, language, silent_startup);
                     }
                     Action::Failed(error) => panic!("WinUI failed: {error}"),
                     _ => {}
@@ -1104,6 +1166,7 @@ fn close_to_tray_reopen_and_shutdown() {
             thread::sleep(Duration::from_millis(50));
         };
         assert_eq!(candidate.refresh_ms(), 750);
+        assert_eq!(silent_startup, Some(false));
         assert_eq!(candidate.cpu_usage_method(), CpuUsageMethod::Pdh);
         assert_eq!(language.as_ref().unwrap().requested(), "en-US");
         let mut expected_items = snapshot().display.items().to_vec();
@@ -1127,12 +1190,24 @@ fn close_to_tray_reopen_and_shutdown() {
             traffic_monitor_rs::localization::active_language(),
             language_before
         );
+        let saved_startup = traffic_monitor_rs::login::LoginSettings::save_silent_startup(
+            &feature_root,
+            silent_startup.unwrap(),
+        )
+        .unwrap();
+        assert!(!saved_startup.silent_startup);
+        assert!(saved_startup.show_settings_on_start(false, true));
+        assert!(
+            IsWindowVisible(window).as_bool(),
+            "changing next-launch preference must not hide the current settings window"
+        );
         let mut updated = snapshot();
+        updated.silent_startup = saved_startup.silent_startup;
         updated.root = Some(feature_root.clone());
         updated.display = candidate.clone();
         updated.gpu_session = session.clone();
         ui.publish(updated);
-        ui.saved(Ok((candidate, session, language)));
+        ui.saved(Ok((candidate, session, language, silent_startup)));
         wait_until(&ui, || {
             find_automation(&automation, window, "apply-settings")
                 .is_some_and(|button| !button.CurrentIsEnabled().unwrap().as_bool())

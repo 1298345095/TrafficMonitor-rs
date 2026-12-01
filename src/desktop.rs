@@ -468,6 +468,7 @@ impl WindowState {
         }
         modern_ui::Snapshot {
             display: display.clone(),
+            silent_startup: self.login_settings.get().silent_startup,
             root: Some(self.data_root.clone()),
             monitor: Some(self.process_monitor.handle()),
             base: snapshot
@@ -574,9 +575,14 @@ impl WindowState {
                         }
                     }
                 }
-                modern_ui::Action::Save(candidate, gpu_session, language) => {
-                    let result =
-                        self.commit_modern_settings(hwnd, candidate, gpu_session, language);
+                modern_ui::Action::Save(candidate, gpu_session, language, silent_startup) => {
+                    let result = self.commit_modern_settings(
+                        hwnd,
+                        candidate,
+                        gpu_session,
+                        language,
+                        silent_startup,
+                    );
                     if let Some(ui) = self.modern_ui.borrow().as_ref() {
                         ui.publish(self.modern_snapshot());
                         ui.saved(result);
@@ -1099,7 +1105,10 @@ impl WindowState {
         let Some(window) = window.as_ref() else {
             return;
         };
-        let candidate = window.read();
+        let candidate = LoginSettings {
+            silent_startup: self.login_settings.get().silent_startup,
+            ..window.read()
+        };
         let result = std::env::current_exe().and_then(|executable| {
             candidate.apply(&self.data_root, &LoginStartup::default(), &executable)
         });
@@ -3912,10 +3921,10 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     }
     if !cfg!(test) {
         let access = state.recovery_access();
-        let visible = !std::env::args_os().any(|argument| argument == "--login-startup")
-            || (!state.tray.get().present()
-                && !access.taskbar_operable
-                && !access.floating_operable);
+        let visible = state.login_settings.get().show_settings_on_start(
+            std::env::args_os().any(|argument| argument == "--login-startup"),
+            state.tray.get().present() || access.taskbar_operable || access.floating_operable,
+        );
         let ui = modern_ui::ModernUi::start(state.modern_snapshot(), window.0.0 as isize, visible)?;
         if let Some(ranking) = state.process_ranking.borrow().as_ref() {
             ranking.set_hover_card(Some(ui.hover_card()));

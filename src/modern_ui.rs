@@ -134,8 +134,13 @@ pub(super) struct DeviceChoice {
 }
 
 #[derive(Clone)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "read-only projection of independent monitoring, logging and startup preferences"
+)]
 pub(super) struct Snapshot {
     pub display: DisplaySettings,
+    pub silent_startup: bool,
     pub root: Option<std::path::PathBuf>,
     pub monitor: Option<traffic_monitor_rs::process_monitor::ProcessMonitorHandle>,
     pub base: Option<Arc<traffic_monitor_rs::monitor::BaseSnapshot>>,
@@ -165,7 +170,12 @@ pub(super) enum Action {
     Hover(HoverAction),
     Dialog(dialogs::Command, dialogs::Reply),
     Close,
-    Save(DisplaySettings, Option<String>, Option<LanguageSettings>),
+    Save(
+        DisplaySettings,
+        Option<String>,
+        Option<LanguageSettings>,
+        Option<bool>,
+    ),
     Network(NetworkSelection),
     Floating(u16, bool),
     Debug(bool),
@@ -180,7 +190,12 @@ pub(super) enum HoverAction {
     Close,
 }
 
-pub(super) type SavedSettings = (DisplaySettings, Option<String>, Option<LanguageSettings>);
+pub(super) type SavedSettings = (
+    DisplaySettings,
+    Option<String>,
+    Option<LanguageSettings>,
+    Option<bool>,
+);
 
 enum Event {
     Open(dialogs::Feature),
@@ -317,6 +332,8 @@ impl PartialEq for Input {
 #[derive(Clone)]
 struct Draft {
     baseline: DisplaySettings,
+    baseline_silent_startup: bool,
+    silent_startup: bool,
     baseline_gpu_session: Option<String>,
     baseline_language: Option<LanguageSettings>,
     language: Option<LanguageSettings>,
@@ -335,6 +352,8 @@ struct Draft {
 impl Draft {
     fn from_snapshot(snapshot: &Snapshot) -> Self {
         let mut draft = Self::new(&snapshot.display);
+        draft.baseline_silent_startup = snapshot.silent_startup;
+        draft.silent_startup = snapshot.silent_startup;
         draft.gpu_session.clone_from(&snapshot.gpu_session);
         draft.baseline_gpu_session.clone_from(&snapshot.gpu_session);
         draft.reload_language(snapshot.root.as_deref());
@@ -344,6 +363,8 @@ impl Draft {
     fn new(settings: &DisplaySettings) -> Self {
         Self {
             baseline: settings.clone(),
+            baseline_silent_startup: false,
+            silent_startup: false,
             baseline_gpu_session: None,
             baseline_language: Some(LanguageSettings::default()),
             language: Some(LanguageSettings::default()),
@@ -389,6 +410,7 @@ impl Draft {
 
     fn dirty(&self) -> bool {
         self.candidate().as_ref() != Ok(&self.baseline)
+            || self.silent_startup != self.baseline_silent_startup
             || self.gpu_session != self.baseline_gpu_session
             || self.language != self.baseline_language
     }
@@ -467,6 +489,7 @@ enum Message {
     MemoryUnit(Option<usize>),
     Interval(Option<f64>),
     CpuUsageMethod(Option<usize>),
+    SilentStartup(bool),
     Language(Option<usize>),
     Gpu(Option<usize>),
     Disk(Option<usize>),
@@ -540,6 +563,7 @@ impl Component for SettingsWindow {
                 }
             }
             Message::Interval(value) => self.draft.refresh_ms = value,
+            Message::SilentStartup(enabled) => self.draft.silent_startup = enabled,
             Message::CpuUsageMethod(Some(index)) => {
                 if let Some(method) = CpuUsageMethod::ALL.get(index) {
                     self.draft.cpu_usage_method = *method;
@@ -587,6 +611,8 @@ impl Component for SettingsWindow {
                             candidate,
                             self.draft.gpu_session.clone(),
                             self.draft.language_change(),
+                            (self.draft.silent_startup != self.draft.baseline_silent_startup)
+                                .then_some(self.draft.silent_startup),
                         ),
                     );
                 }
@@ -692,9 +718,12 @@ impl SettingsWindow {
                 Event::Saved(result) => {
                     self.saving = false;
                     match result {
-                        Ok((settings, gpu_session, language)) => {
+                        Ok((settings, gpu_session, language, silent_startup)) => {
                             self.draft.baseline = settings;
                             self.draft.baseline_gpu_session = gpu_session;
+                            if let Some(enabled) = silent_startup {
+                                self.draft.baseline_silent_startup = enabled;
+                            }
                             self.status = tr("ui.settings_applied_and_saved").into();
                             if let Some(language) = language {
                                 self.draft.baseline_language = Some(language);
@@ -721,6 +750,7 @@ impl SettingsWindow {
         if !self.draft.dirty()
             && !self.saving
             && (self.draft.baseline != snapshot.display
+                || self.draft.baseline_silent_startup != snapshot.silent_startup
                 || self.draft.baseline_gpu_session != snapshot.gpu_session)
         {
             self.draft = Draft::from_snapshot(&snapshot);
@@ -1275,6 +1305,18 @@ impl SettingsWindow {
                 Self::section(
                     "ui.application_preferences",
                     vec![
+                        row(
+                            "ui.silent_startup",
+                            "ui.silent_startup_description",
+                            ToggleSwitch::new()
+                                .automation_id("silent-startup")
+                                .automation_name(tr("ui.silent_startup"))
+                                .is_on(self.draft.silent_startup)
+                                .on_content(tr("ui.on"))
+                                .off_content(tr("ui.off"))
+                                .on_toggled(context.callback(Message::SilentStartup))
+                                .into(),
+                        ),
                         Self::action_row(
                             context,
                             "ui.startup_and_process_monitoring",

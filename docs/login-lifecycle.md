@@ -2,13 +2,15 @@
 
 ## 手动静默启动
 
+在“设置 → 常规 → 应用偏好”开启“静默启动”，再点击“应用并保存”，下次普通启动便不打开设置窗口。首次运行及缺少该字段的旧配置默认关闭。监控显示和托盘仍按保存的设置运行；所有入口都不可用时会显示设置窗口，便于恢复操作。此开关独立于登录自启，不写入或删除 Windows Run 项，也不改变进程采集选择。
+
 运行 `TrafficMonitor-rs.exe --login-startup` 可直接使用现有的静默启动路径：隐藏设置主窗口，监控显示和托盘按保存的设置运行。此参数只控制本次启动，不会开启登录自启或修改启动项；若托盘、任务栏和悬浮窗都无法提供可用入口，程序会显示设置窗口以便恢复操作。静默启动仍会报告致命启动错误，并非抑制所有错误提示。
 
 ## 登录自启与采集设置
 
 桌面程序的托盘/任务栏菜单提供“登录与进程采集设置”。勾选项只有按“应用并保存”后生效。登录自启注册到当前用户 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 的 `TrafficMonitor-rs` 字符串值，命令为带引号的完整 EXE 路径和 `--login-startup`。无需管理员授权；它与服务的系统启动配置各自独立。程序移动后需在新位置重新保存。登录启动隐藏主设置窗口，任务栏/托盘继续提供入口。
 
-首次运行两项均关闭，避免尚未明确设置时注册启动项或请求权限采集。普通启动不改写注册表；用户明确保存登录设置或确认导入宿主 `auto_run` 后才写入或删除本应用的 Run 值，保留其他应用的值。ZIP 开发、测试和构建过程均不自动注册程序。
+首次运行登录自启、进程采集和静默启动均关闭，避免尚未明确设置时注册启动项或请求权限采集。普通启动不改写注册表；用户明确保存登录设置或确认导入宿主 `auto_run` 后才写入或删除本应用的 Run 值，保留其他应用的值。ZIP 开发、测试和构建过程均不自动注册程序。
 
 [Windows Run 文档](https://learn.microsoft.com/en-us/windows/win32/setupapi/run-and-runonce-registry-keys)规定完整命令行不超过 260 个字符。本应用按 [Win32 Unicode 字符串](https://learn.microsoft.com/en-us/windows/win32/learnwin32/working-with-strings)的 UTF-16 代码单元计数，包含路径两侧引号及 ` --login-startup`；补充平面字符占两个代码单元。这里采用 [Windows 宽字符串长度](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/strlen-wcslen-mbslen-mbslen-l-mbstrlen-mbstrlen-l)的口径，不把 [REG_SZ 存储所需的末尾 NUL](https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-regsetvalueexw)算入命令文本，所以正好 260 个代码单元仍可保存。启用时超过限制会提示将程序移至更短路径，并保留原启动项和登录选择；确认宿主导入使用相同检查并记录该组失败。路径过长不妨碍明确关闭登录自启。
 
@@ -18,7 +20,8 @@
 {
   "version": 1,
   "login_startup_enabled": false,
-  "process_monitoring_enabled": false
+  "process_monitoring_enabled": false,
+  "silent_startup": false
 }
 ```
 

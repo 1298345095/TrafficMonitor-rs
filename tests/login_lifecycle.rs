@@ -149,6 +149,7 @@ fn collection_choice_survives_restart_without_registering_login_startup() {
     let saved = LoginSettings {
         login_startup_enabled: false,
         process_monitoring_enabled: true,
+        ..LoginSettings::default()
     };
     saved.save(&root).unwrap();
     assert_eq!(LoginSettings::load(&root).unwrap(), saved);
@@ -189,6 +190,7 @@ fn newer_settings_are_preserved_before_any_login_registration_change() {
     let settings = LoginSettings {
         login_startup_enabled: true,
         process_monitoring_enabled: true,
+        ..LoginSettings::default()
     };
     assert!(
         settings
@@ -221,6 +223,7 @@ fn failed_settings_save_restores_existing_login_command() {
     let candidate = LoginSettings {
         login_startup_enabled: true,
         process_monitoring_enabled: true,
+        ..LoginSettings::default()
     };
     assert!(
         candidate
@@ -358,6 +361,7 @@ fn explicit_apply_rejects_overlong_command_without_changing_registration_or_pref
     let enabled = LoginSettings {
         login_startup_enabled: true,
         process_monitoring_enabled: true,
+        ..LoginSettings::default()
     };
     let error = enabled
         .apply(&fixture.root, &fixture.startup, &executable)
@@ -477,7 +481,68 @@ fn confirmed_import_reports_overlong_command_and_preserves_prior_login_state() {
         LoginSettings::load(&fixture.root).unwrap(),
         LoginSettings {
             login_startup_enabled: false,
-            process_monitoring_enabled: true
+            process_monitoring_enabled: true,
+            ..LoginSettings::default()
         }
     );
+}
+
+#[test]
+fn silent_startup_round_trips_without_changing_login_or_collection_choices() {
+    let fixture = CommandLimitFixture::new("silent-startup");
+    fixture
+        .startup
+        .set_command(Some("existing isolated startup command"))
+        .unwrap();
+    // Existing version-1 files have no new key and retain normal manual startup.
+    std::fs::write(
+        fixture.root.join("login-settings.json"),
+        br#"{"version":1,"login_startup_enabled":true,"process_monitoring_enabled":true}"#,
+    )
+    .unwrap();
+    assert!(!LoginSettings::load(&fixture.root).unwrap().silent_startup);
+    for enabled in [true, false] {
+        let saved = LoginSettings::save_silent_startup(&fixture.root, enabled).unwrap();
+        assert_eq!(LoginSettings::load(&fixture.root).unwrap(), saved);
+        assert_eq!(saved.silent_startup, enabled);
+        assert!(saved.login_startup_enabled && saved.process_monitoring_enabled);
+        assert_eq!(
+            fixture.startup.command().unwrap().as_deref(),
+            Some("existing isolated startup command")
+        );
+    }
+}
+
+#[test]
+fn silent_startup_preserves_the_recovery_entry_and_explicit_login_launch() {
+    for silent_startup in [false, true] {
+        let settings = LoginSettings {
+            silent_startup,
+            ..LoginSettings::default()
+        };
+        assert_eq!(
+            settings.show_settings_on_start(false, true),
+            !silent_startup
+        );
+        assert!(!settings.show_settings_on_start(true, true));
+        for login_launch in [false, true] {
+            assert!(
+                settings.show_settings_on_start(login_launch, false),
+                "no usable entry must reopen settings"
+            );
+        }
+    }
+}
+
+#[test]
+fn silent_startup_does_not_replace_a_newer_or_unreadable_settings_file() {
+    let fixture = CommandLimitFixture::new("silent-startup-invalid");
+    for original in [r#"{"version":99,"silent_startup":true}"#, "not valid json"] {
+        std::fs::write(fixture.root.join("login-settings.json"), original).unwrap();
+        assert!(LoginSettings::save_silent_startup(&fixture.root, true).is_err());
+        assert_eq!(
+            std::fs::read_to_string(fixture.root.join("login-settings.json")).unwrap(),
+            original
+        );
+    }
 }

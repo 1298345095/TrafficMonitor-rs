@@ -60,6 +60,7 @@ impl WindowState {
         candidate: DisplaySettings,
         gpu_session: Option<String>,
         language: Option<LanguageSettings>,
+        silent_startup: Option<bool>,
     ) -> Result<modern_ui::SavedSettings, String> {
         let display_changed = candidate != *self.display_settings.borrow()
             || gpu_session != self.monitor.gpu_current_luid();
@@ -80,7 +81,24 @@ impl WindowState {
                     }
                 })?;
         }
-        Ok((candidate, gpu_session, language))
+        if let Some(enabled) = silent_startup {
+            let settings = traffic_monitor_rs::login::LoginSettings::save_silent_startup(
+                &self.data_root,
+                enabled,
+            )
+            .map_err(|error| {
+                localization::format(
+                    if display_changed || language.is_some() {
+                        "ui.silent_startup_save_failed"
+                    } else {
+                        "ui.silent_startup_only_save_failed"
+                    },
+                    &[&error.to_string()],
+                )
+            })?;
+            self.login_settings.set(settings);
+        }
+        Ok((candidate, gpu_session, language, silent_startup))
     }
 
     #[allow(
@@ -239,6 +257,10 @@ impl WindowState {
                     .set_refresh_ms(ms)
                     .map_err(|error| error.to_string())?,
                 Command::Login(candidate) => {
+                    let candidate = traffic_monitor_rs::login::LoginSettings {
+                        silent_startup: self.login_settings.get().silent_startup,
+                        ..candidate
+                    };
                     if self.ending.get() {
                         return Err("程序正在退出。".into());
                     }
