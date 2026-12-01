@@ -240,6 +240,18 @@ unsafe fn verify_physical_layout(hwnd: HWND, dpi: i32) {
         GetClientRect(hwnd, &raw mut client).unwrap();
         let mut origin = POINT::default();
         assert!(ClientToScreen(hwnd, &raw mut origin).as_bool());
+        let mut metrics = NONCLIENTMETRICSW {
+            cbSize: u32::try_from(std::mem::size_of::<NONCLIENTMETRICSW>()).unwrap(),
+            ..Default::default()
+        };
+        SystemParametersInfoForDpi(
+            SPI_GETNONCLIENTMETRICS.0,
+            metrics.cbSize,
+            Some((&raw mut metrics).cast()),
+            0,
+            u32::try_from(dpi).unwrap(),
+        )
+        .unwrap();
         let mut layout = Vec::new();
         for id in [2800, 2801, 2802, 2803, 2807] {
             let child = GetDlgItem(Some(hwnd), id).unwrap();
@@ -266,7 +278,9 @@ unsafe fn verify_physical_layout(hwnd: HWND, dpi: i32) {
                 ),
                 0
             );
-            assert_eq!(description.lfHeight, -scale(14));
+            assert_eq!(description.lfHeight, metrics.lfMessageFont.lfHeight);
+            assert_eq!(description.lfWeight, metrics.lfMessageFont.lfWeight);
+            assert_eq!(description.lfFaceName, metrics.lfMessageFont.lfFaceName);
             layout.push((id, rect));
         }
         let list = layout[0].1;
@@ -302,7 +316,7 @@ unsafe fn verify_physical_layout(hwnd: HWND, dpi: i32) {
         );
         eprintln!(
             "DPI={dpi}; minimum640x360DIP; client={client:?}; children={layout:?}; font={}px",
-            scale(14)
+            metrics.lfMessageFont.lfHeight.unsigned_abs()
         );
     }
 }

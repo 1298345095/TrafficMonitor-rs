@@ -28,7 +28,9 @@ use windows::{
     core::{PCWSTR, w},
 };
 
-const MISSING_SERVICE_STATUS: &str = "Not installed. Basic monitoring remains available; installation requires administrator authorization.\r\nConfirmed identities with traffic remain for this application run; incomplete identities show only the current interval.";
+const WRAPPING_SERVICE_STATUS: &str = "Not installed. Basic monitoring remains available; installation requires administrator authorization.\r\nConfirmed identities with traffic remain for this application run; incomplete identities show only the current interval.\r\nNo collection request is active. Process monitoring starts after the service has been installed and enabled.";
+const WIDE_WINDOW_WIDTH_DIP: i32 = 1000;
+const NARROW_WINDOW_WIDTH_DIP: i32 = 640;
 
 #[test]
 fn english_status_fits_its_actual_wrapping_label_and_reflows_following_controls() {
@@ -137,13 +139,22 @@ unsafe fn verify_wrapping(hwnd: HWND) {
             "SS_LEFT word wrapping"
         );
         let short_minimum = bounds(status).bottom - bounds(status).top;
-        let payload: Vec<_> = MISSING_SERVICE_STATUS
+        let payload: Vec<_> = WRAPPING_SERVICE_STATUS
             .encode_utf16()
             .chain(Some(0))
             .collect();
         SetWindowTextW(status, PCWSTR(payload.as_ptr())).unwrap();
         let mut wide_layout = None;
-        for (index, width) in [1000, 720, 1000].into_iter().enumerate() {
+        // Service and collection guidance must reflow at the supported minimum window width;
+        // a short missing-service caption can fit the minimum height with the system message font.
+        for (index, width) in [
+            WIDE_WINDOW_WIDTH_DIP,
+            NARROW_WINDOW_WIDTH_DIP,
+            WIDE_WINDOW_WIDTH_DIP,
+        ]
+        .into_iter()
+        .enumerate()
+        {
             // SetWindowPos synchronously invokes the real WM_SIZE handler once. Do not
             // send a second layout that could conceal measurement using the old width.
             SetWindowPos(
@@ -192,7 +203,7 @@ unsafe fn verify_wrapping(hwnd: HWND) {
         }
         SetWindowTextW(status, w!("Ready.")).unwrap();
         SendMessageW(hwnd, WM_SIZE, None, None);
-        assert_status_fits(status, dpi, 1000);
+        assert_status_fits(status, dpi, WIDE_WINDOW_WIDTH_DIP);
         assert_eq!(bounds(status).bottom - bounds(status).top, short_minimum);
         assert_eq!(SendMessageW(status, WM_GETFONT, None, None), font);
     }

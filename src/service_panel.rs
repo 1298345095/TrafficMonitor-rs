@@ -6,6 +6,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 use std::cell::Cell;
+use traffic_monitor_rs::native_ui_dpi::create_window;
 use traffic_monitor_rs::{
     localization as l10n,
     process_details::format_process_start,
@@ -15,18 +16,19 @@ use traffic_monitor_rs::{
 use windows::{
     Win32::{
         Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM},
+        Graphics::Gdi::{COLOR_WINDOW, GetSysColorBrush},
         System::LibraryLoader::GetModuleHandleW,
         UI::{
             Shell::ShellExecuteW,
             WindowsAndMessaging::{
                 CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBS_DROPDOWNLIST, CREATESTRUCTW,
-                CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow, ES_AUTOVSCROLL,
-                ES_MULTILINE, ES_READONLY, FindWindowW, GWLP_USERDATA, GetDlgItem,
-                GetWindowLongPtrW, HMENU, IDC_ARROW, KillTimer, LoadCursorW, PostMessageW,
-                RegisterClassW, SW_RESTORE, SW_SHOWNORMAL, SendMessageW, SetForegroundWindow,
-                SetTimer, SetWindowLongPtrW, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE,
-                WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CREATE, WM_NCCREATE, WM_NCDESTROY, WM_TIMER,
-                WNDCLASSW, WS_CHILD, WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
+                CW_USEDEFAULT, DefWindowProcW, DestroyWindow, ES_AUTOVSCROLL, ES_MULTILINE,
+                ES_READONLY, FindWindowW, GWLP_USERDATA, GetDlgItem, GetWindowLongPtrW, HMENU,
+                IDC_ARROW, KillTimer, LoadCursorW, PostMessageW, RegisterClassW, SW_RESTORE,
+                SW_SHOWNORMAL, SendMessageW, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
+                SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
+                WM_CREATE, WM_NCCREATE, WM_NCDESTROY, WM_TIMER, WNDCLASSW, WS_CHILD,
+                WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
             },
         },
     },
@@ -62,6 +64,7 @@ pub fn show(owner: HWND, monitor: ProcessMonitorHandle) -> windows::core::Result
             hInstance: instance,
             lpszClassName: w!("TrafficMonitorRs.Service.v1"),
             hCursor: LoadCursorW(None, IDC_ARROW)?,
+            hbrBackground: GetSysColorBrush(COLOR_WINDOW),
             ..Default::default()
         };
         let _ = RegisterClassW(&raw const class);
@@ -72,7 +75,7 @@ pub fn show(owner: HWND, monitor: ProcessMonitorHandle) -> windows::core::Result
             revision: Cell::new(u64::MAX),
         });
         let pointer = &raw const *state;
-        let result = CreateWindowExW(
+        let result = create_window(
             WINDOW_EX_STYLE::default(),
             w!("TrafficMonitorRs.Service.v1"),
             PCWSTR(wide(l10n::text("可选进程采集服务")).as_ptr()),
@@ -268,7 +271,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                 for (class, title, id, x, y, width, height) in controls {
                     let class = wide(class);
                     let title = wide(title);
-                    if CreateWindowExW(
+                    if create_window(
                         WINDOW_EX_STYLE::default(),
                         PCWSTR(class.as_ptr()),
                         PCWSTR(title.as_ptr()),
@@ -287,7 +290,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                         return LRESULT(-1);
                     }
                 }
-                let Ok(combo) = CreateWindowExW(
+                let Ok(combo) = create_window(
                     WINDOW_EX_STYLE::default(),
                     w!("COMBOBOX"),
                     None,
@@ -324,7 +327,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                         SendMessageW(combo, CB_SETCURSEL, Some(WPARAM(index)), None);
                     }
                 }
-                if CreateWindowExW(
+                if create_window(
                     WINDOW_EX_STYLE::default(),
                     w!("BUTTON"),
                     PCWSTR(wide(l10n::text("保存进程数据刷新")).as_ptr()),
@@ -339,7 +342,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                     None,
                 )
                 .is_err()
-                    || CreateWindowExW(
+                    || create_window(
                         WINDOW_EX_STYLE::default(),
                         w!("STATIC"),
                         None,
@@ -357,7 +360,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                 {
                     return LRESULT(-1);
                 }
-                if CreateWindowExW(
+                if create_window(
                     WINDOW_EX_STYLE::default(),
                     w!("EDIT"),
                     PCWSTR(wide(l10n::text("TCP/UDP 采集未启用。")).as_ptr()),
@@ -378,6 +381,9 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                 )
                 .is_err()
                 {
+                    return LRESULT(-1);
+                }
+                if traffic_monitor_rs::native_ui_font::apply(hwnd).is_err() {
                     return LRESULT(-1);
                 }
                 SetTimer(Some(hwnd), TIMER, 200, None);

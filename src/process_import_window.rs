@@ -5,6 +5,7 @@ use std::{
     cell::{Cell, RefCell},
     path::{Path, PathBuf},
 };
+use traffic_monitor_rs::native_ui_dpi::create_window;
 use traffic_monitor_rs::{
     localization as l10n,
     process_import::{ImportReply, PreparedImport, ProcessImportWorker, SettingsPolicy},
@@ -14,14 +15,14 @@ use windows::{
         Foundation::{HWND, LPARAM, LRESULT, WPARAM},
         Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
         UI::WindowsAndMessaging::{
-            BM_GETCHECK, BS_AUTOCHECKBOX, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW,
-            DestroyWindow, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GW_OWNER,
-            GetDlgItem, GetWindow, GetWindowTextLengthW, GetWindowTextW, HMENU, IDYES,
-            IsDialogMessageW, MB_ICONQUESTION, MB_YESNO, MSG, MessageBoxW, PostMessageW,
-            RegisterClassW, SW_HIDE, SW_RESTORE, SendMessageW, SetForegroundWindow, SetWindowTextW,
-            ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WNDCLASSW, WS_BORDER,
-            WS_CAPTION, WS_CHILD, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP,
-            WS_VISIBLE, WS_VSCROLL,
+            BM_GETCHECK, BS_AUTOCHECKBOX, CW_USEDEFAULT, DefWindowProcW, DestroyWindow,
+            ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GW_OWNER, GetDlgItem,
+            GetWindow, GetWindowTextLengthW, GetWindowTextW, HMENU, IDYES, IsDialogMessageW,
+            MB_ICONQUESTION, MB_YESNO, MSG, MessageBoxW, PostMessageW, RegisterClassW, SW_HIDE,
+            SW_RESTORE, SendMessageW, SetForegroundWindow, SetWindowTextW, ShowWindow,
+            WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WNDCLASSW, WS_BORDER, WS_CAPTION,
+            WS_CHILD, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+            WS_VSCROLL,
         },
     },
     core::{PCWSTR, w},
@@ -50,7 +51,7 @@ impl ProcessImportWindow {
         // SAFETY: static class strings/callback and synchronously copied control text; parent owns children.
         unsafe {
             RegisterClassW(&raw const class);
-            let hwnd = CreateWindowExW(
+            let hwnd = create_window(
                 WINDOW_EX_STYLE::default(),
                 class.lpszClassName,
                 PCWSTR(wide(l10n::text("ProcessNetMonitor — 导入设置与历史")).as_ptr()),
@@ -103,6 +104,7 @@ impl ProcessImportWindow {
                 WS_TABSTOP,
             )?;
             window.control(w!("EDIT"),"仅保留一个旧历史快照。重新导入替换此前旧快照，新版已采集数据始终保留，重叠日期相加。v1/v2日期按预览固定参考钟估算。",RESULT,16,201,790,390,WS_BORDER|WS_TABSTOP|WS_VSCROLL|WINDOW_STYLE((ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL) as u32))?;
+            traffic_monitor_rs::native_ui_font::apply(hwnd)?;
             Ok(window)
         }
     }
@@ -122,7 +124,7 @@ impl ProcessImportWindow {
         let text = wide(&translated.text);
         // SAFETY: buffers are copied synchronously; this live UI window owns every child.
         unsafe {
-            CreateWindowExW(
+            create_window(
                 WINDOW_EX_STYLE::default(),
                 class,
                 PCWSTR(text.as_ptr()),

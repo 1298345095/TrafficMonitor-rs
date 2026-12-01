@@ -23,9 +23,8 @@ use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
         Graphics::Gdi::{
-            BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, COLOR_WINDOW, CreateFontW,
-            DEFAULT_CHARSET, DeleteObject, EndPaint, HBRUSH, HFONT, InvalidateRect,
-            OUT_DEFAULT_PRECIS, PAINTSTRUCT,
+            BeginPaint, COLOR_WINDOW, DeleteObject, EndPaint, HBRUSH, HFONT, InvalidateRect,
+            PAINTSTRUCT,
         },
         UI::{
             HiDpi::{
@@ -324,6 +323,7 @@ impl AppearanceWindow {
         )?;
         s.write_all(hwnd);
         s.layout(hwnd);
+        traffic_monitor_rs::native_ui_font::apply(hwnd)?;
         Ok(view)
     }
     pub fn show(&self) {
@@ -889,25 +889,7 @@ impl State {
         // SAFETY: this dialog is live and owned by the current UI thread.
         let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
         let scale = |value: i32| value * i32::try_from(dpi).unwrap_or(96) / 96;
-        // SAFETY: GDI returns a new independently owned font using a static face name.
-        let font = unsafe {
-            CreateFontW(
-                -scale(14),
-                0,
-                0,
-                0,
-                400,
-                0,
-                0,
-                0,
-                DEFAULT_CHARSET,
-                OUT_DEFAULT_PRECIS,
-                CLIP_DEFAULT_PRECIS,
-                CLEARTYPE_QUALITY,
-                0,
-                w!("Segoe UI"),
-            )
-        };
+        let font = traffic_monitor_rs::native_ui_font::create_message_font(dpi).unwrap_or_default();
         let controls = self.controls.borrow().clone();
         for (control, bounds) in controls {
             // SAFETY: handles/layout are copied before dispatch; the replacement font stays live.

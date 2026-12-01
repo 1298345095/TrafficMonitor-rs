@@ -9,19 +9,19 @@ use std::{
     path::Path,
 };
 use traffic_monitor_rs::localization::{self, LanguageSettings, LanguageStore};
+use traffic_monitor_rs::native_ui_dpi::create_window;
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, WPARAM},
         Graphics::Gdi::{COLOR_WINDOW, DEFAULT_GUI_FONT, GetStockObject, HBRUSH},
         UI::WindowsAndMessaging::{
             CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, CBS_DROPDOWNLIST,
-            CREATESTRUCTW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow,
-            ES_MULTILINE, ES_READONLY, GWLP_USERDATA, GetWindowLongPtrW, HMENU, IsDialogMessageW,
-            IsWindow, MSG, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SendMessageW,
-            SetWindowLongPtrW, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE,
-            WM_COMMAND, WM_NCCREATE, WM_NCDESTROY, WM_SETFONT, WNDCLASSW, WS_BORDER, WS_CAPTION,
-            WS_CHILD, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
-            WS_VSCROLL,
+            CREATESTRUCTW, CW_USEDEFAULT, DefWindowProcW, DestroyWindow, ES_MULTILINE, ES_READONLY,
+            GWLP_USERDATA, GetWindowLongPtrW, HMENU, IsDialogMessageW, IsWindow, MSG,
+            RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SendMessageW, SetWindowLongPtrW,
+            SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
+            WM_NCCREATE, WM_NCDESTROY, WM_SETFONT, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD,
+            WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
         },
     },
     core::{PCWSTR, w},
@@ -79,7 +79,7 @@ impl LanguageWindow {
         let title = wide(localization::text("界面语言"));
         // SAFETY: the stable boxed state outlives this owned modeless window; title is copied.
         let hwnd = unsafe {
-            CreateWindowExW(
+            create_window(
                 WINDOW_EX_STYLE::default(),
                 class.lpszClassName,
                 PCWSTR(title.as_ptr()),
@@ -145,6 +145,7 @@ impl LanguageWindow {
             ES_MULTILINE as u32 | ES_READONLY as u32 | WS_BORDER.0 | WS_VSCROLL.0,
         )?);
         window.state.refresh_choices(&settings);
+        traffic_monitor_rs::native_ui_font::apply(hwnd)?;
         Ok(window)
     }
     pub fn show(&self) {
@@ -274,7 +275,7 @@ fn child(
     let title = wide(title);
     // SAFETY: parent is live on this thread, strings live through creation, ID is parent-local.
     unsafe {
-        let hwnd = CreateWindowExW(
+        let hwnd = create_window(
             WINDOW_EX_STYLE::default(),
             PCWSTR(class.as_ptr()),
             PCWSTR(title.as_ptr()),

@@ -35,11 +35,11 @@ use windows::{
     Win32::{
         Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::Gdi::{
-            COLOR_WINDOW, COLOR_WINDOWTEXT, CreateFontIndirectW, CreateSolidBrush, DEFAULT_CHARSET,
-            DEFAULT_GUI_FONT, DT_CALCRECT, DT_WORDBREAK, DeleteObject, DrawTextW, FillRect, GetDC,
-            GetStockObject, GetSysColor, GetSysColorBrush, HBRUSH, HDC, HFONT, HGDIOBJ,
-            InvalidateRect, LOGFONTW, RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE, RDW_UPDATENOW,
-            RedrawWindow, ReleaseDC, ScreenToClient, SelectObject, SetBkColor, SetTextColor,
+            COLOR_WINDOW, COLOR_WINDOWTEXT, CreateSolidBrush, DEFAULT_GUI_FONT, DT_CALCRECT,
+            DT_WORDBREAK, DeleteObject, DrawTextW, FillRect, GetDC, GetStockObject, GetSysColor,
+            GetSysColorBrush, HBRUSH, HDC, HFONT, HGDIOBJ, InvalidateRect, RDW_ALLCHILDREN,
+            RDW_ERASE, RDW_INVALIDATE, RDW_UPDATENOW, RedrawWindow, ReleaseDC, ScreenToClient,
+            SelectObject, SetBkColor, SetTextColor,
         },
         UI::{
             Controls::{
@@ -743,6 +743,9 @@ impl ProcessDetailsWindow {
             // Apply the readable system palette even if the requested cosmetic update failed.
             let _ = window.apply_color_mode(color_mode);
         }
+        // This view owns its theme fonts; its auxiliary status labels share the retained native
+        // text renderer used by the standard dialogs without replacing those theme fonts.
+        metric_label::install_children(hwnd)?;
         // SAFETY: the live window owns this periodic timer; no callback or borrowed buffer escapes.
         if unsafe { SetTimer(Some(hwnd), REFRESH_TIMER, settings.refresh_ms, None) } == 0 {
             return Err(windows::core::Error::from_thread());
@@ -965,22 +968,9 @@ impl State {
         // SAFETY: all children belong to this UI-thread window; each font remains live until
         // it has been replaced on every child. The last font is released after window destruction.
         unsafe {
-            let dpi = i32::try_from(GetDpiForWindow(hwnd).max(96)).unwrap_or(96);
-            let mut description = LOGFONTW {
-                lfHeight: -(14 * dpi / 96),
-                lfWeight: 400,
-                lfCharSet: DEFAULT_CHARSET,
-                ..Default::default()
-            };
-            for (target, value) in description
-                .lfFaceName
-                .iter_mut()
-                .zip("Segoe UI".encode_utf16())
-            {
-                *target = value;
-            }
-            let font = CreateFontIndirectW(&raw const description);
-            if !font.is_invalid() {
+            let native_dpi = GetDpiForWindow(hwnd).max(96);
+            let dpi = i32::try_from(native_dpi).unwrap_or(96);
+            if let Ok(font) = traffic_monitor_rs::native_ui_font::create_message_font(native_dpi) {
                 for id in [
                     LIST,
                     STATUS,

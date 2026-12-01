@@ -4,18 +4,19 @@
 use std::path::PathBuf;
 use traffic_monitor_rs::history::LegacyHistoryImport;
 use traffic_monitor_rs::localization as l10n;
+use traffic_monitor_rs::native_ui_dpi::create_window;
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, WPARAM},
         Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
         UI::WindowsAndMessaging::{
-            CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow, ES_AUTOHSCROLL,
-            ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GW_OWNER, GetDlgItem, GetWindow,
-            GetWindowTextLengthW, GetWindowTextW, HMENU, IDYES, IsDialogMessageW, MB_ICONQUESTION,
-            MB_YESNO, MSG, MessageBoxW, PostMessageW, RegisterClassW, SW_HIDE, SW_RESTORE,
-            SetForegroundWindow, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE,
-            WM_CLOSE, WM_COMMAND, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_MINIMIZEBOX,
-            WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+            CW_USEDEFAULT, DefWindowProcW, DestroyWindow, ES_AUTOHSCROLL, ES_AUTOVSCROLL,
+            ES_MULTILINE, ES_READONLY, GW_OWNER, GetDlgItem, GetWindow, GetWindowTextLengthW,
+            GetWindowTextW, HMENU, IDYES, IsDialogMessageW, MB_ICONQUESTION, MB_YESNO, MSG,
+            MessageBoxW, PostMessageW, RegisterClassW, SW_HIDE, SW_RESTORE, SetForegroundWindow,
+            SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
+            WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
+            WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
         },
     },
     core::{PCWSTR, w},
@@ -61,7 +62,7 @@ impl HistoryImportWindow {
             if RegisterClassW(&raw const class) == 0 {
                 return Err(windows::core::Error::from_thread());
             }
-            let hwnd = CreateWindowExW(
+            let hwnd = create_window(
                 WINDOW_EX_STYLE::default(),
                 class.lpszClassName,
                 PCWSTR(wide(l10n::text("TrafficMonitor Rust — 导入原版历史")).as_ptr()),
@@ -102,6 +103,7 @@ impl HistoryImportWindow {
                 WS_TABSTOP,
             )?;
             window.control(w!("EDIT"), l10n::text("尚未导入。仅保留一个原版快照，后续导入将替换此前快照；新版采样累计始终保留，日期重叠相加。旧总量的上传/下载拆分保持未知。"),RESULT,16,166,730,306,WS_BORDER|WS_TABSTOP|WS_VSCROLL|WINDOW_STYLE((ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL) as u32))?;
+            traffic_monitor_rs::native_ui_font::apply(hwnd)?;
             Ok(window)
         }
     }
@@ -124,7 +126,7 @@ impl HistoryImportWindow {
         let text = wide(text);
         // SAFETY: buffers are copied synchronously; the parent owns every child control.
         unsafe {
-            CreateWindowExW(
+            create_window(
                 WINDOW_EX_STYLE::default(),
                 class,
                 PCWSTR(text.as_ptr()),

@@ -180,6 +180,7 @@ fn closing_and_reopening_the_native_list_keeps_recording_without_duplicate_rows(
         window.refresh(&state(&recorder)).unwrap();
         window.show();
         let hwnd = FindWindowW(w!("TrafficMonitorRs.History.v1"), None).unwrap();
+        probe_history_dpi_layout(hwnd);
         wait_for_cell(hwnd, 0, 2, "100 B");
         let list = GetDlgItem(Some(hwnd), 1600).unwrap();
         assert!(IsWindowVisible(hwnd).as_bool());
@@ -445,4 +446,45 @@ fn closing_and_reopening_the_native_list_keeps_recording_without_duplicate_rows(
     }
     drop(recorder);
     fs::remove_dir_all(root).unwrap();
+}
+
+unsafe fn probe_history_dpi_layout(hwnd: windows::Win32::Foundation::HWND) {
+    use windows::Win32::{
+        Foundation::{POINT, RECT},
+        Graphics::Gdi::MapWindowPoints,
+        UI::{Controls::MCM_GETMINREQRECT, HiDpi::*},
+    };
+    // SAFETY: the test owns this private window and synchronously queries its native geometry.
+    unsafe {
+        let previous = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let dpi = GetDpiForWindow(hwnd);
+        let list = GetDlgItem(Some(hwnd), 1600).unwrap();
+        let mut rect = RECT::default();
+        GetWindowRect(list, &raw mut rect).unwrap();
+        let mut point = [POINT {
+            x: rect.left,
+            y: rect.top,
+        }];
+        MapWindowPoints(None, Some(hwnd), &mut point);
+        assert_eq!(
+            point[0].y,
+            i32::try_from(dpi * 146 / 96).unwrap(),
+            "history relayout lost the physical DPI scale"
+        );
+        let calendar = GetDlgItem(Some(hwnd), 1905).unwrap();
+        GetWindowRect(calendar, &raw mut rect).unwrap();
+        let mut required = RECT::default();
+        SendMessageW(
+            calendar,
+            MCM_GETMINREQRECT,
+            None,
+            Some(LPARAM((&raw mut required) as isize)),
+        );
+        eprintln!("HISTORY DPI={dpi} calendar={rect:?} required={required:?}");
+        assert!(
+            rect.right - rect.left >= required.right && rect.bottom - rect.top >= required.bottom,
+            "calendar was laid out before its DPI font was applied"
+        );
+        SetThreadDpiAwarenessContext(previous);
+    }
 }

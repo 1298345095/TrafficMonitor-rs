@@ -12,6 +12,8 @@ pub mod login;
 pub mod monitor;
 #[path = "desktop_metric_label.rs"]
 pub mod native_metric_label;
+pub mod native_ui_dpi;
+pub mod native_ui_font;
 pub mod network_details;
 pub mod notifications;
 pub mod process_actions;

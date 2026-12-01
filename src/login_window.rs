@@ -4,17 +4,18 @@
 use std::cell::Cell;
 use traffic_monitor_rs::localization as l10n;
 use traffic_monitor_rs::login::LoginSettings;
+use traffic_monitor_rs::native_ui_dpi::create_window;
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+        Graphics::Gdi::{COLOR_WINDOW, GetSysColorBrush},
         UI::WindowsAndMessaging::{
             BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CREATESTRUCTW, CW_USEDEFAULT,
-            CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW,
-            HMENU, IsDialogMessageW, IsWindow, MSG, PostMessageW, RegisterClassW, SW_HIDE,
-            SW_RESTORE, SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowTextW,
-            ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_NCCREATE,
-            WM_NCDESTROY, WNDCLASSW, WS_CAPTION, WS_CHILD, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP,
-            WS_VISIBLE,
+            DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, HMENU,
+            IsDialogMessageW, IsWindow, MSG, PostMessageW, RegisterClassW, SW_HIDE, SW_RESTORE,
+            SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowTextW, ShowWindow,
+            WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_NCCREATE, WM_NCDESTROY,
+            WNDCLASSW, WS_CAPTION, WS_CHILD, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
         },
     },
     core::{PCWSTR, w},
@@ -45,6 +46,8 @@ impl LoginWindow {
         let class = WNDCLASSW {
             lpfnWndProc: Some(procedure),
             lpszClassName: w!("TrafficMonitorRs.Login.v1"),
+            // SAFETY: shared system brush has process lifetime and is not owned by this window.
+            hbrBackground: unsafe { GetSysColorBrush(COLOR_WINDOW) },
             ..Default::default()
         };
         // SAFETY: static callback/class and stable boxed state outlive the owned native window.
@@ -52,7 +55,7 @@ impl LoginWindow {
             if RegisterClassW(&raw const class) == 0 {
                 return Err(windows::core::Error::from_thread());
             }
-            CreateWindowExW(
+            create_window(
                 WINDOW_EX_STYLE::default(),
                 class.lpszClassName,
                 PCWSTR(wide(l10n::text("登录与进程采集设置")).as_ptr()),
@@ -111,6 +114,7 @@ impl LoginWindow {
         )?;
         owner.state.controls.set([login, collection, label]);
         owner.set_settings(settings);
+        traffic_monitor_rs::native_ui_font::apply(hwnd)?;
         Ok(owner)
     }
     #[allow(
@@ -131,7 +135,7 @@ impl LoginWindow {
         let text = wide(text);
         // SAFETY: strings are terminated and copied; parent belongs to this UI thread.
         unsafe {
-            CreateWindowExW(
+            create_window(
                 WINDOW_EX_STYLE::default(),
                 class,
                 PCWSTR(text.as_ptr()),

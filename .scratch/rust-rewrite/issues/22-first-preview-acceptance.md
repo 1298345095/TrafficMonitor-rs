@@ -51,3 +51,5 @@ restore01为RESTORED：19settings原presence/bytes、两owned import null、宿�
 
 2026-11-05后续：c95d04c经source Spec/Standards各PASS0后ff-only合流，既有pipeline一次生成新正式静态ZIP；BuildID `0.1.0-c95d04c8de30-1793873275185`、ZIP35,433,019B/SHA6969DA1F…260D4403、receipt257853C2…64F92E及12文件/符号/静态CRT/编译权威身份均经Artifact双轴PASS0，详见[当前包收据](../evidence/22-c95-static-package.md)。binary_launch_performed=false；新窗口将核验回环采样连续性和四组合，原失败不回填。原七个未勾选AC/Progress pending/Status/依赖、23及40/56（主线36/48）保持，无遗留清理。
 
+用户随后报告打开后的主窗口/设置窗口仅数字文字偶发闪烁，以及详情页以外字体像素化。隔离原生回归先抓到未分配字体的实际位图控件和状态EDIT文字消失，再分别修正系统消息字体与缓冲刷新；27项不同界面测试、生产严格Clippy和fixture Clippy all/pedantic通过。字体句柄重复应用保持一致，窗口销毁后GetObjectW无法再读取字体描述；状态背景与文字同时核验，见[字体与状态刷新记录](../evidence/22-native-ui-font-refresh.md)。当前源码复核、正式包和实际可视观察待完成；上轮清理已闭合，原验收框/Progress及计数保持。
+

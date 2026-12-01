@@ -3,16 +3,17 @@
 use std::cell::RefCell;
 use traffic_monitor_rs::display_settings::{DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit};
 use traffic_monitor_rs::localization as l10n;
-use traffic_monitor_rs::monitor::{DiskSnapshot, GpuSnapshot};
+use traffic_monitor_rs::monitor::{DiskSnapshot, GpuSnapshot, Reading};
+use traffic_monitor_rs::native_ui_dpi::create_window;
 use traffic_monitor_rs::taskbar_target::{TaskbarTarget, TaskbarTargetPreference};
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, WPARAM},
         UI::WindowsAndMessaging::{
             CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, CB_SETDROPPEDWIDTH,
-            CBS_DROPDOWNLIST, CreateWindowExW, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE,
-            ES_READONLY, GetWindowTextW, HMENU, SendMessageW, SetWindowTextW, WINDOW_EX_STYLE,
-            WINDOW_STYLE, WS_CHILD, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+            CBS_DROPDOWNLIST, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY,
+            GetWindowTextW, HMENU, SendMessageW, SetWindowTextW, WINDOW_EX_STYLE, WINDOW_STYLE,
+            WS_CHILD, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
         },
     },
     core::{PCWSTR, w},
@@ -60,20 +61,28 @@ pub struct SettingsControls {
     disk_items: RefCell<Vec<DiskChoice>>,
     target: HWND,
     target_items: RefCell<Vec<TargetChoice>>,
+    taskbar_widgets: Vec<HWND>,
+    hardware_widgets: Vec<HWND>,
 }
 impl SettingsControls {
+    pub fn taskbar_widgets(&self) -> &[HWND] {
+        &self.taskbar_widgets
+    }
+    pub fn hardware_widgets(&self) -> &[HWND] {
+        &self.hardware_widgets
+    }
     #[allow(
         clippy::too_many_lines,
-        reason = "keep the native settings layout and its initial values together"
+        reason = "declarative grouped settings and their initial persisted values"
     )]
     pub fn create(
         parent: HWND,
         settings: &DisplaySettings,
         status: &str,
     ) -> windows::core::Result<Self> {
-        label(parent, l10n::text("任务栏显示设置"), 680, 20, 390, 28)?;
-        label(parent, l10n::text("显示器"), 680, 48, 70, 24)?;
-        let target = combo(parent, 3501, 760, 48, 305)?;
+        let mut taskbar = ControlGroup::new(parent);
+        taskbar.label(l10n::text("显示器"), (20, 80, 70, 26))?;
+        let target = taskbar.combo(3501, 100, 80, 610)?;
         let mut target_items = vec![TargetChoice {
             preference: TaskbarTargetPreference::Primary,
             label: l10n::text("主显示器").into(),
@@ -91,21 +100,19 @@ impl SettingsControls {
             add(target, &choice.label);
         }
         select(target, target_items.len() - 1);
-        let extra_height = i32::try_from(MonitorItem::ALL.len().saturating_sub(4))
-            .expect("monitor item count")
-            * 32;
+        taskbar.group(l10n::text("显示项目与顺序"), (20, 122, 704, 230))?;
         let mut items = [HWND::default(); MonitorItem::ALL.len()];
+        let rows = MonitorItem::ALL.len().div_ceil(2);
         for (index, item) in items.iter_mut().enumerate() {
-            let y = 80 + i32::try_from(index).expect("monitor rows") * 32;
-            label(
-                parent,
+            let column = i32::try_from(index / rows).expect("two display columns");
+            let row = i32::try_from(index % rows).expect("display item row");
+            let x = 32 + column * 356;
+            let y = 150 + row * 31;
+            taskbar.label(
                 &l10n::format("第 {0} 项", &[&(index + 1).to_string()]),
-                680,
-                y,
-                70,
-                28,
+                (x, y, 55, 24),
             )?;
-            *item = combo(parent, item_control_id(index), 760, y, 305)?;
+            *item = taskbar.combo(item_control_id(index), x + 58, y, 260)?;
             add(*item, l10n::text("不显示"));
             for choice in MonitorItem::ALL {
                 add(*item, choice.label());
@@ -121,15 +128,9 @@ impl SettingsControls {
                 }),
             );
         }
-        label(
-            parent,
-            l10n::text("网速单位"),
-            680,
-            220 + extra_height,
-            80,
-            28,
-        )?;
-        let network = combo(parent, 1504, 760, 220 + extra_height, 305)?;
+        taskbar.group(l10n::text("单位与刷新"), (20, 364, 704, 130))?;
+        taskbar.label(l10n::text("网速单位"), (32, 391, 70, 26))?;
+        let network = taskbar.combo(1504, 106, 391, 240)?;
         for unit in NetworkUnit::ALL {
             add(network, unit.label());
         }
@@ -140,15 +141,8 @@ impl SettingsControls {
                 .position(|unit| *unit == settings.network_unit())
                 .unwrap_or(0),
         );
-        label(
-            parent,
-            l10n::text("内存单位"),
-            680,
-            260 + extra_height,
-            80,
-            28,
-        )?;
-        let memory = combo(parent, 1505, 760, 260 + extra_height, 305)?;
+        taskbar.label(l10n::text("内存单位"), (388, 391, 70, 26))?;
+        let memory = taskbar.combo(1505, 462, 391, 244)?;
         for unit in MemoryUnit::ALL {
             add(memory, unit.label());
         }
@@ -159,49 +153,51 @@ impl SettingsControls {
                 .position(|unit| *unit == settings.memory_unit())
                 .unwrap_or(0),
         );
-        label(
-            parent,
-            l10n::text("刷新间隔"),
-            680,
-            300 + extra_height,
-            80,
-            28,
-        )?;
-        let interval = control(
-            parent,
+        taskbar.label(l10n::text("刷新间隔"), (32, 431, 70, 26))?;
+        let interval = taskbar.control(
             w!("EDIT"),
             &settings.refresh_ms().to_string(),
             1506,
-            (760, 300 + extra_height, 110, 28),
+            (106, 431, 105, 28),
             WS_TABSTOP | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
         )?;
-        label(
-            parent,
-            l10n::text("毫秒 (250–3000)"),
-            880,
-            300 + extra_height,
-            185,
-            28,
-        )?;
-        label(
-            parent,
+        taskbar.label(l10n::text("毫秒 (250–3000)"), (224, 431, 185, 26))?;
+        taskbar.label(
             l10n::text("字节按 1024 换算；比特按 1000 换算。"),
-            680,
-            338 + extra_height,
-            390,
-            28,
+            (32, 465, 660, 24),
         )?;
-        label(
-            parent,
-            l10n::text("GPU 设备（自动遵循 Lite 的全部设备口径）"),
-            680,
-            370 + extra_height,
-            390,
-            24,
+        taskbar.control(
+            w!("BUTTON"),
+            l10n::text("任务栏外观与图形…"),
+            42700,
+            (20, 506, 250, 30),
+            WS_TABSTOP,
         )?;
-        let gpu = combo(parent, 2601, 680, 396 + extra_height, 390)?;
-        // SAFETY: width-only message to the owned popup makes duplicate-name IDs readable.
-        unsafe { SendMessageW(gpu, CB_SETDROPPEDWIDTH, Some(WPARAM(650)), None) };
+        taskbar.control(
+            w!("BUTTON"),
+            l10n::text("应用并保存"),
+            usize::from(APPLY_DISPLAY_SETTINGS),
+            (500, 550, 120, 32),
+            WS_TABSTOP,
+        )?;
+        let status = taskbar.control(
+            w!("EDIT"),
+            status,
+            1507,
+            (20, 550, 460, 36),
+            WS_TABSTOP
+                | WS_VSCROLL
+                | WINDOW_STYLE((ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL) as u32),
+        )?;
+
+        let mut hardware = ControlGroup::new(parent);
+        hardware.group(l10n::text("GPU 监控"), (20, 170, 704, 150))?;
+        hardware.label(l10n::text("监控的 GPU"), (32, 193, 680, 24))?;
+        let gpu = hardware.combo(2601, 32, 222, 680)?;
+        // SAFETY: width-only message to the owned dropdown keeps duplicate-name IDs readable.
+        unsafe {
+            SendMessageW(gpu, CB_SETDROPPEDWIDTH, Some(WPARAM(680)), None);
+        }
         let mut gpu_items = vec![GpuChoice {
             device: None,
             luid: None,
@@ -220,23 +216,19 @@ impl SettingsControls {
             add(gpu, &choice.label);
         }
         select(gpu, usize::from(settings.gpu_device().is_some()));
-        let gpu_status = control(
-            parent,
+        let gpu_status = hardware.control(
             w!("EDIT"),
             l10n::text("GPU：采样中"),
             2602,
-            (680, 430 + extra_height, 390, 64),
+            (32, 258, 680, 50),
             WS_VSCROLL | WINDOW_STYLE((ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL) as u32),
         )?;
-        label(
-            parent,
-            l10n::text("磁盘（_Total 使用 Windows 总计数器）"),
-            680,
-            500 + extra_height,
-            390,
-            24,
+        hardware.group(l10n::text("磁盘监控"), (20, 330, 704, 150))?;
+        hardware.label(
+            l10n::text("监控的磁盘（显示活动时间占比）"),
+            (32, 353, 680, 24),
         )?;
-        let disk = combo(parent, 3301, 680, 526 + extra_height, 390)?;
+        let disk = hardware.combo(3301, 32, 382, 680)?;
         let mut disk_items = vec![DiskChoice {
             device: None,
             label: l10n::text("_Total：全部物理磁盘").into(),
@@ -251,40 +243,17 @@ impl SettingsControls {
             add(disk, &choice.label);
         }
         select(disk, usize::from(settings.disk_device().is_some()));
-        let disk_status = control(
-            parent,
+        let disk_status = hardware.control(
             w!("EDIT"),
             l10n::text("磁盘：采样中"),
             3302,
-            (680, 560 + extra_height, 390, 64),
+            (32, 418, 680, 50),
             WS_VSCROLL | WINDOW_STYLE((ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL) as u32),
         )?;
-        control(
-            parent,
-            w!("BUTTON"),
-            l10n::text("应用并保存"),
-            usize::from(APPLY_DISPLAY_SETTINGS),
-            (760, 645 + extra_height, 180, 32),
-            WS_TABSTOP,
-        )?;
-        control(
-            parent,
-            w!("BUTTON"),
-            l10n::text("任务栏外观与图形…"),
-            42700,
-            (680, 690 + extra_height, 390, 30),
-            WS_TABSTOP,
-        )?;
-        let status = control(
-            parent,
-            w!("EDIT"),
-            status,
-            1507,
-            (680, 730 + extra_height, 390, 100),
-            WS_TABSTOP
-                | WS_VSCROLL
-                | WINDOW_STYLE((ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL) as u32),
-        )?;
+        for label in [gpu_status, disk_status, status] {
+            traffic_monitor_rs::native_metric_label::install(label)?;
+        }
+        traffic_monitor_rs::native_ui_font::apply(parent)?;
         Ok(Self {
             items,
             network,
@@ -299,6 +268,8 @@ impl SettingsControls {
             disk_items: RefCell::new(disk_items),
             target,
             target_items: RefCell::new(target_items),
+            taskbar_widgets: taskbar.widgets,
+            hardware_widgets: hardware.widgets,
         })
     }
     pub fn set_settings(&self, settings: &DisplaySettings) {
@@ -537,14 +508,13 @@ impl SettingsControls {
             select(self.gpu, selected_index);
             self.gpu_items.replace(items);
         }
-        let text = wide(&snapshot.status_text());
-        // SAFETY: child and UTF-16 buffer live for this synchronous update.
-        let _ = unsafe { SetWindowTextW(self.gpu_status, PCWSTR(text.as_ptr())) };
+        let _ = traffic_monitor_rs::native_metric_label::update(
+            self.gpu_status,
+            &hardware_status(&snapshot.percent, "当前使用率：{0}", 1),
+        );
     }
     pub fn status(&self, message: &str) {
-        let text = wide(message);
-        // SAFETY: owned child and UTF-16 string live for the synchronous call.
-        let _ = unsafe { SetWindowTextW(self.status, PCWSTR(text.as_ptr())) };
+        let _ = traffic_monitor_rs::native_metric_label::update(self.status, message);
     }
     pub fn update_disk(&self, snapshot: &DiskSnapshot) {
         let old = self.disk_items.borrow();
@@ -603,9 +573,10 @@ impl SettingsControls {
             select(self.disk, index);
             self.disk_items.replace(items);
         }
-        let text = wide(&snapshot.status_text());
-        // SAFETY: child and terminated UTF-16 text live for this synchronous update.
-        let _ = unsafe { SetWindowTextW(self.disk_status, PCWSTR(text.as_ptr())) };
+        let _ = traffic_monitor_rs::native_metric_label::update(
+            self.disk_status,
+            &hardware_status(&snapshot.percent, "当前活动时间占比：{0}", 0),
+        );
     }
 }
 
@@ -627,22 +598,56 @@ fn item_control_id(index: usize) -> usize {
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(Some(0)).collect()
 }
-fn label(
+fn hardware_status(reading: &Reading<f64>, label: &'static str, precision: usize) -> String {
+    match reading {
+        Reading::Sampling => l10n::text("采样中…").into(),
+        Reading::Available(value) => l10n::format(label, &[&format!("{value:.precision$}%")]),
+        Reading::Unavailable(error) => l10n::format("暂不可用：{0}", &[&error.to_string()]),
+    }
+}
+
+struct ControlGroup {
     parent: HWND,
-    text: &str,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-) -> windows::core::Result<HWND> {
-    control(
-        parent,
-        w!("STATIC"),
-        text,
-        0,
-        (x, y, width, height),
-        WINDOW_STYLE::default(),
-    )
+    widgets: Vec<HWND>,
+}
+impl ControlGroup {
+    fn new(parent: HWND) -> Self {
+        Self {
+            parent,
+            widgets: Vec::new(),
+        }
+    }
+    fn label(&mut self, text: &str, bounds: (i32, i32, i32, i32)) -> windows::core::Result<()> {
+        self.control(w!("STATIC"), text, 0, bounds, WINDOW_STYLE::default())?;
+        Ok(())
+    }
+    fn group(&mut self, text: &str, bounds: (i32, i32, i32, i32)) -> windows::core::Result<()> {
+        self.control(
+            w!("BUTTON"),
+            text,
+            0,
+            bounds,
+            WINDOW_STYLE(windows::Win32::UI::WindowsAndMessaging::BS_GROUPBOX as u32),
+        )?;
+        Ok(())
+    }
+    fn combo(&mut self, id: usize, x: i32, y: i32, width: i32) -> windows::core::Result<HWND> {
+        let window = combo(self.parent, id, x, y, width)?;
+        self.widgets.push(window);
+        Ok(window)
+    }
+    fn control(
+        &mut self,
+        class: PCWSTR,
+        text: &str,
+        id: usize,
+        bounds: (i32, i32, i32, i32),
+        style: WINDOW_STYLE,
+    ) -> windows::core::Result<HWND> {
+        let window = control(self.parent, class, text, id, bounds, style)?;
+        self.widgets.push(window);
+        Ok(window)
+    }
 }
 fn combo(parent: HWND, id: usize, x: i32, y: i32, width: i32) -> windows::core::Result<HWND> {
     control(
@@ -665,7 +670,7 @@ fn control(
     let text = wide(text);
     // SAFETY: current UI thread owns parent and children; class and text are copied by creation.
     unsafe {
-        CreateWindowExW(
+        create_window(
             WINDOW_EX_STYLE::default(),
             class,
             PCWSTR(text.as_ptr()),

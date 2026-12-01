@@ -325,6 +325,7 @@ impl ProcessRankingWindow {
                 window.state.theme_error = Some(error.to_string());
             }
         }
+        traffic_monitor_rs::native_ui_font::apply(hwnd)?;
         Ok(window)
     }
     pub fn show(&self) {

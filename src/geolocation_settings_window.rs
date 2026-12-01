@@ -237,6 +237,7 @@ impl GeoDatabaseWindow {
         window.state.layout(hwnd);
         window.load_fields();
         window.refresh();
+        traffic_monitor_rs::native_ui_font::apply(hwnd)?;
         Ok(window)
     }
     #[allow(

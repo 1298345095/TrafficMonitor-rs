@@ -123,6 +123,626 @@ fn full_controller_details_refresh_preserves_unchanged_live_and_history_frames()
     run_exit_scenario(false, false, false, false, false, true);
 }
 
+#[test]
+fn native_service_panel_covers_previous_background_pixels() {
+    run_exit_scenario(false, false, false, false, false, true);
+}
+
+#[test]
+fn native_dialog_text_avoids_bitmap_dpi_scaling() {
+    run_exit_scenario(false, false, false, false, false, true);
+}
+
+#[test]
+fn native_options_pages_preserve_unsaved_values_and_short_menus() {
+    run_exit_scenario(false, false, false, false, false, true);
+}
+
+#[test]
+fn all_dialogs_have_fonts_backgrounds_and_observation_only_opening() {
+    run_exit_scenario(false, false, false, false, false, true);
+}
+
+enum NativeProbe {
+    Background,
+    Dpi,
+    Options,
+    AllDialogs,
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "complete native-dialog inventory in one controller lifetime"
+)]
+unsafe fn probe_all_dialogs(controller: HWND, root: &std::path::Path) {
+    use windows::Win32::{Graphics::Gdi::*, UI::HiDpi::*};
+    const SETTINGS: &[&str] = &[
+        "display-settings.json",
+        "login-settings.json",
+        "host-settings-import.json",
+        "process-import-settings.json",
+        "process-ranking-settings.json",
+        "process-details.json",
+        "process-refresh.json",
+        "history-view.json",
+        "language-settings.json",
+        "floating-settings.json",
+        "skin-settings.json",
+        "skin-theme-settings.json",
+        "tray-settings.json",
+        "taskbar-appearance.json",
+        "geolocation-settings.json",
+        "notifications.json",
+        "updates.json",
+        "floating-shortcut.json",
+        "taskbar-shortcut.json",
+    ];
+    unsafe extern "system" fn collect(hwnd: HWND, data: LPARAM) -> windows::core::BOOL {
+        // SAFETY: synchronous enumeration borrows this vector only until returning.
+        unsafe {
+            (*(data.0 as *mut Vec<HWND>)).push(hwnd);
+        }
+        windows::core::BOOL(1)
+    }
+    let settings = || {
+        SETTINGS
+            .iter()
+            .map(|name| (*name, fs::read(root.join(name)).ok()))
+            .collect::<Vec<_>>()
+    };
+    // SAFETY: the driver addresses only the complete controller on its private desktop. Painting
+    // targets an owned offscreen bitmap, and no command applies settings or starts collection.
+    unsafe {
+        let before = settings();
+        let context = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let mut failures = Vec::new();
+        let mut total = 0;
+        for (command, class, buffered) in [
+            (40001, "TrafficMonitorRs.Desktop.v1", false),
+            (40600, "TrafficMonitorRs.NetworkDetails.v1", false),
+            (40500, "TrafficMonitorRs.History.v1", false),
+            (40300, "TrafficMonitorRs.Service.v1", false),
+            (41700, "TrafficMonitorRs.ProcessDetails.v1", false),
+            (41800, "TrafficMonitorRs.ProcessRanking.v1", true),
+            (42400, "TrafficMonitorRs.RankingOptions.v1", false),
+            (42100, "TrafficMonitorRs.Login.v1", false),
+            (40920, "TrafficMonitorRs.Language.v1", false),
+            (40900, "TrafficMonitorRs.Notifications.v1", false),
+            (40100, "TrafficMonitorRs.Help.v1", false),
+            (40700, "TrafficMonitorRs.HistoryImport.v1", false),
+            (41100, "TrafficMonitorRs.HostSettingsImport.v1", false),
+            (42800, "TrafficMonitorRs.ProcessImport.v1", false),
+            (42600, "TrafficMonitorRs.GeoDatabaseSettings.v1", false),
+            (42700, "TrafficMonitorRs.TaskbarAppearance.v1", false),
+            (45100, "TrafficMonitorRs.HostShortcuts.v1", false),
+            (
+                traffic_monitor_rs::skins::CHOOSE_SKIN,
+                "TrafficMonitorRs.SkinSettings.v1",
+                false,
+            ),
+        ] {
+            let before_open = settings();
+            SendMessageW(controller, WM_COMMAND, Some(WPARAM(command as usize)), None);
+            let after_open = settings();
+            if before_open != after_open {
+                failures.push(format!("{class} saved settings just by opening"));
+            }
+            let class_wide: Vec<_> = class.encode_utf16().chain(Some(0)).collect();
+            let window = FindWindowW(PCWSTR(class_wide.as_ptr()), None).unwrap();
+            let mut expected_font = NONCLIENTMETRICSW {
+                cbSize: u32::try_from(std::mem::size_of::<NONCLIENTMETRICSW>()).unwrap(),
+                ..Default::default()
+            };
+            SystemParametersInfoForDpi(
+                SPI_GETNONCLIENTMETRICS.0,
+                expected_font.cbSize,
+                Some((&raw mut expected_font).cast()),
+                0,
+                GetDpiForWindow(window),
+            )
+            .unwrap();
+            let mut children = Vec::<HWND>::new();
+            let _ = EnumChildWindows(
+                Some(window),
+                Some(collect),
+                LPARAM((&raw mut children) as isize),
+            );
+            for child in children {
+                let mut name = [0; 64];
+                let length = usize::try_from(GetClassNameW(child, &mut name)).unwrap();
+                let name = String::from_utf16_lossy(&name[..length]);
+                if [
+                    "Static",
+                    "Edit",
+                    "Button",
+                    "ComboBox",
+                    "SysListView32",
+                    "SysMonthCal32",
+                    "SysTabControl32",
+                ]
+                .iter()
+                .any(|known| name.eq_ignore_ascii_case(known))
+                {
+                    let (font, pitch) = native_font_info(child);
+                    total += 1;
+                    if font == 0 || pitch.0 & 4 == 0 {
+                        failures.push(format!(
+                            "{class} control {} has a bitmap/missing font",
+                            GetDlgCtrlID(child)
+                        ));
+                    }
+                    let mut actual = LOGFONTW::default();
+                    GetObjectW(
+                        HGDIOBJ(font as *mut _),
+                        i32::try_from(std::mem::size_of::<LOGFONTW>()).unwrap(),
+                        Some((&raw mut actual).cast()),
+                    );
+                    let expected = expected_font.lfMessageFont;
+                    if actual.lfFaceName != expected.lfFaceName
+                        || actual.lfHeight != expected.lfHeight
+                        || actual.lfWeight != expected.lfWeight
+                    {
+                        failures.push(format!(
+                            "{class} control {} uses a separate dialog font",
+                            GetDlgCtrlID(child)
+                        ));
+                    }
+                }
+            }
+            if !buffered {
+                let dc = CreateCompatibleDC(None);
+                let screen = GetDC(None);
+                let bitmap = CreateCompatibleBitmap(screen, 8, 8);
+                ReleaseDC(None, screen);
+                let old = SelectObject(dc, bitmap.into());
+                let seed = windows::Win32::Foundation::COLORREF(0x00e1_27b3);
+                SetPixel(dc, 1, 1, seed);
+                SendMessageW(window, WM_ERASEBKGND, Some(WPARAM(dc.0 as usize)), None);
+                if GetPixel(dc, 1, 1) == seed {
+                    failures.push(format!("{class} retained pixels behind its background"));
+                }
+                SelectObject(dc, old);
+                let _ = DeleteObject(bitmap.into());
+                let _ = DeleteDC(dc);
+            }
+            eprintln!("DIALOG AUDIT {class}");
+            if window != controller {
+                SendMessageW(window, WM_CLOSE, None, None);
+            }
+        }
+        SetThreadDpiAwarenessContext(context);
+        let after = settings();
+        let changed: Vec<_> = before
+            .iter()
+            .zip(&after)
+            .filter(|(old, now)| old != now)
+            .map(|(old, _)| old.0)
+            .collect();
+        eprintln!("DIALOG AUDIT controls={total} failures={failures:?} saved_on_open={changed:?}");
+        assert!(total > 100);
+        assert!(
+            failures.is_empty(),
+            "native dialog audit failed: {failures:?}"
+        );
+        assert!(
+            changed.iter().all(|name| *name == "process-details.json"),
+            "observation changed preferences other than the details window's close-time geometry: {changed:?}"
+        );
+    }
+}
+
+unsafe fn select_options_page(controller: HWND, page: usize) {
+    use windows::Win32::UI::Controls::{NMHDR, TCM_SETCURSEL, TCN_SELCHANGE};
+    // SAFETY: fixture drives only its private root and the native tab notification contract.
+    unsafe {
+        let tab = GetDlgItem(Some(controller), 45500).unwrap();
+        SendMessageW(tab, TCM_SETCURSEL, Some(WPARAM(page)), None);
+        let header = NMHDR {
+            hwndFrom: tab,
+            idFrom: 45500,
+            code: TCN_SELCHANGE,
+        };
+        SendMessageW(
+            controller,
+            WM_NOTIFY,
+            Some(WPARAM(45500)),
+            Some(LPARAM((&raw const header) as isize)),
+        );
+    }
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "one user journey on the complete private controller"
+)]
+unsafe fn probe_options(controller: HWND, data_root: &std::path::Path) {
+    use windows::Win32::{
+        Foundation::RECT,
+        UI::{Controls::*, HiDpi::*},
+    };
+    // SAFETY: all handles belong to this private desktop; only UI navigation/value reads are used.
+    unsafe {
+        let previous = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let tab = GetDlgItem(Some(controller), 45500).unwrap();
+        assert_eq!(SendMessageW(tab, TCM_GETITEMCOUNT, None, None).0, 4);
+        let settings_path = data_root.join("display-settings.json");
+        let before_settings = fs::read(&settings_path).ok();
+        let refresh = GetDlgItem(Some(controller), 1506).unwrap();
+        SetWindowTextW(refresh, w!("750")).unwrap();
+        for (page, shown, hidden) in [
+            (0, 1201, 3501),
+            (1, 3501, 2601),
+            (2, 2601, 41700),
+            (3, 41700, 1201),
+        ] {
+            select_options_page(controller, page);
+            assert!(IsWindowVisible(GetDlgItem(Some(controller), shown).unwrap()).as_bool());
+            assert!(!IsWindowVisible(GetDlgItem(Some(controller), hidden).unwrap()).as_bool());
+            for id in [40400, 45501, 1507] {
+                assert!(IsWindowVisible(GetDlgItem(Some(controller), id).unwrap()).as_bool());
+            }
+            let mut client = RECT::default();
+            GetClientRect(controller, &raw mut client).unwrap();
+            let mut button = RECT::default();
+            GetWindowRect(
+                GetDlgItem(Some(controller), 45501).unwrap(),
+                &raw mut button,
+            )
+            .unwrap();
+            assert!(button.bottom - button.top > 20);
+            capture_options_page(controller, page, client.right, client.bottom);
+            if page == 0 {
+                let mut reading = RECT::default();
+                GetWindowRect(
+                    GetDlgItem(Some(controller), 1201).unwrap(),
+                    &raw mut reading,
+                )
+                .unwrap();
+                let mut point = [windows::Win32::Foundation::POINT {
+                    x: reading.left,
+                    y: reading.top,
+                }];
+                windows::Win32::Graphics::Gdi::MapWindowPoints(None, Some(controller), &mut point);
+                let dpi = GetDpiForWindow(controller);
+                assert_eq!(
+                    point[0].x,
+                    i32::try_from(32 * dpi / 96).unwrap(),
+                    "relayout was scaled twice by the caller DPI context"
+                );
+                assert!(
+                    reading.right - reading.left <= client.right,
+                    "monitoring preview extends beyond its options page"
+                );
+            }
+        }
+        let mut value = [0u16; 32];
+        let length = GetWindowTextW(refresh, &mut value);
+        assert_eq!(
+            String::from_utf16_lossy(&value[..usize::try_from(length).unwrap()]),
+            "750"
+        );
+        assert_eq!(
+            fs::read(&settings_path).ok(),
+            before_settings,
+            "switching pages saved edits implicitly"
+        );
+        SendMessageW(
+            GetDlgItem(Some(controller), 40400).unwrap(),
+            BM_CLICK,
+            None,
+            None,
+        );
+        let saved: serde_json::Value =
+            serde_json::from_slice(&fs::read(&settings_path).unwrap()).unwrap();
+        assert_eq!(
+            saved["refresh_ms"], 750,
+            "shared footer failed to save the hidden taskbar page"
+        );
+        select_options_page(controller, 0);
+        let checkbox = GetDlgItem(
+            Some(controller),
+            i32::from(traffic_monitor_rs::floating::TOPMOST_FLOATING),
+        )
+        .unwrap();
+        let before = SendMessageW(checkbox, BM_GETCHECK, None, None).0;
+        SendMessageW(checkbox, BM_CLICK, None, None);
+        let after = SendMessageW(checkbox, BM_GETCHECK, None, None).0;
+        assert_ne!(
+            before, after,
+            "window action did not synchronize its checkbox"
+        );
+        let (menu, tray) = desktop::create_desktop_menu().unwrap();
+        let count = GetMenuItemCount(Some(menu.0));
+        assert!(count <= 14, "daily menu remained a flat list: {count}");
+        let mut commands = Vec::new();
+        collect_menu_commands(menu.0, &mut commands);
+        for required in [
+            40001,
+            40002,
+            40300,
+            41700,
+            45104,
+            1004,
+            1300,
+            traffic_monitor_rs::floating::TOPMOST_FLOATING,
+            traffic_monitor_rs::floating::RECOVER_FLOATING,
+            traffic_monitor_rs::floating::OPACITY_FLOATING + 3,
+            43515,
+        ] {
+            assert_eq!(
+                commands
+                    .iter()
+                    .filter(|command| **command == required)
+                    .count(),
+                1,
+                "missing/duplicate menu command {required}"
+            );
+        }
+        let command = u32::from(traffic_monitor_rs::floating::TOPMOST_FLOATING);
+        assert_ne!(
+            CheckMenuItem(menu.0, command, (MF_BYCOMMAND | MF_CHECKED).0),
+            u32::MAX
+        );
+        assert_ne!(
+            GetMenuState(menu.0, command, MF_BYCOMMAND) & MF_CHECKED.0,
+            0
+        );
+        let root = menu.0;
+        drop(menu);
+        assert!(
+            !IsMenu(root).as_bool() && !IsMenu(tray).as_bool(),
+            "nested menus leaked after root destruction"
+        );
+        eprintln!(
+            "OPTIONS pages=4; unsaved750retained; daily_menu_items={count}; nested_commands={}; native_menus_released=true",
+            commands.len()
+        );
+        SetThreadDpiAwarenessContext(previous);
+    }
+}
+
+unsafe fn collect_menu_commands(menu: HMENU, commands: &mut Vec<u16>) {
+    // SAFETY: these child menus are borrowed from the fixture's live owned root menu.
+    unsafe {
+        for position in 0..GetMenuItemCount(Some(menu)) {
+            let child = GetSubMenu(menu, position);
+            if child.is_invalid() {
+                if let Ok(id) = u16::try_from(GetMenuItemID(menu, position)) {
+                    if id != 0 {
+                        commands.push(id);
+                    }
+                }
+            } else {
+                collect_menu_commands(child, commands);
+            }
+        }
+    }
+}
+
+unsafe fn capture_options_page(controller: HWND, page: usize, width: i32, height: i32) {
+    use windows::Win32::Graphics::Gdi::*;
+    let Some(directory) = std::env::var_os("TM_OPTIONS_CAPTURE_DIR") else {
+        return;
+    };
+    // SAFETY: captures only this fixture's own private client pixels; no user desktop is read.
+    unsafe {
+        RedrawWindow(
+            Some(controller),
+            None,
+            None,
+            RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW,
+        )
+        .ok()
+        .unwrap();
+        let pixels = retained_label_pixels(controller);
+        let bytes = u32::try_from(width * height * 4).unwrap();
+        let mut bitmap = vec![0u8; 54];
+        bitmap[0..2].copy_from_slice(b"BM");
+        bitmap[2..6].copy_from_slice(&(54 + bytes).to_le_bytes());
+        bitmap[10..14].copy_from_slice(&54u32.to_le_bytes());
+        bitmap[14..18].copy_from_slice(&40u32.to_le_bytes());
+        bitmap[18..22].copy_from_slice(&width.to_le_bytes());
+        bitmap[22..26].copy_from_slice(&(-height).to_le_bytes());
+        bitmap[26..28].copy_from_slice(&1u16.to_le_bytes());
+        bitmap[28..30].copy_from_slice(&32u16.to_le_bytes());
+        for pixel in pixels {
+            bitmap.extend_from_slice(&pixel.to_le_bytes());
+        }
+        let path = std::path::PathBuf::from(directory).join(format!("options-page-{page}.bmp"));
+        fs::write(&path, bitmap).unwrap();
+        eprintln!("OPTIONS private capture={}", path.display());
+    }
+}
+
+unsafe fn probe_native_dialog(controller: HWND, dpi: bool) {
+    use windows::Win32::{Foundation::RECT, Graphics::Gdi::*, UI::HiDpi::*};
+    // SAFETY: only the full controller's private desktop is used; no service action is sent.
+    // The offscreen DC/bitmap remain selected until all synchronous painting has completed.
+    unsafe {
+        SendMessageW(controller, WM_COMMAND, Some(WPARAM(40300)), None);
+        let panel = FindWindowW(w!("TrafficMonitorRs.Service.v1"), None).unwrap();
+        if dpi {
+            SendMessageW(controller, WM_COMMAND, Some(WPARAM(41700)), None);
+            let details = FindWindowW(w!("TrafficMonitorRs.ProcessDetails.v1"), None).unwrap();
+            let windows = [
+                ("controller", controller),
+                ("service", panel),
+                ("details", details),
+            ];
+            let mut unaware = Vec::new();
+            for (name, window) in windows {
+                let context = GetWindowDpiAwarenessContext(window);
+                let awareness = GetAwarenessFromDpiAwarenessContext(context);
+                eprintln!(
+                    "DPI PROBE {name} awareness={} dpi={}",
+                    awareness.0,
+                    GetDpiForWindow(window)
+                );
+                if awareness == DPI_AWARENESS_UNAWARE {
+                    unaware.push(name);
+                }
+            }
+            assert!(
+                unaware.is_empty(),
+                "dialogs subject to bitmap DPI stretching: {unaware:?}"
+            );
+            probe_native_dialog_geometry(panel);
+        } else {
+            let mut rect = RECT::default();
+            GetClientRect(panel, &raw mut rect).unwrap();
+            let dc = CreateCompatibleDC(None);
+            let screen = GetDC(Some(panel));
+            let bitmap = CreateCompatibleBitmap(screen, rect.right, rect.bottom);
+            ReleaseDC(Some(panel), screen);
+            let previous = SelectObject(dc, bitmap.into());
+            let stale = windows::Win32::Foundation::COLORREF(0x00e1_27b3);
+            let brush = CreateSolidBrush(stale);
+            FillRect(dc, &raw const rect, brush);
+            let erased = SendMessageW(panel, WM_ERASEBKGND, Some(WPARAM(dc.0 as usize)), None);
+            // A bottom-right blank strip is outside every panel control.
+            let pixel = GetPixel(dc, rect.right - 4, rect.bottom - 4);
+            eprintln!(
+                "SERVICE BACKGROUND erased={} pixel={:x} expected={:x}",
+                erased.0,
+                pixel.0,
+                GetSysColor(COLOR_WINDOW)
+            );
+            SelectObject(dc, previous);
+            DeleteObject(bitmap.into()).ok().unwrap();
+            DeleteObject(brush.into()).ok().unwrap();
+            DeleteDC(dc).ok().unwrap();
+            assert_eq!(
+                pixel.0,
+                GetSysColor(COLOR_WINDOW),
+                "service panel retained previous underlying pixels"
+            );
+        }
+        SendMessageW(panel, WM_CLOSE, None, None);
+    }
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "DPI transitions and font release share one private-window lifetime"
+)]
+unsafe fn probe_native_dialog_geometry(panel: HWND) {
+    use windows::Win32::{
+        Foundation::{POINT, RECT},
+        Graphics::Gdi::*,
+        UI::HiDpi::*,
+    };
+    // SAFETY: all handles belong to the private controller. The driver temporarily uses physical
+    // coordinates, and the synchronous synthetic notifications borrow valid stack rectangles.
+    unsafe {
+        let previous = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let combo = GetDlgItem(Some(panel), 1410).unwrap();
+        let dpi = GetDpiForWindow(panel);
+        let mut original = RECT::default();
+        GetWindowRect(panel, &raw mut original).unwrap();
+        for target in [dpi, 192, dpi, 96, 120, 144, dpi] {
+            let font = SendMessageW(combo, WM_GETFONT, None, None).0;
+            {
+                let scale = |value: i32| {
+                    i32::try_from(i64::from(value) * i64::from(target) / i64::from(dpi)).unwrap()
+                };
+                let suggested = RECT {
+                    left: original.left,
+                    top: original.top,
+                    right: original.left + scale(original.right - original.left),
+                    bottom: original.top + scale(original.bottom - original.top),
+                };
+                SendMessageW(
+                    panel,
+                    WM_DPICHANGED,
+                    Some(WPARAM(target as usize | ((target as usize) << 16))),
+                    Some(LPARAM((&raw const suggested) as isize)),
+                );
+            }
+            let assigned = SendMessageW(combo, WM_GETFONT, None, None).0;
+            let mut description = LOGFONTW::default();
+            assert_ne!(
+                GetObjectW(
+                    HGDIOBJ(assigned as *mut _),
+                    i32::try_from(std::mem::size_of::<LOGFONTW>()).unwrap(),
+                    Some((&raw mut description).cast())
+                ),
+                0
+            );
+            let size = u32::try_from(std::mem::size_of::<NONCLIENTMETRICSW>()).unwrap();
+            let mut metrics = NONCLIENTMETRICSW {
+                cbSize: size,
+                ..Default::default()
+            };
+            SystemParametersInfoForDpi(
+                SPI_GETNONCLIENTMETRICS.0,
+                size,
+                Some((&raw mut metrics).cast()),
+                0,
+                target,
+            )
+            .unwrap();
+            assert_eq!(
+                description.lfHeight, metrics.lfMessageFont.lfHeight,
+                "message font retained its old DPI"
+            );
+            let mut rect = RECT::default();
+            GetWindowRect(combo, &raw mut rect).unwrap();
+            let mut point = [POINT {
+                x: rect.left,
+                y: rect.top,
+            }];
+            MapWindowPoints(None, Some(panel), &mut point);
+            assert_eq!(
+                (point[0].x, point[0].y, rect.right - rect.left),
+                (
+                    i32::try_from(target * 20 / 96).unwrap(),
+                    i32::try_from(target * 300 / 96).unwrap(),
+                    i32::try_from(target * 200 / 96).unwrap()
+                )
+            );
+            let mut dropped = RECT::default();
+            SendMessageW(
+                combo,
+                CB_GETDROPPEDCONTROLRECT,
+                None,
+                Some(LPARAM((&raw mut dropped) as isize)),
+            );
+            eprintln!(
+                "DPI GEOMETRY target={target} font_height={} dropdown_height={}",
+                description.lfHeight,
+                dropped.bottom - dropped.top
+            );
+            assert!(
+                dropped.bottom - dropped.top > i32::try_from(target).unwrap(),
+                "DPI change collapsed the dropdown to its closed height"
+            );
+            if font != assigned {
+                assert_eq!(
+                    GetObjectW(
+                        HGDIOBJ(font as *mut _),
+                        i32::try_from(std::mem::size_of::<LOGFONTW>()).unwrap(),
+                        Some((&raw mut description).cast())
+                    ),
+                    0,
+                    "replaced DPI font was leaked"
+                );
+            }
+            GetWindowRect(GetDlgItem(Some(panel), 1411).unwrap(), &raw mut rect).unwrap();
+            let expected = i32::try_from((30 * target + 48) / 96).unwrap();
+            eprintln!(
+                "DPI ROUNDTRIP target={target} save_height={} expected={expected}",
+                rect.bottom - rect.top
+            );
+            assert_eq!(
+                rect.bottom - rect.top,
+                expected,
+                "fractional DPI transitions accumulated rounding drift"
+            );
+        }
+        SetThreadDpiAwarenessContext(previous);
+    }
+}
+
 #[allow(
     clippy::too_many_lines,
     reason = "one private full-controller lifetime includes unchanged and changed retained-pixel probes"
@@ -132,6 +752,7 @@ unsafe fn probe_full_controller_details(controller: HWND) {
     // SAFETY: the caller's full production controller and driver share only their private desktop.
     // SendMessage synchronizes each UI command; pixel reads never request repaint.
     unsafe {
+        probe_controller_fonts(controller);
         SendMessageW(controller, WM_COMMAND, Some(WPARAM(41700)), None);
         let hwnd = FindWindowW(w!("TrafficMonitorRs.ProcessDetails.v1"), None).unwrap();
         let list = GetDlgItem(Some(hwnd), 2800).unwrap();
@@ -411,6 +1032,318 @@ fn changing_controller_readings_retain_rendered_label_pixels() {
             assert_eq!(missing, 0, "actual controller label glyphs disappeared during changed readings");
         }
     }).join().unwrap();
+}
+
+fn with_native_settings<T>(
+    probe: impl FnOnce(HWND, &settings_controls::SettingsControls) -> T,
+) -> T {
+    unsafe extern "system" fn parent_procedure(
+        hwnd: HWND,
+        message: u32,
+        wp: WPARAM,
+        lp: LPARAM,
+    ) -> LRESULT {
+        // SAFETY: native controls supply a borrowed DC for the fixture's fixed light palette.
+        unsafe {
+            if matches!(message, WM_CTLCOLOREDIT | WM_CTLCOLORSTATIC) {
+                use windows::Win32::{Foundation::COLORREF, Graphics::Gdi::*};
+                let dc = HDC(wp.0 as *mut _);
+                SetBkColor(dc, COLORREF(0x00ff_ffff));
+                SetTextColor(dc, COLORREF(0));
+                return LRESULT(GetStockObject(WHITE_BRUSH).0 as isize);
+            }
+            DefWindowProcW(hwnd, message, wp, lp)
+        }
+    }
+    assert!(std::env::var_os("TM_EXIT_CHILD").is_some());
+    // SAFETY: this isolated child binds only its fresh test thread to a private desktop.
+    // Native EDIT/IME helper windows can retain that desktop until process exit; the child
+    // process scopes their lifetime, while the fixture explicitly destroys its owned parent.
+    unsafe {
+        let name: Vec<_> = format!(
+            "TrafficMonitor.SettingsProbe.{}.{}",
+            std::process::id(),
+            GetCurrentThreadId()
+        )
+        .encode_utf16()
+        .chain(Some(0))
+        .collect();
+        let private = CreateDesktopW(
+            PCWSTR(name.as_ptr()),
+            None,
+            None,
+            DESKTOP_CONTROL_FLAGS(0),
+            0x01ff,
+            None,
+        )
+        .unwrap();
+        SetThreadDesktop(private).unwrap();
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(parent_procedure),
+            lpszClassName: w!("TrafficMonitor.NativeSettingsProbe"),
+            ..Default::default()
+        };
+        RegisterClassW(&raw const class);
+        let parent = CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            class.lpszClassName,
+            w!(""),
+            WS_POPUP | WS_VISIBLE,
+            0,
+            0,
+            1100,
+            1000,
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        let controls = settings_controls::SettingsControls::create(
+            parent,
+            &traffic_monitor_rs::display_settings::DisplaySettings::default(),
+            "Settings ready",
+        )
+        .unwrap();
+        let result = probe(parent, &controls);
+        drop(controls);
+        DestroyWindow(parent).unwrap();
+        result
+    }
+}
+
+fn native_font_info(child: HWND) -> (isize, windows::Win32::Graphics::Gdi::TMPF_FLAGS) {
+    use windows::Win32::Graphics::Gdi::*;
+    // SAFETY: fixture HWND/font remain live; temporary DC selection is restored before release.
+    unsafe {
+        let assigned = SendMessageW(child, WM_GETFONT, None, None).0;
+        let dc = GetDC(Some(child));
+        let previous = if assigned == 0 {
+            None
+        } else {
+            Some(SelectObject(dc, HGDIOBJ(assigned as *mut _)))
+        };
+        let mut metrics = TEXTMETRICW::default();
+        GetTextMetricsW(dc, &raw mut metrics).ok().unwrap();
+        if let Some(previous) = previous {
+            SelectObject(dc, previous);
+        }
+        ReleaseDC(Some(child), dc);
+        (assigned, metrics.tmPitchAndFamily)
+    }
+}
+
+fn probe_controller_fonts(parent: HWND) {
+    unsafe extern "system" fn collect(child: HWND, data: LPARAM) -> windows::core::BOOL {
+        // SAFETY: EnumChildWindows synchronously borrows the output vector; native queries finish
+        // before its exclusive borrow, and fixture controls stay live through this enumeration.
+        unsafe {
+            let mut class = [0; 64];
+            let count = GetClassNameW(child, &mut class);
+            let class = String::from_utf16_lossy(&class[..usize::try_from(count).unwrap()]);
+            if ["STATIC", "EDIT", "BUTTON", "COMBOBOX"]
+                .iter()
+                .any(|name| class.eq_ignore_ascii_case(name))
+            {
+                let (assigned, pitch) = native_font_info(child);
+                let id = GetDlgCtrlID(child);
+                let output = &mut *(data.0 as *mut Vec<(i32, isize, u8)>);
+                output.push((id, assigned, pitch.0));
+            }
+        }
+        windows::core::BOOL(1)
+    }
+    let mut fonts = Vec::<(i32, isize, u8)>::new();
+    // SAFETY: the vector is exclusively borrowed by the synchronous callback until it returns.
+    unsafe {
+        let _ = EnumChildWindows(
+            Some(parent),
+            Some(collect),
+            LPARAM((&raw mut fonts) as isize),
+        );
+    }
+    let unset: Vec<_> = fonts
+        .iter()
+        .filter(|(_, font, pitch)| *font == 0 || pitch & 4 == 0)
+        .collect();
+    eprintln!("CONTROLLER FONTS count={} missing={unset:?}", fonts.len());
+    assert!(
+        fonts.len() > 20,
+        "the complete controller controls were not created"
+    );
+    assert!(
+        unset.is_empty(),
+        "late-created controller controls retained bitmap fonts"
+    );
+}
+
+#[test]
+fn native_settings_controls_use_outline_ui_fonts() {
+    if std::env::var_os("TM_EXIT_CHILD").is_none() {
+        run_hidden_fixture(thread::current().name().unwrap());
+        return;
+    }
+    let (fonts, owned_font) = with_native_settings(|parent, _| {
+        // SAFETY: inspect only the live fixture root and its native font handle.
+        let owned_font = unsafe { SendMessageW(parent, WM_GETFONT, None, None).0 };
+        for _ in 0..8 {
+            traffic_monitor_rs::native_ui_font::apply(parent).unwrap();
+            // SAFETY: same live root, updated synchronously on this thread.
+            assert_eq!(
+                unsafe { SendMessageW(parent, WM_GETFONT, None, None).0 },
+                owned_font
+            );
+        }
+        let fonts = [3501, 2602, 3302, 1507].map(|id| {
+            // SAFETY: fixture controls and their borrowed fonts stay live for this inspection.
+            unsafe {
+                let child = GetDlgItem(Some(parent), id).unwrap();
+                let (assigned, pitch) = native_font_info(child);
+                (id, assigned, pitch)
+            }
+        });
+        (fonts, owned_font)
+    });
+    println!("SETTINGS FONT PROBE {fonts:?}");
+    for (id, assigned, pitch) in fonts {
+        assert_ne!(
+            assigned, 0,
+            "native settings control {id} retained its default bitmap font"
+        );
+        assert_ne!(
+            pitch.0 & 4,
+            0,
+            "native settings control {id} is using a raster font"
+        );
+    }
+    // SAFETY: the fixture destroyed all child controls and then their font-owning parent.
+    let mut description = windows::Win32::Graphics::Gdi::LOGFONTW::default();
+    // GetObjectType can report the encoded handle type after deletion; query the actual object.
+    let remaining = unsafe {
+        windows::Win32::Graphics::Gdi::GetObjectW(
+            windows::Win32::Graphics::Gdi::HGDIOBJ(owned_font as *mut _),
+            i32::try_from(std::mem::size_of_val(&description)).unwrap(),
+            Some((&raw mut description).cast()),
+        )
+    };
+    println!("FONT RELEASE remaining_descriptor_bytes={remaining}");
+    assert_eq!(
+        remaining, 0,
+        "the UI font descriptor remained live after its window was destroyed"
+    );
+}
+
+#[test]
+fn native_settings_refresh_retains_status_glyphs() {
+    native_settings_refresh_probe(false);
+}
+
+#[test]
+fn native_settings_changing_readings_retain_status_glyphs() {
+    native_settings_refresh_probe(true);
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "one private fixture retains the real settings refresh and concurrent glyph observer"
+)]
+fn native_settings_refresh_probe(changing: bool) {
+    if std::env::var_os("TM_EXIT_CHILD").is_none() {
+        run_hidden_fixture(thread::current().name().unwrap());
+        return;
+    }
+    let (samples, missing, anchors) = with_native_settings(move |parent, controls| {
+        use windows::Win32::Graphics::Gdi::UpdateWindow;
+        let mut gpu = traffic_monitor_rs::monitor::GpuSnapshot {
+            percent: traffic_monitor_rs::monitor::Reading::Available(40.0),
+            ..Default::default()
+        };
+        controls.update_gpu(&gpu);
+        // SAFETY: the real settings status EDIT and parent belong to this fixture thread.
+        unsafe {
+            let status = GetDlgItem(Some(parent), 2602).unwrap();
+            UpdateWindow(parent).ok().unwrap();
+            UpdateWindow(status).ok().unwrap();
+            let dark = |pixel: u32| pixel & 0x00ff_ffff < 0x0040_4040;
+            let mut anchors: Vec<_> = retained_label_pixels(status)
+                .into_iter()
+                .map(dark)
+                .collect();
+            if changing {
+                for value in 40..50 {
+                    gpu.percent = traffic_monitor_rs::monitor::Reading::Available(f64::from(value));
+                    controls.update_gpu(&gpu);
+                    UpdateWindow(status).ok().unwrap();
+                    for (anchor, pixel) in anchors.iter_mut().zip(retained_label_pixels(status)) {
+                        *anchor &= dark(pixel);
+                    }
+                }
+            }
+            let anchor_count = anchors.iter().filter(|&&anchor| anchor).count();
+            assert!(anchor_count > 20, "status EDIT has no valid glyph baseline");
+            assert!(
+                anchor_count * 3 < anchors.len(),
+                "status EDIT lost the fixture's light background"
+            );
+            let desktop_handle =
+                windows::Win32::System::StationsAndDesktops::GetThreadDesktop(GetCurrentThreadId())
+                    .unwrap()
+                    .0 as usize;
+            let status_handle = status.0 as usize;
+            let (ready_tx, ready_rx) = mpsc::channel();
+            let raster = thread::spawn(move || {
+                SetThreadDesktop(HDESK(desktop_handle as *mut _)).unwrap();
+                ready_tx.send(()).unwrap();
+                let started = Instant::now();
+                let mut samples = 0;
+                let mut missing = 0;
+                while started.elapsed() < Duration::from_secs(2) {
+                    let retained = retained_label_pixels(HWND(status_handle as *mut _))
+                        .into_iter()
+                        .zip(&anchors)
+                        .filter(|(pixel, anchor)| **anchor && dark(*pixel))
+                        .count();
+                    samples += 1;
+                    missing += usize::from(retained < anchor_count / 3);
+                    thread::yield_now();
+                }
+                (samples, missing)
+            });
+            ready_rx.recv().unwrap();
+            for index in 0..200 {
+                if changing {
+                    gpu.percent =
+                        traffic_monitor_rs::monitor::Reading::Available(f64::from(40 + index % 10));
+                }
+                controls.update_gpu(&gpu);
+                UpdateWindow(status).ok().unwrap();
+                thread::sleep(Duration::from_millis(5));
+            }
+            let (samples, missing) = raster.join().unwrap();
+            let mut text = vec![0; usize::try_from(GetWindowTextLengthW(status)).unwrap() + 1];
+            let length = GetWindowTextW(status, &mut text);
+            assert_eq!(
+                String::from_utf16_lossy(&text[..usize::try_from(length).unwrap()]),
+                if changing {
+                    "当前使用率：49.0%"
+                } else {
+                    "当前使用率：40.0%"
+                }
+            );
+            (samples, missing, anchor_count)
+        }
+    });
+    println!(
+        "SETTINGS TEMPORAL changing={changing} samples={samples} missing_glyphs={missing} anchors={anchors}"
+    );
+    assert!(
+        samples >= 100,
+        "insufficient native settings raster samples"
+    );
+    assert_eq!(
+        missing, 0,
+        "settings status glyphs disappeared during repeated controller observations"
+    );
 }
 
 #[test]
@@ -779,6 +1712,9 @@ fn run_hidden_fixture(name: &str) {
             "hidden-start controller fixture failed; output={}\n{child_output}",
             output_path.display()
         );
+        if name.starts_with("native_settings_") {
+            eprint!("{child_output}");
+        }
         fs::remove_file(output_path).unwrap();
     }
 }
@@ -869,6 +1805,17 @@ fn run_exit_scenario(
     exercise_reentrant_taskbar: bool,
     exercise_details: bool,
 ) {
+    let rendering_probe = match thread::current().name().unwrap_or("") {
+        "native_service_panel_covers_previous_background_pixels" => Some(NativeProbe::Background),
+        "native_dialog_text_avoids_bitmap_dpi_scaling" => Some(NativeProbe::Dpi),
+        "native_options_pages_preserve_unsaved_values_and_short_menus" => {
+            Some(NativeProbe::Options)
+        }
+        "all_dialogs_have_fonts_backgrounds_and_observation_only_opening" => {
+            Some(NativeProbe::AllDialogs)
+        }
+        _ => None,
+    };
     if std::env::var_os("TM_EXIT_CHILD").is_none() {
         let current = thread::current();
         if exercise_floating {
@@ -1085,7 +2032,15 @@ fn run_exit_scenario(
         if exercise_details {
             // SAFETY: only the private full-controller fixture is driven and sampled.
             unsafe {
-                probe_full_controller_details(hwnd);
+                match rendering_probe {
+                    Some(NativeProbe::Background) => probe_native_dialog(hwnd, false),
+                    Some(NativeProbe::Dpi) => probe_native_dialog(hwnd, true),
+                    Some(NativeProbe::Options) => probe_options(hwnd, log_root.parent().unwrap()),
+                    Some(NativeProbe::AllDialogs) => {
+                        probe_all_dialogs(hwnd, log_root.parent().unwrap());
+                    }
+                    None => probe_full_controller_details(hwnd),
+                }
             }
         }
         if exercise_reentrant_taskbar {

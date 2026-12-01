@@ -9,6 +9,7 @@ use std::{
     cell::{Cell, RefCell},
     path::PathBuf,
 };
+use traffic_monitor_rs::native_ui_dpi::create_window;
 use traffic_monitor_rs::{
     diagnostics::BUILD_ID,
     localization as l10n,
@@ -20,13 +21,13 @@ use windows::{
         Graphics::Gdi::{COLOR_WINDOW, DEFAULT_GUI_FONT, GetStockObject, HBRUSH},
         UI::WindowsAndMessaging::{
             BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CREATESTRUCTW, CW_USEDEFAULT,
-            CreateWindowExW, DefWindowProcW, DestroyWindow, ES_AUTOHSCROLL, ES_AUTOVSCROLL,
-            ES_MULTILINE, ES_READONLY, GWLP_USERDATA, GetWindowLongPtrW, GetWindowTextW, HMENU,
-            IDC_ARROW, IsDialogMessageW, IsWindow, LoadCursorW, MSG, RegisterClassW, SW_HIDE,
-            SW_RESTORE, SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowTextW,
-            ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_NCCREATE,
-            WM_NCDESTROY, WM_SETFONT, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_MINIMIZEBOX,
-            WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+            DefWindowProcW, DestroyWindow, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE,
+            ES_READONLY, GWLP_USERDATA, GetWindowLongPtrW, GetWindowTextW, HMENU, IDC_ARROW,
+            IsDialogMessageW, IsWindow, LoadCursorW, MSG, RegisterClassW, SW_HIDE, SW_RESTORE,
+            SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowTextW, ShowWindow,
+            WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_NCCREATE, WM_NCDESTROY,
+            WM_SETFONT, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_MINIMIZEBOX, WS_OVERLAPPED,
+            WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
         },
     },
     core::{PCWSTR, w},
@@ -115,7 +116,7 @@ impl HelpWindow {
         }
         // SAFETY: the boxed state remains stable until after the owned window is destroyed.
         let hwnd = unsafe {
-            CreateWindowExW(
+            create_window(
                 WINDOW_EX_STYLE::default(),
                 class.lpszClassName,
                 PCWSTR(wide(l10n::text("TrafficMonitor Rust — 帮助与版本")).as_ptr()),
@@ -132,6 +133,7 @@ impl HelpWindow {
         };
         let window = Self { hwnd, state };
         window.initialize(&status)?;
+        traffic_monitor_rs::native_ui_font::apply(hwnd)?;
         Ok(window)
     }
 
@@ -380,7 +382,7 @@ fn child(
     let text = wide(text);
     // SAFETY: parent is live; class/text are copied during creation; small integer IDs are menu identifiers.
     let hwnd = unsafe {
-        CreateWindowExW(
+        create_window(
             WINDOW_EX_STYLE::default(),
             PCWSTR(class.as_ptr()),
             PCWSTR(text.as_ptr()),

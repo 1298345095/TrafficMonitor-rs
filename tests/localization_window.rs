@@ -179,12 +179,17 @@ fn run_language_window_child(root: &Path, phase: &str, desktop_value: usize) {
                 Some(collect_child_text),
                 LPARAM((&raw mut captions) as isize),
             );
-            assert!(
-                captions
-                    .iter()
-                    .any(|caption| caption == "Taskbar display settings"),
-                "{captions:?}"
-            );
+            for expected in [
+                "Display items and order",
+                "Units and refresh",
+                "GPU monitoring",
+                "Disk monitoring",
+            ] {
+                assert!(
+                    captions.iter().any(|caption| caption == expected),
+                    "{captions:?}"
+                );
+            }
             assert!(
                 captions.iter().all(|caption| !caption
                     .chars()

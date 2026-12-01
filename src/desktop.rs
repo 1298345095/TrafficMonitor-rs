@@ -28,6 +28,8 @@ use crate::process_ranking_window::{
     APPLY_PROCESS_THEME, OPEN_PROCESS_RANKING, OPEN_RANKING_OPTIONS, ProcessRankingWindow,
 };
 use crate::settings_controls::{APPLY_DISPLAY_SETTINGS, SettingsControls};
+#[path = "desktop_options.rs"]
+mod options;
 use crate::shortcut_window::{APPLY_FLOATING, APPLY_TASKBAR, OPEN_SHORTCUTS, ShortcutWindow};
 #[path = "taskbar_appearance_window.rs"]
 mod taskbar_appearance_window;
@@ -40,10 +42,11 @@ use std::{
     rc::Rc,
 };
 use taskbar_appearance_window::{APPEARANCE_CHANGED, AppearanceWindow, OPEN_APPEARANCE};
+use traffic_monitor_rs::native_ui_dpi::create_window;
 use traffic_monitor_rs::{
     crashes::{self, CrashConfig},
     diagnostics::{BUILD_ID, Event, Level},
-    display_settings::{DisplayContent, DisplaySettings, MonitorItem, SettingsStore},
+    display_settings::{DisplayContent, DisplaySettings, SettingsStore},
     floating::{
         ALLOW_OUTSIDE_FLOATING, FLOATING_CHANGED, FULLSCREEN_FLOATING, FloatingSettingsStore,
         FloatingWindow, LOCK_FLOATING, MOUSE_THROUGH_FLOATING, OPACITY_CHOICES, OPACITY_FLOATING,
@@ -90,19 +93,18 @@ use windows::{
             WindowsAndMessaging::{
                 AppendMenuW, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CB_ADDSTRING, CB_GETCURSEL,
                 CB_RESETCONTENT, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST, CREATESTRUCTW,
-                CW_USEDEFAULT, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
-                DestroyWindow, DispatchMessageW, ES_AUTOHSCROLL, ES_READONLY, GWLP_USERDATA,
-                GetCursorPos, GetMessageW, GetWindowLongPtrW, HICON, HMENU, IDC_ARROW,
-                IDI_APPLICATION, IsDialogMessageW, IsWindow, IsWindowVisible, KillTimer,
-                LoadCursorW, LoadIconW, MB_ICONERROR, MB_OK, MF_POPUP, MF_STRING, MSG, MessageBoxW,
-                PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SW_HIDE,
-                SW_RESTORE, SW_SHOWNORMAL, SendMessageW, SetForegroundWindow, SetTimer,
-                SetWindowLongPtrW, ShowWindow, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
-                WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU,
-                WM_CREATE, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_NCCREATE,
-                WM_NCDESTROY, WM_NULL, WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_SETTINGCHANGE,
-                WM_THEMECHANGED, WM_TIMER, WNDCLASSW, WS_CHILD, WS_OVERLAPPEDWINDOW, WS_TABSTOP,
-                WS_VISIBLE, WS_VSCROLL,
+                CW_USEDEFAULT, CreatePopupMenu, DefWindowProcW, DestroyMenu, DestroyWindow,
+                DispatchMessageW, ES_AUTOHSCROLL, ES_READONLY, GWLP_USERDATA, GetCursorPos,
+                GetMessageW, GetWindowLongPtrW, HICON, HMENU, IDC_ARROW, IDI_APPLICATION,
+                IsDialogMessageW, IsWindow, IsWindowVisible, KillTimer, LoadCursorW, LoadIconW,
+                MB_ICONERROR, MB_OK, MF_POPUP, MF_STRING, MSG, MessageBoxW, PostMessageW,
+                PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SW_HIDE, SW_RESTORE,
+                SW_SHOWNORMAL, SendMessageW, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
+                ShowWindow, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WINDOW_EX_STYLE,
+                WINDOW_STYLE, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CREATE, WM_DESTROY,
+                WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_NCCREATE, WM_NCDESTROY, WM_NULL,
+                WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_SETTINGCHANGE, WM_THEMECHANGED, WM_TIMER,
+                WNDCLASSW, WS_CHILD, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
             },
         },
     },
@@ -131,7 +133,7 @@ const TRAY_ICON_FIRST: u16 = 43510;
 const TRAY_ICON_LAST: u16 = 43515;
 const OPEN_TASK_MANAGER: u16 = 45104;
 
-struct PopupMenu(HMENU);
+pub(crate) struct PopupMenu(pub(crate) HMENU);
 
 impl Drop for PopupMenu {
     fn drop(&mut self) {
@@ -176,6 +178,136 @@ pub(crate) fn create_tray_menu(parent: HMENU) -> windows::core::Result<HMENU> {
     // retains this guard, including a failed item insertion or failed parent attachment.
     std::mem::forget(tray_owner);
     Ok(tray_menu)
+}
+
+fn append_menu_items(menu: HMENU, items: &[(u16, &'static str)]) -> windows::core::Result<()> {
+    for &(command, text) in items {
+        let text = wide(localization::text(text));
+        // SAFETY: the caller owns this live menu; Win32 copies the label synchronously.
+        unsafe {
+            AppendMenuW(menu, MF_STRING, usize::from(command), PCWSTR(text.as_ptr()))?;
+        }
+    }
+    Ok(())
+}
+
+fn append_menu_group(
+    parent: HMENU,
+    text: &'static str,
+    items: &[(u16, &'static str)],
+) -> windows::core::Result<HMENU> {
+    // SAFETY: the menu and all children are owned by the current UI thread.
+    let group = PopupMenu(unsafe { CreatePopupMenu()? });
+    append_menu_items(group.0, items)?;
+    let text = wide(localization::text(text));
+    // SAFETY: attachment transfers the child menu to parent only on success.
+    unsafe {
+        AppendMenuW(parent, MF_POPUP, group.0.0 as usize, PCWSTR(text.as_ptr()))?;
+    }
+    let handle = group.0;
+    std::mem::forget(group);
+    Ok(handle)
+}
+
+pub(crate) fn create_desktop_menu() -> windows::core::Result<(PopupMenu, HMENU)> {
+    // SAFETY: construction and ownership transfer stay on the UI thread.
+    let menu = PopupMenu(unsafe { CreatePopupMenu()? });
+    append_menu_items(
+        menu.0,
+        &[
+            (OPEN_NETWORK_DETAILS, "连接详情…"),
+            (OPEN_HISTORY, "历史流量…"),
+        ],
+    )?;
+    append_menu_group(
+        menu.0,
+        "进程监控",
+        &[
+            (OPEN_PROCESS_DETAILS, "实时进程详情…"),
+            (OPEN_PROCESS_RANKING, "进程 Top 5 排行…"),
+            (OPEN_RANKING_OPTIONS, "排行与透明区域选项…"),
+            (crate::service_panel::OPEN, "可选采集服务…"),
+        ],
+    )?;
+    // SAFETY: separators carry no command or borrowed data.
+    unsafe {
+        AppendMenuW(
+            menu.0,
+            windows::Win32::UI::WindowsAndMessaging::MF_SEPARATOR,
+            0,
+            None,
+        )?;
+    }
+    append_menu_items(
+        menu.0,
+        &[
+            (SHOW_FLOATING, "显示主窗口"),
+            (SHOW_TASKBAR, "显示任务栏窗口"),
+        ],
+    )?;
+    let floating = append_menu_group(
+        menu.0,
+        "主窗口",
+        &[
+            (TOPMOST_FLOATING, "置顶"),
+            (MOUSE_THROUGH_FLOATING, "鼠标穿透"),
+            (LOCK_FLOATING, "锁定位置"),
+            (FULLSCREEN_FLOATING, "全屏时隐藏"),
+        ],
+    )?;
+    append_menu_group(
+        floating,
+        "不透明度",
+        &[
+            (OPACITY_FLOATING, "100%"),
+            (OPACITY_FLOATING + 1, "80%"),
+            (OPACITY_FLOATING + 2, "60%"),
+            (OPACITY_FLOATING + 3, "40%"),
+        ],
+    )?;
+    append_menu_items(
+        floating,
+        &[
+            (ALLOW_OUTSIDE_FLOATING, "允许越出屏幕边界"),
+            (RECOVER_FLOATING, "恢复位置与鼠标操作"),
+        ],
+    )?;
+    let other = append_menu_group(
+        menu.0,
+        "其他功能",
+        &[
+            (CHOOSE_SKIN, "更换皮肤…"),
+            (LARGE_SKIN, "切换皮肤大小布局"),
+            (OPEN_NOTIFICATIONS, "流量与内存提醒…"),
+        ],
+    )?;
+    let tray = create_tray_menu(other)?;
+    append_menu_items(menu.0, &[(OPEN_COMMAND, "选项设置…")])?;
+    append_menu_group(
+        menu.0,
+        "工具",
+        &[
+            (OPEN_TASK_MANAGER, "任务管理器"),
+            (OPEN_HOST_SETTINGS_IMPORT, "导入原版配置…"),
+            (OPEN_HISTORY_IMPORT, "导入原版历史流量…"),
+            (OPEN_PROCESS_IMPORT, "导入进程监控设置与历史…"),
+            (OPEN_GEO_DATABASE, "归属地数据库管理…"),
+            (LOGS_CONTROL, "打开日志目录"),
+            (CRASHES_CONTROL, "运行与崩溃材料…"),
+        ],
+    )?;
+    append_menu_items(menu.0, &[(OPEN_HELP, "帮助与版本…")])?;
+    // SAFETY: the parent owns all attached submenus and the final separator.
+    unsafe {
+        AppendMenuW(
+            menu.0,
+            windows::Win32::UI::WindowsAndMessaging::MF_SEPARATOR,
+            0,
+            None,
+        )?;
+    }
+    append_menu_items(menu.0, &[(EXIT_COMMAND, "退出")])?;
+    Ok((menu, tray))
 }
 
 struct DesktopWindow(HWND);
@@ -231,6 +363,7 @@ struct WindowState {
     display_observation: Cell<u64>,
     settings_store: SettingsStore,
     settings_controls: RefCell<Option<SettingsControls>>,
+    options: RefCell<Option<options::Options>>,
     settings_status: String,
     history: RefCell<Option<HistoryWindow>>,
     history_error: RefCell<Option<String>>,
@@ -1159,6 +1292,9 @@ impl WindowState {
         };
         if let Some(view) = self.floating.borrow().as_ref() {
             let s = view.settings();
+            if let Some(options) = self.options.borrow().as_ref() {
+                options.update_window(&s);
+            }
             for (command, checked) in [
                 (SHOW_FLOATING, s.visible),
                 (TOPMOST_FLOATING, s.always_on_top),
@@ -2888,54 +3024,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             LoadCursorW(None, IDC_ARROW)?,
         )
     };
-    // SAFETY: menu construction is synchronous and occurs on its owning UI thread.
-    let popup = PopupMenu(unsafe { CreatePopupMenu()? });
-    let tray_menu = create_tray_menu(popup.0)?;
-    // SAFETY: popup is valid and each owned translated UTF-16 buffer survives AppendMenuW.
-    unsafe {
-        for (command, label) in [
-            (OPEN_COMMAND, "打开主界面"),
-            (OPEN_SHORTCUTS, "宿主双击动作…"),
-            (OPEN_TASK_MANAGER, "任务管理器"),
-            (EXIT_COMMAND, "退出"),
-            (OPEN_LANGUAGE, "界面语言…"),
-            (SHOW_FLOATING, "显示主悬浮窗"),
-            (RECOVER_FLOATING, "恢复悬浮窗（取消锁定与穿透）"),
-            (TOPMOST_FLOATING, "悬浮窗置顶"),
-            (LOCK_FLOATING, "锁定悬浮窗位置"),
-            (MOUSE_THROUGH_FLOATING, "悬浮窗鼠标穿透"),
-            (FULLSCREEN_FLOATING, "全屏时隐藏悬浮窗"),
-            (OPACITY_FLOATING, "悬浮窗不透明度 100%"),
-            (OPACITY_FLOATING + 1, "悬浮窗不透明度 80%"),
-            (OPACITY_FLOATING + 2, "悬浮窗不透明度 60%"),
-            (OPACITY_FLOATING + 3, "悬浮窗不透明度 40%"),
-            (ALLOW_OUTSIDE_FLOATING, "允许悬浮窗越出屏幕边界"),
-            (SHOW_TASKBAR, "显示任务栏监控"),
-            (CHOOSE_SKIN, "皮肤设置…"),
-            (LARGE_SKIN, "切换皮肤大小布局"),
-            (OPEN_LOGIN_SETTINGS, "登录与进程采集设置…"),
-            (crate::service_panel::OPEN, "可选采集服务…"),
-            (OPEN_HELP, "帮助与版本"),
-            (OPEN_GEO_DATABASE, "归属地数据库管理…"),
-            (OPEN_PROCESS_DETAILS, "实时进程详情"),
-            (OPEN_NETWORK_DETAILS, "网络详细信息"),
-            (OPEN_HISTORY, "历史流量"),
-            (OPEN_NOTIFICATIONS, "流量与内存提醒"),
-            (OPEN_HISTORY_IMPORT, "导入原版历史流量…"),
-            (OPEN_PROCESS_IMPORT, "导入进程监控设置与历史…"),
-            (OPEN_HOST_SETTINGS_IMPORT, "导入原版配置…"),
-            (OPEN_PROCESS_RANKING, "进程 Top 5 排行"),
-            (OPEN_RANKING_OPTIONS, "进程排行与透明区域选项…"),
-        ] {
-            let label = wide(localization::text(label));
-            AppendMenuW(
-                popup.0,
-                MF_STRING,
-                usize::from(command),
-                PCWSTR(label.as_ptr()),
-            )?;
-        }
-    }
+    let (popup, tray_menu) = create_desktop_menu()?;
     // SAFETY: registration copies the stable message string.
     let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
     if taskbar_created == 0 {
@@ -3046,6 +3135,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         display_observation: Cell::new(0),
         settings_store,
         settings_controls: RefCell::new(None),
+        options: RefCell::new(None),
         settings_status,
         history: RefCell::new(None),
         history_error: RefCell::new(None),
@@ -3089,17 +3179,15 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     }
     // SAFETY: Box keeps state at a stable address until after window destruction; WM_NCDESTROY clears it.
     let window = DesktopWindow(unsafe {
-        CreateWindowExW(
+        create_window(
             WINDOW_EX_STYLE::default(),
             CLASS_NAME,
-            TITLE,
+            PCWSTR(wide(localization::text("TrafficMonitor — 选项设置")).as_ptr()),
             WS_OVERLAPPEDWINDOW,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
-            1120,
-            900 + i32::try_from(MonitorItem::ALL.len().saturating_sub(4))
-                .expect("monitor item count")
-                * 32,
+            760,
+            640,
             None,
             None,
             Some(instance),
@@ -3330,7 +3418,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     ));
     // SAFETY: child creation uses a live parent and copies the UTF-16 text synchronously.
     unsafe {
-        CreateWindowExW(
+        create_window(
             WINDOW_EX_STYLE::default(),
             w!("STATIC"),
             PCWSTR(details.as_ptr()),
@@ -3344,7 +3432,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             Some(instance),
             None,
         )?;
-        let checkbox = CreateWindowExW(
+        let checkbox = create_window(
             WINDOW_EX_STYLE::default(),
             w!("BUTTON"),
             PCWSTR(wide(localization::text("详细调试日志")).as_ptr()),
@@ -3365,7 +3453,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             Some(WPARAM(usize::from(run_log.borrow().debug_enabled()))),
             None,
         );
-        CreateWindowExW(
+        create_window(
             WINDOW_EX_STYLE::default(),
             w!("BUTTON"),
             PCWSTR(wide(localization::text("打开日志目录")).as_ptr()),
@@ -3379,7 +3467,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             Some(instance),
             None,
         )?;
-        CreateWindowExW(
+        create_window(
             WINDOW_EX_STYLE::default(),
             w!("BUTTON"),
             PCWSTR(wide(localization::text("运行与崩溃材料")).as_ptr()),
@@ -3394,7 +3482,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             None,
         )?;
         let build = wide(&localization::format("构建：{0}", &[BUILD_ID]));
-        CreateWindowExW(
+        create_window(
             WINDOW_EX_STYLE::default(),
             w!("BUTTON"),
             PCWSTR(wide(localization::text("宿主双击动作…")).as_ptr()),
@@ -3408,7 +3496,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             Some(instance),
             None,
         )?;
-        CreateWindowExW(
+        create_window(
             WINDOW_EX_STYLE::default(),
             w!("STATIC"),
             PCWSTR(build.as_ptr()),
@@ -3418,10 +3506,17 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             620,
             40,
             Some(window.0),
-            None,
+            Some(HMENU(1005_usize as *mut _)),
             Some(instance),
             None,
         )?;
+        if let Some(controls) = state.settings_controls.borrow().as_ref() {
+            state
+                .options
+                .replace(Some(options::Options::create(window.0, controls)?));
+        }
+        state.floating_menu();
+        traffic_monitor_rs::native_ui_font::apply(window.0)?;
         if !std::env::args_os().any(|argument| argument == "--login-startup") {
             let _ = ShowWindow(window.0, SW_SHOWNORMAL);
         }
@@ -3550,7 +3645,7 @@ fn wide(text: &str) -> Vec<u16> {
 fn create_metric_controls(hwnd: HWND, state: &WindowState) -> windows::core::Result<()> {
     // SAFETY: all controls are children owned by the current UI thread; creation copies strings.
     unsafe {
-        state.connection_choice.set(CreateWindowExW(
+        state.connection_choice.set(create_window(
             WINDOW_EX_STYLE::default(),
             w!("COMBOBOX"),
             PCWSTR::null(),
@@ -3566,7 +3661,7 @@ fn create_metric_controls(hwnd: HWND, state: &WindowState) -> windows::core::Res
         )?);
         let mut labels = [HWND::default(); 4];
         for (index, label) in labels.iter_mut().enumerate() {
-            *label = CreateWindowExW(
+            *label = create_window(
                 WINDOW_EX_STYLE::default(),
                 if index == 2 { w!("EDIT") } else { w!("STATIC") },
                 PCWSTR(wide(localization::text("采样中…")).as_ptr()),
@@ -3586,12 +3681,10 @@ fn create_metric_controls(hwnd: HWND, state: &WindowState) -> windows::core::Res
                 None,
                 None,
             )?;
-            if index != 2 {
-                metric_label::install(*label)?;
-            }
+            metric_label::install(*label)?;
         }
         state.metric_labels.set(labels);
-        CreateWindowExW(
+        create_window(
             WINDOW_EX_STYLE::default(),
             w!("BUTTON"),
             PCWSTR(wide(localization::text("托盘图标设置")).as_ptr()),
@@ -3712,7 +3805,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
             WM_CREATE => {
                 // SAFETY: parent is being created; Win32 copies the strings. Child ID is a small integer.
                 let label = unsafe {
-                    CreateWindowExW(
+                    create_window(
                         WINDOW_EX_STYLE::default(),
                         w!("STATIC"),
                         PCWSTR(wide(localization::text("内存：采样中…")).as_ptr()),
@@ -3864,6 +3957,31 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 }
                 return LRESULT(1);
             }
+            windows::Win32::UI::WindowsAndMessaging::WM_NOTIFY => {
+                if state
+                    .options
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|options| options.notify(lp))
+                {
+                    return LRESULT(0);
+                }
+            }
+            windows::Win32::UI::WindowsAndMessaging::WM_SIZE => {
+                if let Some(options) = state.options.borrow().as_ref() {
+                    options.resize();
+                }
+            }
+            windows::Win32::UI::WindowsAndMessaging::WM_GETMINMAXINFO if lp.0 != 0 => {
+                // SAFETY: Win32 supplies the writable limits for this synchronous message.
+                unsafe {
+                    let info =
+                        &mut *(lp.0 as *mut windows::Win32::UI::WindowsAndMessaging::MINMAXINFO);
+                    info.ptMinTrackSize.x = traffic_monitor_rs::native_ui_dpi::pixels(hwnd, 760);
+                    info.ptMinTrackSize.y = traffic_monitor_rs::native_ui_dpi::pixels(hwnd, 640);
+                }
+                return LRESULT(0);
+            }
             WM_CLOSE => {
                 // SAFETY: hiding keeps the window and its tray callback alive; no ownership transfer.
                 unsafe {
@@ -3914,6 +4032,15 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 return LRESULT(0);
             }
             WM_COMMAND => {
+                if let Some(command) = state
+                    .options
+                    .borrow()
+                    .as_ref()
+                    .and_then(|options| options.opacity_command(wp))
+                {
+                    state.floating_command(hwnd, command);
+                    return LRESULT(0);
+                }
                 if wp.0 & 0xffff == usize::from(CONNECTION_CHOICE)
                     && (wp.0 >> 16) & 0xffff == CBN_SELCHANGE as usize
                 {
@@ -3983,6 +4110,12 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                         });
                     }
                     OPEN_COMMAND => restore(hwnd),
+                    options::CLOSE => {
+                        // SAFETY: closing the options hides this owned root without exiting monitoring.
+                        unsafe {
+                            let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
+                        }
+                    }
                     SHOW_FLOATING
                     | TOPMOST_FLOATING
                     | LOCK_FLOATING

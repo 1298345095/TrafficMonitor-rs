@@ -6,6 +6,7 @@ use std::{
     path::PathBuf,
 };
 use traffic_monitor_rs::localization as l10n;
+use traffic_monitor_rs::native_ui_dpi::create_window;
 use traffic_monitor_rs::{
     history::LocalDate,
     monitor::MemoryReading,
@@ -17,13 +18,12 @@ use windows::{
         Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
         UI::WindowsAndMessaging::{
             BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL,
-            CBS_DROPDOWNLIST, CREATESTRUCTW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW,
-            DestroyWindow, ES_NUMBER, GWLP_USERDATA, GetWindowLongPtrW, GetWindowTextW, HMENU,
-            IsDialogMessageW, IsWindow, MSG, RegisterClassW, SW_HIDE, SW_RESTORE, SendMessageW,
-            SetForegroundWindow, SetWindowLongPtrW, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE,
-            WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_NCCREATE, WM_NCDESTROY, WNDCLASSW, WS_BORDER,
-            WS_CAPTION, WS_CHILD, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP,
-            WS_VISIBLE,
+            CBS_DROPDOWNLIST, CREATESTRUCTW, CW_USEDEFAULT, DefWindowProcW, DestroyWindow,
+            ES_NUMBER, GWLP_USERDATA, GetWindowLongPtrW, GetWindowTextW, HMENU, IsDialogMessageW,
+            IsWindow, MSG, RegisterClassW, SW_HIDE, SW_RESTORE, SendMessageW, SetForegroundWindow,
+            SetWindowLongPtrW, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE,
+            WM_COMMAND, WM_NCCREATE, WM_NCDESTROY, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD,
+            WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
         },
     },
     core::{PCWSTR, w},
@@ -97,7 +97,7 @@ impl NotificationWindow {
         }
         // SAFETY: the boxed state is stable until after this owned window is destroyed.
         let hwnd = unsafe {
-            CreateWindowExW(
+            create_window(
                 WINDOW_EX_STYLE::default(),
                 class.lpszClassName,
                 PCWSTR(wide(l10n::text("TrafficMonitor Rust — 流量与内存提醒")).as_ptr()),
@@ -114,6 +114,7 @@ impl NotificationWindow {
         };
         let owner = Self { hwnd, state };
         owner.create_controls(&status)?;
+        traffic_monitor_rs::native_ui_font::apply(hwnd)?;
         Ok(owner)
     }
     #[allow(
@@ -370,7 +371,7 @@ unsafe fn control(
     let text = wide(text);
     // SAFETY: caller supplies a live parent; creation synchronously copies the local buffer.
     unsafe {
-        CreateWindowExW(
+        create_window(
             WINDOW_EX_STYLE::default(),
             class,
             PCWSTR(text.as_ptr()),

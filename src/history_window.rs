@@ -9,6 +9,7 @@ use std::{
     sync::{Arc, mpsc},
     thread,
 };
+use traffic_monitor_rs::native_ui_dpi::{create_window, logical, pixels};
 use traffic_monitor_rs::{
     history::{DailyTraffic, LocalDate},
     history_browser::{
@@ -25,20 +26,22 @@ use windows::{
             Controls::{
                 ICC_DATE_CLASSES, ICC_LISTVIEW_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx,
                 LVCF_TEXT, LVCF_WIDTH, LVCOLUMNW, LVIF_TEXT, LVITEMW, LVM_DELETEALLITEMS,
-                LVM_INSERTCOLUMNW, LVM_INSERTITEMW, LVM_SETCOLUMNWIDTH, LVM_SETITEMTEXTW,
-                LVN_COLUMNCLICK, LVS_REPORT, LVS_SINGLESEL, MCM_GETCURSEL, MCM_SETFIRSTDAYOFWEEK,
-                MCN_SELCHANGE, MCN_SELECT, MCS_NOTODAYCIRCLE, NMHDR, NMLISTVIEW,
+                LVM_INSERTCOLUMNW, LVM_INSERTITEMW, LVM_SETCOLUMNWIDTH,
+                LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETITEMTEXTW, LVN_COLUMNCLICK,
+                LVS_EX_DOUBLEBUFFER, LVS_REPORT, LVS_SINGLESEL, MCM_GETCURSEL,
+                MCM_SETFIRSTDAYOFWEEK, MCN_SELCHANGE, MCN_SELECT, MCS_NOTODAYCIRCLE, NMHDR,
+                NMLISTVIEW,
             },
             WindowsAndMessaging::{
                 CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST,
-                CREATESTRUCTW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow,
-                ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GWLP_USERDATA,
-                GetClientRect, GetDlgItem, GetWindowLongPtrW, GetWindowTextW, HMENU, IDC_ARROW,
-                IsDialogMessageW, IsWindow, LoadCursorW, MINMAXINFO, MSG, MoveWindow,
-                RegisterClassW, SW_HIDE, SW_RESTORE, SW_SHOW, SendMessageW, SetForegroundWindow,
-                SetTimer, SetWindowLongPtrW, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE,
-                WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_GETMINMAXINFO, WM_NCCREATE, WM_NCDESTROY,
-                WM_NOTIFY, WM_SETREDRAW, WM_SIZE, WM_TIMER, WNDCLASSW, WS_BORDER, WS_CHILD,
+                CREATESTRUCTW, CW_USEDEFAULT, DefWindowProcW, DestroyWindow, ES_AUTOHSCROLL,
+                ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GWLP_USERDATA, GetClientRect,
+                GetDlgItem, GetWindowLongPtrW, GetWindowTextW, HMENU, IDC_ARROW, IsDialogMessageW,
+                IsWindow, LoadCursorW, MINMAXINFO, MSG, MoveWindow, RegisterClassW, SW_HIDE,
+                SW_RESTORE, SW_SHOW, SendMessageW, SetForegroundWindow, SetTimer,
+                SetWindowLongPtrW, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE,
+                WM_CLOSE, WM_COMMAND, WM_GETMINMAXINFO, WM_NCCREATE, WM_NCDESTROY, WM_NOTIFY,
+                WM_SETREDRAW, WM_SIZE, WM_TIMER, WNDCLASSW, WS_BORDER, WS_CHILD,
                 WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
             },
         },
@@ -204,7 +207,7 @@ impl HistoryWindow {
         });
         // SAFETY: Box retains the state address until after DestroyWindow; NCDESTROY clears userdata.
         let hwnd = unsafe {
-            CreateWindowExW(
+            create_window(
                 WINDOW_EX_STYLE::default(),
                 class.lpszClassName,
                 PCWSTR(wide(l10n::text("TrafficMonitor Rust — 历史流量")).as_ptr()),
@@ -222,6 +225,7 @@ impl HistoryWindow {
         state.hwnd.set(hwnd);
         let result = Self { hwnd, state };
         result.initialize()?;
+        traffic_monitor_rs::native_ui_font::apply(hwnd)?;
         Ok(result)
     }
     #[allow(
@@ -340,6 +344,17 @@ impl HistoryWindow {
             [16, 146, 900, 320],
             WS_BORDER.0 | LVS_REPORT | LVS_SINGLESEL,
         )?;
+        // SAFETY: the owned native list handles buffering of its complete changed-row frame.
+        unsafe {
+            SendMessageW(
+                list,
+                LVM_SETEXTENDEDLISTVIEWSTYLE,
+                Some(WPARAM(LVS_EX_DOUBLEBUFFER as usize)),
+                Some(LPARAM(
+                    isize::try_from(LVS_EX_DOUBLEBUFFER).expect("list flag fits isize"),
+                )),
+            );
+        }
         for (index, (text, width)) in [
             ("本地日期", 175),
             ("上传", 210),
@@ -773,8 +788,8 @@ impl State {
         unsafe {
             let _ = GetClientRect(hwnd, &raw mut rect);
         }
-        let width = rect.right.max(720);
-        let height = rect.bottom.max(540);
+        let width = logical(hwnd, rect.right).max(720);
+        let height = logical(hwnd, rect.bottom).max(540);
         let calendar = self.settings.borrow().calendar;
         for (id, show) in [
             (CALENDAR, calendar),
@@ -802,8 +817,8 @@ impl State {
                 Some(LPARAM((&raw mut calendar_bounds) as isize)),
             );
         }
-        let calendar_width = calendar_bounds.right.max(250);
-        let calendar_height = calendar_bounds.bottom.max(170);
+        let calendar_width = logical(hwnd, calendar_bounds.right).max(250);
+        let calendar_height = logical(hwnd, calendar_bounds.bottom).max(170);
         let selected_top = 154 + calendar_height;
         let left = if calendar { calendar_width + 32 } else { 16 };
         for (id, bounds) in [
@@ -828,10 +843,10 @@ impl State {
             unsafe {
                 let _ = MoveWindow(
                     control(hwnd, id),
-                    bounds[0],
-                    bounds[1],
-                    bounds[2],
-                    bounds[3],
+                    pixels(hwnd, bounds[0]),
+                    pixels(hwnd, bounds[1]),
+                    pixels(hwnd, bounds[2]),
+                    pixels(hwnd, bounds[3]),
                     true,
                 );
             }
@@ -844,7 +859,7 @@ impl State {
                     control(hwnd, LIST),
                     LVM_SETCOLUMNWIDTH,
                     Some(WPARAM(column)),
-                    Some(LPARAM(column_width as isize)),
+                    Some(LPARAM(pixels(hwnd, column_width) as isize)),
                 );
             }
         }
@@ -896,7 +911,7 @@ fn child(
     let class = wide(class);
     let text = wide(text); /* SAFETY: parent owns children; strings are copied synchronously during creation. */
     unsafe {
-        CreateWindowExW(
+        create_window(
             WINDOW_EX_STYLE::default(),
             PCWSTR(class.as_ptr()),
             PCWSTR(text.as_ptr()),
@@ -947,8 +962,8 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 /* SAFETY: Win32 supplies writable MINMAXINFO for this message. */
                 unsafe {
                     let limits = &mut *(lp.0 as *mut MINMAXINFO);
-                    limits.ptMinTrackSize.x = 760;
-                    limits.ptMinTrackSize.y = 600;
+                    limits.ptMinTrackSize.x = pixels(hwnd, 760);
+                    limits.ptMinTrackSize.y = pixels(hwnd, 600);
                 }
                 return LRESULT(0);
             }

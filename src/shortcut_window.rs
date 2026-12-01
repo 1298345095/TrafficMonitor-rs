@@ -5,6 +5,7 @@
 )]
 #![deny(unsafe_op_in_unsafe_fn)]
 use std::{io, path::PathBuf};
+use traffic_monitor_rs::native_ui_dpi::create_window;
 use traffic_monitor_rs::{
     host_shortcuts::{Host, ShortcutChoice, ShortcutStore},
     localization as l10n,
@@ -15,12 +16,11 @@ use windows::{
         Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
         UI::WindowsAndMessaging::{
             CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBS_DROPDOWNLIST, CW_USEDEFAULT,
-            CreateWindowExW, DefWindowProcW, DestroyWindow, ES_AUTOHSCROLL, GW_OWNER, GetDlgItem,
-            GetWindow, GetWindowTextLengthW, GetWindowTextW, HMENU, IsDialogMessageW, MSG,
-            PostMessageW, RegisterClassW, SW_HIDE, SW_RESTORE, SendMessageW, SetForegroundWindow,
-            SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
-            WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP,
-            WS_VISIBLE,
+            DefWindowProcW, DestroyWindow, ES_AUTOHSCROLL, GW_OWNER, GetDlgItem, GetWindow,
+            GetWindowTextLengthW, GetWindowTextW, HMENU, IsDialogMessageW, MSG, PostMessageW,
+            RegisterClassW, SW_HIDE, SW_RESTORE, SendMessageW, SetForegroundWindow, SetWindowTextW,
+            ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WNDCLASSW, WS_BORDER,
+            WS_CAPTION, WS_CHILD, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
         },
     },
     core::{PCWSTR, w},
@@ -48,7 +48,7 @@ impl ShortcutWindow {
         // SAFETY: static class/callback and UI-owned parent remain valid throughout creation.
         unsafe {
             RegisterClassW(&raw const class);
-            let hwnd = CreateWindowExW(
+            let hwnd = create_window(
                 WINDOW_EX_STYLE::default(),
                 class.lpszClassName,
                 PCWSTR(wide(l10n::text("宿主双击动作")).as_ptr()),
@@ -129,7 +129,9 @@ impl ShortcutWindow {
                 (410, 338, 270, 30),
                 WS_TABSTOP,
             )?;
-            Ok(Self { hwnd, root })
+            let window = Self { hwnd, root };
+            traffic_monitor_rs::native_ui_font::apply(hwnd)?;
+            Ok(window)
         }
     }
     pub fn show(&self) -> io::Result<()> {
@@ -221,7 +223,7 @@ unsafe fn control(
 ) -> windows::core::Result<HWND> {
     // SAFETY: caller owns the live parent; Win32 copies text synchronously.
     unsafe {
-        CreateWindowExW(
+        create_window(
             WINDOW_EX_STYLE::default(),
             class,
             PCWSTR(wide(text).as_ptr()),

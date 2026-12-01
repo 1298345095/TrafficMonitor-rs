@@ -1,14 +1,13 @@
 //! Explicit options remain a normal keyboard-operable window; the hover popup never activates.
 use super::{
-    APPLY_PROCESS_THEME, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CLEARTYPE_QUALITY,
-    CLIP_DEFAULT_PRECIS, CREATESTRUCTW, CW_USEDEFAULT, CreateFontW, CreateWindowExW,
-    DEFAULT_CHARSET, DefWindowProcW, DestroyWindow, DpiContext, Font, GWLP_USERDATA, GetDlgItem,
+    APPLY_PROCESS_THEME, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CREATESTRUCTW, CW_USEDEFAULT,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DpiContext, Font, GWLP_USERDATA, GetDlgItem,
     GetDpiForWindow, GetWindowLongPtrW, HMENU, HWND, IsDialogMessageW, IsWindow, LPARAM, LRESULT,
-    MSG, OUT_DEFAULT_PRECIS, PCWSTR, PathBuf, ProcessRankingSettings, RankingColorMode, Rc,
-    RefCell, RegisterClassW, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SendMessageW,
-    SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE,
-    WM_CLOSE, WM_COMMAND, WM_DPICHANGED, WM_NCCREATE, WM_NCDESTROY, WM_SETFONT, WNDCLASSW, WPARAM,
-    WS_CHILD, WS_EX_TOOLWINDOW, WS_TABSTOP, WS_VISIBLE, scale, w,
+    MSG, PCWSTR, PathBuf, ProcessRankingSettings, RankingColorMode, Rc, RefCell, RegisterClassW,
+    SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SendMessageW, SetWindowLongPtrW,
+    SetWindowPos, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
+    WM_DPICHANGED, WM_NCCREATE, WM_NCDESTROY, WM_SETFONT, WNDCLASSW, WPARAM, WS_CHILD,
+    WS_EX_TOOLWINDOW, WS_TABSTOP, WS_VISIBLE, scale, w,
 };
 use traffic_monitor_rs::localization as l10n;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -116,6 +115,12 @@ impl RankingOptionsWindow {
         let class = WNDCLASSW {
             lpfnWndProc: Some(options_proc),
             lpszClassName: CLASS,
+            // SAFETY: shared system brush remains valid for this window's whole lifetime.
+            hbrBackground: unsafe {
+                windows::Win32::Graphics::Gdi::GetSysColorBrush(
+                    windows::Win32::Graphics::Gdi::COLOR_WINDOW,
+                )
+            },
             ..Default::default()
         };
         // SAFETY: static class values and stable boxed callback state.
@@ -189,6 +194,7 @@ impl RankingOptionsWindow {
         window
             .state
             .layout(hwnd, unsafe { GetDpiForWindow(hwnd) }.max(96))?;
+        traffic_monitor_rs::native_metric_label::install_children(hwnd)?;
         Ok(window)
     }
     pub(super) fn show(&self) {
@@ -359,30 +365,7 @@ impl OptionsState {
     }
 }
 fn make_font(dpi: u32) -> windows::core::Result<Font> {
-    // SAFETY: caller owns this font and releases it only after controls stop using it.
-    let font = Font(unsafe {
-        CreateFontW(
-            -scale(13, dpi),
-            0,
-            0,
-            0,
-            400,
-            0,
-            0,
-            0,
-            DEFAULT_CHARSET,
-            OUT_DEFAULT_PRECIS,
-            CLIP_DEFAULT_PRECIS,
-            CLEARTYPE_QUALITY,
-            0,
-            w!("Segoe UI"),
-        )
-    });
-    if font.0.is_invalid() {
-        Err(windows::core::Error::from_thread())
-    } else {
-        Ok(font)
-    }
+    traffic_monitor_rs::native_ui_font::create_message_font(dpi).map(Font)
 }
 unsafe extern "system" fn options_proc(
     hwnd: HWND,
