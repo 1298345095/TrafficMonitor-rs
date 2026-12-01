@@ -52,7 +52,7 @@ impl Attachment {
         if changed {
             self.ready = false;
             self.schemas = 0;
-            self.cutoff_100ns = super::filetime_now();
+            self.cutoff_100ns = super::clock::filetime_now();
         }
         self.configuration = configuration;
         changed
@@ -165,7 +165,10 @@ mod tests {
     #[test]
     fn network_only_foreign_capture_is_unavailable_without_fresh_same_consumer_heartbeat() {
         let mut attachment = Attachment::new(100);
-        for protocol in [super::super::Protocol::Tcp, super::super::Protocol::Udp] {
+        for protocol in [
+            crate::process_monitor::Protocol::Tcp,
+            crate::process_monitor::Protocol::Udp,
+        ] {
             for address in ["127.0.0.1:80", "[::1]:80"] {
                 attachment.observe(protocol, address.parse().unwrap(), 101);
             }

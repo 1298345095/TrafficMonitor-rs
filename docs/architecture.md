@@ -76,6 +76,44 @@ TrafficMonitor-rs 由普通权限桌面进程和可选采集服务组成。桌�
 
 一次 IPC batch 的历史接纳 token 在读取分支内持有，管理服务的回调在该作用域之外执行。改变网卡选择时保留 crossing interval fence；重新连接不会重放已经消费的区间。
 
+## 采样与历史记录
+
+`history::MeasuredTraffic` 表示已测量的一个流量区间，只包含序号与上传、下载字节数。`HistoryRecorder` 接收这个窄输入，按序号去重，并按区间结束时的本地日期累计。历史领域不读取 `BaseSnapshot`；已有 `observe(&snapshot, date)` 调用通过监控层的转换继续工作。
+
+`history/owner.rs` 中的 `HistoryOwner` 持有 recorder，负责加载、保存重试、导入、错误去重及结果发布。`HistoryReader` 只提供缓存快照、诊断事件和导入结果。两者之间的缓存读取使用 `try_lock`，界面读取不触发磁盘操作。
+
+`monitor/worker.rs` 保留原有单线程执行顺序：完成历史区间处理后发布监控快照，等待下一条命令或采样周期。导入依次提交文件、更新历史缓存、发送 import 事件、发布完成结果，因此完成通知出现时界面能够读取已提交的数据。保存失败后的待写区间保留原日期，缺失新采样时仍可重试。
+
+## 显示配置与投影
+
+| 路径 | 负责内容 |
+| --- | --- |
+| `display_settings/model.rs` | 显示项、单位、刷新间隔和设备选择的验证与默认值 |
+| `display_settings/store.rs` | `display-settings.json` 的版本解析和原子保存 |
+| `taskbar_appearance/model.rs`、`format.rs` | 外观、调色板、布局、字体和单位格式规则 |
+| `taskbar_appearance/store.rs`、`theme.rs` | 外观文件读写和当前用户 Windows 主题读取 |
+| `display_content/metrics.rs` | 基础快照与进程排行到显示值的纯投影 |
+| `display_content/appearance.rs` | 应用外观标签、格式与测量提示 |
+| `display_content/graphs.rs` | 从同一快照生成图表数值，按 observation 更新历史 |
+
+`DisplayContent` 是任务栏、悬浮窗和皮肤共用的只读显示结果。所有行由单一工厂创建；行编辑器同时借用同行的值、宽度提示和进程列，并统一重建组合文字。外部模块无法改变其中某个列表的长度或单独修改文字，避免指标身份、数值和测量结果错位。
+
+图表对同一个 observation 的重绘更新当前桶，量程变化清空旧桶，缺失读数保留空隙。`DisplaySettings::content`、`Appearance::content` 和旧类型导入路径继续可用，其实现分别归投影模块和兼容导出门面。
+
+## 进程详情原生窗口
+
+`process_details_window.rs` 保留窗口的公开操作及生命周期入口。`state.rs` 按表格、连接与地理信息、签名、操作反馈、显示状态和原生资源分组；`table.rs` 负责历史与实时选择策略及单元格投影；`connection_projection.rs` 负责连接文字与端点选择；`controls.rs` 共用列定义进行创建与 DPI 更新；`refresh.rs` 将一次投影提交给 owner-data 控件。
+
+创建、消息分派、布局、主题、连接、签名和动作分别有自己的模块。列表通知读取已准备的单元格，绘制过程使用冻结的显示结果。不同资源继续使用独立 `RefCell`，在调用会泵送消息的原生 API 前释放借用。窗口销毁完成后再释放其字体、画刷、状态和后台所有者。
+
+## ETW 原生边界
+
+`process_monitor/etw.rs` 保留采集器与解码器公开入口。`collector.rs` 协调会话、consumer 和采样；`session.rs` 区分 Owned 控制权限与 Attached 只读身份；`consumer.rs` 同时拥有 OpenTrace handle、回调上下文、logger name、logfile 和线程。
+
+`callbacks.rs` 和 `decode.rs` 处理原生指针及 TDH 事件解码，`identity.rs` 处理身份查询和有界缓存。解码后的值交给禁止 unsafe 的 `state.rs`，由同一处处理 epoch fence、PID 生命周期、fixture evidence 和累计。evidence 仍在同一个 sampler 锁内先于计数记录。
+
+正常退出和启动失败都保持 Owned STOP、CloseTrace、join、释放回调存储的顺序。Attached 会话没有 controller handle；durable owner proof 只在 STOP 成功或会话已不存在时清理。
+
 ## 验证
 
 项目要求 Rust 1.95 和 Windows。日常本地开发继续复用 E: 上的固定 target 目录并启用增量编译，同一个 target 的构建串行执行。CI 使用 runner 的临时目录作为单个作业的固定缓存位置。
@@ -85,6 +123,10 @@ $env:CARGO_INCREMENTAL = '1'
 $env:CARGO_TARGET_DIR = 'E:\cargo-targets\trafficmonitor'
 cargo check --all-targets --locked
 cargo test --locked --lib --test settings_draft --test host_settings_import --test legacy_skins --test taskbar_appearance_import --test theme_skins --test total_today_import --test floating_import --test taskbar_target_import --test service --test network_protocols --test process_connections_pipe -- --test-threads=1
+cargo test --locked --test display_settings --test display_projection --test taskbar_appearance --test total_today_display --test process_ranking --test process_details_projection --test host_history --test host_history_import --test history_recovery -- --test-threads=1
+cargo test --locked --test process_details_window --test process_details_refresh --test process_details_dpi --test process_details_status --test process_connections_window --test process_actions_window -- --test-threads=1
 ```
 
 `settings_draft` 直接加载生产协议和草稿代码，能够单独运行草稿行为测试。现有原生窗口、私有桌面、管道、导入、历史和恢复测试继续保留。Linux 上的 Windows 目标 `cargo check` 用于验证所有目标的 Rust 类型与条件编译；实际 Win32 行为由 Windows 测试执行验证。
+
+第二轮新增边界回归覆盖跨午夜区间去重、失败保存后无新区间的重试、历史导入发布顺序、显示层组合后的指标与列对齐、过期图表重绘及量程变化，以及解码后 ETW 事件的 epoch、身份缓存和 evidence 顺序。`process_details_projection` 直接加载原生窗口使用的生产投影，验证历史查询匹配、显示文字相同时的精确身份更新、分组、退出、排序、连接端点与地理信息；原生集成测试使用独立的非输入桌面。工作流定义通过 actionlint 校验。

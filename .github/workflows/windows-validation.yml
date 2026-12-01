@@ -40,4 +40,23 @@ jobs:
           --test service
           --test network_protocols
           --test process_connections_pipe
+          --test display_settings
+          --test display_projection
+          --test taskbar_appearance
+          --test total_today_display
+          --test process_ranking
+          --test process_details_projection
+          --test host_history
+          --test host_history_import
+          --test history_recovery
+          -- --test-threads=1
+      - name: Exercise process details on isolated desktops
+        run: >-
+          cargo +1.95.0 test --locked
+          --test process_details_window
+          --test process_details_refresh
+          --test process_details_dpi
+          --test process_details_status
+          --test process_connections_window
+          --test process_actions_window
           -- --test-threads=1

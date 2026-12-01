@@ -473,11 +473,8 @@ mod tests {
             labels: Some([String::new(), "RX ".into(), String::new(), String::new()]),
             ..Default::default()
         };
-        let mut precise =
-            DisplaySettings::default().content_for_items(None, &[MonitorItem::Download]);
-        precise.items[0].value = "104.1 KiB/s".into();
-        let mut integer = precise.clone();
-        integer.items[0].value = "104 KiB/s".into();
+        let precise = DisplayContent::for_render_test(MonitorItem::Download, "104.1 KiB/s");
+        let integer = DisplayContent::for_render_test(MonitorItem::Download, "104 KiB/s");
         for dpi in [96, 144, 192] {
             for align in 0..=3 {
                 model.small.items[0].align = align;
@@ -497,6 +494,6 @@ mod tests {
                 );
             }
         }
-        assert_eq!(precise.items[0].value, "104.1 KiB/s");
+        assert_eq!(precise.items()[0].value, "104.1 KiB/s");
     }
 }

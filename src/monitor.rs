@@ -16,7 +16,8 @@ pub(crate) mod system;
 pub use gpu::{GpuCounters, GpuDevice, GpuEngineCounter, GpuSnapshot, SystemGpuCounters};
 pub use system::SystemCounters;
 mod worker;
-pub use worker::{HistoryEvent, HistorySnapshot, MonitorWorker};
+pub use crate::history::{HistoryEvent, HistorySnapshot, MeasuredTraffic};
+pub use worker::MonitorWorker;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MemoryReading {
@@ -132,11 +133,12 @@ pub struct BaseSnapshot {
     pub interval: Option<Duration>,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct MeasuredTraffic {
-    pub sequence: u64,
-    pub download_bytes: u64,
-    pub upload_bytes: u64,
+// Preserve snapshot-based callers at the sampling boundary. History consumes only
+// the measured interval and has no dependency on this presentation snapshot.
+impl From<&BaseSnapshot> for Option<MeasuredTraffic> {
+    fn from(snapshot: &BaseSnapshot) -> Self {
+        snapshot.measured_traffic
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
