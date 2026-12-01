@@ -1,7 +1,7 @@
 # 悬停排行遇到无法归属的组播接收时整段消失
 
 Status: ready-for-human
-Progress: verified-source
+Progress: packaged
 
 ## 真实输入
 
@@ -38,3 +38,11 @@ Progress: verified-source
 - RED：`E:/RIIR/TrafficMonitor-rs-notes/hover-multicast-red-20261201.log`。
 - 针对性测试／管道回归日志：`E:/RIIR/TrafficMonitor-rs-notes/hover-multicast-{green,controller}-20261201.log`。
 - 离线回放、历史回归、收窄 WinUI 和 Clippy 日志：`E:/RIIR/TrafficMonitor-rs-notes/hover-multicast-{replay,history,winui-scoped,clippy}-20261201.log`。
+
+## 交付
+
+- 源码：`2a476cdb1e4137b29684e9ec7d6d96d698196b98`。
+- ZIP：`E:/RIIR/TrafficMonitor-rs-notes/hover-multicast-package-20261201/TrafficMonitor-rs-0.1.0-2a476cdb1e41-1796152183530-windows-x64.zip`，6,044,935 字节。
+- SHA256：`D1E8EA3D26834B622675BE2A6E4702EA0B9758BABACFF4F04C13E86553C91809`。
+- 52 个文件干净解压及逐文件哈希核验通过，`binary_launch_performed=false`。沿用精简 framework-dependent 分发，无附带 DLL/MUI；符号归档保持在 ZIP 外。
+- 本轮没有启动真实桌面产品、操作 Explorer、改变系统网络／TUN 或替换当前真实用户服务。短时诊断请求已释放，当前服务的用户原请求与 500 ms 周期保持不变。更新服务和真实用户观察仍待协调。
