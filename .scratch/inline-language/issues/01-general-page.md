@@ -1,7 +1,7 @@
 # 将语言选择并入常规设置
 
 Status: ready-for-human
-Progress: implemented
+Progress: packaged
 
 用户确认悬浮窗启动黑框已消失，并提出语言选择无需独立窗口。
 
@@ -24,3 +24,10 @@ Progress: implemented
 
 - 日志：`E:/RIIR/TrafficMonitor-rs-notes/inline-language-{unit,winui,clippy}-20261201.log`。
 - 未修改真实用户数据，未启动真实桌面产品窗口，也未抓取截图。
+
+## 交付
+
+- 源码：`3cc6580b193a9e516d8f5eeb028451942d2e3436`。
+- ZIP：`E:/RIIR/TrafficMonitor-rs-notes/inline-language-package-20261201/TrafficMonitor-rs-0.1.0-3cc6580b193a-1796148406892-windows-x64.zip`，6,015,252 字节。
+- SHA256：`264224A47BA6DEF8157C3268AAF7BD971C0CEC5E5D5EADEB0AEA34CAA521A5A6`。
+- 52 个文件干净解压及哈希核验通过，打包核验未启动产品。
