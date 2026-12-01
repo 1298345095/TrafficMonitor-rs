@@ -10,8 +10,6 @@ use std::{
     io::{self, Write},
     path::{Path, PathBuf},
 };
-mod import;
-pub(crate) use import::import_candidate;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskbarFont {
@@ -140,7 +138,7 @@ impl Default for Appearance {
         }
     }
 }
-fn item_index(item: MonitorItem) -> usize {
+pub(crate) fn item_index(item: MonitorItem) -> usize {
     MonitorItem::ALL
         .iter()
         .position(|candidate| *candidate == item)

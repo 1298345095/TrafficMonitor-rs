@@ -1,14 +1,25 @@
-//! Applies typed feature commands on the existing desktop owner.
 use super::{
-    AppearanceStore, Event, HWND, Level, LoginStartup, PCWSTR, SW_SHOWNORMAL, ShortcutStore,
-    ThemeState, WindowState, localization, modern_ui, wide,
+    modern_ui,
+    native::wide,
+    state::WindowState,
+    ui_protocol::{Command, Reply},
 };
-use modern_ui::dialogs::{Command, Reply};
-use traffic_monitor_rs::process_import::{ImportReply, ProcessImportWorker};
 use traffic_monitor_rs::{
+    diagnostics::{Event, Level},
     display_settings::DisplaySettings,
-    localization::{LanguageSettings, LanguageStore},
+    host_shortcuts::ShortcutStore,
+    localization::{self, LanguageSettings, LanguageStore},
+    login::LoginStartup,
+    process_import::{ImportReply, ProcessImportWorker},
+    taskbar_appearance::{AppearanceStore, ThemeState},
 };
+use windows::{
+    Win32::{Foundation::HWND, UI::WindowsAndMessaging::SW_SHOWNORMAL},
+    core::PCWSTR,
+};
+
+// Applies typed feature commands on the existing desktop owner.
+
 pub(super) struct ProcessJob {
     worker: ProcessImportWorker,
     reply: Reply,
@@ -25,11 +36,11 @@ impl WindowState {
             windows_error: None,
             details: error,
         });
-        let ranking = self.process_ranking.borrow().clone();
+        let ranking = self.windows.process_ranking.borrow().clone();
         if let Some(ranking) = ranking {
             ranking.set_hover_card(None);
         }
-        self.modern_ui.borrow_mut().take();
+        self.modern.ui.borrow_mut().take();
         // SAFETY: preserve a usable settings entry if WinUI cannot initialize.
         unsafe {
             let _ = windows::Win32::UI::WindowsAndMessaging::ShowWindow(hwnd, SW_SHOWNORMAL);
@@ -38,7 +49,7 @@ impl WindowState {
     }
 
     pub(super) fn modern_hover_action(&self, action: modern_ui::HoverAction) {
-        let ranking = self.process_ranking.borrow().clone();
+        let ranking = self.windows.process_ranking.borrow().clone();
         if let Some(ranking) = ranking {
             match action {
                 modern_ui::HoverAction::Pin(pinned) => ranking.set_pinned(pinned),
@@ -48,7 +59,7 @@ impl WindowState {
             }
         }
         if matches!(action, modern_ui::HoverAction::Details) {
-            if let Some(ui) = self.modern_ui.borrow().as_ref() {
+            if let Some(ui) = self.modern.ui.borrow().as_ref() {
                 ui.open(modern_ui::dialogs::Feature::Details);
             }
         }
@@ -62,8 +73,8 @@ impl WindowState {
         language: Option<LanguageSettings>,
         silent_startup: Option<bool>,
     ) -> Result<modern_ui::SavedSettings, String> {
-        let display_changed = candidate != *self.display_settings.borrow()
-            || gpu_session != self.monitor.gpu_current_luid();
+        let display_changed = candidate != *self.preferences.display.borrow()
+            || gpu_session != self.sampling.worker.gpu_current_luid();
         if display_changed {
             self.commit_display_settings(hwnd, candidate.clone(), gpu_session.clone())?;
         }
@@ -96,7 +107,7 @@ impl WindowState {
                     &[&error.to_string()],
                 )
             })?;
-            self.login_settings.set(settings);
+            self.preferences.login.set(settings);
         }
         Ok((candidate, gpu_session, language, silent_startup))
     }
@@ -106,7 +117,7 @@ impl WindowState {
         reason = "the controller dispatches concrete domain commands without UI control access"
     )]
     pub(super) fn modern_dialog_command(&self, hwnd: HWND, command: Command, reply: Reply) {
-        if self.exit_after_import.get() {
+        if self.modern.exit_after_import.get() {
             let _ = reply.send(Err(
                 localization::text("ui.the_application_is_exiting").into()
             ));
@@ -114,19 +125,19 @@ impl WindowState {
         }
         let command = match command {
             Command::HistoryImport(import) => {
-                if self.modern_history_import.borrow().is_some() {
+                if self.modern.history_import.borrow().is_some() {
                     let _ = reply.send(Err(localization::text(
                         "ui.the_previous_import_is_still_in_progress",
                     )
                     .into()));
                 } else {
-                    self.modern_history_import.replace(Some(reply));
-                    self.monitor.import_history(import);
+                    self.modern.history_import.replace(Some(reply));
+                    self.sampling.worker.import_history(import);
                 }
                 return;
             }
             Command::ProcessImport(worker, prepared) => {
-                if self.modern_process_import.borrow().is_some() {
+                if self.modern.process_import.borrow().is_some() {
                     let _ = reply.send(Err(localization::text(
                         "ui.the_previous_import_is_still_in_progress",
                     )
@@ -137,7 +148,7 @@ impl WindowState {
                     let _ = reply.send(Err(error.to_string()));
                     return;
                 }
-                self.modern_process_import.replace(Some(ProcessJob {
+                self.modern.process_import.replace(Some(ProcessJob {
                     worker,
                     reply,
                     summary: String::new(),
@@ -164,14 +175,15 @@ impl WindowState {
                 }
                 Command::DetailsSettings(settings) => {
                     settings.save(&self.data_root).map_err(|e| e.to_string())?;
-                    self.modern_details_settings.replace(Some(settings));
+                    self.modern.details_settings.replace(Some(settings));
                 }
                 Command::Skin(settings, theme) => {
                     settings.validate().map_err(|error| error.to_string())?;
-                    self.skin_theme_store
+                    self.preferences
+                        .skin_theme_store
                         .save(&theme)
                         .map_err(|e| e.to_string())?;
-                    self.skin_theme.replace(theme);
+                    self.preferences.skin_theme.replace(theme);
                     self.apply_skin(settings, true)?;
                 }
                 Command::Appearance(mut appearance) => {
@@ -201,12 +213,12 @@ impl WindowState {
                             appearance.colors.background, appearance.colors.is_background_transparent(),
                             appearance.colors.items[0][0], appearance.colors.items[0][1]),
                     });
-                    self.taskbar_appearance.replace(*appearance);
+                    self.preferences.taskbar_appearance.replace(*appearance);
                     self.refresh_memory(hwnd);
                     self.reconcile_taskbar(hwnd);
                 }
                 Command::Geo(settings, update) => {
-                    let mut owner = self.geo_updates.borrow_mut();
+                    let mut owner = self.geolocation.updates.borrow_mut();
                     let manager = owner.as_mut().ok_or_else(|| {
                         localization::text("ui.the_database_updater_is_unavailable").to_string()
                     })?;
@@ -217,7 +229,7 @@ impl WindowState {
                 }
                 Command::Update(settings) => {
                     settings.save(&self.data_root).map_err(|e| e.to_string())?;
-                    if let Some(window) = self.help.borrow().as_ref() {
+                    if let Some(window) = self.windows.help.borrow().as_ref() {
                         window.reload().map_err(|e| e.to_string())?;
                     }
                 }
@@ -241,24 +253,25 @@ impl WindowState {
                     .save(&self.data_root)
                     .map_err(|error| error.to_string())?,
                 Command::Service(action) => {
-                    self.process_monitor.handle().manage(action);
+                    self.process.monitor.handle().manage(action);
                     return Ok(localization::text(
                         "ui.service_operation_submitted_refer_to_the_service_status_for_the_result",
                     )
                     .into());
                 }
                 Command::RefreshService => {
-                    self.process_monitor.handle().refresh();
+                    self.process.monitor.handle().refresh();
                     return Ok(localization::text("ui.service_status_refresh_requested").into());
                 }
                 Command::ProcessRefresh(ms) => self
-                    .process_monitor
+                    .process
+                    .monitor
                     .handle()
                     .set_refresh_ms(ms)
                     .map_err(|error| error.to_string())?,
                 Command::Login(candidate) => {
                     let candidate = traffic_monitor_rs::login::LoginSettings {
-                        silent_startup: self.login_settings.get().silent_startup,
+                        silent_startup: self.preferences.login.get().silent_startup,
                         ..candidate
                     };
                     if self.ending.get() {
@@ -268,11 +281,12 @@ impl WindowState {
                     candidate
                         .apply(&self.data_root, &LoginStartup::default(), &executable)
                         .map_err(|error| error.to_string())?;
-                    self.login_settings.set(candidate);
-                    self.process_monitor
+                    self.preferences.login.set(candidate);
+                    self.process
+                        .monitor
                         .handle()
                         .request_collection(candidate.process_monitoring_enabled);
-                    if let Some(window) = self.login_window.borrow().as_ref() {
+                    if let Some(window) = self.windows.login.borrow().as_ref() {
                         window.set_settings(candidate);
                     }
                     let actual = LoginStartup::default()
@@ -291,7 +305,7 @@ impl WindowState {
                     settings
                         .save(&self.data_root)
                         .map_err(|error| error.to_string())?;
-                    if let Some(window) = self.notifications.borrow().as_ref() {
+                    if let Some(window) = self.windows.notifications.borrow().as_ref() {
                         window.reload().map_err(|error| error.to_string())?;
                     }
                 }
@@ -299,14 +313,14 @@ impl WindowState {
                     settings
                         .save(&self.data_root)
                         .map_err(|error| error.to_string())?;
-                    *self.process_ranking_preferences.borrow_mut() = settings;
+                    *self.process.ranking_preferences.borrow_mut() = settings;
                     self.apply_process_theme()?;
                     self.refresh_memory(hwnd);
                     self.reconcile_taskbar(hwnd);
                 }
                 Command::HoverEnabled(target, enabled) => {
                     use traffic_monitor_rs::ranking_interactions::RankingTarget;
-                    let mut settings = self.process_ranking_preferences.borrow().clone();
+                    let mut settings = self.process.ranking_preferences.borrow().clone();
                     match target {
                         RankingTarget::Floating => settings.floating_tooltip_enabled = enabled,
                         RankingTarget::Taskbar => settings.taskbar_tooltip_enabled = enabled,
@@ -314,8 +328,8 @@ impl WindowState {
                     settings
                         .save(&self.data_root)
                         .map_err(|error| error.to_string())?;
-                    self.process_ranking_preferences.replace(settings);
-                    if let Some(ranking) = self.process_ranking.borrow().as_ref() {
+                    self.process.ranking_preferences.replace(settings);
+                    if let Some(ranking) = self.windows.process_ranking.borrow().as_ref() {
                         ranking.dismiss();
                     }
                 }
@@ -345,7 +359,7 @@ impl WindowState {
 
     pub(super) fn poll_modern_import(&self, hwnd: HWND) {
         let result = {
-            let owner = self.modern_process_import.borrow();
+            let owner = self.modern.process_import.borrow();
             let Some(job) = owner.as_ref() else {
                 return;
             };
@@ -356,18 +370,18 @@ impl WindowState {
         };
         match result {
             Ok(Some(ImportReply::Committed(result))) => {
-                self.process_monitor.handle().reload_refresh_settings();
+                self.process.monitor.handle().reload_refresh_settings();
                 let mut summary = result.summary;
                 if let Some(settings) = result.ranking {
-                    self.process_ranking_preferences.replace(settings);
+                    self.process.ranking_preferences.replace(settings);
                     if let Err(error) = self.apply_process_theme() {
                         summary.push('\n');
                         summary.push_str(&error);
                     }
                 }
                 if let Some(settings) = result.details {
-                    self.modern_details_settings.replace(Some(settings.clone()));
-                    if let Some(window) = self.process_details.borrow().as_ref() {
+                    self.modern.details_settings.replace(Some(settings.clone()));
+                    if let Some(window) = self.windows.process_details.borrow().as_ref() {
                         if let Err(error) = window.apply_settings(&settings) {
                             summary.push('\n');
                             summary.push_str(&error.to_string());
@@ -378,28 +392,28 @@ impl WindowState {
                 self.reconcile_taskbar(hwnd);
                 match result.history {
                     Ok(history) => {
-                        if let Some(job) = self.modern_process_import.borrow_mut().as_mut() {
+                        if let Some(job) = self.modern.process_import.borrow_mut().as_mut() {
                             job.summary = summary;
                             job.awaiting_history = true;
                         }
-                        self.process_monitor.handle().import_history(history);
+                        self.process.monitor.handle().import_history(history);
                     }
                     Err(error) => {
                         summary.push('\n');
                         summary.push_str(&error.to_string());
-                        if let Some(job) = self.modern_process_import.borrow_mut().take() {
+                        if let Some(job) = self.modern.process_import.borrow_mut().take() {
                             let _ = job.reply.send(Err(summary));
                         }
                     }
                 }
             }
             Ok(Some(ImportReply::Failed(error))) => {
-                if let Some(job) = self.modern_process_import.borrow_mut().take() {
+                if let Some(job) = self.modern.process_import.borrow_mut().take() {
                     let _ = job.reply.send(Err(error));
                 }
             }
             Err(error) => {
-                if let Some(job) = self.modern_process_import.borrow_mut().take() {
+                if let Some(job) = self.modern.process_import.borrow_mut().take() {
                     let _ = job.reply.send(Err(error.to_string()));
                 }
             }
@@ -408,14 +422,15 @@ impl WindowState {
     }
     pub(super) fn complete_modern_process_import(&self, result: &Result<String, String>) {
         if !self
-            .modern_process_import
+            .modern
+            .process_import
             .borrow()
             .as_ref()
             .is_some_and(|job| job.awaiting_history)
         {
             return;
         }
-        if let Some(job) = self.modern_process_import.borrow_mut().take() {
+        if let Some(job) = self.modern.process_import.borrow_mut().take() {
             let result = result
                 .as_ref()
                 .map(|value| format!("{}\n{value}", job.summary))
@@ -425,14 +440,14 @@ impl WindowState {
     }
 
     pub(super) fn defer_import_exit(&self) -> bool {
-        if self.modern_history_import.borrow().is_none()
-            && self.modern_process_import.borrow().is_none()
+        if self.modern.history_import.borrow().is_none()
+            && self.modern.process_import.borrow().is_none()
         {
             return false;
         }
-        if !self.exit_after_import.replace(true) {
+        if !self.modern.exit_after_import.replace(true) {
             // Release the lease promptly, keeping the history queue open for the confirmed import.
-            self.process_monitor.handle().request_collection(false);
+            self.process.monitor.handle().request_collection(false);
             self.record_event(Event {
                 level: Level::Info,
                 module: "settings",
@@ -445,11 +460,11 @@ impl WindowState {
         true
     }
     pub(super) fn finish_deferred_import_exit(&self, hwnd: HWND) {
-        if self.exit_after_import.get()
-            && self.modern_history_import.borrow().is_none()
-            && self.modern_process_import.borrow().is_none()
+        if self.modern.exit_after_import.get()
+            && self.modern.history_import.borrow().is_none()
+            && self.modern.process_import.borrow().is_none()
         {
-            self.exit_after_import.set(false);
+            self.modern.exit_after_import.set(false);
             // SAFETY: the controller is live and the queued exit command contains only an integer.
             unsafe {
                 let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(

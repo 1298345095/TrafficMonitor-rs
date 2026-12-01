@@ -1,6 +1,8 @@
 //! Read-only compatibility with `CSkinFile` at Lite baseline 930f1753.
 mod catalog;
+mod ini;
 pub use catalog::bundled_skins;
+pub(crate) use ini::{colors_from, font_from};
 pub(crate) mod image;
 mod preferences;
 mod render;
@@ -9,7 +11,7 @@ pub use preferences::{SkinItemOverride, SkinProfile};
 mod xml;
 use crate::{
     display_settings::{DisplayContent, MonitorItem},
-    host_settings::HostSettingsImport,
+    legacy_ini::Document,
 };
 pub(crate) use render::PngRenderer;
 pub use render::RenderedSkin;
@@ -101,7 +103,7 @@ impl LegacySkin {
         if directory.join("skin.xml").exists() {
             return Self::read_xml(directory);
         }
-        let ini = HostSettingsImport::read(&directory.join("skin.ini"))?;
+        let ini = Document::read(&directory.join("skin.ini"))?;
         let get = |section: &str, key: &str| ini.get(section, key);
         let number = |section: &str, key: &str, default: i32| -> io::Result<i32> {
             get(section, key).map_or(Ok(default), |v| {
@@ -181,8 +183,8 @@ impl LegacySkin {
         if !(1..=1024).contains(&text_height) {
             return Err(invalid("text_height 须为 1–1024"));
         }
-        let font = font_from(&ini, "skin")?.unwrap_or_default();
-        let colors = colors_from(&ini, "skin", 0)?.unwrap_or([0; 4]);
+        let font = font_from(|key| ini.get("skin", key))?.unwrap_or_default();
+        let colors = colors_from(|key| ini.get("skin", key), 0)?.unwrap_or([0; 4]);
         let labels = ["up", "down", "cpu", "memory"].map(|key| {
             get("skin", &format!("{key}_string")).map_or_else(|| default_label(key), str::to_owned)
         });
@@ -473,7 +475,7 @@ pub(crate) fn parse_bool(value: &str) -> Option<bool> {
 fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.into())
 }
-fn default_label(key: &str) -> String {
+pub(crate) fn default_label(key: &str) -> String {
     crate::localization::text(match key {
         "up" => "ui.upload_3",
         "down" => "ui.download_3",
@@ -482,28 +484,7 @@ fn default_label(key: &str) -> String {
     })
     .into()
 }
-pub(crate) fn font_from(ini: &HostSettingsImport, section: &str) -> io::Result<Option<SkinFont>> {
-    let get = |key| ini.get(section, key);
-    if ["font_name", "font_size", "font_style"]
-        .iter()
-        .all(|key| get(key).is_none())
-    {
-        return Ok(None);
-    }
-    let font = SkinFont {
-        name: get("font_name").unwrap_or("微软雅黑").into(),
-        points: get("font_size")
-            .unwrap_or("10")
-            .parse()
-            .map_err(|_| invalid("font_size 须为整数"))?,
-        style: get("font_style")
-            .unwrap_or("0")
-            .parse()
-            .map_err(|_| invalid("font_style 须为 0–15"))?,
-    };
-    validate_font(&font)?;
-    Ok(Some(font))
-}
+
 fn validate_font(font: &SkinFont) -> io::Result<()> {
     if font.name.is_empty()
         || font.name.contains('\0')
@@ -514,116 +495,4 @@ fn validate_font(font: &SkinFont) -> io::Result<()> {
     } else {
         Ok(())
     }
-}
-pub(crate) fn colors_from(
-    ini: &HostSettingsImport,
-    section: &str,
-    default: u32,
-) -> io::Result<Option<[u32; 4]>> {
-    let Some(raw) = ini.get(section, "text_color") else {
-        return Ok(None);
-    };
-    let values: Vec<u32> = raw
-        .split(',')
-        .filter(|s| !s.trim().is_empty())
-        .map(|s| {
-            s.trim()
-                .parse()
-                .map_err(|_| invalid("text_color 须为逗号分隔的 COLORREF 整数"))
-        })
-        .collect::<io::Result<_>>()?;
-    if values.iter().any(|v| *v > 0x00ff_ffff) {
-        return Err(invalid("text_color 须为 0–16777215"));
-    }
-    let each = ini
-        .get(section, "specify_each_item_color")
-        .map(|v| parse_bool(v).ok_or_else(|| invalid("specify_each_item_color 须为布尔值")))
-        .transpose()?;
-    let first = values.first().copied().unwrap_or(default);
-    Ok(Some(std::array::from_fn(|i| {
-        if each.unwrap_or(false) {
-            values.get(i).copied().unwrap_or(first)
-        } else {
-            first
-        }
-    })))
-}
-pub(crate) fn import_candidate(
-    ini: &HostSettingsImport,
-    current: &SkinSettings,
-) -> (SkinSettings, Vec<(String, String)>) {
-    let mut settings = current.clone();
-    let mut keys = Vec::new();
-    if let Some(v) = ini.get("config", "show_cpu_memory") {
-        if let Some(v) = parse_bool(v) {
-            settings.large = v;
-            keys.push(("config".into(), "show_cpu_memory".into()));
-        }
-    }
-    let selected = ini.get("config", "skin_selected");
-    if let Some(name) = selected {
-        let name = name.replace('\\', "/");
-        let name = name
-            .strip_prefix("./skins/")
-            .unwrap_or(&name)
-            .trim_matches('/');
-        let directory = if name.is_empty() {
-            None
-        } else {
-            Some(
-                ini.source
-                    .parent()
-                    .unwrap_or(Path::new("."))
-                    .join("skins")
-                    .join(name),
-            )
-        };
-        if settings.select_directory(directory).is_err() {
-            return (current.clone(), keys);
-        }
-        settings.font = None;
-        settings.colors = None;
-        settings.labels = None;
-        settings.item_overrides.clear();
-        keys.push(("config".into(), "skin_selected".into()));
-        let section = format!("skin_{name}");
-        let font = font_from(ini, &section);
-        let font_valid = font.is_ok();
-        settings.font = font.ok().flatten();
-        let colors = colors_from(ini, &section, 16384);
-        let colors_valid = colors.is_ok();
-        settings.colors = colors.ok().flatten();
-        let names = ["up", "down", "cpu", "memory"];
-        if names
-            .iter()
-            .any(|key| ini.get(&section, &format!("{key}_string")).is_some())
-        {
-            settings.labels = Some(names.map(|key| {
-                ini.get(&section, &format!("{key}_string"))
-                    .map_or_else(|| default_label(key), str::to_owned)
-            }));
-        }
-        for entry in &ini.entries {
-            if entry.section == section
-                && [
-                    "font_name",
-                    "font_size",
-                    "font_style",
-                    "text_color",
-                    "specify_each_item_color",
-                    "up_string",
-                    "down_string",
-                    "cpu_string",
-                    "memory_string",
-                ]
-                .contains(&entry.key.as_str())
-                && (!entry.key.starts_with("font_") || font_valid)
-                && (!matches!(entry.key.as_str(), "text_color" | "specify_each_item_color")
-                    || colors_valid)
-            {
-                keys.push((section.clone(), entry.key.clone()));
-            }
-        }
-    }
-    (settings, keys)
 }

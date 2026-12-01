@@ -1,0 +1,41 @@
+name: Windows validation
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check-and-test:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      CARGO_INCREMENTAL: '1'
+      CARGO_TARGET_DIR: ${{ runner.temp }}/trafficmonitor-target
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the project toolchain
+        run: rustup toolchain install 1.95.0 --profile minimal
+      - name: Check all application, service, test and example targets
+        run: cargo +1.95.0 check --all-targets --locked
+      - name: Run library and boundary regressions
+        run: >-
+          cargo +1.95.0 test --locked --lib
+          --test settings_draft
+          --test host_settings_import
+          --test legacy_skins
+          --test taskbar_appearance_import
+          --test theme_skins
+          --test total_today_import
+          --test floating_import
+          --test taskbar_target_import
+          --test service
+          --test network_protocols
+          --test process_connections_pipe
+          -- --test-threads=1

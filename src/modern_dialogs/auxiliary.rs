@@ -130,7 +130,7 @@ impl Auxiliary {
             return forms::section("ui.diagnostics",vec![
                 TextBlock::new().text(&snapshot.diagnostics).is_text_selection_enabled(true).text_wrapping(TextWrapping::Wrap).into(),
                 TextBlock::new().text(tr("ui.up_to_16_events_and_their_dumps_are_retained_each_event_txt_records_the_dump_path_and_re")).text_wrapping(TextWrapping::Wrap).into(),
-                Button::new().content(tr("ui.open_log_folder")).on_click(context.message(super::Message::Controller(super::super::super::LOGS_CONTROL))).into(),
+                Button::new().content(tr("ui.open_log_folder")).on_click(context.message(super::Message::Controller(super::DesktopCommand::OpenLogs))).into(),
             ]);
         }
         let send = |m| super::Message::Auxiliary(m);

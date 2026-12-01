@@ -1,5 +1,5 @@
 use super::watchdog::Watchdog;
-use super::{PIPE_NAME, PipeServer, ServiceLocation, installation::NAME, win};
+use super::{PIPE_NAME, PipeServer, ServiceLocation, installation::NAME, native::win};
 use crate::{
     crashes::{self, CrashConfig},
     diagnostics::{Event, Level, RunLog},

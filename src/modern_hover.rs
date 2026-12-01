@@ -1,4 +1,5 @@
 //! Compact retained `WinUI` surface; the desktop still owns hover timing and collection.
+use super::super::ui_protocol::Feature;
 use super::{Action, HoverAction, Input, ShellMessage, Snapshot, dialogs, tr};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -46,9 +47,7 @@ impl Component for HoverWindow {
     type Input = HoverInput;
     type Message = Message;
     fn create(input: &HoverInput, context: &ComponentContext<Self>) -> Self {
-        input
-            .shell
-            .call(ShellMessage::Opened(dialogs::Feature::Hover));
+        input.shell.call(ShellMessage::Opened(Feature::Hover));
         let controller = input.common.controller.clone();
         let bridge = input.common.hover.clone();
         let _ = context.run_window(move |window| {
@@ -373,8 +372,6 @@ impl Drop for HoverWindow {
     fn drop(&mut self) {
         self.input.common.hover.hide();
         self.input.common.hover.set_window(0);
-        self.input
-            .shell
-            .call(ShellMessage::Closed(dialogs::Feature::Hover));
+        self.input.shell.call(ShellMessage::Closed(Feature::Hover));
     }
 }
