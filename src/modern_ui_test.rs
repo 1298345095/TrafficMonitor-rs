@@ -36,6 +36,16 @@ fn process_fixture() -> Arc<traffic_monitor_rs::process_monitor::ProcessMonitorV
             started_at_100ns: Some(134_000_002_000_000_000),
             name: "monitor.exe".into(),
         },
+        ProcessIdentity {
+            pid: 900004,
+            started_at_100ns: Some(134_000_003_000_000_000),
+            name: "EasyCLIProxyAPI.exe".into(),
+        },
+        ProcessIdentity {
+            pid: 900005,
+            started_at_100ns: Some(134_000_004_000_000_000),
+            name: "msedgewebview2.exe".into(),
+        },
     ];
     let sample = ProcessSnapshot {
         session_id: 7,
@@ -391,6 +401,37 @@ fn close_to_tray_reopen_and_shutdown() {
                 pattern.SetValue(&windows::core::BSTR::from(value)).unwrap();
             };
             match feature {
+                dialogs::Feature::Ranking => {
+                    wait_until(&ui, || {
+                        find_automation(&automation, handle, "ranking-0-900001-name").is_some()
+                    });
+                    let viewport = find_automation(&automation, handle, "feature-scroller")
+                        .unwrap()
+                        .CurrentBoundingRectangle()
+                        .unwrap();
+                    for column in 0..2 {
+                        for pid in 900001..=900005 {
+                            for field in ["name", "rate", "pid"] {
+                                let id = format!("ranking-{column}-{pid}-{field}");
+                                let element = find_automation(&automation, handle, &id).unwrap();
+                                let bounds = element.CurrentBoundingRectangle().unwrap();
+                                assert!(
+                                    !element.CurrentIsOffscreen().unwrap().as_bool()
+                                        && bounds.right > bounds.left
+                                        && bounds.bottom > bounds.top
+                                        && bounds.top >= viewport.top
+                                        && bounds.bottom <= viewport.bottom
+                                        && bounds.left >= viewport.left
+                                        && bounds.right <= viewport.right,
+                                    "all five ranking entries must fit without scrolling: {id}; {bounds:?}, viewport {viewport:?}"
+                                );
+                            }
+                        }
+                    }
+                    println!(
+                        "WinUI all five upload/download ranking entries visible without scrolling"
+                    );
+                }
                 dialogs::Feature::History => {
                     let toggle: IUIAutomationTogglePattern =
                         find_automation(&automation, handle, "history-calendar")

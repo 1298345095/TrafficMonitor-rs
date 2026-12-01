@@ -368,10 +368,16 @@ impl Component for DialogWindow {
                 .client_size(
                     if self.input.feature == Feature::Details {
                         1180.0
+                    } else if self.input.feature == Feature::Ranking {
+                        880.0
                     } else {
                         940.0
                     },
-                    760.0,
+                    if self.input.feature == Feature::Ranking {
+                        600.0
+                    } else {
+                        760.0
+                    },
                 )
                 .constraints(WindowConstraints {
                     min_width: Some(if self.input.feature == Feature::Details {
@@ -379,7 +385,11 @@ impl Component for DialogWindow {
                     } else {
                         720.0
                     }),
-                    min_height: Some(520.0),
+                    min_height: Some(if self.input.feature == Feature::Ranking {
+                        600.0
+                    } else {
+                        520.0
+                    }),
                     ..Default::default()
                 })
                 .theme(theme)

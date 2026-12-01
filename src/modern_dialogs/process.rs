@@ -1,6 +1,6 @@
 //! Read-only projections of retained activity; UI refresh never admits traffic again.
 use super::{
-    Button, CheckBox, ComboBox, Command, DialogInput, DialogWindow, Duration, EncodedImage,
+    Border, Button, CheckBox, ComboBox, Command, DialogInput, DialogWindow, Duration, EncodedImage,
     Feature, FontIcon, FontWeight, Grid, GridLength, HorizontalAlignment, Image, ItemsRepeater,
     Orientation, ScrollBarVisibility, ScrollViewer, StackPanel, TextBlock, TextTrimming,
     TextWrapping, ThemeBrush, Thickness, VerticalAlignment, View, ViewContext, VirtualSource,
@@ -21,6 +21,7 @@ use traffic_monitor_rs::{
     process_history::HistoryRange,
     process_icons::ProcessIconCache,
     process_monitor::{Direction, ProcessIdentity, ProcessMonitorView, Protocol},
+    process_ranking::RankedProcess,
     process_signatures::{ProcessSignatureCache, SignatureTarget, signature_group_text},
 };
 #[derive(Clone)]
@@ -783,39 +784,19 @@ impl Process {
             let mut rows = vec![];
             if let Some(view) = &self.view {
                 for (i, item) in view.ranking.top(direction).iter().enumerate() {
-                    rows.push(
-                        super::super::card(
-                            StackPanel::new().spacing(8.0).children((
-                                StackPanel::new()
-                                    .orientation(Orientation::Horizontal)
-                                    .spacing(10.0)
-                                    .children((
-                                        process_image(self.images.get(&item.identity)),
-                                        TextBlock::new()
-                                            .text(format!("{}. {}", i + 1, item.identity.name))
-                                            .text_trimming(TextTrimming::CharacterEllipsis),
-                                    )),
-                                TextBlock::new()
-                                    .text(
-                                        snapshot
-                                            .display
-                                            .network_unit()
-                                            .format(item.rate(direction)),
-                                    )
-                                    .font_size(22.0),
-                                TextBlock::new()
-                                    .text(format!("PID {}", item.identity.pid))
-                                    .opacity(0.65),
-                            )),
-                        )
-                        .into(),
-                    );
+                    rows.push(ranking_row(
+                        i + 1,
+                        column,
+                        item,
+                        &snapshot.display.network_unit().format(item.rate(direction)),
+                        self.images.get(&item.identity),
+                    ));
                 }
             }
             columns.push(
                 StackPanel::new()
                     .grid_column(i32::try_from(column).expect("two directions"))
-                    .spacing(12.0)
+                    .spacing(8.0)
                     .children((
                         TextBlock::new()
                             .text(tr(if direction == Direction::Upload {
@@ -823,40 +804,108 @@ impl Process {
                             } else {
                                 "下载 Top 5"
                             }))
-                            .font_size(20.0),
-                        StackPanel::new().spacing(8.0).children(rows),
+                            .font_size(18.0)
+                            .font_weight(FontWeight::SEMI_BOLD),
+                        Border::new()
+                            .background(ThemeBrush::CardBackground)
+                            .border_brush(ThemeBrush::CardStroke)
+                            .border_thickness(1.0)
+                            .corner_radius(8.0)
+                            .content(StackPanel::new().children(rows)),
                     ))
                     .into(),
             );
         }
-        StackPanel::new()
-            .spacing(16.0)
-            .children((
-                info(
-                    self.view
-                        .as_ref()
-                        .map_or(tr("采集服务未连接"), |v| v.text.as_str()),
-                    false,
-                ),
-                info(&self.error, true),
-                Grid::new()
-                    .columns([GridLength::STAR; 2])
-                    .column_spacing(20.0)
-                    .children(columns),
-                StackPanel::new()
-                    .orientation(Orientation::Horizontal)
-                    .spacing(8.0)
-                    .children((
-                        Button::new()
-                            .content(tr("实时进程详情"))
-                            .on_click(context.message(super::Message::Open(Feature::Details))),
-                        Button::new().content(tr("排行设置")).on_click(
-                            context.message(super::Message::Open(Feature::RankingOptions)),
-                        ),
-                    )),
-            ))
-            .into()
+        let mut body = vec![info(
+            self.view
+                .as_ref()
+                .map_or(tr("采集服务未连接"), |v| v.text.as_str()),
+            false,
+        )];
+        if !self.error.is_empty() {
+            body.push(info(&self.error, true));
+        }
+        body.extend([
+            Grid::new()
+                .columns([GridLength::STAR; 2])
+                .column_spacing(16.0)
+                .children(columns)
+                .into(),
+            StackPanel::new()
+                .orientation(Orientation::Horizontal)
+                .spacing(8.0)
+                .children((
+                    Button::new()
+                        .content(tr("实时进程详情"))
+                        .on_click(context.message(super::Message::Open(Feature::Details))),
+                    Button::new()
+                        .content(tr("排行设置"))
+                        .on_click(context.message(super::Message::Open(Feature::RankingOptions))),
+                ))
+                .into(),
+        ]);
+        StackPanel::new().spacing(12.0).children(body).into()
     }
+}
+
+fn ranking_row(
+    rank: usize,
+    column: usize,
+    item: &RankedProcess,
+    rate: &str,
+    image: Option<&EncodedImage>,
+) -> View {
+    let id = format!("ranking-{column}-{}", item.identity.pid);
+    Border::new()
+        .padding(Thickness::xy(10.0, 6.0))
+        .border_brush(ThemeBrush::CardStroke)
+        .border_thickness(Thickness::new(
+            0.0,
+            if rank == 1 { 0.0 } else { 1.0 },
+            0.0,
+            0.0,
+        ))
+        .content(
+            Grid::new()
+                .columns([
+                    GridLength::Auto,
+                    GridLength::Auto,
+                    GridLength::STAR,
+                    GridLength::Auto,
+                ])
+                .column_spacing(8.0)
+                .children((
+                    TextBlock::new()
+                        .text(rank.to_string())
+                        .width(16.0)
+                        .opacity(0.65)
+                        .vertical_alignment(VerticalAlignment::Center),
+                    Border::new()
+                        .grid_column(1)
+                        .vertical_alignment(VerticalAlignment::Center)
+                        .content(process_image(image)),
+                    StackPanel::new().grid_column(2).children((
+                        TextBlock::new()
+                            .automation_id(format!("{id}-name"))
+                            .text(&item.identity.name)
+                            .font_size(14.0)
+                            .text_trimming(TextTrimming::CharacterEllipsis),
+                        TextBlock::new()
+                            .automation_id(format!("{id}-pid"))
+                            .text(format!("PID {}", item.identity.pid))
+                            .font_size(12.0)
+                            .opacity(0.65),
+                    )),
+                    TextBlock::new()
+                        .grid_column(3)
+                        .automation_id(format!("{id}-rate"))
+                        .text(rate)
+                        .font_size(16.0)
+                        .font_weight(FontWeight::SEMI_BOLD)
+                        .vertical_alignment(VerticalAlignment::Center),
+                )),
+        )
+        .into()
 }
 fn row_key(row: &ProcessDetailsRow) -> String {
     row.identity.as_ref().map_or_else(
