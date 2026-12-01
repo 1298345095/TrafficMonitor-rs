@@ -1,7 +1,7 @@
 # 统一悬浮窗与任务栏的 Fluent 悬停卡片
 
 Status: ready-for-human
-Progress: implemented
+Progress: packaged
 
 用户同意用现有 WinUI/Reactor 重做两处悬停界面：紧凑展示上传、下载各 5 行，总网速与简短状态置顶，设置留在设置页，保留详情与固定入口。
 
@@ -31,3 +31,10 @@ Progress: implemented
 - 日志：`E:/RIIR/TrafficMonitor-rs-notes/fluent-hover-{tests,winui,clippy}-20261201.log`。
 - 视觉材料：`E:/RIIR/TrafficMonitor-rs-notes/fluent-hover-visual-20261201/hover-{light,dark}.bmp`。
 - 未修改真实用户设置，未安装服务、触发 UAC、更改系统网络或操作真实桌面。
+
+## 交付
+
+- 源码：`19843edd034b59af37d644c7b69463ac648d6290`。
+- ZIP：`E:/RIIR/TrafficMonitor-rs-notes/fluent-hover-package-20261201/TrafficMonitor-rs-0.1.0-19843edd034b-1796150209635-windows-x64.zip`，6,044,528 字节。
+- SHA256：`04D5B55BA9EB9E1C19EE65932E1916BD09DE61235D4AD6133EF75410CE5C1D51`。
+- 52 个文件干净解压及哈希核验通过；沿用精简 framework-dependent 分发，打包核验未启动产品。
