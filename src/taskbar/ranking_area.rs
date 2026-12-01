@@ -6,7 +6,7 @@ use super::{
     RegisterClassW, SW_SHOWNOACTIVATE, SetLayeredWindowAttributes, SetWindowLongPtrW, ShowWindow,
     TASKBAR_MENU_MESSAGE, TASKBAR_PROCESS_MESSAGE, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP,
     WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WNDCLASSW, WPARAM, WS_CHILD, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, client_origin, failure, w,
+    WS_EX_NOACTIVATE, client_origin, failure, set_client_cursor, w,
 };
 
 const AREA_CLASS: PCWSTR = w!("TrafficMonitorRs.RankingArea.v1");
@@ -83,6 +83,9 @@ impl Drop for RankingArea {
     }
 }
 unsafe extern "system" fn area_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if set_client_cursor(message, lp) {
+        return LRESULT(1);
+    }
     if message == WM_NCCREATE {
         // SAFETY: OS creation struct carries our stable Box pointer.
         let creation = unsafe { &*(lp.0 as *const CREATESTRUCTW) };

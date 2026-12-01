@@ -2786,6 +2786,126 @@ fn transparent_background_retains_native_pointer_hit_testing_across_the_monitor(
     });
 }
 
+struct BusyCursorParent {
+    cursor: std::cell::Cell<HCURSOR>,
+    forwarded: std::cell::Cell<usize>,
+}
+
+unsafe extern "system" fn busy_parent_cursor(
+    hwnd: HWND,
+    message: u32,
+    wp: WPARAM,
+    lp: LPARAM,
+    _: usize,
+    data: usize,
+) -> LRESULT {
+    // SAFETY: the fixture installs this on its own parent, retaining the stack state until removal.
+    unsafe {
+        if message == WM_SETCURSOR {
+            let state = &*(data as *const BusyCursorParent);
+            state.forwarded.set(state.forwarded.get() + 1);
+            SetCursor(Some(state.cursor.get()));
+            return LRESULT(1);
+        }
+        windows::Win32::UI::Shell::DefSubclassProc(hwnd, message, wp, lp)
+    }
+}
+
+#[test]
+fn monitor_pointer_targets_do_not_inherit_the_shell_startup_busy_cursor() {
+    use traffic_monitor_rs::taskbar_appearance::{Appearance, ThemeState};
+    use windows::Win32::UI::Shell::{RemoveWindowSubclass, SetWindowSubclass};
+    const CURSOR_SUBCLASS: usize = 36;
+    on_host(|host| {
+        // SAFETY: this child owns an invisible, non-input desktop. No input desktop or pointer position changes.
+        unsafe {
+            let original_cursor = GetCursor();
+            let arrow = LoadCursorW(None, IDC_ARROW).unwrap();
+            for native in [false, true] {
+                if native {
+                    host.native_bridge();
+                }
+                for transparent in [false, true] {
+                    let mut appearance = Appearance::default();
+                    appearance.colors.set_background_transparent(transparent);
+                    let content = appearance.content(
+                        memory_content(MemoryReading::sample()).with_ranking_area(80),
+                        None,
+                        1,
+                        ThemeState::default(),
+                    );
+                    let display = TaskbarDisplay::attach(host.root, content).unwrap();
+                    let view = display.status().unwrap().window;
+                    let parent = GetParent(view).unwrap();
+                    let state = BusyCursorParent {
+                        cursor: std::cell::Cell::new(arrow),
+                        forwarded: std::cell::Cell::new(0),
+                    };
+                    assert!(
+                        SetWindowSubclass(
+                            parent,
+                            Some(busy_parent_cursor),
+                            CURSOR_SUBCLASS,
+                            (&raw const state) as usize
+                        )
+                        .as_bool()
+                    );
+                    for busy in [IDC_WAIT, IDC_APPSTARTING] {
+                        let busy = LoadCursorW(None, busy).unwrap();
+                        state.cursor.set(busy);
+                        for (surface, target) in [
+                            ("visual", view),
+                            ("input", display.interaction_window()),
+                            ("ranking", display.ranking_area().unwrap()),
+                        ] {
+                            SetCursor(Some(busy));
+                            SendMessageW(
+                                target,
+                                WM_SETCURSOR,
+                                Some(WPARAM(target.0 as usize)),
+                                Some(LPARAM(
+                                    isize::try_from((WM_MOUSEMOVE << 16) | HTCLIENT).unwrap(),
+                                )),
+                            );
+                            assert_eq!(
+                                GetCursor(),
+                                arrow,
+                                "taskbar client inherited busy cursor: native={native} transparent={transparent} surface={surface} target={target:?}; forwarded={}",
+                                state.forwarded.get()
+                            );
+                        }
+                    }
+                    assert_eq!(
+                        state.forwarded.get(),
+                        0,
+                        "owned client cursor decisions must not be delegated to Explorer"
+                    );
+                    SendMessageW(
+                        view,
+                        WM_SETCURSOR,
+                        Some(WPARAM(view.0 as usize)),
+                        Some(LPARAM(
+                            isize::try_from((WM_MOUSEMOVE << 16) | HTCAPTION).unwrap(),
+                        )),
+                    );
+                    assert_eq!(
+                        state.forwarded.get(),
+                        1,
+                        "non-client cursor handling remains with the parent"
+                    );
+                    assert_eq!(GetCursor(), state.cursor.get());
+                    assert!(
+                        RemoveWindowSubclass(parent, Some(busy_parent_cursor), CURSOR_SUBCLASS)
+                            .as_bool()
+                    );
+                    display.detach().unwrap();
+                }
+            }
+            SetCursor(Some(original_cursor));
+        }
+    });
+}
+
 fn assert_pointer_coverage(display: &TaskbarDisplay) {
     use traffic_monitor_rs::ranking_interactions::{
         PointerRegion, RankingAction, RankingInteraction, RankingTarget,

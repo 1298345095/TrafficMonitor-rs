@@ -105,12 +105,13 @@ use windows::{
                 CREATESTRUCTW, CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DestroyWindow,
                 FindWindowExW, FindWindowW, GW_CHILD, GW_HWNDNEXT, GWLP_USERDATA, GetClientRect,
                 GetParent, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
-                GetWindowThreadProcessId, IsChild, IsWindow, IsWindowVisible,
-                LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, LWA_COLORKEY, PostMessageW,
-                RegisterClassW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER,
-                SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, SetWindowTextW,
-                ShowWindow, WM_APP, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NCCREATE,
-                WM_NCDESTROY, WM_PAINT, WNDCLASSW, WS_CHILD, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+                GetWindowThreadProcessId, HTCLIENT, IDC_ARROW, IsChild, IsWindow, IsWindowVisible,
+                LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, LWA_COLORKEY, LoadCursorW,
+                PostMessageW, RegisterClassW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER,
+                SetCursor, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos,
+                SetWindowTextW, ShowWindow, WM_APP, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP,
+                WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WM_SETCURSOR, WNDCLASSW, WS_CHILD,
+                WS_EX_LAYERED, WS_EX_NOACTIVATE,
             },
         },
     },
@@ -1038,6 +1039,9 @@ pub fn draw_preview(
     reason = "keep child mouse dispatch and GDI paint lifetime together"
 )]
 unsafe extern "system" fn view_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if set_client_cursor(message, lp) {
+        return LRESULT(1);
+    }
     if message == WM_NCCREATE {
         // SAFETY: Windows supplies CREATESTRUCTW with the stable boxed state passed at creation.
         let creation = unsafe { &*(lp.0 as *const CREATESTRUCTW) };
@@ -1149,4 +1153,22 @@ unsafe extern "system" fn view_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
     }
     // SAFETY: forwards OS-supplied message arguments unchanged; child destruction never posts quit.
     unsafe { DefWindowProcW(hwnd, message, wp, lp) }
+}
+
+fn set_client_cursor(message: u32, parameter: LPARAM) -> bool {
+    const HIT_TEST_MASK: isize = 0xffff;
+    if message != WM_SETCURSOR
+        || parameter.0 & HIT_TEST_MASK != isize::try_from(HTCLIENT).expect("hit-test code fits")
+    {
+        return false;
+    }
+    // SAFETY: WM_SETCURSOR identifies this owned client's pointer. The stock cursor is borrowed.
+    // DefWindowProc asks the parent first, which can otherwise impose Explorer's startup cursor.
+    unsafe {
+        if let Ok(cursor) = LoadCursorW(None, IDC_ARROW) {
+            SetCursor(Some(cursor));
+            return true;
+        }
+    }
+    false
 }
