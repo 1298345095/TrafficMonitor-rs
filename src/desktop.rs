@@ -28,6 +28,8 @@ use crate::process_ranking_window::{
     APPLY_PROCESS_THEME, OPEN_PROCESS_RANKING, OPEN_RANKING_OPTIONS, ProcessRankingWindow,
 };
 use crate::settings_controls::{APPLY_DISPLAY_SETTINGS, SettingsControls};
+#[path = "desktop_modern.rs"]
+mod modern_backend;
 #[path = "modern_ui.rs"]
 mod modern_ui;
 #[path = "desktop_options.rs"]
@@ -334,6 +336,11 @@ impl Drop for DesktopWindow {
 
 struct WindowState {
     modern_ui: RefCell<Option<modern_ui::ModernUi>>,
+    modern_history_import: RefCell<Option<modern_ui::dialogs::Reply>>,
+    modern_details_settings:
+        RefCell<Option<traffic_monitor_rs::process_details::ProcessDetailsSettings>>,
+    modern_process_import: RefCell<Option<modern_backend::ProcessJob>>,
+    exit_after_import: Cell<bool>,
     shortcut_window: RefCell<Option<ShortcutWindow>>,
     skin_window: RefCell<Option<SkinWindow>>,
     skin_store: SkinSettingsStore,
@@ -409,6 +416,10 @@ struct DesktopShortcutTargets<'a> {
 }
 
 impl WindowState {
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one snapshot projects the desktop owners for the WinUI thread"
+    )]
     fn modern_snapshot(&self) -> modern_ui::Snapshot {
         use modern_ui::DeviceChoice;
         use traffic_monitor_rs::display_settings::MonitorItem;
@@ -454,6 +465,42 @@ impl WindowState {
         }
         modern_ui::Snapshot {
             display: display.clone(),
+            root: Some(self.data_root.clone()),
+            monitor: Some(self.process_monitor.handle()),
+            base: snapshot
+                .as_ref()
+                .map(|snapshot| std::sync::Arc::new(snapshot.clone())),
+            history: self.monitor.history_snapshot().map(std::sync::Arc::new),
+            diagnostics: {
+                let log = self.run_log.borrow();
+                format!(
+                    "{}: {}
+{}: {}
+{}: {}
+{}: {}",
+                    localization::text("本次运行"),
+                    log.run_id(),
+                    localization::text("构建"),
+                    BUILD_ID,
+                    localization::text("本次日志"),
+                    log.path().display(),
+                    localization::text("异常材料"),
+                    log.path()
+                        .parent()
+                        .expect("logs directory")
+                        .join("crashes")
+                        .display()
+                )
+            },
+            process: Some(self.process_monitor.handle().snapshot()),
+            process_settings: self.modern_details_settings.borrow().clone(),
+            process_theme: self.process_ranking_preferences.borrow().color_mode,
+            geo: self.geo_last_status.borrow().clone(),
+            geo_enabled: self
+                .geo_updates
+                .borrow()
+                .as_ref()
+                .is_some_and(|m| m.settings().enabled),
             floating: self
                 .floating
                 .borrow()
@@ -498,6 +545,9 @@ impl WindowState {
             .map_or_else(Vec::new, modern_ui::ModernUi::actions);
         for action in actions {
             match action {
+                modern_ui::Action::Dialog(command, reply) => {
+                    self.modern_dialog_command(hwnd, command, reply);
+                }
                 modern_ui::Action::Close => {
                     let access = self.recovery_access();
                     if self.tray.get().present()
@@ -660,6 +710,10 @@ impl WindowState {
         }
     }
     fn open_shortcuts(&self, hwnd: HWND) {
+        if let Some(ui) = self.modern_ui.borrow().as_ref() {
+            ui.open(modern_ui::dialogs::Feature::Shortcuts);
+            return;
+        }
         if self.shortcut_window.borrow().is_none() {
             match ShortcutWindow::create(hwnd, self.data_root.clone()) {
                 Ok(window) => {
@@ -802,6 +856,10 @@ impl WindowState {
             .and_then(|snapshot| snapshot.today_bytes(date))
     }
     fn open_language(&self, hwnd: HWND) {
+        if let Some(ui) = self.modern_ui.borrow().as_ref() {
+            ui.open(modern_ui::dialogs::Feature::Language);
+            return;
+        }
         let existing = self.language_window.borrow_mut().take();
         let result = existing.map_or_else(|| LanguageWindow::create(hwnd, &self.data_root), Ok);
         match result {
@@ -1000,6 +1058,10 @@ impl WindowState {
         }
     }
     fn open_process_ranking(&self, direction: Option<Direction>) {
+        if let Some(ui) = self.modern_ui.borrow().as_ref() {
+            ui.open(modern_ui::dialogs::Feature::Ranking);
+            return;
+        }
         self.refresh_process_ranking();
         if let Some(window) = self.process_ranking.borrow().as_ref() {
             if let Some(direction) = direction {
@@ -1167,6 +1229,7 @@ impl WindowState {
     fn record_process_history_events(&self) {
         let handle = self.process_monitor.handle();
         if let Some(result) = handle.take_history_import_result() {
+            self.complete_modern_process_import(&result);
             if let Some(window) = self.process_import.borrow().as_ref() {
                 let summary = result.as_ref().map_or_else(
                     |error| localization::format("历史导入失败：{0}", &[error]),
@@ -1858,6 +1921,10 @@ impl WindowState {
         )
     }
     fn open_appearance(&self, hwnd: HWND) {
+        if let Some(ui) = self.modern_ui.borrow().as_ref() {
+            ui.open(modern_ui::dialogs::Feature::Appearance);
+            return;
+        }
         if self.appearance_window.borrow().is_none() {
             match AppearanceWindow::create(
                 hwnd,
@@ -1989,104 +2056,7 @@ impl WindowState {
             else {
                 return Ok(None);
             };
-            let executable=std::env::current_exe()?;
-            let mut imported = self.host_settings_store.commit_with_login_registration(&import, policy,&LoginStartup::default(),&executable)?;
-            if imported.tray_applied {
-                self.tray_settings.set(TrayStore::new(&self.data_root).load()?);
-                if let Err(error) = self.reconcile_tray_choice(hwnd, self.tray_settings.get()) {
-                    imported.has_failures = true;
-                    self.record_tray_error(&error);
-                    imported.summary.push_str(&localization::format("\r\n托盘选择已保存，但当前 Shell 应用未完成：{0}", &[&error]));
-                }
-            }
-            if self.host_settings_store.promote_retained_skin_themes()? {
-                self.skin_theme.replace(self.skin_theme_store.load()?);
-                self.skin_theme_changed();
-                imported.summary.push_str(localization::text("\r\n主题皮肤选择已独立保存；载入结果见皮肤设置。"));
-            }
-            if imported.appearance_applied {
-                self.taskbar_appearance.replace(AppearanceStore::new(&self.data_root).load()?);
-                if let Some(window) = self.appearance_window.borrow().as_ref() { window.set_settings(); }
-            }
-            if imported.ranking_options_applied {
-                self.process_ranking_preferences.replace(ProcessRankingSettings::load(&self.data_root)?);
-                self.refresh_memory(hwnd);
-                self.reconcile_taskbar(hwnd);
-            }
-            if imported.login_applied {
-                let settings=LoginSettings::load(&self.data_root)?;
-                self.login_settings.set(settings);
-                if let Some(window)=self.login_window.borrow().as_ref(){
-                    window.set_settings(settings);
-                    let actual=LoginStartup::default().status(settings,&executable).map_or_else(|error|localization::format("实际注册状态读取失败：{0}", &[&error.to_string()]),|status|status.description().to_owned());
-                    window.status(&localization::format("已应用导入的登录选择。{0}", &[&actual]));
-                }
-            }
-            if imported.skins_applied {
-                match self.skin_store.load().map_err(|e|e.to_string()).and_then(|settings|self.apply_skin(settings,false)) {
-                    Ok(())=>{},Err(error)=>{imported.has_failures=true;imported.summary.push_str(&localization::format("\r\n皮肤设置已保存，资源尚未应用：{0}。可从皮肤设置选择现有资源目录。", &[&error]));}
-                }
-            }
-            if imported.floating_applied {
-                match self.floating_store.load() {
-                    Ok(settings)=> {
-                        if let Some(view)=self.floating.borrow().as_ref() {
-                            if let Err(error)=view.apply(settings) {
-                                imported.has_failures=true;
-                                imported.windows_error=imported.windows_error.or(Some(error.code().0));
-                                imported.summary.push_str(&localization::format("\r\n悬浮窗设置已保存，但当前窗口应用失败：{0}", &[&error.to_string()]));
-                            } else {
-                                self.floating_activation_pending.set(false);
-                            }
-                        }
-                        if let Err(error)=self.apply_floating_taskbar_visibility(hwnd) {
-                            imported.has_failures=true;
-                            imported.summary.push_str(&localization::format("\r\n悬浮窗设置已保存，但任务栏显示状态未能完全应用：{0}", &[&error]));
-                        }
-                    }
-                    Err(error)=> {
-                        imported.has_failures=true;
-                        imported.windows_error=imported.windows_error.or_else(||error.raw_os_error());
-                        imported.summary.push_str(&localization::format("\r\n悬浮窗设置已保存，但当前读取失败：{0}", &[&error.to_string()]));
-                    }
-                }
-            }
-            if let Some(settings) = imported.display.take() {
-                if let Err(error) = self
-                    .monitor
-                    .set_refresh_interval(settings.refresh_interval())
-                {
-                    imported.has_failures=true;
-                    imported.summary.push_str(&localization::format("\r\n显示设置已保存，但采样间隔未生效：{0}", &[&error]));
-                }
-                self.monitor.select_disk(settings.disk_device().map(str::to_owned));
-                self.display_settings.replace(settings.clone());
-                if let Some(controls) = self.settings_controls.borrow().as_ref() {
-                    controls.set_settings(&settings);
-                    controls.status(localization::text("已应用导入的显示设置并保存。"));
-                }
-                self.refresh_memory(hwnd);
-                self.reconcile_taskbar(hwnd);
-            }
-            if imported.notifications_applied {
-                if let Some(notifications) = self.notifications.borrow().as_ref() {
-                    if let Err(error) = notifications.reload() {
-                        imported.has_failures=true;
-                        imported.windows_error = imported.windows_error.or_else(|| error.raw_os_error());
-                        imported.summary.push_str(&localization::format("\r\n提醒设置已保存，但本次读取失败：{0}", &[&error.to_string()]));
-                    }
-                }
-            }
-            if imported.updates_applied {
-                if let Some(help) = self.help.borrow().as_ref() {
-                    if let Err(error) = help.reload() {
-                        imported.has_failures=true;
-                        imported.windows_error = imported.windows_error.or_else(|| error.raw_os_error());
-                        imported.summary.push_str(&localization::format("\r\n更新设置已保存，但本次读取失败：{0}", &[&error.to_string()]));
-                    }
-                }
-            }
-            Ok(Some(imported))
+            self.commit_host_import(hwnd, &import, policy).map(Some)
         })();
         match result {
             Ok(Some(imported)) => {
@@ -2126,8 +2096,185 @@ impl WindowState {
             }
         }
     }
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one confirmed transaction applies the imported feature groups and preserves their outcomes"
+    )]
+    fn commit_host_import(
+        &self,
+        hwnd: HWND,
+        import: &traffic_monitor_rs::host_settings::HostSettingsImport,
+        policy: traffic_monitor_rs::host_settings::ReimportPolicy,
+    ) -> std::io::Result<traffic_monitor_rs::host_settings::SettingsImportResult> {
+        let executable = std::env::current_exe()?;
+        let mut imported = self.host_settings_store.commit_with_login_registration(
+            import,
+            policy,
+            &LoginStartup::default(),
+            &executable,
+        )?;
+        if imported.tray_applied {
+            self.tray_settings
+                .set(TrayStore::new(&self.data_root).load()?);
+            if let Err(error) = self.reconcile_tray_choice(hwnd, self.tray_settings.get()) {
+                imported.has_failures = true;
+                self.record_tray_error(&error);
+                imported.summary.push_str(&localization::format(
+                    "\r\n托盘选择已保存，但当前 Shell 应用未完成：{0}",
+                    &[&error],
+                ));
+            }
+        }
+        if self.host_settings_store.promote_retained_skin_themes()? {
+            self.skin_theme.replace(self.skin_theme_store.load()?);
+            self.skin_theme_changed();
+            imported.summary.push_str(localization::text(
+                "\r\n主题皮肤选择已独立保存；载入结果见皮肤设置。",
+            ));
+        }
+        if imported.appearance_applied {
+            self.taskbar_appearance
+                .replace(AppearanceStore::new(&self.data_root).load()?);
+            if let Some(window) = self.appearance_window.borrow().as_ref() {
+                window.set_settings();
+            }
+        }
+        if imported.ranking_options_applied {
+            self.process_ranking_preferences
+                .replace(ProcessRankingSettings::load(&self.data_root)?);
+            self.refresh_memory(hwnd);
+            self.reconcile_taskbar(hwnd);
+        }
+        if imported.login_applied {
+            let settings = LoginSettings::load(&self.data_root)?;
+            self.login_settings.set(settings);
+            if let Some(window) = self.login_window.borrow().as_ref() {
+                window.set_settings(settings);
+                let actual = LoginStartup::default()
+                    .status(settings, &executable)
+                    .map_or_else(
+                        |error| {
+                            localization::format("实际注册状态读取失败：{0}", &[&error.to_string()])
+                        },
+                        |status| status.description().to_owned(),
+                    );
+                window.status(&localization::format(
+                    "已应用导入的登录选择。{0}",
+                    &[&actual],
+                ));
+            }
+        }
+        if imported.skins_applied {
+            match self
+                .skin_store
+                .load()
+                .map_err(|e| e.to_string())
+                .and_then(|settings| self.apply_skin(settings, false))
+            {
+                Ok(()) => {}
+                Err(error) => {
+                    imported.has_failures = true;
+                    imported.summary.push_str(&localization::format(
+                        "\r\n皮肤设置已保存，资源尚未应用：{0}。可从皮肤设置选择现有资源目录。",
+                        &[&error],
+                    ));
+                }
+            }
+        }
+        if imported.floating_applied {
+            match self.floating_store.load() {
+                Ok(settings) => {
+                    if let Some(view) = self.floating.borrow().as_ref() {
+                        if let Err(error) = view.apply(settings) {
+                            imported.has_failures = true;
+                            imported.windows_error =
+                                imported.windows_error.or(Some(error.code().0));
+                            imported.summary.push_str(&localization::format(
+                                "\r\n悬浮窗设置已保存，但当前窗口应用失败：{0}",
+                                &[&error.to_string()],
+                            ));
+                        } else {
+                            self.floating_activation_pending.set(false);
+                        }
+                    }
+                    if let Err(error) = self.apply_floating_taskbar_visibility(hwnd) {
+                        imported.has_failures = true;
+                        imported.summary.push_str(&localization::format(
+                            "\r\n悬浮窗设置已保存，但任务栏显示状态未能完全应用：{0}",
+                            &[&error],
+                        ));
+                    }
+                }
+                Err(error) => {
+                    imported.has_failures = true;
+                    imported.windows_error =
+                        imported.windows_error.or_else(|| error.raw_os_error());
+                    imported.summary.push_str(&localization::format(
+                        "\r\n悬浮窗设置已保存，但当前读取失败：{0}",
+                        &[&error.to_string()],
+                    ));
+                }
+            }
+        }
+        if let Some(settings) = imported.display.take() {
+            if let Err(error) = self
+                .monitor
+                .set_refresh_interval(settings.refresh_interval())
+            {
+                imported.has_failures = true;
+                imported.summary.push_str(&localization::format(
+                    "\r\n显示设置已保存，但采样间隔未生效：{0}",
+                    &[&error],
+                ));
+            }
+            self.monitor
+                .select_disk(settings.disk_device().map(str::to_owned));
+            self.display_settings.replace(settings.clone());
+            if let Some(controls) = self.settings_controls.borrow().as_ref() {
+                controls.set_settings(&settings);
+                controls.status(localization::text("已应用导入的显示设置并保存。"));
+            }
+            self.refresh_memory(hwnd);
+            self.reconcile_taskbar(hwnd);
+        }
+        if imported.notifications_applied {
+            if let Some(notifications) = self.notifications.borrow().as_ref() {
+                if let Err(error) = notifications.reload() {
+                    imported.has_failures = true;
+                    imported.windows_error =
+                        imported.windows_error.or_else(|| error.raw_os_error());
+                    imported.summary.push_str(&localization::format(
+                        "\r\n提醒设置已保存，但本次读取失败：{0}",
+                        &[&error.to_string()],
+                    ));
+                }
+            }
+        }
+        if imported.updates_applied {
+            if let Some(help) = self.help.borrow().as_ref() {
+                if let Err(error) = help.reload() {
+                    imported.has_failures = true;
+                    imported.windows_error =
+                        imported.windows_error.or_else(|| error.raw_os_error());
+                    imported.summary.push_str(&localization::format(
+                        "\r\n更新设置已保存，但本次读取失败：{0}",
+                        &[&error.to_string()],
+                    ));
+                }
+            }
+        }
+        Ok(imported)
+    }
     fn refresh_history(&self) {
         if let Some(result) = self.monitor.take_import_result() {
+            if let Some(reply) = self.modern_history_import.borrow_mut().take() {
+                let _ = reply.send(
+                    result
+                        .as_ref()
+                        .map(|value| value.summary.clone())
+                        .map_err(Clone::clone),
+                );
+            }
             if let Some(window) = self.history_import.borrow().as_ref() {
                 window.set_result(&result.map_or_else(
                     |error| {
@@ -2552,6 +2699,7 @@ impl WindowState {
         reason = "keep one snapshot refresh and its native control updates together"
     )]
     fn refresh_memory(&self, hwnd: HWND) {
+        self.poll_modern_import(hwnd);
         self.refresh_geo_updates();
         self.refresh_process_ranking();
         self.refresh_history();
@@ -3329,6 +3477,12 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         settings_controls: RefCell::new(None),
         options: RefCell::new(None),
         modern_ui: RefCell::new(None),
+        modern_history_import: RefCell::new(None),
+        modern_details_settings: RefCell::new(
+            traffic_monitor_rs::process_details::ProcessDetailsSettings::load(data.root()).ok(),
+        ),
+        modern_process_import: RefCell::new(None),
+        exit_after_import: Cell::new(false),
         settings_status,
         history: RefCell::new(None),
         history_error: RefCell::new(None),
@@ -3414,7 +3568,6 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         state.failure("skin_restore", &error);
         if let Some(view) = state.skin_window.borrow().as_ref() {
             view.set_theme(&state.skin_theme.borrow());
-            view.show(&state.skin_settings.borrow());
             view.result(&localization::format(
                 "{0}\r\n使用默认外观继续运行；可重新选择皮肤目录。",
                 &[&error],
@@ -3829,6 +3982,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             }
         }
         state.poll_updates();
+        state.finish_deferred_import_exit(window.0);
         if let Some(ui) = state.modern_ui.borrow().as_ref() {
             ui.publish(state.modern_snapshot());
         }
@@ -4287,6 +4441,14 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     }
                     return LRESULT(0);
                 }
+                if let Some(feature) = modern_ui::dialogs::Feature::command(
+                    u16::try_from(wp.0 & 0xffff).expect("masked command"),
+                ) {
+                    if let Some(ui) = state.modern_ui.borrow().as_ref() {
+                        ui.open(feature);
+                        return LRESULT(0);
+                    }
+                }
                 match u16::try_from(wp.0 & 0xffff).expect("command ID is masked to 16 bits") {
                     command @ (TRAY_SETTINGS
                     | TRAY_AUTO
@@ -4471,6 +4633,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     }
                     CRASHES_CONTROL => state.show_crash_details(hwnd),
                     EXIT_COMMAND => {
+                        if state.defer_import_exit() {
+                            return LRESULT(0);
+                        }
                         state.stop_collection(CollectionStopReason::UserExit);
                         state.record_event(Event {
                             level: Level::Info,

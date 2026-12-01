@@ -11,9 +11,10 @@ use traffic_monitor_rs::{
     monitor::NetworkSelection,
 };
 use windows_reactor::{
-    App, Border, Button, ButtonStyle, CheckBox, ComboBox, Component, ComponentContext,
-    ComponentTimer, Expander, FontWeight, Grid, GridLength, HorizontalAlignment, Icon, InfoBar,
-    InfoBarSeverity, NavigationView, NavigationViewBackButtonVisible, NavigationViewItem,
+    App, Application, ApplicationContext, ApplicationView, ApplicationViewContext, Border, Button,
+    ButtonStyle, Callback, CheckBox, ComboBox, Component, ComponentContext, ComponentTimer,
+    Expander, FontWeight, Grid, GridLength, HorizontalAlignment, Icon, InfoBar, InfoBarSeverity,
+    NavigationView, NavigationViewBackButtonVisible, NavigationViewItem,
     NavigationViewPaneDisplayMode, NumberBox, NumberBoxSpinButtonPlacementMode, Orientation,
     ScrollBarVisibility, ScrollViewer, StackPanel, SystemBackdrop, TextBlock, TextWrapping,
     ThemeBrush, Thickness, ToggleSwitch, VerticalAlignment, View, ViewContext, WindowConstraints,
@@ -27,6 +28,90 @@ mod native;
 #[path = "modern_ui_test.rs"]
 mod native_tests;
 
+#[path = "modern_dialogs.rs"]
+pub(super) mod dialogs;
+
+#[derive(Clone)]
+pub(super) enum ShellMessage {
+    Open(dialogs::Feature),
+    Opened(dialogs::Feature),
+    Closed(dialogs::Feature),
+    Exit,
+}
+struct Shell {
+    windows: std::collections::BTreeSet<dialogs::Feature>,
+    exiting: bool,
+}
+impl Application for Shell {
+    type Input = Input;
+    type Message = ShellMessage;
+    fn create(_: &Input, context: &ApplicationContext<Self>) -> Self {
+        context.show_window("settings");
+        Self {
+            windows: std::collections::BTreeSet::new(),
+            exiting: false,
+        }
+    }
+    fn update(&mut self, message: ShellMessage, context: &ApplicationContext<Self>) {
+        match message {
+            ShellMessage::Open(feature) => {
+                if !self.exiting {
+                    context.show_window(feature.key());
+                }
+            }
+            ShellMessage::Opened(feature) => {
+                self.windows.insert(feature);
+            }
+            ShellMessage::Closed(feature) => {
+                self.windows.remove(&feature);
+                if self.exiting && self.windows.is_empty() {
+                    context.exit();
+                }
+            }
+            ShellMessage::Exit => {
+                self.exiting = true;
+                if self.windows.is_empty() {
+                    context.exit();
+                }
+            }
+        }
+    }
+    fn view(&self, input: &Input, context: &ApplicationViewContext<Self>) -> ApplicationView {
+        let mut windows = ApplicationView::new().window::<SettingsWindow>(
+            "settings",
+            SettingsInput {
+                common: input.clone(),
+                shell: context.forward(),
+            },
+        );
+        // Remove declarations first so Reactor closes/disposes children while the dispatcher
+        // still runs. Exit only after their drop acknowledgments: the 2.7 runtime crashed
+        // in input/composition cleanup when global Exit ran with secondary windows alive.
+        for feature in dialogs::Feature::ALL.into_iter().filter(|_| !self.exiting) {
+            windows = windows.window::<dialogs::DialogWindow>(
+                feature.key(),
+                dialogs::DialogInput {
+                    feature,
+                    common: input.clone(),
+                    shell: context.forward(),
+                },
+            );
+        }
+        windows
+    }
+}
+#[derive(Clone, PartialEq)]
+struct SettingsInput {
+    common: Input,
+    shell: Callback<ShellMessage>,
+}
+impl std::ops::Deref for SettingsInput {
+    type Target = Input;
+    fn deref(&self) -> &Input {
+        &self.common
+    }
+}
+
 const POLL_INTERVAL: Duration = Duration::from_millis(200);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,6 +124,16 @@ pub(super) struct DeviceChoice {
 #[derive(Clone)]
 pub(super) struct Snapshot {
     pub display: DisplaySettings,
+    pub root: Option<std::path::PathBuf>,
+    pub monitor: Option<traffic_monitor_rs::process_monitor::ProcessMonitorHandle>,
+    pub base: Option<Arc<traffic_monitor_rs::monitor::BaseSnapshot>>,
+    pub history: Option<Arc<traffic_monitor_rs::monitor::HistorySnapshot>>,
+    pub geo: Option<traffic_monitor_rs::geolocation::update::GeoUpdateStatus>,
+    pub geo_enabled: bool,
+    pub diagnostics: String,
+    pub process: Option<Arc<traffic_monitor_rs::process_monitor::ProcessMonitorView>>,
+    pub process_settings: Option<traffic_monitor_rs::process_details::ProcessDetailsSettings>,
+    pub process_theme: traffic_monitor_rs::process_ranking::RankingColorMode,
     pub floating: FloatingSettings,
     pub metrics: Vec<(String, String)>,
     pub networks: Vec<(NetworkSelection, String)>,
@@ -55,6 +150,7 @@ pub(super) struct Snapshot {
 }
 
 pub(super) enum Action {
+    Dialog(dialogs::Command, dialogs::Reply),
     Close,
     Save(DisplaySettings, Option<String>),
     Network(NetworkSelection),
@@ -65,6 +161,7 @@ pub(super) enum Action {
 }
 
 enum Event {
+    Open(dialogs::Feature),
     Show,
     Hide,
     Saved(Result<(DisplaySettings, Option<String>), String>),
@@ -115,7 +212,7 @@ impl ModernUi {
             .spawn(move || {
                 #[cfg(test)]
                 native::test_attach(desktop);
-                if let Err(error) = App::run_component::<SettingsWindow>(input) {
+                if let Err(error) = App::run_application::<Shell>(input) {
                     controller.send(Action::Failed(error.to_string()));
                 }
             })?;
@@ -133,6 +230,10 @@ impl ModernUi {
 
     pub fn show(&self) -> bool {
         self.events.send(Event::Show).is_ok()
+    }
+
+    pub fn open(&self, feature: dialogs::Feature) {
+        let _ = self.events.send(Event::Open(feature));
     }
 
     pub fn hide(&self) {
@@ -158,7 +259,7 @@ impl Drop for ModernUi {
 }
 
 #[derive(Clone)]
-struct Input {
+pub(super) struct Input {
     snapshot: Arc<Mutex<Snapshot>>,
     events: Arc<Mutex<mpsc::Receiver<Event>>>,
     controller: Controller,
@@ -294,10 +395,10 @@ struct SettingsWindow {
 }
 
 impl Component for SettingsWindow {
-    type Input = Input;
+    type Input = SettingsInput;
     type Message = Message;
 
-    fn create(input: &Input, context: &ComponentContext<Self>) -> Self {
+    fn create(input: &SettingsInput, context: &ComponentContext<Self>) -> Self {
         let visible = input.visible;
         let controller = input.controller.clone();
         let _ = context.run_window(move |window| {
@@ -393,7 +494,7 @@ impl Component for SettingsWindow {
         }
     }
 
-    fn view(&self, _: &Input, context: &mut ViewContext<Self>) -> View {
+    fn view(&self, _: &SettingsInput, context: &mut ViewContext<Self>) -> View {
         context.window_visuals(
             WindowVisuals::new()
                 .client_size(1060.0, 760.0)
@@ -447,6 +548,7 @@ impl SettingsWindow {
             .collect();
         for event in events {
             match event {
+                Event::Open(feature) => context.input().shell.call(ShellMessage::Open(feature)),
                 Event::Show => {
                     let _ = context.run_window(|window| {
                         native::show(window.as_raw());
@@ -461,12 +563,13 @@ impl SettingsWindow {
                     });
                 }
                 Event::Stop => {
-                    let _ = context.run_window(|window| {
+                    let shell = context.input().shell.clone();
+                    let _ = context.run_window(move |window| {
                         native::allow_close(window.as_raw());
+                        shell.call(ShellMessage::Exit);
                         Message::Ready
                     });
                     // Native work is queued before close, removing the hide-on-close policy.
-                    let _ = context.close_window();
                     self.timer = None;
                     return;
                 }

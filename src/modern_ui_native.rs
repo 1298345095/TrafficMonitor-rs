@@ -141,3 +141,8 @@ unsafe extern "system" fn close_policy(
         DefSubclassProc(window, message, wp, lp)
     }
 }
+
+pub(super) fn dpi(window: *mut core::ffi::c_void) -> u32 {
+    // SAFETY: Reactor supplies its live window on the owning thread.
+    unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(HWND(window)) }
+}

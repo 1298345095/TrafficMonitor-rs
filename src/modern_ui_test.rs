@@ -16,9 +16,108 @@ use windows::{
     core::w,
 };
 
+fn process_fixture() -> Arc<traffic_monitor_rs::process_monitor::ProcessMonitorView> {
+    use traffic_monitor_rs::{
+        process_details::ProcessDetailsModel, process_monitor::*, process_ranking::ProcessRanking,
+    };
+    let identities = [
+        ProcessIdentity {
+            pid: 900001,
+            started_at_100ns: Some(134_000_000_000_000_000),
+            name: "worker.exe".into(),
+        },
+        ProcessIdentity {
+            pid: 900002,
+            started_at_100ns: Some(134_000_001_000_000_000),
+            name: "worker.exe".into(),
+        },
+        ProcessIdentity {
+            pid: 900003,
+            started_at_100ns: Some(134_000_002_000_000_000),
+            name: "monitor.exe".into(),
+        },
+    ];
+    let sample = ProcessSnapshot {
+        session_id: 7,
+        sequence: 1,
+        interval_ns: 1_000_000_000,
+        state: CaptureState::Available,
+        processes: identities
+            .iter()
+            .enumerate()
+            .map(|(i, identity)| ProcessTraffic {
+                identity: identity.clone(),
+                upload_bytes: (i as u64 + 1) * 32768,
+                download_bytes: (i as u64 + 1) * 1048576,
+            })
+            .collect(),
+        connections: Some(ConnectionSnapshot {
+            session_id: 7,
+            sequence: 1,
+            sampled_at_unix_ms: 0,
+            processes: identities
+                .iter()
+                .map(|identity| ProcessConnections {
+                    identity: identity.clone(),
+                    path: Some("C:/fixtures/worker.exe".into()),
+                    path_error: None,
+                    rows: vec![
+                        ConnectionRow {
+                            protocol: Protocol::Udp,
+                            local: "127.0.0.1:52001".parse().unwrap(),
+                            remote: None,
+                            tcp_state: None,
+                        },
+                        ConnectionRow {
+                            protocol: Protocol::Tcp,
+                            local: "[::1]:52002".parse().unwrap(),
+                            remote: Some("[::1]:52003".parse().unwrap()),
+                            tcp_state: Some(5),
+                        },
+                    ],
+                    rows_complete: true,
+                })
+                .collect(),
+            errors: Vec::new(),
+            truncated: false,
+        }),
+        ..ProcessSnapshot::idle()
+    };
+    let mut details = ProcessDetailsModel::default();
+    details.update(Some(&sample));
+    let mut ranking = ProcessRanking::default();
+    ranking.observe(Some(&sample));
+    Arc::new(ProcessMonitorView {
+        revision: 1,
+        text: "Isolated retained activity fixture".into(),
+        operation: "fixture",
+        windows_error: None,
+        tcp: Some(Arc::new(sample)),
+        requested: false,
+        details: Arc::new(details),
+        ranking: Arc::new(ranking),
+        refresh: ProcessRefreshStatus {
+            settings: None,
+            effective_ms: None,
+            error: None,
+            lost_intervals: 0,
+        },
+    })
+}
+
 pub(super) fn snapshot() -> Snapshot {
     Snapshot {
         display: DisplaySettings::default(),
+        root: None,
+        monitor: None,
+        base: None,
+        history: None,
+        geo: None,
+        geo_enabled: false,
+        diagnostics: "Isolated WinUI fixture".into(),
+        process: Some(process_fixture()),
+        process_settings: None,
+        process_theme: Default::default(),
         floating: FloatingSettings::default(),
         metrics: vec![
             (tr("上传").into(), "12.4 KiB/s".into()),
@@ -59,6 +158,9 @@ fn wait_until(ui: &ModernUi, condition: impl Fn() -> bool) {
                 Action::Close => ui.hide(),
                 Action::Failed(error) => panic!("WinUI startup failed: {error}"),
                 Action::Save(..) => panic!("opening or navigating settings must never save"),
+                Action::Dialog(..) => {
+                    panic!("opening or navigating features must never submit a command")
+                }
                 _ => {}
             }
         }
@@ -152,7 +254,19 @@ fn close_to_tray_reopen_and_shutdown() {
             assert!(Catalog::new(&language).lookup("概览").fallback.is_none());
             traffic_monitor_rs::localization::initialize(session).unwrap();
         }
-        let ui = ModernUi::start(snapshot(), controller.0 as isize, true).unwrap();
+        let feature_root =
+            std::env::temp_dir().join(format!("tm-winui-features-{}", std::process::id()));
+        assert!(!feature_root.exists());
+        let feature_data = traffic_monitor_rs::user_data::UserData::open_at(&feature_root).unwrap();
+        let history_source = feature_root.join("original-history.dat");
+        std::fs::write(&history_source, b"lines: \"1\"\n2026/10/14 1/2\n").unwrap();
+        let host_source = feature_root.join("original.ini");
+        std::fs::write(&host_source, b"[config]\nshow_tool_tip=false\n").unwrap();
+        let process_source = feature_root.join("settings.json");
+        std::fs::write(&process_source, br#"{"color_mode":1}"#).unwrap();
+        let mut initial = snapshot();
+        initial.root = Some(feature_root.clone());
+        let ui = ModernUi::start(initial, controller.0 as isize, true).unwrap();
         let find = || FindWindowW(None, w!("TrafficMonitor")).unwrap_or_default();
         wait_until(&ui, || {
             let hwnd = find();
@@ -172,6 +286,226 @@ fn close_to_tray_reopen_and_shutdown() {
         CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap();
         let automation: IUIAutomation =
             CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).unwrap();
+        let mut feature_windows = Vec::new();
+        for feature in dialogs::Feature::ALL {
+            if std::env::var("TM_WINUI_FEATURE").is_ok_and(|key| key != feature.key()) {
+                continue;
+            }
+            ui.open(feature);
+            let title: Vec<_> = feature.title().encode_utf16().chain(Some(0)).collect();
+            let find_feature =
+                || FindWindowW(None, windows::core::PCWSTR(title.as_ptr())).unwrap_or_default();
+            wait_until(&ui, || {
+                let handle = find_feature();
+                handle != HWND::default() && IsWindowVisible(handle).as_bool()
+            });
+            let handle = find_feature();
+            ui.open(feature);
+            thread::sleep(Duration::from_millis(250));
+            assert_eq!(find_feature(), handle, "named windows must deduplicate");
+            let root = automation.ElementFromHandle(handle).unwrap();
+            let elements = root
+                .FindAll(
+                    TreeScope_Descendants,
+                    &automation.CreateTrueCondition().unwrap(),
+                )
+                .unwrap();
+            assert!(
+                elements.Length().unwrap() > 5,
+                "feature must contain real controls: {feature:?}"
+            );
+            for i in 0..elements.Length().unwrap() {
+                let name = elements
+                    .GetElement(i)
+                    .unwrap()
+                    .CurrentName()
+                    .unwrap()
+                    .to_string();
+                assert!(!name.contains("正在迁移"), "placeholder in {feature:?}");
+                assert!(
+                    !name.contains("缺少界面文字"),
+                    "missing translation in {feature:?}: {name}"
+                );
+            }
+            use windows::Win32::UI::Accessibility::{
+                IUIAutomationInvokePattern, IUIAutomationTogglePattern, IUIAutomationValuePattern,
+                UIA_InvokePatternId, UIA_TogglePatternId, UIA_ValuePatternId,
+            };
+            let invoke = |id: &str| {
+                let element = find_automation(&automation, handle, id)
+                    .unwrap_or_else(|| panic!("missing {feature:?}/{id}"));
+                let pattern: IUIAutomationInvokePattern =
+                    element.GetCurrentPatternAs(UIA_InvokePatternId).unwrap();
+                pattern.Invoke().unwrap();
+            };
+            let set_text = |id: &str, value: &str| {
+                let element = find_automation(&automation, handle, id).unwrap();
+                let pattern: IUIAutomationValuePattern =
+                    element.GetCurrentPatternAs(UIA_ValuePatternId).unwrap();
+                pattern.SetValue(&windows::core::BSTR::from(value)).unwrap();
+            };
+            match feature {
+                dialogs::Feature::Login => {
+                    let toggle: IUIAutomationTogglePattern =
+                        find_automation(&automation, handle, "form-Startup")
+                            .unwrap()
+                            .GetCurrentPatternAs(UIA_TogglePatternId)
+                            .unwrap();
+                    toggle.Toggle().unwrap();
+                    invoke("dialog-apply");
+                    let (command, reply) = next_dialog_command(&ui);
+                    let dialogs::Command::Login(settings) = command else {
+                        panic!("wrong login command");
+                    };
+                    assert!(settings.login_startup_enabled);
+                    // Save the isolated preference only. The fixture never registers login startup.
+                    settings.save(&feature_root).unwrap();
+                    assert_eq!(
+                        traffic_monitor_rs::login::LoginSettings::load(&feature_root).unwrap(),
+                        settings
+                    );
+                    reply.send(Ok("Fixture saved".into())).unwrap();
+                }
+                dialogs::Feature::Appearance => {
+                    set_text("appearance-Font", "Consolas");
+                    invoke("dialog-apply");
+                    let (command, reply) = next_dialog_command(&ui);
+                    let dialogs::Command::Appearance(settings) = command else {
+                        panic!("wrong appearance command");
+                    };
+                    assert_eq!(settings.font.face, "Consolas");
+                    let store =
+                        traffic_monitor_rs::taskbar_appearance::AppearanceStore::new(&feature_root);
+                    store.save(&settings).unwrap();
+                    assert_eq!(store.load().unwrap(), *settings);
+                    reply.send(Ok("Fixture saved".into())).unwrap();
+                }
+                dialogs::Feature::Details => {
+                    wait_until(&ui, || {
+                        find_automation(&automation, handle, "process-group:worker.exe").is_some()
+                    });
+                    invoke("process-group:worker.exe");
+                    wait_until(&ui, || {
+                        find_automation(&automation, handle, "process-expand").is_some()
+                    });
+                    invoke("process-expand");
+                    let member = "process-900001:Some(134000000000000000):worker.exe";
+                    wait_until(&ui, || {
+                        find_automation(&automation, handle, member).is_some()
+                    });
+                    invoke(member);
+                    wait_until(&ui, || {
+                        window_text_contains(&automation, handle, "127.0.0.1:52001 → *:*")
+                    });
+                    assert!(window_text_contains(&automation, handle, "TCP/IPv6"));
+                }
+                dialogs::Feature::HistoryImport
+                | dialogs::Feature::HostImport
+                | dialogs::Feature::ProcessImport => {
+                    let source = match feature {
+                        dialogs::Feature::HistoryImport => history_source.clone(),
+                        dialogs::Feature::HostImport => host_source.clone(),
+                        _ => feature_root.clone(),
+                    };
+                    set_text("import-source", &source.to_string_lossy());
+                    invoke("import-preview");
+                    wait_until(&ui, || {
+                        find_automation(&automation, handle, "import-confirm")
+                            .is_some_and(|e| e.CurrentIsEnabled().unwrap().as_bool())
+                    });
+                    if feature == dialogs::Feature::HistoryImport {
+                        std::fs::write(&history_source, b"changed after preview").unwrap();
+                        invoke("import-confirm");
+                        let (command, reply) = next_dialog_command(&ui);
+                        let dialogs::Command::HistoryImport(import) = command else {
+                            panic!("wrong history command");
+                        };
+                        let mut recorder =
+                            traffic_monitor_rs::history::HistoryRecorder::open(&feature_root)
+                                .unwrap();
+                        let result = recorder.import_legacy(&import).unwrap();
+                        assert_eq!(recorder.rows()[0].upload_bytes, 1024);
+                        assert_eq!(recorder.rows()[0].download_bytes, 2048);
+                        reply.send(Ok(result.summary)).unwrap();
+                    } else {
+                        invoke("import-cancel");
+                        wait_until(&ui, || {
+                            find_automation(&automation, handle, "import-confirm")
+                                .is_some_and(|e| !e.CurrentIsEnabled().unwrap().as_bool())
+                        });
+                    }
+                    assert_eq!(
+                        std::fs::read(&host_source).unwrap(),
+                        b"[config]\nshow_tool_tip=false\n"
+                    );
+                    assert_eq!(
+                        std::fs::read(&process_source).unwrap(),
+                        br#"{"color_mode":1}"#
+                    );
+                }
+                _ => {}
+            }
+            if let Some(directory) = std::env::var_os("TM_WINUI_CAPTURE_DIR") {
+                let directory = std::path::PathBuf::from(directory);
+                std::fs::create_dir_all(&directory).unwrap();
+                capture(
+                    handle,
+                    &directory.join(format!("dialog-{}.bmp", feature.key())),
+                );
+                for id in ["feature-scroller", "selection-scroller"] {
+                    if let Some(scroller) = find_automation(&automation, handle, id) {
+                        let pattern: IUIAutomationScrollPattern =
+                            scroller.GetCurrentPatternAs(UIA_ScrollPatternId).unwrap();
+                        if pattern.CurrentVerticallyScrollable().unwrap().as_bool() {
+                            find_automation(&automation, handle, "feature-close")
+                                .unwrap()
+                                .SetFocus()
+                                .unwrap();
+                            let deadline = Instant::now() + Duration::from_secs(15);
+                            while pattern.CurrentVerticallyScrollable().unwrap().as_bool()
+                                && pattern.CurrentVerticalScrollPercent().unwrap() < 99.0
+                            {
+                                let previous = pattern.CurrentVerticalScrollPercent().unwrap();
+                                pattern.Scroll(windows::Win32::UI::Accessibility::ScrollAmount_NoAmount,windows::Win32::UI::Accessibility::ScrollAmount_LargeIncrement).unwrap();
+                                wait_until(&ui, || {
+                                    !pattern.CurrentVerticallyScrollable().unwrap().as_bool()
+                                        || pattern.CurrentVerticalScrollPercent().unwrap()
+                                            > previous + 0.01
+                                });
+                                assert!(
+                                    Instant::now() < deadline,
+                                    "content bottom unreachable: {feature:?}/{id}"
+                                );
+                            }
+                            // UIA reports the logical destination before composition animation ends.
+                            thread::sleep(Duration::from_millis(800));
+                            assert!(
+                                !pattern.CurrentVerticallyScrollable().unwrap().as_bool()
+                                    || pattern.CurrentVerticalScrollPercent().unwrap() > 99.0,
+                                "bottom must remain reachable after layout settles: {feature:?}"
+                            );
+                            capture(
+                                handle,
+                                &directory.join(format!("dialog-{}-bottom.bmp", feature.key())),
+                            );
+                            println!("WinUI feature content bottom reached: {feature:?}/{id}");
+                        }
+                    }
+                }
+            }
+            PostMessageW(
+                Some(handle),
+                WM_CLOSE,
+                windows::Win32::Foundation::WPARAM(0),
+                windows::Win32::Foundation::LPARAM(0),
+            )
+            .unwrap();
+            wait_until(&ui, || find_feature() == HWND::default());
+            ui.open(feature);
+            wait_until(&ui, || find_feature() != HWND::default());
+            feature_windows.push((feature, find_feature()));
+            println!("WinUI feature open/deduplicate/close/reopen passed: {feature:?}");
+        }
         if let Some(directory) = std::env::var_os("TM_WINUI_CAPTURE_DIR") {
             let directory = std::path::PathBuf::from(directory);
             std::fs::create_dir_all(&directory).unwrap();
@@ -347,7 +681,27 @@ fn close_to_tray_reopen_and_shutdown() {
                 .unwrap()
                 .as_bool()
         );
+        if std::env::var_os("TM_WINUI_CLOSE_FEATURES").is_some() {
+            for (_, handle) in &feature_windows {
+                PostMessageW(
+                    Some(*handle),
+                    WM_CLOSE,
+                    windows::Win32::Foundation::WPARAM(0),
+                    windows::Win32::Foundation::LPARAM(0),
+                )
+                .unwrap();
+                wait_until(&ui, || {
+                    !windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(*handle)).as_bool()
+                });
+            }
+        }
         drop(ui);
+        for (feature, handle) in feature_windows {
+            assert!(
+                !windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(handle)).as_bool(),
+                "shutdown left {feature:?} alive"
+            );
+        }
         assert_eq!(
             find(),
             HWND::default(),
@@ -356,11 +710,60 @@ fn close_to_tray_reopen_and_shutdown() {
         DestroyWindow(controller).unwrap();
         SetThreadDesktop(previous).unwrap();
         CloseDesktop(desktop).unwrap();
+        drop(feature_data);
+        for entry in std::fs::read_dir(&feature_root).unwrap() {
+            let entry = entry.unwrap();
+            if entry.file_type().unwrap().is_file() {
+                std::fs::remove_file(entry.path()).unwrap();
+            }
+        }
+        std::fs::remove_dir(feature_root.join("logs")).unwrap();
+        std::fs::remove_dir(feature_root).unwrap();
         std::fs::remove_file(store.path()).unwrap();
         std::fs::remove_dir(data_root.join("logs")).unwrap();
         std::fs::remove_dir(data_root).unwrap();
         drop(automation);
         CoUninitialize();
+    }
+}
+
+fn next_dialog_command(ui: &ModernUi) -> (dialogs::Command, dialogs::Reply) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        for action in ui.actions() {
+            match action {
+                Action::Dialog(command, reply) => return (command, reply),
+                Action::Failed(error) => panic!("WinUI failed: {error}"),
+                _ => {}
+            }
+        }
+        assert!(Instant::now() < deadline, "no typed feature command");
+        thread::sleep(Duration::from_millis(25));
+    }
+}
+unsafe fn window_text_contains(
+    automation: &windows::Win32::UI::Accessibility::IUIAutomation,
+    window: HWND,
+    text: &str,
+) -> bool {
+    // SAFETY: the fixture queries only its own private-desktop tree.
+    unsafe {
+        let root = automation.ElementFromHandle(window).unwrap();
+        let elements = root
+            .FindAll(
+                windows::Win32::UI::Accessibility::TreeScope_Descendants,
+                &automation.CreateTrueCondition().unwrap(),
+            )
+            .unwrap();
+        (0..elements.Length().unwrap()).any(|i| {
+            elements
+                .GetElement(i)
+                .unwrap()
+                .CurrentName()
+                .unwrap()
+                .to_string()
+                .contains(text)
+        })
     }
 }
 

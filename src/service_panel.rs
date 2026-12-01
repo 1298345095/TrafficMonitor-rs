@@ -100,10 +100,12 @@ pub fn show(owner: HWND, monitor: ProcessMonitorHandle) -> windows::core::Result
         }
     }
 }
-fn traffic_text(snapshot: Option<&ProcessSnapshot>, status: &str) -> String {
+pub(crate) fn traffic_text(snapshot: Option<&ProcessSnapshot>, status: &str) -> String {
     snapshot.map_or_else(|| status.to_owned(), interval_traffic_text)
 }
-fn refresh_text(view: &traffic_monitor_rs::process_monitor::ProcessMonitorView) -> String {
+pub(crate) fn refresh_text(
+    view: &traffic_monitor_rs::process_monitor::ProcessMonitorView,
+) -> String {
     let settings = &view.refresh;
     let desired = settings.settings.as_ref().map_or_else(
         || "?".to_owned(),

@@ -1,0 +1,924 @@
+//! Read-only projections of retained activity; UI refresh never admits traffic again.
+use super::{
+    Button, CheckBox, ComboBox, Command, DialogInput, DialogWindow, Duration, EncodedImage,
+    Feature, FontIcon, FontWeight, Grid, GridLength, HorizontalAlignment, Image, ItemsRepeater,
+    Orientation, ScrollBarVisibility, ScrollViewer, StackPanel, TextBlock, TextTrimming,
+    TextWrapping, ThemeBrush, Thickness, VerticalAlignment, View, ViewContext, VirtualSource,
+    forms, info, mpsc, request, tr,
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+    time::Instant,
+};
+use traffic_monitor_rs::{
+    geolocation::{GeoCache, GeoLanguage, GeoPaths, GeoSettings},
+    process_actions::{Action, ActionOutcome, ActionRequest, ActionTarget, ActionWorker},
+    process_details::{
+        ProcessDetailsModel, ProcessDetailsRow, ProcessDetailsSettings, ProcessSort,
+        format_process_start,
+    },
+    process_history::HistoryRange,
+    process_icons::ProcessIconCache,
+    process_monitor::{Direction, ProcessIdentity, ProcessMonitorView, Protocol},
+    process_signatures::{ProcessSignatureCache, SignatureTarget, signature_group_text},
+};
+#[derive(Clone)]
+pub enum Message {
+    Range(Option<usize>),
+    Sort(Option<usize>),
+    Descending(bool),
+    Select(String),
+    Expand,
+    Connections(bool),
+    Action(Action),
+    Confirm(bool),
+}
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent connection visibility, loaded draft, save and action states"
+)]
+pub struct Process {
+    monitor: Option<traffic_monitor_rs::process_monitor::ProcessMonitorHandle>,
+    activity: Arc<ProcessDetailsModel>,
+    view: Option<Arc<ProcessMonitorView>>,
+    rows: Arc<Vec<ProcessDetailsRow>>,
+    settings: ProcessDetailsSettings,
+    external_settings: Option<ProcessDetailsSettings>,
+    loaded: bool,
+    expanded: BTreeSet<String>,
+    selected: Option<String>,
+    range: Option<HistoryRange>,
+    connections: bool,
+    revision: u64,
+    icons: Option<ProcessIconCache>,
+    images: BTreeMap<ProcessIdentity, EncodedImage>,
+    signatures: Option<ProcessSignatureCache>,
+    geo: Option<GeoCache>,
+    geo_status: Option<traffic_monitor_rs::geolocation::update::GeoUpdateStatus>,
+    actions: Option<ActionWorker>,
+    confirmation: Option<ActionTarget>,
+    action_pending: bool,
+    status: String,
+    error: String,
+    save: bool,
+    save_reply: Option<mpsc::Receiver<Result<String, String>>>,
+    last_query: Instant,
+}
+impl Process {
+    pub fn new(snapshot: &super::super::Snapshot) -> Self {
+        let mut error = String::new();
+        let settings = snapshot
+            .root
+            .as_deref()
+            .map(ProcessDetailsSettings::load)
+            .transpose()
+            .unwrap_or_else(|e| {
+                error = e.to_string();
+                None
+            })
+            .unwrap_or_default();
+        let icons = if snapshot.monitor.is_some() {
+            ProcessIconCache::start()
+                .map_err(|e| error = e.to_string())
+                .ok()
+        } else {
+            None
+        };
+        let signatures = if snapshot.monitor.is_some() {
+            ProcessSignatureCache::start()
+                .map_err(|e| error = e.to_string())
+                .ok()
+        } else {
+            None
+        };
+        let actions = if snapshot.monitor.is_some() {
+            ActionWorker::start()
+                .map_err(|e| error = e.to_string())
+                .ok()
+        } else {
+            None
+        };
+        let geo = snapshot.root.as_deref().and_then(|root| {
+            GeoSettings::load(root)
+                .and_then(|s| GeoCache::start(GeoPaths::in_root(root), s.enabled))
+                .map_err(|e| error = e.to_string())
+                .ok()
+        });
+        let loaded = error.is_empty();
+        Self {
+            external_settings: snapshot.process_settings.clone(),
+            loaded,
+            monitor: snapshot.monitor.clone(),
+            activity: Arc::new(ProcessDetailsModel::default()),
+            view: None,
+            rows: Arc::new(Vec::new()),
+            settings,
+            expanded: BTreeSet::new(),
+            selected: None,
+            range: None,
+            connections: true,
+            revision: 0,
+            icons,
+            images: BTreeMap::new(),
+            signatures,
+            geo,
+            geo_status: None,
+            actions,
+            confirmation: None,
+            action_pending: false,
+            status: String::new(),
+            error,
+            save: false,
+            save_reply: None,
+            last_query: Instant::now(),
+        }
+    }
+    fn sort(&self) -> (ProcessSort, bool) {
+        if self.range.is_some() {
+            (self.settings.history_sort, self.settings.history_descending)
+        } else {
+            (self.settings.sort, self.settings.descending)
+        }
+    }
+    fn selected(&self) -> Option<&ProcessDetailsRow> {
+        let key = self.selected.as_ref()?;
+        self.rows.iter().find(|row| row_key(row) == *key)
+    }
+    pub fn update(&mut self, message: Message) {
+        match message {
+            Message::Range(index) => {
+                self.range = index
+                    .and_then(|i| i.checked_sub(1))
+                    .and_then(|i| HistoryRange::ALL.get(i).copied());
+                self.selected = None;
+                self.query();
+            }
+            Message::Sort(Some(index)) => {
+                if let Some(sort) = ProcessSort::ALL.get(index) {
+                    if self.range.is_some() {
+                        self.settings.history_sort = *sort;
+                    } else {
+                        self.settings.sort = *sort;
+                    }
+                    self.save = true;
+                    self.query();
+                }
+            }
+            Message::Descending(value) => {
+                if self.range.is_some() {
+                    self.settings.history_descending = value;
+                } else {
+                    self.settings.descending = value;
+                }
+                self.save = true;
+                self.query();
+            }
+            Message::Select(key) => {
+                self.selected = Some(key);
+                self.revision += 1;
+            }
+            Message::Expand => {
+                if let Some(row) = self.selected().filter(|row| row.group) {
+                    let key = row.name.to_lowercase();
+                    if !self.expanded.remove(&key) {
+                        self.expanded.insert(key);
+                    }
+                }
+            }
+            Message::Connections(value) => self.connections = value,
+            Message::Action(action) => {
+                let target = self
+                    .selected()
+                    .ok_or_else(|| tr("请先选择进程。").to_string())
+                    .and_then(|row| ActionTarget::from_row(&self.activity, row));
+                match target {
+                    Ok(target) => {
+                        if matches!(action, Action::Terminate { .. }) {
+                            self.confirmation = Some(target);
+                        } else {
+                            self.submit(action, target);
+                        }
+                    }
+                    Err(error) => self.error = error,
+                }
+            }
+            Message::Confirm(confirm) => {
+                if let Some(target) = self.confirmation.take() {
+                    if confirm {
+                        self.submit(Action::Terminate { confirmed: true }, target);
+                    }
+                }
+            }
+            Message::Sort(None) => {}
+        }
+    }
+    fn submit(&mut self, action: Action, target: ActionTarget) {
+        if let Some(worker) = &mut self.actions {
+            match worker.submit(ActionRequest { action, target }) {
+                Ok(()) => {
+                    self.action_pending = true;
+                    self.error.clear();
+                }
+                Err(error) => self.error = error,
+            }
+        }
+    }
+    fn query(&mut self) {
+        if let (Some(monitor), Some(range)) = (&self.monitor, self.range) {
+            let (sort, descending) = self.sort();
+            monitor.query_history(range, sort, descending);
+            self.last_query = Instant::now();
+        }
+    }
+    #[allow(
+        clippy::too_many_lines,
+        reason = "polling updates one retained view and its dependent metadata caches"
+    )]
+    pub fn poll(&mut self, snapshot: &super::super::Snapshot, input: &DialogInput) {
+        if self.external_settings != snapshot.process_settings
+            && !self.save
+            && self.save_reply.is_none()
+        {
+            self.external_settings
+                .clone_from(&snapshot.process_settings);
+            if let Some(settings) = &snapshot.process_settings {
+                self.settings = settings.clone();
+                self.loaded = true;
+                self.query();
+            }
+        }
+        if let Some(view) = &snapshot.process {
+            self.activity = Arc::clone(&view.details);
+            self.view = Some(Arc::clone(view));
+            let (sort, descending) = self.sort();
+            let rows = if let Some(range) = self.range {
+                let history = self.monitor.as_ref().and_then(
+                    traffic_monitor_rs::process_monitor::ProcessMonitorHandle::history_snapshot,
+                );
+                let matches = history.as_ref().is_some_and(|h| {
+                    h.range == range && h.sort == sort && h.descending == descending
+                });
+                let rows = if matches {
+                    history.as_ref().map_or_else(Vec::new, |h| h.rows.clone())
+                } else {
+                    Vec::new()
+                };
+                if matches {
+                    if let Some(error) = history.and_then(|h| h.error.clone()) {
+                        self.error = error;
+                    }
+                }
+                if self.last_query.elapsed() >= Duration::from_secs(2) {
+                    self.query();
+                }
+                rows
+            } else {
+                self.activity.rows(sort, descending, &self.expanded)
+            };
+            if *self.rows != rows {
+                self.rows = Arc::new(rows);
+                self.revision += 1;
+            }
+        }
+        if let Some(worker) = &mut self.icons {
+            worker.poll();
+            let targets: Vec<_> = if input.feature == Feature::Ranking {
+                self.view.as_ref().map_or_else(Vec::new, |view| {
+                    [Direction::Upload, Direction::Download]
+                        .into_iter()
+                        .flat_map(|direction| {
+                            view.ranking.top(direction).into_iter().map(|p| p.identity)
+                        })
+                        .collect()
+                })
+            } else {
+                self.rows
+                    .iter()
+                    .filter_map(|row| row.identity.clone())
+                    .take(512)
+                    .collect()
+            };
+            let current: BTreeSet<_> = targets.iter().cloned().collect();
+            self.images.retain(|key, _| current.contains(key));
+            for identity in targets {
+                if self.images.contains_key(&identity) {
+                    continue;
+                }
+                if let Some(icon) = worker.icon(&identity) {
+                    match super::icons::encode(icon) {
+                        Ok(image) => {
+                            self.images.insert(identity.clone(), image);
+                            self.revision += 1;
+                        }
+                        Err(error) => self.error = error.to_string(),
+                    }
+                } else if !worker.resolved(&identity) {
+                    worker.request(&identity);
+                }
+            }
+        }
+        let selected = self.selected().cloned();
+        if let Some(cache) = &mut self.signatures {
+            cache.poll();
+            let targets = selected.as_ref().map_or_else(Vec::new, |row| {
+                self.activity
+                    .members(row)
+                    .into_iter()
+                    .filter_map(|identity| {
+                        let path = self
+                            .activity
+                            .connection_details(&identity)?
+                            .path
+                            .as_ref()?
+                            .into();
+                        Some(SignatureTarget { identity, path })
+                    })
+                    .collect()
+            });
+            cache.refresh(&targets, Instant::now());
+        }
+        if let Some(cache) = &mut self.geo {
+            if self.geo_status != snapshot.geo {
+                if let Some(root) = snapshot.root.as_deref() {
+                    cache.reload(GeoPaths::in_root(root));
+                }
+                self.geo_status.clone_from(&snapshot.geo);
+            }
+            cache.set_enabled(snapshot.geo_enabled);
+            let addresses = selected
+                .as_ref()
+                .and_then(|row| row.identity.as_ref())
+                .and_then(|id| self.activity.connection_details(id))
+                .map_or_else(Vec::new, |d| {
+                    d.rows
+                        .iter()
+                        .filter_map(|row| row.remote.map(|r| r.ip()))
+                        .collect()
+                });
+            cache.refresh(&addresses);
+        }
+        if let Some(result) = self.actions.as_mut().and_then(ActionWorker::poll) {
+            self.action_pending = false;
+            self.status = result.text();
+            if matches!(result.outcome, ActionOutcome::Terminated) {
+                Arc::make_mut(&mut self.activity).mark_exited(&result.request.target.identity);
+            }
+        }
+        if let Some(result) = self.save_reply.as_ref().and_then(|r| r.try_recv().ok()) {
+            self.save_reply = None;
+            if let Err(error) = result {
+                self.error = error;
+            }
+        }
+        if self.loaded && self.save && self.save_reply.is_none() && snapshot.root.is_some() {
+            self.save = false;
+            self.save_reply = Some(request(
+                input,
+                Command::DetailsSettings(self.settings.clone()),
+            ));
+        }
+    }
+    #[allow(
+        clippy::too_many_lines,
+        reason = "the virtual process table and selected-member pane share one projection"
+    )]
+    pub fn view(
+        &self,
+        feature: Feature,
+        snapshot: &super::super::Snapshot,
+        context: &ViewContext<DialogWindow>,
+    ) -> View {
+        if feature == Feature::Ranking {
+            return ScrollViewer::new()
+                .automation_id("feature-scroller")
+                .vertical_scroll_bar_visibility(ScrollBarVisibility::Auto)
+                .content(self.ranking(snapshot, context))
+                .into();
+        }
+        let (sort, descending) = self.sort();
+        let mut body = vec![
+            info(&self.error, true),
+            info(&self.status, false),
+            info(
+                self.view
+                    .as_ref()
+                    .map_or(tr("采集服务未连接"), |v| v.text.as_str()),
+                false,
+            ),
+        ];
+        body.push(
+            super::super::card(
+                Grid::new()
+                    .columns([GridLength::STAR, GridLength::STAR, GridLength::Auto])
+                    .column_spacing(12.0)
+                    .children((
+                        ComboBox::new()
+                            .header(tr("时间范围"))
+                            .items_source(
+                                ["实时", "今天", "昨天", "近3天", "近7天", "近30天"].map(tr),
+                            )
+                            .selected_index(
+                                self.range
+                                    .and_then(|r| HistoryRange::ALL.iter().position(|v| *v == r))
+                                    .map_or(0, |i| i + 1),
+                            )
+                            .on_selection_changed(
+                                context.callback(|v| super::Message::Process(Message::Range(v))),
+                            ),
+                        ComboBox::new()
+                            .header(tr("排序"))
+                            .grid_column(1)
+                            .items_source(
+                                [
+                                    "进程",
+                                    "PID",
+                                    "启动时间",
+                                    "上传速率",
+                                    "下载速率",
+                                    "累计上传",
+                                    "累计下载",
+                                ]
+                                .map(tr),
+                            )
+                            .selected_index(ProcessSort::ALL.iter().position(|v| *v == sort))
+                            .on_selection_changed(
+                                context.callback(|v| super::Message::Process(Message::Sort(v))),
+                            ),
+                        CheckBox::new()
+                            .grid_column(2)
+                            .vertical_alignment(VerticalAlignment::Bottom)
+                            .content(tr("降序"))
+                            .is_checked(descending)
+                            .on_is_checked_changed(context.callback(|v| {
+                                super::Message::Process(Message::Descending(v == Some(true)))
+                            })),
+                    )),
+            )
+            .into(),
+        );
+        let select = context.callback(|key| super::Message::Process(Message::Select(key)));
+        let rows = Arc::clone(&self.rows);
+        let keys = Arc::clone(&rows);
+        let images = self.images.clone();
+        let selected = self.selected.clone();
+        let unit = snapshot.display.network_unit();
+        let source = VirtualSource::new(
+            self.revision,
+            rows.len(),
+            move |i| row_key(&keys[i]),
+            move |i| {
+                let row = &rows[i];
+                let key = row_key(row);
+                let callback = select.clone();
+                let chosen = selected.as_ref() == Some(&key);
+                let title = if row.group {
+                    format!("▸ {} ({})", row.name, row.count)
+                } else {
+                    row.name.clone()
+                };
+                let cells = Grid::new()
+                    .columns([
+                        GridLength::Star(2.4),
+                        GridLength::STAR,
+                        GridLength::STAR,
+                        GridLength::STAR,
+                        GridLength::STAR,
+                    ])
+                    .column_spacing(10.0)
+                    .children((
+                        StackPanel::new()
+                            .orientation(Orientation::Horizontal)
+                            .spacing(8.0)
+                            .margin(Thickness::new(
+                                if row.child { 20.0 } else { 0.0 },
+                                0.0,
+                                0.0,
+                                0.0,
+                            ))
+                            .children((
+                                process_image(row.identity.as_ref().and_then(|id| images.get(id))),
+                                TextBlock::new()
+                                    .text(title)
+                                    .text_trimming(TextTrimming::CharacterEllipsis)
+                                    .max_width(230.0),
+                            )),
+                        TextBlock::new()
+                            .grid_column(1)
+                            .text(rate(row.upload_rate, unit)),
+                        TextBlock::new()
+                            .grid_column(2)
+                            .text(rate(row.download_rate, unit)),
+                        TextBlock::new()
+                            .grid_column(3)
+                            .text(bytes(row.upload_total)),
+                        TextBlock::new()
+                            .grid_column(4)
+                            .text(bytes(row.download_total)),
+                    ));
+                Button::new()
+                    .automation_id(format!("process-{key}"))
+                    .horizontal_content_alignment(HorizontalAlignment::Stretch)
+                    .horizontal_alignment(HorizontalAlignment::Stretch)
+                    .background(if chosen {
+                        ThemeBrush::CardStroke
+                    } else {
+                        ThemeBrush::CardBackground
+                    })
+                    .content(cells)
+                    .on_click(move || callback.call(key.clone()))
+            },
+        );
+        let mut list = Vec::new();
+        list.push(
+            Grid::new()
+                .columns([
+                    GridLength::Star(2.4),
+                    GridLength::STAR,
+                    GridLength::STAR,
+                    GridLength::STAR,
+                    GridLength::STAR,
+                ])
+                .column_spacing(10.0)
+                .children(
+                    ["进程", "上传速率", "下载速率", "累计上传", "累计下载"]
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, s)| {
+                            TextBlock::new()
+                                .text(tr(s))
+                                .font_weight(FontWeight::SEMI_BOLD)
+                                .grid_column(i32::try_from(i).expect("fixed table columns"))
+                                .into()
+                        })
+                        .collect::<Vec<_>>(),
+                )
+                .into(),
+        );
+        list.push(ItemsRepeater::new().virtual_source(source).into());
+        if self.rows.is_empty() {
+            list.push(info(tr("当前范围没有进程数据。"), false));
+        }
+        let mut panel = vec![self.selected().map_or_else(
+            || info(tr("选择一个进程查看身份、连接和操作。"), false),
+            |row| self.selection(row, context),
+        )];
+        if let Some(target) = &self.confirmation {
+            panel.push(forms::section(
+                "确认结束进程",
+                vec![
+                    TextBlock::new()
+                        .text(format!(
+                            "{} · PID {} · {}\n{}",
+                            target.identity.name,
+                            target.identity.pid,
+                            format_process_start(target.identity.started_at_100ns),
+                            tr("结束进程可能丢失未保存的数据。是否继续？")
+                        ))
+                        .text_wrapping(TextWrapping::Wrap)
+                        .into(),
+                    StackPanel::new()
+                        .orientation(Orientation::Horizontal)
+                        .spacing(8.0)
+                        .children((
+                            Button::new().content(tr("确认结束")).on_click(
+                                context.message(super::Message::Process(Message::Confirm(true))),
+                            ),
+                            Button::new().content(tr("取消")).on_click(
+                                context.message(super::Message::Process(Message::Confirm(false))),
+                            ),
+                        ))
+                        .into(),
+                ],
+            ));
+        }
+        Grid::new()
+            .rows([GridLength::Auto, GridLength::STAR])
+            .row_spacing(16.0)
+            .children((
+                StackPanel::new().spacing(12.0).children(body),
+                Grid::new()
+                    .grid_row(1)
+                    .columns([GridLength::STAR, GridLength::Pixel(300.0)])
+                    .column_spacing(16.0)
+                    .children((
+                        ScrollViewer::new()
+                            .vertical_scroll_bar_visibility(ScrollBarVisibility::Auto)
+                            .content(StackPanel::new().spacing(4.0).children(list)),
+                        ScrollViewer::new()
+                            .automation_id("selection-scroller")
+                            .grid_column(1)
+                            .vertical_scroll_bar_visibility(ScrollBarVisibility::Auto)
+                            .content(StackPanel::new().spacing(12.0).children(panel)),
+                    )),
+            ))
+            .into()
+    }
+    #[allow(
+        clippy::too_many_lines,
+        reason = "selected identity, actions, signature and connections form one detail pane"
+    )]
+    fn selection(&self, row: &ProcessDetailsRow, context: &ViewContext<DialogWindow>) -> View {
+        let mut body = vec![];
+        if row.group {
+            body.push(
+                Button::new()
+                    .content(tr("展开／折叠同名进程"))
+                    .automation_id("process-expand")
+                    .on_click(context.message(super::Message::Process(Message::Expand)))
+                    .into(),
+            );
+        }
+        if let Some(identity) = &row.identity {
+            body.push(
+                TextBlock::new()
+                    .text(format!(
+                        "PID {} · {}\n{}",
+                        identity.pid,
+                        format_process_start(identity.started_at_100ns),
+                        if row.active {
+                            tr("正在运行")
+                        } else {
+                            tr("已退出或当前无活动")
+                        }
+                    ))
+                    .is_text_selection_enabled(true)
+                    .text_wrapping(TextWrapping::Wrap)
+                    .into(),
+            );
+            let mut actions = vec![];
+            for action in [
+                Action::LocateFile,
+                Action::Properties,
+                Action::Terminate { confirmed: false },
+            ] {
+                actions.push(
+                    Button::new()
+                        .content(action.label())
+                        .is_enabled(!self.action_pending && self.range.is_none())
+                        .on_click(context.message(super::Message::Process(Message::Action(action))))
+                        .into(),
+                );
+            }
+            body.push(
+                StackPanel::new()
+                    .orientation(Orientation::Vertical)
+                    .spacing(8.0)
+                    .children(actions)
+                    .into(),
+            );
+            if self.range.is_none() {
+                body.push(
+                    CheckBox::new()
+                        .content(tr("连接详情"))
+                        .is_checked(self.connections)
+                        .on_is_checked_changed(context.callback(|v| {
+                            super::Message::Process(Message::Connections(v == Some(true)))
+                        }))
+                        .into(),
+                );
+                if self.connections {
+                    body.push(
+                        TextBlock::new()
+                            .text(self.activity.connection_message(identity))
+                            .text_wrapping(TextWrapping::Wrap)
+                            .into(),
+                    );
+                    if let Some(details) = self.activity.connection_details(identity) {
+                        if let Some(path) = &details.path {
+                            body.push(
+                                TextBlock::new()
+                                    .text(path)
+                                    .text_wrapping(TextWrapping::Wrap)
+                                    .is_text_selection_enabled(true)
+                                    .into(),
+                            );
+                        }
+                        for connection in &details.rows {
+                            let protocol = match connection.protocol {
+                                Protocol::Tcp => "TCP",
+                                Protocol::Udp => "UDP",
+                            };
+                            let family = if connection.local.is_ipv4() {
+                                "IPv4"
+                            } else {
+                                "IPv6"
+                            };
+                            let geo = connection
+                                .remote
+                                .and_then(|remote| {
+                                    self.geo.as_ref().map(|cache| {
+                                        cache.result(remote.ip()).text(
+                                            if traffic_monitor_rs::localization::is_chinese() {
+                                                GeoLanguage::Chinese
+                                            } else {
+                                                GeoLanguage::English
+                                            },
+                                        )
+                                    })
+                                })
+                                .unwrap_or_default();
+                            body.push(
+                                TextBlock::new()
+                                    .text(format!(
+                                        "{protocol}/{family}  {} → {}  {}  {geo}",
+                                        connection.local_text(),
+                                        connection.remote_text(),
+                                        connection.state_text()
+                                    ))
+                                    .text_wrapping(TextWrapping::Wrap)
+                                    .is_text_selection_enabled(true)
+                                    .into(),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(cache) = &self.signatures {
+            let results = self
+                .activity
+                .members(row)
+                .into_iter()
+                .map(|identity| {
+                    self.activity
+                        .connection_details(&identity)
+                        .and_then(|d| d.path.as_ref())
+                        .map_or(
+                            traffic_monitor_rs::process_signatures::SignatureResult::Unavailable {
+                                operation: tr("路径不可用").into(),
+                                status: None,
+                            },
+                            |path| {
+                                cache.result(&SignatureTarget {
+                                    identity: identity.clone(),
+                                    path: path.into(),
+                                })
+                            },
+                        )
+                })
+                .collect::<Vec<_>>();
+            if !results.is_empty() {
+                body.push(
+                    TextBlock::new()
+                        .text(signature_group_text(&results))
+                        .text_wrapping(TextWrapping::Wrap)
+                        .into(),
+                );
+            }
+        }
+        forms::section("所选进程", body)
+    }
+    fn ranking(
+        &self,
+        snapshot: &super::super::Snapshot,
+        context: &ViewContext<DialogWindow>,
+    ) -> View {
+        let mut columns = vec![];
+        for (column, direction) in [Direction::Upload, Direction::Download]
+            .into_iter()
+            .enumerate()
+        {
+            let mut rows = vec![];
+            if let Some(view) = &self.view {
+                for (i, item) in view.ranking.top(direction).iter().enumerate() {
+                    rows.push(
+                        super::super::card(
+                            StackPanel::new().spacing(8.0).children((
+                                StackPanel::new()
+                                    .orientation(Orientation::Horizontal)
+                                    .spacing(10.0)
+                                    .children((
+                                        process_image(self.images.get(&item.identity)),
+                                        TextBlock::new()
+                                            .text(format!("{}. {}", i + 1, item.identity.name))
+                                            .text_trimming(TextTrimming::CharacterEllipsis),
+                                    )),
+                                TextBlock::new()
+                                    .text(
+                                        snapshot
+                                            .display
+                                            .network_unit()
+                                            .format(item.rate(direction)),
+                                    )
+                                    .font_size(22.0),
+                                TextBlock::new()
+                                    .text(format!("PID {}", item.identity.pid))
+                                    .opacity(0.65),
+                            )),
+                        )
+                        .into(),
+                    );
+                }
+            }
+            columns.push(
+                StackPanel::new()
+                    .grid_column(i32::try_from(column).expect("two directions"))
+                    .spacing(12.0)
+                    .children((
+                        TextBlock::new()
+                            .text(tr(if direction == Direction::Upload {
+                                "上传 Top 5"
+                            } else {
+                                "下载 Top 5"
+                            }))
+                            .font_size(20.0),
+                        StackPanel::new().spacing(8.0).children(rows),
+                    ))
+                    .into(),
+            );
+        }
+        StackPanel::new()
+            .spacing(16.0)
+            .children((
+                info(
+                    self.view
+                        .as_ref()
+                        .map_or(tr("采集服务未连接"), |v| v.text.as_str()),
+                    false,
+                ),
+                info(&self.error, true),
+                Grid::new()
+                    .columns([GridLength::STAR; 2])
+                    .column_spacing(20.0)
+                    .children(columns),
+                StackPanel::new()
+                    .orientation(Orientation::Horizontal)
+                    .spacing(8.0)
+                    .children((
+                        Button::new()
+                            .content(tr("实时进程详情"))
+                            .on_click(context.message(super::Message::Open(Feature::Details))),
+                        Button::new().content(tr("排行设置")).on_click(
+                            context.message(super::Message::Open(Feature::RankingOptions)),
+                        ),
+                    )),
+            ))
+            .into()
+    }
+}
+fn row_key(row: &ProcessDetailsRow) -> String {
+    row.identity.as_ref().map_or_else(
+        || format!("group:{}", row.name.to_lowercase()),
+        |id| format!("{}:{:?}:{}", id.pid, id.started_at_100ns, id.name),
+    )
+}
+fn rate(value: Option<f64>, unit: traffic_monitor_rs::display_settings::NetworkUnit) -> String {
+    value.map_or_else(|| tr("不可用").into(), |v| unit.format(v))
+}
+fn bytes(value: u64) -> String {
+    traffic_monitor_rs::history_browser::Unit::MiB.format(Some(u128::from(value)))
+}
+fn process_image(source: Option<&EncodedImage>) -> View {
+    if let Some(source) = source {
+        Image::new()
+            .source_data(source.clone())
+            .width(20.0)
+            .height(20.0)
+            .into()
+    } else {
+        FontIcon::new()
+            .glyph("\u{E8A5}")
+            .font_size(18.0)
+            .width(20.0)
+            .height(20.0)
+            .into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Action, Arc, BTreeSet, Message, Process, ProcessSort, row_key};
+    #[test]
+    fn termination_confirmation_retains_the_explicit_member_when_selection_changes() {
+        let snapshot = super::super::super::native_tests::snapshot();
+        let mut model = Process::new(&snapshot);
+        model.activity = Arc::clone(&snapshot.process.unwrap().details);
+        model.rows = Arc::new(model.activity.rows(
+            ProcessSort::Pid,
+            false,
+            &BTreeSet::from(["worker.exe".into()]),
+        ));
+        let first = model
+            .rows
+            .iter()
+            .find(|row| row.identity.as_ref().is_some_and(|id| id.pid == 900001))
+            .unwrap();
+        let identity = first.identity.clone().unwrap();
+        let first = row_key(first);
+        let second = row_key(
+            model
+                .rows
+                .iter()
+                .find(|row| row.identity.as_ref().is_some_and(|id| id.pid == 900002))
+                .unwrap(),
+        );
+        model.update(Message::Select(first));
+        model.update(Message::Action(Action::Terminate { confirmed: false }));
+        model.update(Message::Select(second));
+        assert_eq!(model.confirmation.as_ref().unwrap().identity, identity);
+        model.update(Message::Confirm(false));
+        assert!(model.confirmation.is_none());
+        assert!(!model.action_pending);
+    }
+}

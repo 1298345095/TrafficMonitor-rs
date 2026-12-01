@@ -563,7 +563,7 @@ impl State {
         }
     }
 }
-fn status_text(status: &GeoUpdateStatus) -> String {
+pub(crate) fn status_text(status: &GeoUpdateStatus) -> String {
     let mut text = String::new();
     for family in [&status.ipv4, &status.ipv6] {
         let availability = if family.available {
