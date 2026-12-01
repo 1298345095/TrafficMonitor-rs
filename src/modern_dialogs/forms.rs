@@ -2,7 +2,7 @@ use super::{
     Button, ButtonStyle, ComboBox, Command, DialogInput, DialogWindow, Feature, FontWeight,
     HorizontalAlignment, Host, LoginSettings, NotificationSettings, NumberBox,
     NumberBoxSpinButtonPlacementMode, Orientation, ProcessRankingSettings, ShortcutChoice,
-    StackPanel, TextBlock, TextBox, ToggleSwitch, View, ViewContext, info, mpsc, request, tr,
+    StackPanel, TextBlock, TextBox, View, ViewContext, info, mpsc, request, tr,
 };
 use std::{collections::BTreeSet, path::PathBuf};
 use traffic_monitor_rs::{
@@ -506,7 +506,7 @@ fn toggle(
     super::super::row(
         title,
         description,
-        ToggleSwitch::new()
+        super::super::compact_toggle()
             .is_on(value)
             .on_content(tr("ui.on"))
             .off_content(tr("ui.off"))

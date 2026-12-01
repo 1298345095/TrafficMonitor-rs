@@ -1,8 +1,7 @@
 //! Database and update forms reuse the desktop updater and explicit manual checks.
 use super::{
     Button, Command, DialogInput, DialogWindow, Feature, NumberBox, Orientation, StackPanel,
-    TextBlock, TextBox, TextWrapping, ToggleSwitch, View, ViewContext, forms, info, mpsc, request,
-    tr,
+    TextBlock, TextBox, TextWrapping, View, ViewContext, forms, info, mpsc, request, tr,
 };
 use traffic_monitor_rs::{
     geolocation::update::GeoUpdateSettings,
@@ -140,15 +139,15 @@ impl Auxiliary {
             rows.push(forms::section(
                 "ui.database_settings",
                 vec![
-                    ToggleSwitch::new()
-                        .header(tr("ui.enable_ip_geolocation"))
+                    super::super::row("ui.enable_ip_geolocation", "", super::super::compact_toggle()
+                        .automation_name(tr("ui.enable_ip_geolocation"))
                         .is_on(self.geo.enabled)
                         .on_content(tr("ui.on"))
                         .off_content(tr("ui.off"))
                         .on_toggled(
                             context.callback(|v| super::Message::Auxiliary(Message::Enabled(v))),
                         )
-                        .into(),
+                        .into()),
                     NumberBox::new()
                         .header(tr("ui.update_interval_days"))
                         .value(f64::from(self.geo.update_days))
@@ -234,15 +233,20 @@ impl Auxiliary {
             rows.push(forms::section(
                 "ui.update_checks",
                 vec![
-                    ToggleSwitch::new()
-                        .header(tr("ui.check_for_updates_at_startup"))
-                        .is_on(self.update.check_at_startup)
-                        .on_content(tr("ui.on"))
-                        .off_content(tr("ui.off"))
-                        .on_toggled(
-                            context.callback(|v| super::Message::Auxiliary(Message::Startup(v))),
-                        )
-                        .into(),
+                    super::super::row(
+                        "ui.check_for_updates_at_startup",
+                        "",
+                        super::super::compact_toggle()
+                            .automation_name(tr("ui.check_for_updates_at_startup"))
+                            .is_on(self.update.check_at_startup)
+                            .on_content(tr("ui.on"))
+                            .off_content(tr("ui.off"))
+                            .on_toggled(
+                                context
+                                    .callback(|v| super::Message::Auxiliary(Message::Startup(v))),
+                            )
+                            .into(),
+                    ),
                     TextBox::new()
                         .header(tr("ui.rust_release_manifest_url"))
                         .text(&self.update.source)

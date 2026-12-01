@@ -15,8 +15,8 @@ use windows_reactor::{
     FontIcon, FontWeight, Grid, GridLength, HorizontalAlignment, Image, InfoBar, InfoBarSeverity,
     ItemsRepeater, NumberBox, NumberBoxSpinButtonPlacementMode, Orientation, ProgressRing,
     ScrollBarVisibility, ScrollViewer, StackPanel, SystemBackdrop, TextBlock, TextBox,
-    TextTrimming, TextWrapping, ThemeBrush, Thickness, ToggleSwitch, VerticalAlignment, View,
-    ViewContext, VirtualSource, WindowConstraints, WindowTheme, WindowVisuals,
+    TextTrimming, TextWrapping, ThemeBrush, Thickness, VerticalAlignment, View, ViewContext,
+    VirtualSource, WindowConstraints, WindowTheme, WindowVisuals,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

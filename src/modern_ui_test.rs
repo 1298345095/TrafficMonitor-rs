@@ -322,6 +322,7 @@ fn close_to_tray_reopen_and_shutdown() {
             hwnd != HWND::default() && IsWindowVisible(hwnd).as_bool()
         });
         let window = find();
+        wait_for_window_icons(&ui, window);
         verify_window_icons(window, windows::Win32::UI::HiDpi::GetDpiForWindow(window));
         verify_icon_lifetime();
         use windows::Win32::{
@@ -376,6 +377,8 @@ fn close_to_tray_reopen_and_shutdown() {
                 .unwrap()
                 .silent_startup
         );
+        verify_setting_control_alignment(&ui, &automation, window);
+        verify_monitor_check_alignment(&ui, &automation, window);
         let mut feature_windows = Vec::new();
         for feature in dialogs::Feature::ALL {
             if std::env::var("TM_WINUI_FEATURE").is_ok_and(|key| key != feature.key()) {
@@ -390,6 +393,7 @@ fn close_to_tray_reopen_and_shutdown() {
                 handle != HWND::default() && IsWindowVisible(handle).as_bool()
             });
             let handle = find_feature();
+            wait_for_window_icons(&ui, handle);
             verify_window_icons(handle, windows::Win32::UI::HiDpi::GetDpiForWindow(handle));
             ui.open(feature);
             thread::sleep(Duration::from_millis(250));
@@ -1421,6 +1425,137 @@ unsafe fn scroll_to_bottom(
                 "content bottom unreachable: {id}"
             );
         }
+    }
+}
+
+unsafe fn verify_monitor_check_alignment(
+    ui: &ModernUi,
+    automation: &windows::Win32::UI::Accessibility::IUIAutomation,
+    window: HWND,
+) {
+    use traffic_monitor_rs::display_settings::MonitorItem;
+    // SAFETY: this test navigates only its private settings window.
+    unsafe {
+        ui.events.send(Event::Page("taskbar".into())).unwrap();
+        wait_until(ui, || {
+            (0..MonitorItem::ALL.len()).all(|index| {
+                find_automation(automation, window, &format!("monitor-item-{index}"))
+                    .is_some_and(|element| !element.CurrentIsOffscreen().unwrap().as_bool())
+            })
+        });
+        let column_lefts = [0, 1].map(|index| {
+            find_automation(automation, window, &format!("monitor-item-{index}"))
+                .unwrap()
+                .CurrentBoundingRectangle()
+                .unwrap()
+                .left
+        });
+        for index in 0..MonitorItem::ALL.len() {
+            let bounds = find_automation(automation, window, &format!("monitor-item-{index}"))
+                .unwrap()
+                .CurrentBoundingRectangle()
+                .unwrap();
+            assert!(
+                (bounds.left - column_lefts[index % 2]).abs() <= 2,
+                "monitor item {index} must align its check box with its column"
+            );
+        }
+    }
+}
+
+unsafe fn wait_for_window_icons(ui: &ModernUi, window: HWND) {
+    use windows::Win32::UI::WindowsAndMessaging::{ICON_BIG, ICON_SMALL, SendMessageW, WM_GETICON};
+    // SAFETY: the fixture owns this window. Reactor installs native policies asynchronously.
+    unsafe {
+        wait_until(ui, || {
+            [ICON_BIG, ICON_SMALL].into_iter().all(|kind| {
+                SendMessageW(
+                    window,
+                    WM_GETICON,
+                    Some(windows::Win32::Foundation::WPARAM(kind as usize)),
+                    None,
+                )
+                .0 != 0
+            })
+        });
+    }
+}
+
+unsafe fn verify_setting_control_alignment(
+    ui: &ModernUi,
+    automation: &windows::Win32::UI::Accessibility::IUIAutomation,
+    window: HWND,
+) {
+    use windows::Win32::UI::Accessibility::{IUIAutomationScrollPattern, UIA_ScrollPatternId};
+    // ComboBox peers include their focus-visual outset; other control peers do not.
+    const FOCUS_VISUAL_BOUNDS_ALLOWANCE_DIP: f64 = 8.0;
+    const MAX_COMPACT_SWITCH_WIDTH_DIP: f64 = 120.0;
+    // SAFETY: all elements belong to this fixture's window on the private desktop.
+    unsafe {
+        let dpi_scale = f64::from(windows::Win32::UI::HiDpi::GetDpiForWindow(window)) / 96.0;
+        let scroller = find_automation(automation, window, "settings-scroller").unwrap();
+        let scroll: IUIAutomationScrollPattern =
+            scroller.GetCurrentPatternAs(UIA_ScrollPatternId).unwrap();
+        scroll.SetScrollPercent(-1.0, 0.0).unwrap();
+        wait_until(ui, || {
+            find_automation(automation, window, "cpu-usage-method")
+                .is_some_and(|e| !e.CurrentIsOffscreen().unwrap().as_bool())
+        });
+        let cpu = find_automation(automation, window, "cpu-usage-method")
+            .unwrap()
+            .CurrentBoundingRectangle()
+            .unwrap();
+        let right = cpu.right;
+        for id in ["refresh-interval", "gpu-device", "disk-device"] {
+            let bounds = find_automation(automation, window, id)
+                .unwrap()
+                .CurrentBoundingRectangle()
+                .unwrap();
+            assert!(
+                f64::from((bounds.right - right).abs()) / dpi_scale
+                    <= FOCUS_VISUAL_BOUNDS_ALLOWANCE_DIP,
+                "{id} must share the right edge: {bounds:?}, reference {cpu:?}"
+            );
+        }
+        for (id, percent) in [("silent-startup", 50.0), ("debug-logging", 100.0)] {
+            scroll.SetScrollPercent(-1.0, percent).unwrap();
+            wait_until(ui, || {
+                find_automation(automation, window, id)
+                    .is_some_and(|e| !e.CurrentIsOffscreen().unwrap().as_bool())
+            });
+            let bounds = find_automation(automation, window, id)
+                .unwrap()
+                .CurrentBoundingRectangle()
+                .unwrap();
+            let width_dip = f64::from(bounds.right - bounds.left) / dpi_scale;
+            assert!(
+                width_dip < MAX_COMPACT_SWITCH_WIDTH_DIP,
+                "{id} retains empty template width: {width_dip} DIP"
+            );
+            assert!(
+                f64::from((bounds.right - right).abs()) / dpi_scale
+                    <= FOCUS_VISUAL_BOUNDS_ALLOWANCE_DIP,
+                "{id} must share the right edge: {bounds:?}, reference {cpu:?}"
+            );
+        }
+        scroll.SetScrollPercent(-1.0, 50.0).unwrap();
+        for command in [
+            super::super::OPEN_LOGIN_SETTINGS,
+            super::super::OPEN_NOTIFICATIONS,
+            super::super::OPEN_SHORTCUTS,
+        ] {
+            let id = format!("settings-action-{command}");
+            let bounds = find_automation(automation, window, &id)
+                .unwrap()
+                .CurrentBoundingRectangle()
+                .unwrap();
+            assert!(
+                f64::from((bounds.right - right).abs()) / dpi_scale
+                    <= FOCUS_VISUAL_BOUNDS_ALLOWANCE_DIP,
+                "{id} must share the right edge"
+            );
+        }
+        scroll.SetScrollPercent(-1.0, 0.0).unwrap();
     }
 }
 

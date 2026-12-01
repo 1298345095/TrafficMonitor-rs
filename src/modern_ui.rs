@@ -1079,6 +1079,9 @@ impl SettingsWindow {
                     reason = "eleven item cells"
                 )]
                 CheckBox::new()
+                    .automation_id(format!("monitor-item-{index}"))
+                    .min_width(0.0)
+                    .horizontal_alignment(HorizontalAlignment::Left)
                     .content(item.label())
                     .is_checked(self.draft.items.contains(&item))
                     .grid_row(index as i32 / 2)
@@ -1279,6 +1282,7 @@ impl SettingsWindow {
                             ComboBox::new()
                                 .width(300.0)
                                 .items_source(gpus.iter().map(|choice| choice.label.as_str()))
+                                .automation_id("gpu-device")
                                 .selected_index(gpus.iter().position(|choice| {
                                     choice.key == self.draft.gpu
                                         && choice.session == self.draft.gpu_session
@@ -1292,6 +1296,7 @@ impl SettingsWindow {
                             ComboBox::new()
                                 .width(300.0)
                                 .items_source(disks.iter().map(|choice| choice.label.as_str()))
+                                .automation_id("disk-device")
                                 .selected_index(
                                     disks
                                         .iter()
@@ -1308,7 +1313,7 @@ impl SettingsWindow {
                         row(
                             "ui.silent_startup",
                             "ui.silent_startup_description",
-                            ToggleSwitch::new()
+                            compact_toggle()
                                 .automation_id("silent-startup")
                                 .automation_name(tr("ui.silent_startup"))
                                 .is_on(self.draft.silent_startup)
@@ -1366,8 +1371,9 @@ impl SettingsWindow {
                         row(
                             "ui.debug_logging",
                             "ui.record_detailed_diagnostic_information",
-                            ToggleSwitch::new()
+                            compact_toggle()
                                 .is_on(self.snapshot.debug)
+                                .automation_id("debug-logging")
                                 .on_content(tr("ui.on"))
                                 .off_content(tr("ui.off"))
                                 .automation_name(tr("ui.debug_logging"))
@@ -1532,6 +1538,7 @@ impl SettingsWindow {
             description,
             Button::new()
                 .content(tr("ui.open"))
+                .automation_id(format!("settings-action-{command}"))
                 .automation_name(tr(title))
                 .on_click(context.message(Message::Command(command)))
                 .into(),
@@ -1548,7 +1555,7 @@ impl SettingsWindow {
         row(
             title,
             description,
-            ToggleSwitch::new()
+            compact_toggle()
                 .is_on(enabled)
                 .on_content(tr("ui.on"))
                 .off_content(tr("ui.off"))
@@ -1596,6 +1603,12 @@ fn card(content: impl Into<View>) -> Border {
         .content(content)
 }
 
+fn compact_toggle() -> ToggleSwitch {
+    ToggleSwitch::new()
+        .min_width(0.0)
+        .horizontal_alignment(HorizontalAlignment::Right)
+}
+
 fn row(title: &'static str, description: &'static str, control: View) -> View {
     let mut labels: Vec<View> = vec![
         TextBlock::new()
@@ -1616,6 +1629,7 @@ fn row(title: &'static str, description: &'static str, control: View) -> View {
                 .children(labels),
             Grid::new()
                 .grid_column(1)
+                .horizontal_alignment(HorizontalAlignment::Right)
                 .vertical_alignment(VerticalAlignment::Center)
                 .children([control]),
         ))

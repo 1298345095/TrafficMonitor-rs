@@ -2,8 +2,8 @@
 use super::{
     Border, Button, ButtonStyle, Color, ColorPicker, ComboBox, Command, DialogInput, DialogWindow,
     Expander, Feature, HorizontalAlignment, NumberBox, NumberBoxSpinButtonPlacementMode,
-    Orientation, StackPanel, TextBlock, TextBox, Thickness, ToggleSwitch, View, ViewContext, forms,
-    info, mpsc, request, tr,
+    Orientation, StackPanel, TextBlock, TextBox, Thickness, View, ViewContext, forms, info, mpsc,
+    request, tr,
 };
 use std::{collections::BTreeSet, path::PathBuf};
 use traffic_monitor_rs::{
@@ -1157,16 +1157,20 @@ fn toggle(
     field: Field,
     value: bool,
 ) -> View {
-    ToggleSwitch::new()
-        .automation_id(format!("appearance-{field:?}"))
-        .header(tr(title))
-        .is_on(value)
-        .on_content(tr("ui.on"))
-        .off_content(tr("ui.off"))
-        .on_toggled(
-            context.callback(move |v| super::Message::Appearance(Message::Toggle(field, v))),
-        )
-        .into()
+    super::super::row(
+        title,
+        "",
+        super::super::compact_toggle()
+            .automation_id(format!("appearance-{field:?}"))
+            .automation_name(tr(title))
+            .is_on(value)
+            .on_content(tr("ui.on"))
+            .off_content(tr("ui.off"))
+            .on_toggled(
+                context.callback(move |v| super::Message::Appearance(Message::Toggle(field, v))),
+            )
+            .into(),
+    )
 }
 fn number(
     context: &ViewContext<DialogWindow>,
