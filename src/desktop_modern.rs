@@ -16,6 +16,44 @@ pub(super) struct ProcessJob {
     awaiting_history: bool,
 }
 impl WindowState {
+    pub(super) fn modern_ui_failed(&self, hwnd: HWND, error: &str) {
+        self.record_event(Event {
+            level: Level::Error,
+            module: "winui",
+            operation: "startup",
+            result: "failed",
+            windows_error: None,
+            details: error,
+        });
+        let ranking = self.process_ranking.borrow().clone();
+        if let Some(ranking) = ranking {
+            ranking.set_hover_card(None);
+        }
+        self.modern_ui.borrow_mut().take();
+        // SAFETY: preserve a usable settings entry if WinUI cannot initialize.
+        unsafe {
+            let _ = windows::Win32::UI::WindowsAndMessaging::ShowWindow(hwnd, SW_SHOWNORMAL);
+        }
+        super::show_error(&localization::format("ui.winui_start_failed", &[error]));
+    }
+
+    pub(super) fn modern_hover_action(&self, action: modern_ui::HoverAction) {
+        let ranking = self.process_ranking.borrow().clone();
+        if let Some(ranking) = ranking {
+            match action {
+                modern_ui::HoverAction::Pin(pinned) => ranking.set_pinned(pinned),
+                modern_ui::HoverAction::Close | modern_ui::HoverAction::Details => {
+                    ranking.dismiss();
+                }
+            }
+        }
+        if matches!(action, modern_ui::HoverAction::Details) {
+            if let Some(ui) = self.modern_ui.borrow().as_ref() {
+                ui.open(modern_ui::dialogs::Feature::Details);
+            }
+        }
+    }
+
     pub(super) fn commit_modern_settings(
         &self,
         hwnd: HWND,

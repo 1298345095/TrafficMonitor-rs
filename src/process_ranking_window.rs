@@ -12,7 +12,9 @@ use traffic_monitor_rs::{
     process_icons::ProcessIconCache,
     process_monitor::{CaptureState, Direction},
     process_ranking::{ProcessRanking, ProcessRankingSettings, RankingColorMode},
-    ranking_interactions::{PopupAvoidance, RankingInteraction, popup_layout_dpi, popup_position},
+    ranking_interactions::{
+        HoverCardBridge, PopupAvoidance, RankingInteraction, popup_layout_dpi, popup_position,
+    },
 };
 use windows::{
     Win32::{
@@ -158,6 +160,7 @@ struct State {
     avoidance: RefCell<traffic_monitor_rs::ranking_interactions::PopupAvoidance>,
     native_tip: RefCell<Option<interactions::NativeTip>>,
     options: RefCell<Option<options::RankingOptionsWindow>>,
+    hover_card: RefCell<Option<HoverCardBridge>>,
 }
 pub struct ProcessRankingWindow {
     hwnd: HWND,
@@ -225,6 +228,7 @@ impl ProcessRankingWindow {
             avoidance: RefCell::new(PopupAvoidance::default()),
             native_tip: RefCell::new(None),
             options: RefCell::new(None),
+            hover_card: RefCell::new(None),
         });
         let class = WNDCLASSW {
             lpfnWndProc: Some(window_proc),
@@ -359,6 +363,14 @@ impl ProcessRankingWindow {
         self.show_at(bounds)
     }
     fn show_at(&self, bounds: RECT) -> windows::core::Result<()> {
+        if let Some(card) = self.state.hover_card.borrow().as_ref() {
+            if !self.state.interaction.borrow().visible() {
+                self.state.interaction.borrow_mut().click(true);
+            }
+            self.state.visible.set(true);
+            card.show(bounds, self.state.interaction.borrow().pinned());
+            return Ok(());
+        }
         let _dpi_context = DpiContext::enter()?;
         // The anchor may itself be DPI-unaware. Move to its monitor first and ask
         // this PMv2 popup for its actual DPI rather than inheriting the parent's 96.
@@ -402,10 +414,27 @@ impl ProcessRankingWindow {
         self.state
             .status
             .replace(status.lines().next().unwrap_or(status).to_owned());
-        if self.state.visible.get() {
+        if self.state.visible.get() && self.state.hover_card.borrow().is_none() {
             self.state.update_icons();
             // SAFETY: invalidation schedules a paint; it does not synchronously borrow state.
             let _ = unsafe { InvalidateRect(Some(self.hwnd), None, false) };
+        }
+    }
+    /// Switches the presentation backend while retaining the existing hover decisions.
+    pub fn set_hover_card(&self, card: Option<HoverCardBridge>) {
+        self.dismiss();
+        self.state.hover_card.replace(card);
+    }
+    pub fn set_pinned(&self, pinned: bool) {
+        self.state.interaction.borrow_mut().set_pinned(pinned);
+        if let Some(card) = self.state.hover_card.borrow().as_ref() {
+            let presentation = card.presentation();
+            if presentation.visible {
+                card.show(
+                    presentation.anchor,
+                    self.state.interaction.borrow().pinned(),
+                );
+            }
         }
     }
     pub fn translate_dialog(&self, message: &MSG) -> bool {

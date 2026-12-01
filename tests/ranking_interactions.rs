@@ -110,6 +110,46 @@ fn exact_plugin_options_migrate_without_guessing_unknown_keys() {
 }
 
 #[test]
+fn card_pin_keeps_the_visible_session_and_unpin_restores_the_leave_grace() {
+    let mut interaction = RankingInteraction::default();
+    interaction.tick(
+        0,
+        PointerRegion::Anchor(RankingTarget::Floating),
+        false,
+        true,
+    );
+    assert_eq!(
+        interaction.tick(
+            400,
+            PointerRegion::Anchor(RankingTarget::Floating),
+            false,
+            true
+        ),
+        Some(RankingAction::Show(RankingTarget::Floating))
+    );
+    interaction.set_pinned(true);
+    assert!(interaction.pinned());
+    assert_eq!(
+        interaction.tick(10_000, PointerRegion::Elsewhere, false, true),
+        None
+    );
+    interaction.set_pinned(false);
+    assert!(interaction.visible());
+    assert_eq!(
+        interaction.tick(10_100, PointerRegion::Elsewhere, false, true),
+        None
+    );
+    assert_eq!(
+        interaction.tick(10_399, PointerRegion::Elsewhere, false, true),
+        None
+    );
+    assert_eq!(
+        interaction.tick(10_400, PointerRegion::Elsewhere, false, true),
+        Some(RankingAction::Hide)
+    );
+}
+
+#[test]
 fn popup_uses_anchor_monitor_and_steps_sideways_around_native_tooltip() {
     let work = RECT {
         left: 0,

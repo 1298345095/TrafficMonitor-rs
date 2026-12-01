@@ -53,6 +53,9 @@ pub(super) fn native_tooltips() -> Vec<RECT> {
 }
 impl ProcessRankingWindow {
     pub fn dismiss(&self) {
+        if let Some(card) = self.state.hover_card.borrow().as_ref() {
+            card.hide();
+        }
         self.state.interaction.borrow_mut().dismiss();
         self.state.visible.set(false);
         if let Some(tip) = self.state.native_tip.borrow_mut().as_mut() {
@@ -135,9 +138,16 @@ impl ProcessRankingWindow {
                 .filter(|window| over(*window))
                 .map(|window| (RankingTarget::Floating, window))
         };
+        let popup = self
+            .state
+            .hover_card
+            .borrow()
+            .as_ref()
+            .map_or(self.hwnd, |card| HWND(card.window() as *mut _));
+        let modern = self.state.hover_card.borrow().is_some();
         let region = anchor.map_or_else(
             || {
-                if over(self.hwnd) {
+                if over(popup) {
                     PointerRegion::Popup
                 } else {
                     PointerRegion::Elsewhere
@@ -145,7 +155,15 @@ impl ProcessRankingWindow {
             },
             |(target, _)| PointerRegion::Anchor(target),
         );
-        let enabled = self.state.preferences.borrow().popup_enabled;
+        let enabled = {
+            let preferences = self.state.preferences.borrow();
+            preferences.popup_enabled
+                && (!modern
+                    || anchor.is_none_or(|(target, _)| match target {
+                        RankingTarget::Taskbar => preferences.taskbar_tooltip_enabled,
+                        RankingTarget::Floating => preferences.floating_tooltip_enabled,
+                    }))
+        };
         let action = self
             .state
             .interaction
@@ -179,33 +197,39 @@ impl ProcessRankingWindow {
                 }
             }
         }
-        let mut tip_text = format!("TrafficMonitor Rust\n{}", self.state.status.borrow());
-        if self.state.preferences.borrow().native_tooltip_enabled {
-            let model = self.state.model.borrow();
-            for (direction, label) in [(Direction::Upload, "↑"), (Direction::Download, "↓")] {
-                for row in model.top(direction) {
-                    let _ = write!(
-                        tip_text,
-                        "\n{label} {} {}",
-                        row.identity.name,
-                        self.state.unit.get().format(row.rate(direction))
-                    );
+        if !modern {
+            let mut tip_text = format!("TrafficMonitor Rust\n{}", self.state.status.borrow());
+            if self.state.preferences.borrow().native_tooltip_enabled {
+                let model = self.state.model.borrow();
+                for (direction, label) in [(Direction::Upload, "↑"), (Direction::Download, "↓")]
+                {
+                    for row in model.top(direction) {
+                        let _ = write!(
+                            tip_text,
+                            "\n{label} {} {}",
+                            row.identity.name,
+                            self.state.unit.get().format(row.rate(direction))
+                        );
+                    }
                 }
             }
-        }
-        if let Some(tip) = self.state.native_tip.borrow_mut().as_mut() {
-            let tip_anchor = {
-                let preferences = self.state.preferences.borrow();
-                anchor
-                    .filter(|(target, _)| match target {
-                        RankingTarget::Taskbar => preferences.taskbar_tooltip_enabled,
-                        RankingTarget::Floating => preferences.floating_tooltip_enabled,
-                    })
-                    .map(|(_, window)| window)
-            };
-            tip.observe(now, if menu { None } else { tip_anchor }, point, &tip_text)?;
+            if let Some(tip) = self.state.native_tip.borrow_mut().as_mut() {
+                let tip_anchor = {
+                    let preferences = self.state.preferences.borrow();
+                    anchor
+                        .filter(|(target, _)| match target {
+                            RankingTarget::Taskbar => preferences.taskbar_tooltip_enabled,
+                            RankingTarget::Floating => preferences.floating_tooltip_enabled,
+                        })
+                        .map(|(_, window)| window)
+                };
+                tip.observe(now, if menu { None } else { tip_anchor }, point, &tip_text)?;
+            }
         }
         if self.state.visible.get() {
+            if popup.0.is_null() {
+                return Ok(());
+            }
             if let Some(mut anchor) = self.state.anchor.get() {
                 if anchor.target == RankingTarget::Floating
                     && !self.state.interaction.borrow().pinned()
@@ -222,7 +246,7 @@ impl ProcessRankingWindow {
                 }
                 let mut current = RECT::default();
                 unsafe {
-                    GetWindowRect(self.hwnd, &raw mut current)?;
+                    GetWindowRect(popup, &raw mut current)?;
                 }
                 let margin = scale(8, self.state.monitor_dpi.get()).max(4);
                 let overlap = native_tooltips().iter().any(|tip| {

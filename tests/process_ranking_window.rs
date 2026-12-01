@@ -291,6 +291,21 @@ fn top_five_window_keeps_width_closes_and_saves_its_name_preference() {
             SetWindowTextW(GetDlgItem(Some(options), 3502).unwrap(), w!("501")).unwrap();
             SendMessageW(options, WM_COMMAND, Some(WPARAM(42401)), None);
             assert_eq!(ProcessRankingSettings::load(&root).unwrap(), saved);
+            let bridge = traffic_monitor_rs::ranking_interactions::HoverCardBridge::default();
+            window.set_hover_card(Some(bridge.clone()));
+            assert!(!IsWindowVisible(hwnd).as_bool());
+            window.show_anchored(parent).unwrap();
+            window.refresh(NetworkUnit::Kibibytes, "modern hover");
+            assert!(bridge.presentation().visible);
+            assert!(!IsWindowVisible(hwnd).as_bool(), "modern presentation must not also show the legacy popup");
+            assert!(!IsWindowVisible(tracking.unwrap()).as_bool());
+            window.set_pinned(false);
+            assert!(!bridge.presentation().pinned);
+            window.dismiss();
+            assert!(!bridge.presentation().visible);
+            window.set_hover_card(None);
+            window.show_anchored(parent).unwrap();
+            assert!(IsWindowVisible(hwnd).as_bool(), "native fallback must remain available");
             // A missing late control must not leave earlier controls using a deleted font.
             for (owner, first_id, late_id) in [(hwnd, 41801, 41802), (options, 3500, 42402)] {
                 let first = GetDlgItem(Some(owner), first_id).unwrap();

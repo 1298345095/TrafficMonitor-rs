@@ -21,6 +21,7 @@ use windows_reactor::{
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Feature {
+    Hover,
     Network,
     History,
     Service,
@@ -62,6 +63,7 @@ impl Feature {
     ];
     pub fn key(self) -> &'static str {
         match self {
+            Self::Hover => "hover",
             Self::Network => "network",
             Self::History => "history",
             Self::Service => "service",
@@ -91,7 +93,7 @@ impl Feature {
             Self::Login => "ui.startup_and_process_monitoring",
             Self::Shortcuts => "ui.shortcuts",
             Self::Notifications => "ui.notify",
-            Self::Ranking => "ui.top_5_processes_2",
+            Self::Hover | Self::Ranking => "ui.top_5_processes_2",
             Self::RankingOptions => "ui.ranking_settings",
             Self::Details => "ui.live_process_details_2",
             Self::Geo => "ui.ip_geolocation_database",
@@ -220,6 +222,7 @@ impl Component for DialogWindow {
         });
         let snapshot = input.common.snapshot.lock().expect("snapshot lock").clone();
         let model = match input.feature {
+            Feature::Hover => unreachable!("hover has a dedicated passive component"),
             Feature::Network => Model::Network(network::Network::new()),
             Feature::History => Model::History(history::History::new(&snapshot)),
             Feature::Service => Model::Service(service::Service::new(&snapshot)),
@@ -505,7 +508,7 @@ mod auxiliary;
 mod appearance;
 
 #[path = "modern_dialogs/icons.rs"]
-mod icons;
+pub(super) mod icons;
 #[path = "modern_dialogs/process.rs"]
 mod process;
 

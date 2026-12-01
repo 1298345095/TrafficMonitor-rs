@@ -1,5 +1,56 @@
 //! Ranking popup interaction decisions; the desktop owns native observations and time.
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicIsize, Ordering},
+};
 use windows::Win32::Foundation::RECT;
+
+/// Value-only presentation shared by the desktop owner and the retained `WinUI` hover surface.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct HoverCardPresentation {
+    pub visible: bool,
+    pub anchor: RECT,
+    pub pinned: bool,
+}
+
+/// The HWND token is borrowed for metadata only; its creating STA retains window ownership.
+#[derive(Clone, Default)]
+pub struct HoverCardBridge {
+    presentation: Arc<Mutex<HoverCardPresentation>>,
+    window: Arc<AtomicIsize>,
+}
+impl HoverCardBridge {
+    /// # Panics
+    /// Panics if the presentation mutex was poisoned by a panicking thread.
+    pub fn show(&self, anchor: RECT, pinned: bool) {
+        *self.presentation.lock().expect("hover presentation") = HoverCardPresentation {
+            visible: true,
+            anchor,
+            pinned,
+        };
+    }
+    /// # Panics
+    /// Panics if the presentation mutex was poisoned by a panicking thread.
+    pub fn hide(&self) {
+        self.presentation
+            .lock()
+            .expect("hover presentation")
+            .visible = false;
+    }
+    /// # Panics
+    /// Panics if the presentation mutex was poisoned by a panicking thread.
+    #[must_use]
+    pub fn presentation(&self) -> HoverCardPresentation {
+        *self.presentation.lock().expect("hover presentation")
+    }
+    #[must_use]
+    pub fn window(&self) -> isize {
+        self.window.load(Ordering::Acquire)
+    }
+    pub fn set_window(&self, window: isize) {
+        self.window.store(window, Ordering::Release);
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RankingTarget {
@@ -201,6 +252,13 @@ impl RankingInteraction {
     #[must_use]
     pub const fn pinned(&self) -> bool {
         self.pinned
+    }
+    /// A card's pin button changes persistence without dismissing the visible card.
+    pub fn set_pinned(&mut self, pinned: bool) {
+        if self.visible {
+            self.pinned = pinned;
+            self.leave_since = None;
+        }
     }
     /// Taskbar click pins a hover popup, then a second click dismisses it.
     pub fn click(&mut self, enabled: bool) -> Option<RankingAction> {

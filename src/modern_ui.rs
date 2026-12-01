@@ -21,6 +21,8 @@ use windows_reactor::{
     WindowTheme, WindowVisuals,
 };
 
+#[path = "modern_hover.rs"]
+mod hover;
 #[path = "modern_ui_native.rs"]
 mod native;
 
@@ -46,6 +48,7 @@ impl Application for Shell {
     type Input = Input;
     type Message = ShellMessage;
     fn create(_: &Input, context: &ApplicationContext<Self>) -> Self {
+        context.show_window("hover");
         context.show_window("settings");
         Self {
             windows: std::collections::BTreeSet::new(),
@@ -84,6 +87,15 @@ impl Application for Shell {
                 shell: context.forward(),
             },
         );
+        if !self.exiting {
+            windows = windows.window::<hover::HoverWindow>(
+                "hover",
+                hover::HoverInput {
+                    common: input.clone(),
+                    shell: context.forward(),
+                },
+            );
+        }
         // Remove declarations first so Reactor closes/disposes children while the dispatcher
         // still runs. Exit only after their drop acknowledgments: the 2.7 runtime crashed
         // in input/composition cleanup when global Exit ran with secondary windows alive.
@@ -150,6 +162,7 @@ pub(super) struct Snapshot {
 }
 
 pub(super) enum Action {
+    Hover(HoverAction),
     Dialog(dialogs::Command, dialogs::Reply),
     Close,
     Save(DisplaySettings, Option<String>, Option<LanguageSettings>),
@@ -158,6 +171,13 @@ pub(super) enum Action {
     Debug(bool),
     Command(u16),
     Failed(String),
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum HoverAction {
+    Pin(bool),
+    Details,
+    Close,
 }
 
 pub(super) type SavedSettings = (DisplaySettings, Option<String>, Option<LanguageSettings>);
@@ -188,6 +208,7 @@ impl Controller {
 
 /// The controller retains the thread until the desktop exits, including while settings are hidden.
 pub(super) struct ModernUi {
+    hover: traffic_monitor_rs::ranking_interactions::HoverCardBridge,
     snapshot: Arc<Mutex<Snapshot>>,
     events: mpsc::Sender<Event>,
     actions: mpsc::Receiver<Action>,
@@ -196,11 +217,13 @@ pub(super) struct ModernUi {
 
 impl ModernUi {
     pub fn start(snapshot: Snapshot, window: isize, visible: bool) -> std::io::Result<Self> {
+        let hover = traffic_monitor_rs::ranking_interactions::HoverCardBridge::default();
         let snapshot = Arc::new(Mutex::new(snapshot));
         let (events, receiver) = mpsc::channel();
         let (sender, actions) = mpsc::channel();
         let controller = Controller { sender, window };
         let input = Input {
+            hover: hover.clone(),
             snapshot: Arc::clone(&snapshot),
             events: Arc::new(Mutex::new(receiver)),
             controller: controller.clone(),
@@ -213,16 +236,27 @@ impl ModernUi {
             .spawn(move || {
                 #[cfg(test)]
                 native::test_attach(desktop);
+                let _activation = match hover::native::ActivationGuard::install() {
+                    Ok(guard) => guard,
+                    Err(error) => {
+                        controller.send(Action::Failed(error.to_string()));
+                        return;
+                    }
+                };
                 if let Err(error) = App::run_application::<Shell>(input) {
                     controller.send(Action::Failed(error.to_string()));
                 }
             })?;
         Ok(Self {
+            hover,
             snapshot,
             events,
             actions,
             thread: Some(thread),
         })
+    }
+    pub fn hover_card(&self) -> traffic_monitor_rs::ranking_interactions::HoverCardBridge {
+        self.hover.clone()
     }
 
     pub fn publish(&self, snapshot: Snapshot) {
@@ -266,6 +300,7 @@ impl Drop for ModernUi {
 
 #[derive(Clone)]
 pub(super) struct Input {
+    hover: traffic_monitor_rs::ranking_interactions::HoverCardBridge,
     snapshot: Arc<Mutex<Snapshot>>,
     events: Arc<Mutex<mpsc::Receiver<Event>>>,
     controller: Controller,

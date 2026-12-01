@@ -548,6 +548,7 @@ impl WindowState {
             .map_or_else(Vec::new, modern_ui::ModernUi::actions);
         for action in actions {
             match action {
+                modern_ui::Action::Hover(action) => self.modern_hover_action(action),
                 modern_ui::Action::Dialog(command, reply) => {
                     self.modern_dialog_command(hwnd, command, reply);
                 }
@@ -628,22 +629,7 @@ impl WindowState {
                         );
                     }
                 }
-                modern_ui::Action::Failed(error) => {
-                    self.record_event(Event {
-                        level: Level::Error,
-                        module: "winui",
-                        operation: "startup",
-                        result: "failed",
-                        windows_error: None,
-                        details: &error,
-                    });
-                    self.modern_ui.borrow_mut().take();
-                    // SAFETY: preserve a usable settings entry if WinUI cannot initialize.
-                    unsafe {
-                        let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
-                    }
-                    show_error(&localization::format("ui.winui_start_failed", &[&error]));
-                }
+                modern_ui::Action::Failed(error) => self.modern_ui_failed(hwnd, &error),
             }
         }
     }
@@ -3930,11 +3916,11 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             || (!state.tray.get().present()
                 && !access.taskbar_operable
                 && !access.floating_operable);
-        state.modern_ui.replace(Some(modern_ui::ModernUi::start(
-            state.modern_snapshot(),
-            window.0.0 as isize,
-            visible,
-        )?));
+        let ui = modern_ui::ModernUi::start(state.modern_snapshot(), window.0.0 as isize, visible)?;
+        if let Some(ranking) = state.process_ranking.borrow().as_ref() {
+            ranking.set_hover_card(Some(ui.hover_card()));
+        }
+        state.modern_ui.replace(Some(ui));
         // SAFETY: from here the WinUI window is the ordinary settings entry point.
         unsafe {
             let _ = ShowWindow(window.0, SW_HIDE);

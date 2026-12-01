@@ -322,6 +322,7 @@ fn close_to_tray_reopen_and_shutdown() {
         CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap();
         let automation: IUIAutomation =
             CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).unwrap();
+        verify_hover_card(&ui, &automation, window);
         let mut feature_windows = Vec::new();
         for feature in dialogs::Feature::ALL {
             if std::env::var("TM_WINUI_FEATURE").is_ok_and(|key| key != feature.key()) {
@@ -1166,7 +1167,12 @@ fn close_to_tray_reopen_and_shutdown() {
                 });
             }
         }
+        let hover_window = HWND(ui.hover_card().window() as *mut _);
         drop(ui);
+        assert!(
+            !windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(hover_window)).as_bool(),
+            "shutdown must close the retained hover surface"
+        );
         for (feature, handle) in feature_windows {
             assert!(
                 !windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(handle)).as_bool(),
@@ -1313,6 +1319,204 @@ unsafe fn scroll_to_bottom(
                 "content bottom unreachable: {id}"
             );
         }
+    }
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "one real WinUI fixture verifies both five-row columns, focus and retained presentation"
+)]
+unsafe fn verify_hover_card(
+    ui: &ModernUi,
+    automation: &windows::Win32::UI::Accessibility::IUIAutomation,
+    settings: HWND,
+) {
+    use windows::Win32::UI::Accessibility::{IUIAutomationInvokePattern, UIA_InvokePatternId};
+    use windows::Win32::{
+        Foundation::RECT,
+        UI::{HiDpi::*, WindowsAndMessaging::*},
+    };
+    // SAFETY: all reads and messages target fixture-owned windows on its private non-input desktop.
+    unsafe {
+        let bridge = ui.hover_card();
+        wait_until(ui, || bridge.window() != 0);
+        let card = HWND(bridge.window() as *mut _);
+        assert!(
+            !IsWindowVisible(card).as_bool(),
+            "startup must keep the hover surface hidden"
+        );
+        let thread = GetWindowThreadProcessId(settings, None);
+        let mut before = GUITHREADINFO {
+            cbSize: u32::try_from(std::mem::size_of::<GUITHREADINFO>()).unwrap(),
+            ..Default::default()
+        };
+        GetGUIThreadInfo(thread, &raw mut before).unwrap();
+        let context = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let mut monitor = windows::Win32::Graphics::Gdi::MONITORINFO {
+            cbSize: u32::try_from(std::mem::size_of::<
+                windows::Win32::Graphics::Gdi::MONITORINFO,
+            >())
+            .unwrap(),
+            ..Default::default()
+        };
+        windows::Win32::Graphics::Gdi::GetMonitorInfoW(
+            windows::Win32::Graphics::Gdi::MonitorFromWindow(
+                settings,
+                windows::Win32::Graphics::Gdi::MONITOR_DEFAULTTONEAREST,
+            ),
+            &raw mut monitor,
+        )
+        .ok()
+        .unwrap();
+        let anchor = RECT {
+            left: monitor.rcWork.left + 100,
+            top: monitor.rcWork.bottom,
+            right: monitor.rcWork.left + 220,
+            bottom: monitor.rcWork.bottom + 40,
+        };
+        bridge.show(anchor, false);
+        wait_until(ui, || {
+            IsWindowVisible(card).as_bool()
+                && find_automation(automation, card, "hover-download-rate-4").is_some()
+        });
+        let mut bounds = RECT::default();
+        GetWindowRect(card, &raw mut bounds).unwrap();
+        assert!(
+            bounds.left >= monitor.rcWork.left
+                && bounds.top >= monitor.rcWork.top
+                && bounds.right <= monitor.rcWork.right
+                && bounds.bottom <= monitor.rcWork.bottom
+        );
+        assert_ne!(
+            GetWindowLongPtrW(card, GWL_EXSTYLE) & isize::try_from(WS_EX_NOACTIVATE.0).unwrap(),
+            0
+        );
+        assert_ne!(
+            GetWindowLongPtrW(card, GWL_EXSTYLE) & isize::try_from(WS_EX_TOOLWINDOW.0).unwrap(),
+            0
+        );
+        assert_eq!(
+            GetWindowLongPtrW(card, GWL_STYLE) & isize::try_from(WS_CAPTION.0).unwrap(),
+            0
+        );
+        assert_eq!(
+            SendMessageW(card, WM_MOUSEACTIVATE, None, None).0,
+            MA_NOACTIVATE as isize
+        );
+        for direction in ["upload", "download"] {
+            for index in 0..5 {
+                for column in ["name", "rate"] {
+                    let cell = find_automation(
+                        automation,
+                        card,
+                        &format!("hover-{direction}-{column}-{index}"),
+                    )
+                    .unwrap();
+                    assert!(
+                        !cell.CurrentIsOffscreen().unwrap().as_bool(),
+                        "all ten Top 5 entries must be visible"
+                    );
+                    let rect = cell.CurrentBoundingRectangle().unwrap();
+                    assert!(
+                        rect.top >= bounds.top && rect.bottom <= bounds.bottom,
+                        "clipped row: {direction}/{column}/{index}: {rect:?}/{bounds:?}"
+                    );
+                    assert!(
+                        !cell.CurrentName().unwrap().is_empty(),
+                        "each seeded process must have text"
+                    );
+                }
+            }
+        }
+        let mut after = GUITHREADINFO {
+            cbSize: before.cbSize,
+            ..Default::default()
+        };
+        GetGUIThreadInfo(thread, &raw mut after).unwrap();
+        assert_eq!(
+            before.hwndActive, after.hwndActive,
+            "hover must not activate a different window"
+        );
+        assert_ne!(after.hwndActive, card);
+        ui.open(dialogs::Feature::Hover); // Even Reactor's explicit activation path stays passive.
+        thread::sleep(Duration::from_millis(400));
+        GetGUIThreadInfo(thread, &raw mut after).unwrap();
+        assert_eq!(before.hwndActive, after.hwndActive);
+        let pin = find_automation(automation, card, "hover-pin").unwrap();
+        pin.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
+            .unwrap()
+            .Invoke()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let action = loop {
+            if let Some(action) = ui.actions().into_iter().find_map(|action| match action {
+                Action::Hover(action) => Some(action),
+                Action::Failed(error) => panic!("hover failed: {error}"),
+                _ => None,
+            }) {
+                break action;
+            }
+            assert!(Instant::now() < deadline, "no pin request from hover card");
+            thread::sleep(Duration::from_millis(50));
+        };
+        assert!(matches!(action, HoverAction::Pin(true)));
+        bridge.show(anchor, true);
+        wait_until(ui, || {
+            window_text_contains(automation, card, tr("ui.unpin_hover_card"))
+        });
+        let mut updated = ui.snapshot.lock().unwrap().clone();
+        updated.metrics[0].1 = "13.4 KiB/s".into();
+        ui.publish(updated);
+        wait_until(ui, || window_text_contains(automation, card, "13.4 KiB/s"));
+        let mut updated_bounds = RECT::default();
+        GetWindowRect(card, &raw mut updated_bounds).unwrap();
+        assert_eq!(
+            bounds, updated_bounds,
+            "sampling updates must keep the card's bounds stable"
+        );
+        if let Some(directory) = std::env::var_os("TM_HOVER_CAPTURE_DIR") {
+            let directory = std::path::PathBuf::from(directory);
+            std::fs::create_dir_all(&directory).unwrap();
+            capture(card, &directory.join("hover-card.bmp"));
+            let original = ui.snapshot.lock().unwrap().clone();
+            for (mode, name) in [
+                (
+                    traffic_monitor_rs::process_ranking::RankingColorMode::Light,
+                    "hover-light.bmp",
+                ),
+                (
+                    traffic_monitor_rs::process_ranking::RankingColorMode::Dark,
+                    "hover-dark.bmp",
+                ),
+            ] {
+                let mut themed = original.clone();
+                themed.process_theme = mode;
+                ui.publish(themed);
+                thread::sleep(Duration::from_millis(400));
+                capture(card, &directory.join(name));
+            }
+            ui.publish(original);
+        }
+        bridge.hide();
+        wait_until(ui, || !IsWindowVisible(card).as_bool());
+        bridge.show(
+            RECT {
+                left: monitor.rcWork.left,
+                top: monitor.rcWork.top + 100,
+                right: monitor.rcWork.left + 60,
+                bottom: monitor.rcWork.top + 160,
+            },
+            false,
+        );
+        wait_until(ui, || IsWindowVisible(card).as_bool());
+        assert_eq!(
+            bridge.window(),
+            card.0 as isize,
+            "both anchors reuse the same surface"
+        );
+        bridge.hide();
+        wait_until(ui, || !IsWindowVisible(card).as_bool());
+        SetThreadDpiAwarenessContext(context);
     }
 }
 

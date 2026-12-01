@@ -26,7 +26,6 @@ pub enum Field {
     Area,
     AreaWidth,
     Popup,
-    NativeTooltip,
     TaskbarTooltip,
     FloatingTooltip,
     Color,
@@ -146,7 +145,6 @@ impl Form {
                     Field::Names => settings.show_process_name = value,
                     Field::Area => settings.transparent_area = value,
                     Field::Popup => settings.popup_enabled = value,
-                    Field::NativeTooltip => settings.native_tooltip_enabled = value,
                     Field::TaskbarTooltip => settings.taskbar_tooltip_enabled = value,
                     Field::FloatingTooltip => settings.floating_tooltip_enabled = value,
                     _ => {}
@@ -382,26 +380,19 @@ impl Form {
                     ],
                 ),
                 section(
-                    "ui.tooltips",
+                    "ui.hover_cards",
                     vec![
                         toggle(
                             context,
-                            "ui.enable_native_tooltips",
-                            "ui.show_tooltips_for_process_monitoring_items",
-                            Field::NativeTooltip,
-                            settings.native_tooltip_enabled,
-                        ),
-                        toggle(
-                            context,
-                            "ui.taskbar_tooltips",
-                            "ui.show_process_ranking_tooltips_on_the_taskbar",
+                            "ui.taskbar_hover_card",
+                            "ui.hover_card_shows_rates_and_top_five",
                             Field::TaskbarTooltip,
                             settings.taskbar_tooltip_enabled,
                         ),
                         toggle(
                             context,
-                            "ui.main_window_tooltips",
-                            "ui.show_process_ranking_tooltips_in_the_main_window",
+                            "ui.floating_hover_card",
+                            "ui.hover_card_shows_rates_and_top_five",
                             Field::FloatingTooltip,
                             settings.floating_tooltip_enabled,
                         ),
