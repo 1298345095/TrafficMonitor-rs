@@ -31,3 +31,15 @@ SHA256：B153BFCDB7E43D60949C9D0FA28D5E46E066EB929DF2950880B86C791EA257E5。
 - 从该 ZIP 的清洁解压目录复制原样运行时，在独立目录运行现有 WinUI 原生夹具：实际排序、跨页编辑、保存读回、关闭重开及线程退出通过。读取进程模块路径确认已加载的 16 个私有运行时模块（含 Microsoft.ui.xaml.dll）全部来自该包，未借用全局框架包。
 - 收据与独立检查保存在同一外部目录的 receipt.json、extraction-verification.json、standalone-service-check.json、packaged-runtime-fixture.json。
 - 最终中文图片位于 reactor-ui-20261130/captures-delivery/。图片子代理确认展开排序中的四项及禁用边界按钮完整，空说明产生的回退文字已移除；新增 UIA 检查覆盖该问题。
+
+## 默认精简包（用户后续要求）
+
+源码 b5b3647ea48b0aafc04a48d561ee16046331f1b1 将默认构建改为 framework-dependent；仅 self-contained feature 启用 setup helper。默认 5 项 WinUI 测试通过，可选自包含原生夹具也通过。PDB 继续保留在原有匹配符号归档，应用 ZIP 不携带符号文件。
+
+正式精简包：E:/RIIR/TrafficMonitor-rs-notes/slim-package-20261201/TrafficMonitor-rs-0.1.0-b5b3647ea48b-1796113794346-windows-x64.zip。
+SHA256：99FD155C0CCB624277D2A8DD6F6CE5C6F56B3E8A6902B71821723281E559CD5A。
+体积从 65.89 MiB 降为 4.91 MiB（减少 92.5%），清洁解压恰为主程序 EXE、服务 EXE、README.md、PACKAGE.json 四文件。
+
+包内逐文件哈希、包外两份符号归档的清单/PDB/EXE 哈希及匹配关系已核对。正式桌面 EXE 的清单不含私有运行时标记；从只有测试 EXE 的独立目录实际运行 WinUI 夹具，排序、跨页编辑、保存读回、关闭重开通过。进程模块路径确认使用 C:/Program Files/WindowsApps/Microsoft.WindowsAppRuntime.2_2.7.0.0_x64__8wekyb3d8bbwe/Microsoft.UI.Xaml.dll，未从编译缓存借用私有 DLL。正式服务 EXE 的无参数启动也到达预期参数检查。
+
+收据及检查详情：同目录 receipt.json、extraction-verification.json、slim-verification.json。此验证不安装运行时或服务、不启动用户数据根下的产品、不更改系统网络。
