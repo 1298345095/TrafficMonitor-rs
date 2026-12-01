@@ -296,6 +296,8 @@ fn classic_ranking_entry_recovers_visibility_and_input_after_numeric_fit_returns
         let mut display = TaskbarDisplay::attach(host.root, narrow.clone()).unwrap();
         let view = display.status().unwrap().window;
         let ranking = display.ranking_area().unwrap();
+        let input = display.interaction_window();
+        assert_ne!(input, view);
         assert!(unsafe { IsWindowVisible(ranking) }.as_bool());
         display.update(wide).unwrap();
         assert!(
@@ -306,11 +308,14 @@ fn classic_ranking_entry_recovers_visibility_and_input_after_numeric_fit_returns
         );
         assert!(!display.status().unwrap().visible);
         assert!(!unsafe { IsWindowVisible(ranking) }.as_bool());
+        assert!(!unsafe { IsWindowVisible(input) }.as_bool());
         display.update(narrow).unwrap();
         display.reconcile().unwrap();
         assert_eq!(display.status().unwrap().window, view);
         assert_eq!(display.ranking_area(), Some(ranking));
         assert!(display.status().unwrap().visible);
+        assert_eq!(display.interaction_window(), input);
+        assert_eq!(window_rect(input), display.status().unwrap().view);
         assert!(
             unsafe { IsWindowVisible(ranking) }.as_bool(),
             "the existing ranking entry must be shown with the recovered view"
@@ -369,6 +374,7 @@ fn secondary_target_switch_releases_old_classic_strip_before_new_reservation() {
 #[test]
 fn native_secondary_switch_preserves_target_dpi_and_restores_both_root_leases() {
     use traffic_monitor_rs::taskbar::ReconcileOutcome;
+    use traffic_monitor_rs::taskbar_appearance::{Appearance, ThemeState};
     use windows::Win32::UI::HiDpi::{
         AreDpiAwarenessContextsEqual, DPI_AWARENESS_CONTEXT_UNAWARE, GetWindowDpiAwarenessContext,
         SetThreadDpiAwarenessContext,
@@ -394,11 +400,22 @@ fn native_secondary_switch_preserves_target_dpi_and_restores_both_root_leases() 
         }
         let primary_original = window_rect(primary_bridge);
         let secondary_original = target_rect(secondary_bridge, secondary.root);
-        let content = DisplaySettings::default()
-            .content(None)
-            .with_ranking_area(100);
+        let content = Appearance::default().content(
+            DisplaySettings::default()
+                .content(None)
+                .with_ranking_area(100),
+            None,
+            0,
+            ThemeState::default(),
+        );
         let mut display = TaskbarDisplay::attach_to(host.root, content, secondary.root).unwrap();
         let first = display.status().unwrap();
+        let old_input = display.interaction_window();
+        assert_ne!(old_input, first.window);
+        assert_eq!(
+            target_rect(old_input, secondary.root),
+            target_rect(first.window, secondary.root)
+        );
         assert_eq!(first.root, secondary.root);
         assert_eq!(first.parent, secondary.root);
         assert!(
@@ -434,6 +451,12 @@ fn native_secondary_switch_preserves_target_dpi_and_restores_both_root_leases() 
             secondary_original
         );
         let next = display.status().unwrap();
+        assert!(!unsafe { IsWindow(Some(old_input)).as_bool() });
+        assert_ne!(display.interaction_window(), next.window);
+        assert_eq!(
+            target_rect(display.interaction_window(), host.root),
+            target_rect(next.window, host.root)
+        );
         assert_eq!(next.root, host.root);
         assert_eq!(next.parent, host.root);
         assert!(
@@ -1113,6 +1136,7 @@ fn native_bridge_reflows_absolutely_and_recovers_only_its_owned_view() {
         let narrow = appearance.content(settings.content(None), None, 1, ThemeState::default());
         let mut display = TaskbarDisplay::attach(host.root, narrow.clone()).unwrap();
         let small = display.status().unwrap().view;
+        assert_pointer_coverage(&display);
         appearance.font.points = 20;
         display
             .update(appearance.content(
@@ -1127,6 +1151,7 @@ fn native_bridge_reflows_absolutely_and_recovers_only_its_owned_view() {
             ReconcileOutcome::LayoutChanged
         );
         let wide = display.status().unwrap().view;
+        assert_pointer_coverage(&display);
         assert!(wide.right - wide.left > small.right - small.left);
         let area = window_rect(display.ranking_area().unwrap());
         assert_eq!(window_rect(bridge).left, area.right);
@@ -1139,6 +1164,7 @@ fn native_bridge_reflows_absolutely_and_recovers_only_its_owned_view() {
             DestroyWindow(display.status().unwrap().window).unwrap();
         }
         assert_eq!(display.reconcile().unwrap(), ReconcileOutcome::Recovered);
+        assert_pointer_coverage(&display);
         assert_eq!(
             window_rect(bridge),
             applied,
@@ -1147,6 +1173,7 @@ fn native_bridge_reflows_absolutely_and_recovers_only_its_owned_view() {
         display.update(narrow).unwrap();
         display.reconcile().unwrap();
         assert_eq!(display.status().unwrap().view, small);
+        assert_pointer_coverage(&display);
         assert!(display.ranking_area().is_none());
         assert_eq!(window_rect(bridge).left, small.right);
         display.detach().unwrap();
@@ -2651,6 +2678,360 @@ fn assert_temporal_metric_text(changing: bool) {
             missing.is_empty(),
             "actual rendered text disappeared during metric updates"
         );
+    });
+}
+
+#[test]
+fn transparent_background_retains_native_pointer_hit_testing_across_the_monitor() {
+    use traffic_monitor_rs::taskbar_appearance::{Appearance, ThemeState};
+    on_host(|host| {
+        for native in [false, true] {
+            if native {
+                host.native_bridge();
+            }
+            let mut appearance = Appearance::default();
+            let content = |appearance: &Appearance, sequence| {
+                appearance.content(
+                    memory_content(MemoryReading::sample()).with_ranking_area(80),
+                    None,
+                    sequence,
+                    ThemeState::default(),
+                )
+            };
+            let mut display = TaskbarDisplay::attach(host.root, content(&appearance, 0)).unwrap();
+            let original = display.status().unwrap().view;
+            for (sequence, transparent) in [false, true, true, false, true].into_iter().enumerate()
+            {
+                appearance.colors.set_background_transparent(transparent);
+                display
+                    .update(content(&appearance, sequence as u64))
+                    .unwrap();
+                display.reconcile().unwrap();
+                assert_eq!(display.status().unwrap().view, original);
+                assert_pointer_coverage(&display);
+                let visual = display.status().unwrap().window;
+                assert_eq!(display.interaction_window() != visual, transparent);
+                let input = display.interaction_window();
+                display.reconcile().unwrap();
+                assert_eq!(
+                    display.interaction_window(),
+                    input,
+                    "stable updates retain the anchor"
+                );
+            }
+            let visual = display.status().unwrap().window;
+            let input = display.interaction_window();
+            let area = display.ranking_area().unwrap();
+            display.detach().unwrap();
+            for window in [visual, input, area] {
+                assert!(!unsafe { IsWindow(Some(window)).as_bool() });
+            }
+        }
+    });
+}
+
+fn assert_pointer_coverage(display: &TaskbarDisplay) {
+    use traffic_monitor_rs::ranking_interactions::{
+        PointerRegion, RankingAction, RankingInteraction, RankingTarget,
+    };
+    use windows::Win32::Foundation::POINT;
+    let status = display.status().unwrap();
+    let input = display.interaction_window();
+    // SAFETY: owned private-desktop windows only. USER performs native hit selection; no real
+    // cursor is moved and no input is injected onto the user's desktop.
+    unsafe {
+        windows::Win32::Graphics::Gdi::UpdateWindow(status.window)
+            .ok()
+            .unwrap();
+        windows::Win32::Graphics::Gdi::UpdateWindow(input)
+            .ok()
+            .unwrap();
+        assert_eq!(window_rect(input), status.view);
+        let width = status.view.right - status.view.left;
+        let height = status.view.bottom - status.view.top;
+        let mut hover = RankingInteraction::default();
+        let mut now = 0;
+        let mut shows = 0;
+        for x in [0, 2, width / 4, width / 2, width - 3, width - 1] {
+            for y in [0, 2, height / 4, height / 2, height - 3, height - 1] {
+                let point = POINT {
+                    x: status.view.left + x,
+                    y: status.view.top + y,
+                };
+                let hit = WindowFromPoint(point);
+                assert_eq!(hit, input, "monitor hit at {point:?}");
+                // Match observe_anchors' native hit classification, then exercise its hover model.
+                // Private desktops cannot read a live cursor; these points are explicit samples.
+                let region = if IsWindowVisible(input).as_bool()
+                    && (hit == input || IsChild(input, hit).as_bool())
+                {
+                    PointerRegion::Anchor(RankingTarget::Taskbar)
+                } else {
+                    PointerRegion::Elsewhere
+                };
+                match hover.tick(now, region, false, true) {
+                    Some(RankingAction::Show(RankingTarget::Taskbar)) => shows += 1,
+                    None => {}
+                    action => panic!("unexpected taskbar hover action {action:?}"),
+                }
+                now += 100;
+            }
+        }
+        assert_eq!(
+            shows, 1,
+            "hover must open once across glyphs and blank pixels"
+        );
+        assert!(
+            hover.visible(),
+            "moving within the monitor must retain the popup"
+        );
+        for point in [
+            POINT {
+                x: status.view.left - 1,
+                y: status.view.top + 2,
+            },
+            POINT {
+                x: status.view.right,
+                y: status.view.top + 2,
+            },
+            POINT {
+                x: status.view.left + 2,
+                y: status.view.top - 1,
+            },
+            POINT {
+                x: status.view.left + 2,
+                y: status.view.bottom,
+            },
+        ] {
+            assert_ne!(
+                WindowFromPoint(point),
+                input,
+                "outside monitor at {point:?}"
+            );
+        }
+        if let Some(area) = display.ranking_area() {
+            let bounds = window_rect(area);
+            assert_eq!(
+                WindowFromPoint(POINT {
+                    x: bounds.left + 2,
+                    y: bounds.top + 2
+                }),
+                area
+            );
+        }
+    }
+}
+
+#[test]
+fn transparent_pointer_surface_recovers_with_its_visual_on_both_hosts() {
+    use traffic_monitor_rs::taskbar_appearance::{Appearance, ThemeState};
+    on_host(|host| {
+        for native in [false, true] {
+            if native {
+                host.native_bridge();
+            }
+            let content = Appearance::default().content(
+                memory_content(MemoryReading::sample()),
+                None,
+                0,
+                ThemeState::default(),
+            );
+            let mut display = TaskbarDisplay::attach(host.root, content).unwrap();
+            assert_pointer_coverage(&display);
+            // SAFETY: destroy/reparent only owned test windows, leaving the user's Explorer alone.
+            unsafe {
+                DestroyWindow(display.interaction_window()).unwrap();
+            }
+            display.reconcile().unwrap();
+            assert_pointer_coverage(&display);
+            unsafe {
+                SetParent(display.interaction_window(), Some(host.buttons)).unwrap();
+            }
+            display.reconcile().unwrap();
+            assert_pointer_coverage(&display);
+            let input = display.interaction_window();
+            unsafe {
+                DestroyWindow(display.status().unwrap().window).unwrap();
+            }
+            assert!(
+                !unsafe { IsWindowVisible(input).as_bool() },
+                "no orphan input strip"
+            );
+            display.reconcile().unwrap();
+            assert_pointer_coverage(&display);
+            unsafe {
+                SetParent(display.status().unwrap().window, Some(host.buttons)).unwrap();
+            }
+            display.reconcile().unwrap();
+            assert_pointer_coverage(&display);
+            display.detach().unwrap();
+        }
+    });
+}
+
+#[test]
+fn native_pointer_selected_right_click_and_double_click_reach_the_controller() {
+    use traffic_monitor_rs::taskbar_appearance::{Appearance, ThemeState};
+    use windows::Win32::Foundation::POINT;
+    on_host(|host| {
+        for native in [false, true] {
+            if native {
+                host.native_bridge();
+            }
+            for transparent in [false, true] {
+                let mut appearance = Appearance::default();
+                appearance.colors.set_background_transparent(transparent);
+                let display = TaskbarDisplay::attach(
+                    host.root,
+                    appearance.content(
+                        memory_content(MemoryReading::sample()),
+                        None,
+                        0,
+                        ThemeState::default(),
+                    ),
+                )
+                .unwrap();
+                assert_pointer_coverage(&display);
+                let bounds = display.status().unwrap().view;
+                let point = POINT {
+                    x: bounds.left + 2,
+                    y: bounds.top + 2,
+                };
+                // SAFETY: select the target through USER first, then dispatch the native button
+                // sequence on this non-input desktop, without sending WM_CONTEXTMENU directly.
+                unsafe {
+                    let target = WindowFromPoint(point);
+                    let position = LPARAM(2 << 16 | 2);
+                    SendMessageW(target, WM_RBUTTONDOWN, Some(WPARAM(2)), Some(position));
+                    SendMessageW(target, WM_RBUTTONUP, Some(WPARAM(0)), Some(position));
+                    let mut message = MSG::default();
+                    assert!(
+                        PeekMessageW(
+                            &raw mut message,
+                            Some(host.root),
+                            TASKBAR_MENU_MESSAGE,
+                            TASKBAR_MENU_MESSAGE,
+                            PM_REMOVE
+                        )
+                        .as_bool(),
+                        "right-click must reach controller"
+                    );
+                    assert_eq!(
+                        message.lParam.0,
+                        ((point.y << 16) | (point.x & 0xffff)) as isize
+                    );
+                    SendMessageW(target, WM_LBUTTONDBLCLK, None, Some(position));
+                    assert!(
+                        PeekMessageW(
+                            &raw mut message,
+                            Some(host.root),
+                            TASKBAR_OPEN_MESSAGE,
+                            TASKBAR_OPEN_MESSAGE,
+                            PM_REMOVE
+                        )
+                        .as_bool()
+                    );
+                }
+                display.detach().unwrap();
+            }
+        }
+    });
+}
+
+#[test]
+fn pointer_selected_process_rows_and_gap_preserve_ranking_actions() {
+    use traffic_monitor_rs::{
+        process_ranking::ProcessRanking,
+        taskbar_appearance::{Appearance, ThemeState},
+    };
+    use windows::Win32::Foundation::POINT;
+    on_host(|host| {
+        let settings = DisplaySettings::new(
+            vec![MonitorItem::ProcessUpload, MonitorItem::ProcessDownload],
+            NetworkUnit::Kibibytes,
+            MemoryUnit::Percent,
+            1000,
+        )
+        .unwrap();
+        for native in [false, true] {
+            if native {
+                host.native_bridge();
+            }
+            for transparent in [false, true] {
+                let mut appearance = Appearance::default();
+                appearance.colors.set_background_transparent(transparent);
+                let content = settings
+                    .content_with_processes(None, &ProcessRanking::default(), true)
+                    .with_ranking_area(80);
+                let display = TaskbarDisplay::attach(
+                    host.root,
+                    appearance.content(content, None, 0, ThemeState::default()),
+                )
+                .unwrap();
+                assert_pointer_coverage(&display);
+                let bounds = display.status().unwrap().view;
+                let gap = window_rect(display.ranking_area().unwrap());
+                for (point, direction) in [
+                    (
+                        POINT {
+                            x: bounds.left + 1,
+                            y: bounds.top + 1,
+                        },
+                        0,
+                    ),
+                    (
+                        POINT {
+                            x: bounds.left + 1,
+                            y: bounds.top + (bounds.bottom - bounds.top) / 2 + 1,
+                        },
+                        1,
+                    ),
+                    (
+                        POINT {
+                            x: gap.left + 1,
+                            y: gap.top + 1,
+                        },
+                        2,
+                    ),
+                ] {
+                    // SAFETY: native selection and message dispatch stay on the private desktop.
+                    unsafe {
+                        let target = WindowFromPoint(point);
+                        let target_bounds = window_rect(target);
+                        let position = LPARAM(
+                            (((point.y - target_bounds.top) << 16) | (point.x - target_bounds.left))
+                                as isize,
+                        );
+                        SendMessageW(target, WM_LBUTTONUP, None, Some(position));
+                        let mut message = MSG::default();
+                        assert!(
+                            PeekMessageW(
+                                &raw mut message,
+                                Some(host.root),
+                                TASKBAR_PROCESS_MESSAGE,
+                                TASKBAR_PROCESS_MESSAGE,
+                                PM_REMOVE
+                            )
+                            .as_bool()
+                        );
+                        assert_eq!(message.wParam.0, direction);
+                        SendMessageW(target, WM_LBUTTONDBLCLK, None, Some(position));
+                        assert!(
+                            !PeekMessageW(
+                                &raw mut message,
+                                Some(host.root),
+                                TASKBAR_OPEN_MESSAGE,
+                                TASKBAR_OPEN_MESSAGE,
+                                PM_REMOVE
+                            )
+                            .as_bool(),
+                            "ranking clicks must not run host shortcuts"
+                        );
+                    }
+                }
+                display.detach().unwrap();
+            }
+        }
     });
 }
 

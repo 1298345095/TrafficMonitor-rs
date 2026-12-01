@@ -4195,7 +4195,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     if wp.0 == 2 {
                         display.ranking_area()
                     } else {
-                        display.status().ok().map(|status| status.window)
+                        display.status().ok().map(|_| display.interaction_window())
                     }
                 });
                 if let (Some(anchor), Some(window)) =
@@ -4324,7 +4324,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     display
                         .status()
                         .ok()
-                        .map(|status| (status.window, display.ranking_area()))
+                        .map(|_| (display.interaction_window(), display.ranking_area()))
                 });
                 if let Some(window) = state.process_ranking.borrow().as_ref() {
                     if let Err(error) = window.observe_anchors(

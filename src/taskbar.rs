@@ -6,6 +6,7 @@ use crate::display_settings::{DisplayContent, MonitorItem};
 use crate::taskbar_appearance::{GraphHistory, TaskbarFont};
 mod native_lease;
 mod paint;
+mod pointer;
 mod ranking_area;
 mod targets;
 use native_lease::NativeLease;
@@ -187,6 +188,7 @@ impl Drop for DpiContext {
 
 struct ViewState {
     controller: HWND,
+    input: Cell<HWND>,
     font: Font,
     font_spec: TaskbarFont,
     content: RefCell<DisplayContent>,
@@ -368,6 +370,7 @@ impl TaskbarDisplay {
         set_rect(buttons, parent, reserved_buttons)?;
         // SAFETY: showing our own child does not activate or reposition Explorer.
         let _ = unsafe { ShowWindow(window, SW_SHOWNOACTIVATE) };
+        display.sync_input()?;
         let status = display.status()?;
         if !status.is_child
             || !status.visible
@@ -403,6 +406,7 @@ impl TaskbarDisplay {
                 .ok()
                 .map_err(|e| failure("invalidate taskbar", e))?;
         }
+        self.sync_input()?;
         Ok(())
     }
 
@@ -632,6 +636,7 @@ impl TaskbarDisplay {
             lease.buttons,
             self.owns_window().then_some(self.window),
             self.ranking_area(),
+            self.input_window(),
         )?;
         let area_changed = self.layout_ranking_area(area)?;
         if recreate {
@@ -656,7 +661,11 @@ impl TaskbarDisplay {
             // SAFETY: the owned child identity and host generation were checked above.
             && unsafe { IsWindowVisible(self.window).as_bool() }
         {
-            return Ok(ReconcileOutcome::Unchanged);
+            return Ok(if self.sync_input()? {
+                ReconcileOutcome::LayoutChanged
+            } else {
+                ReconcileOutcome::Unchanged
+            });
         }
         // Recheck competing native children on environment changes, before reserving any space.
         if let Some(font) = font {
@@ -677,6 +686,7 @@ impl TaskbarDisplay {
             self.show_owned(true);
             let _ = InvalidateRect(Some(self.window), None, false);
         }
+        self.sync_input()?;
         if rect(lease.buttons)? != reserved || self.status()?.view != view {
             return Err("taskbar layout verification failed".into());
         }
@@ -766,6 +776,7 @@ impl TaskbarDisplay {
         }
         lease.reservation_active = false;
         self.reservation = Reservation::Classic(lease);
+        self.destroy_input()?;
         self.ranking_area = None;
         if self.owns_window() {
             // SAFETY: destroy our own state-bearing child even if an external actor reparented it.
@@ -819,6 +830,7 @@ fn view_state(
     }
     Box::new(ViewState {
         controller,
+        input: Cell::new(HWND::default()),
         font,
         font_spec,
         content: RefCell::new(content),
@@ -918,6 +930,7 @@ fn ensure_exclusive(
     buttons: HWND,
     own: Option<HWND>,
     area: Option<HWND>,
+    input: Option<HWND>,
 ) -> Result<(), String> {
     // SAFETY: only direct-child metadata is inspected; no foreign pointers are dereferenced.
     unsafe {
@@ -926,6 +939,7 @@ fn ensure_exclusive(
             if window != buttons
                 && Some(window) != own
                 && Some(window) != area
+                && Some(window) != input
                 && IsWindowVisible(window).as_bool()
             {
                 return Err(format!(
@@ -1125,6 +1139,7 @@ unsafe extern "system" fn view_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                 return LRESULT(0);
             }
             WM_NCDESTROY => {
+                pointer::view_destroyed(state, hwnd);
                 // SAFETY: clear ownership identity before the HWND can be recycled.
                 unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0) };
             }

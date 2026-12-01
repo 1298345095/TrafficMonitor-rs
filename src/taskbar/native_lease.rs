@@ -109,7 +109,7 @@ impl NativeLease {
             if !lease.same_host() {
                 return Err("native taskbar bridge identity changed".into());
             }
-            lease.exclusive(None, None)?;
+            lease.exclusive(None, None, None)?;
             Ok(Some(lease))
         }
     }
@@ -152,13 +152,19 @@ impl NativeLease {
         ))
     }
 
-    pub fn exclusive(&self, own: Option<HWND>, area: Option<HWND>) -> Result<(), String> {
+    pub fn exclusive(
+        &self,
+        own: Option<HWND>,
+        area: Option<HWND>,
+        input: Option<HWND>,
+    ) -> Result<(), String> {
         // SAFETY: inspect direct-child metadata only, allowing the observed shell skeleton.
         unsafe {
             let mut next = GetWindow(self.root, GW_CHILD).ok();
             while let Some(window) = next {
                 if Some(window) != own
                     && Some(window) != area
+                    && Some(window) != input
                     && window != self.bridge
                     && IsWindowVisible(window).as_bool()
                     && (pid(window) != self.pid
@@ -295,12 +301,13 @@ impl TaskbarDisplay {
         // SAFETY: only the owned hidden view is changed, with no content borrow held across call.
         unsafe { SetLayeredWindowAttributes(window, key, 255, flags) }
             .map_err(|e| failure("set native taskbar opacity", e))?;
-        lease.exclusive(Some(window), display.ranking_area())?;
+        lease.exclusive(Some(window), display.ranking_area(), display.input_window())?;
         if let Reservation::Native(lease) = &mut display.reservation {
             lease.apply(reserved)?;
         }
         display.verify_native(view, area)?;
         display.show_owned(true);
+        display.sync_input()?;
         Ok(display)
     }
 
@@ -321,6 +328,7 @@ impl TaskbarDisplay {
         if let Err(error) = lease.exclusive(
             self.owns_window().then_some(self.window),
             self.ranking_area(),
+            self.input_window(),
         ) {
             self.show_owned(false);
             return Err(error);
@@ -377,7 +385,11 @@ impl TaskbarDisplay {
             && rect(self.window)? == view
             && unsafe { IsWindowVisible(self.window).as_bool() }
         {
-            return Ok(ReconcileOutcome::Unchanged);
+            return Ok(if self.sync_input()? {
+                ReconcileOutcome::LayoutChanged
+            } else {
+                ReconcileOutcome::Unchanged
+            });
         }
         self.show_owned(false);
         if let Some(font) = font {
@@ -405,6 +417,7 @@ impl TaskbarDisplay {
         set_rect(self.window, self.parent, view)?;
         self.verify_native(view, area)?;
         self.show_owned(true);
+        self.sync_input()?;
         Ok(if recreate {
             ReconcileOutcome::Recovered
         } else {
@@ -452,6 +465,11 @@ impl TaskbarDisplay {
             if let Some(window) = self.ranking_area() {
                 let _ = ShowWindow(window, command);
             }
+            if !show {
+                if let Some(window) = self.input_window() {
+                    let _ = ShowWindow(window, command);
+                }
+            }
         }
     }
 
@@ -475,6 +493,7 @@ impl TaskbarDisplay {
             // Retain the original live witness and active lease across a failed retarget retry.
             return restoration;
         }
+        self.destroy_input()?;
         self.ranking_area = None;
         if self.owns_window() {
             // SAFETY: restore while witness is live, then destroy before freeing ViewState.
