@@ -4,6 +4,10 @@ These unmodified ICO files come from `TrafficMonitor/TrafficMonitor/res/` at
 host commit `930f17533d6098989ebad62f210aa97d75ef174b`. The upstream license is
 preserved in `LICENSE` in this directory.
 
+`3.ico` is also the application's embedded executable/window icon (`app.rc`).
+Its nine original 32-bit images cover 16, 20, 24, 28, 32, 48, 64, 128 and 256 px;
+no separate runtime icon file is required.
+
 The order is the actual `m_notify_icons` assignment in
 `TrafficMonitorDlg.cpp:1121–1126`, also used by the six-item icon selection UI.
 Do not reorder these files when mapping a retained `notify_icon_selected`.

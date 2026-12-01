@@ -43,6 +43,11 @@ fn main() {
     println!("cargo:rerun-if-changed=Cargo.toml");
     println!("cargo:rerun-if-changed=Cargo.lock");
     println!("cargo:rerun-if-changed=app.manifest");
+    println!("cargo:rerun-if-changed=app.rc");
+    println!("cargo:rerun-if-changed=assets/tray/3.ico");
+    embed_resource::compile_for_everything("app.rc", embed_resource::NONE)
+        .manifest_required()
+        .expect("compile embedded application icon");
     // In linked worktrees HEAD is a symbolic-ref file whose contents do not change
     // on commit. Watch Git's resolved ref location in the common repository as well.
     watch_git_path("HEAD", true);

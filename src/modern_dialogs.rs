@@ -217,7 +217,9 @@ impl Component for DialogWindow {
     type Message = Message;
     fn create(input: &DialogInput, context: &ComponentContext<Self>) -> Self {
         input.shell.call(ShellMessage::Opened(input.feature));
-        let _ = context.run_window(|window| {
+        let controller = input.common.controller.clone();
+        let _ = context.run_window(move |window| {
+            super::native::set_icon(window.as_raw(), &controller);
             Message::Import(imports::Message::Dpi(super::native::dpi(window.as_raw())))
         });
         let snapshot = input.common.snapshot.lock().expect("snapshot lock").clone();

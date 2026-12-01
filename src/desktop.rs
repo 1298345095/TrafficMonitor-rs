@@ -99,16 +99,16 @@ use windows::{
                 CB_RESETCONTENT, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST, CREATESTRUCTW,
                 CW_USEDEFAULT, CreatePopupMenu, DefWindowProcW, DestroyMenu, DestroyWindow,
                 DispatchMessageW, ES_AUTOHSCROLL, ES_READONLY, GWLP_USERDATA, GetCursorPos,
-                GetMessageW, GetWindowLongPtrW, HICON, HMENU, IDC_ARROW, IDI_APPLICATION,
-                IsDialogMessageW, IsWindow, IsWindowVisible, KillTimer, LoadCursorW, LoadIconW,
-                MB_ICONERROR, MB_OK, MF_POPUP, MF_STRING, MSG, MessageBoxW, PostMessageW,
-                PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SW_HIDE, SW_RESTORE,
-                SW_SHOWNORMAL, SendMessageW, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
-                ShowWindow, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WINDOW_EX_STYLE,
-                WINDOW_STYLE, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CREATE, WM_DESTROY,
-                WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_NCCREATE, WM_NCDESTROY, WM_NULL,
-                WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_SETTINGCHANGE, WM_THEMECHANGED, WM_TIMER,
-                WNDCLASSW, WS_CHILD, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+                GetMessageW, GetWindowLongPtrW, HICON, HMENU, IDC_ARROW, IsDialogMessageW,
+                IsWindow, IsWindowVisible, KillTimer, LoadCursorW, MB_ICONERROR, MB_OK, MF_POPUP,
+                MF_STRING, MSG, MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassW,
+                RegisterWindowMessageW, SW_HIDE, SW_RESTORE, SW_SHOWNORMAL, SendMessageW,
+                SetForegroundWindow, SetTimer, SetWindowLongPtrW, ShowWindow, TPM_RIGHTBUTTON,
+                TrackPopupMenu, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CLOSE,
+                WM_COMMAND, WM_CONTEXTMENU, WM_CREATE, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED,
+                WM_ENDSESSION, WM_NCCREATE, WM_NCDESTROY, WM_NULL, WM_POWERBROADCAST,
+                WM_QUERYENDSESSION, WM_SETTINGCHANGE, WM_THEMECHANGED, WM_TIMER, WNDCLASSW,
+                WS_CHILD, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
             },
         },
     },
@@ -3393,11 +3393,11 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             details: &error.to_string(),
         })?,
     }
-    // SAFETY: requesting this process module and system shared icon/cursor requires no ownership transfer.
+    // SAFETY: requesting this process module and system shared cursor requires no ownership transfer.
     let (instance, icon, cursor) = unsafe {
         (
             HINSTANCE(GetModuleHandleW(None)?.0),
-            LoadIconW(None, IDI_APPLICATION)?,
+            traffic_monitor_rs::application_icon::load()?,
             LoadCursorW(None, IDC_ARROW)?,
         )
     };

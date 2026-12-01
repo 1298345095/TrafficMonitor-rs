@@ -309,6 +309,8 @@ fn close_to_tray_reopen_and_shutdown() {
             hwnd != HWND::default() && IsWindowVisible(hwnd).as_bool()
         });
         let window = find();
+        verify_window_icons(window, windows::Win32::UI::HiDpi::GetDpiForWindow(window));
+        verify_icon_lifetime();
         use windows::Win32::{
             System::Com::{
                 CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
@@ -337,6 +339,7 @@ fn close_to_tray_reopen_and_shutdown() {
                 handle != HWND::default() && IsWindowVisible(handle).as_bool()
             });
             let handle = find_feature();
+            verify_window_icons(handle, windows::Win32::UI::HiDpi::GetDpiForWindow(handle));
             ui.open(feature);
             thread::sleep(Duration::from_millis(250));
             assert_eq!(find_feature(), handle, "named windows must deduplicate");
@@ -1319,6 +1322,110 @@ unsafe fn scroll_to_bottom(
                 "content bottom unreachable: {id}"
             );
         }
+    }
+}
+
+unsafe fn verify_window_icons(
+    window: HWND,
+    dpi: u32,
+) -> [windows::Win32::UI::WindowsAndMessaging::HICON; 2] {
+    use windows::Win32::{
+        Foundation::{LPARAM, WPARAM},
+        Graphics::Gdi::{BITMAP, DeleteObject, GetObjectW, HGDIOBJ},
+        UI::{
+            HiDpi::GetSystemMetricsForDpi,
+            WindowsAndMessaging::{
+                GetIconInfo, HICON, ICON_BIG, ICON_SMALL, ICONINFO, SM_CXICON, SM_CXSMICON,
+                SM_CYICON, SM_CYSMICON, SendMessageW, WM_GETICON,
+            },
+        },
+    };
+    // SAFETY: fixture-owned live windows and icon metadata on the private non-input desktop.
+    unsafe {
+        let mut icons = [HICON::default(); 2];
+        for (icon, (kind, width, height)) in icons.iter_mut().zip([
+            (ICON_BIG, SM_CXICON, SM_CYICON),
+            (ICON_SMALL, SM_CXSMICON, SM_CYSMICON),
+        ]) {
+            *icon = HICON(
+                SendMessageW(
+                    window,
+                    WM_GETICON,
+                    Some(WPARAM(kind as usize)),
+                    Some(LPARAM(0)),
+                )
+                .0 as *mut _,
+            );
+            let mut info = ICONINFO::default();
+            GetIconInfo(*icon, &raw mut info).expect("window must have a real application icon");
+            let mut bitmap = BITMAP::default();
+            assert_ne!(
+                GetObjectW(
+                    HGDIOBJ(info.hbmColor.0),
+                    i32::try_from(std::mem::size_of::<BITMAP>()).unwrap(),
+                    Some((&raw mut bitmap).cast())
+                ),
+                0
+            );
+            assert_eq!(bitmap.bmWidth, GetSystemMetricsForDpi(width, dpi));
+            assert_eq!(bitmap.bmHeight, GetSystemMetricsForDpi(height, dpi));
+            let _ = DeleteObject(HGDIOBJ(info.hbmColor.0));
+            let _ = DeleteObject(HGDIOBJ(info.hbmMask.0));
+        }
+        icons
+    }
+}
+
+unsafe fn verify_icon_lifetime() {
+    use windows::Win32::{
+        Foundation::{LPARAM, RECT, WPARAM},
+        UI::WindowsAndMessaging::{GetIconInfo, ICONINFO, SendMessageW, WM_DPICHANGED},
+    };
+    // SAFETY: this thread owns the hidden STATIC fixture on the already-private desktop.
+    unsafe {
+        let window = CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            w!("STATIC"),
+            w!("Icon lifetime fixture"),
+            WS_OVERLAPPEDWINDOW,
+            0,
+            0,
+            100,
+            100,
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        traffic_monitor_rs::application_icon::install(window).unwrap();
+        let dpi = windows::Win32::UI::HiDpi::GetDpiForWindow(window);
+        verify_window_icons(window, dpi);
+        for dpi in [144_u32, 288] {
+            let bounds = RECT {
+                left: 0,
+                top: 0,
+                right: 200,
+                bottom: 200,
+            };
+            SendMessageW(
+                window,
+                WM_DPICHANGED,
+                Some(WPARAM(((dpi << 16) | dpi) as usize)),
+                Some(LPARAM((&raw const bounds) as isize)),
+            );
+            verify_window_icons(window, dpi);
+        }
+        let final_icons = verify_window_icons(window, 288);
+        DestroyWindow(window).unwrap();
+        for icon in final_icons {
+            let mut info = ICONINFO::default();
+            assert!(
+                GetIconInfo(icon, &raw mut info).is_err(),
+                "window destruction must release its non-shared icons"
+            );
+        }
+        println!("Embedded window icons, DPI-specific dimensions and owned-handle teardown passed");
     }
 }
 

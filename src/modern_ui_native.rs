@@ -64,6 +64,7 @@ pub(super) fn install_close_policy(
     visible: bool,
     controller: Controller,
 ) {
+    set_icon(window, &controller);
     // SAFETY: Reactor supplies its live HWND and executes this work on the HWND's owning thread.
     unsafe {
         let state = Box::into_raw(Box::new(ClosePolicy {
@@ -84,6 +85,15 @@ pub(super) fn install_close_policy(
         if !visible {
             let _ = ShowWindow(HWND(window), SW_HIDE);
         }
+    }
+}
+
+pub(super) fn set_icon(window: *mut core::ffi::c_void, controller: &Controller) {
+    // SAFETY: these callbacks run on the Reactor window's owning STA thread with its live HWND.
+    if let Err(error) = unsafe { traffic_monitor_rs::application_icon::install(HWND(window)) } {
+        controller.send(Action::Failed(format!(
+            "set application window icon: {error}"
+        )));
     }
 }
 
