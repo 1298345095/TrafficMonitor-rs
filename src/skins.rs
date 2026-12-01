@@ -359,6 +359,29 @@ pub struct SkinText {
     pub value: String,
     pub color: u32,
 }
+impl SkinText {
+    /// A display-only fallback for a measured overflowing rate; labels and units stay intact.
+    pub(crate) fn rounded_rate_value(&self) -> Option<String> {
+        if !matches!(
+            self.placement.item,
+            Some(
+                MonitorItem::Upload
+                    | MonitorItem::Download
+                    | MonitorItem::TotalSpeed
+                    | MonitorItem::ProcessUpload
+                    | MonitorItem::ProcessDownload
+            )
+        ) {
+            return None;
+        }
+        let (number, unit) = self.value.split_once(' ')?;
+        if !number.contains('.') {
+            return None;
+        }
+        let number: f64 = number.parse().ok()?;
+        Some(format!("{:.0} {unit}", number.round()))
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkinSettings {

@@ -20,6 +20,97 @@ use windows::{
     core::PCWSTR,
 };
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        display_settings::{DisplaySettings, MonitorItem},
+        skins::SkinFont,
+    };
+    use windows::Win32::Graphics::Gdi::{
+        CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET, DEFAULT_QUALITY, FF_SWISS, GetPixel,
+        OUT_DEFAULT_PRECIS, SetBkMode, TRANSPARENT,
+    };
+
+    fn pixels(skin: &NativeSkin, content: &DisplayContent, dpi: u32) -> Vec<u32> {
+        let dpi = i32::try_from(dpi).unwrap();
+        let layout = skin.model.layout(false);
+        let surface = Surface::new(layout.width * dpi / 96, layout.height * dpi / 96).unwrap();
+        let f = skin.settings.font.as_ref().unwrap();
+        let name: Vec<_> = f.name.encode_utf16().chain(Some(0)).collect();
+        // SAFETY: this fixture paints into its own memory DC, restoring the owned font before deletion.
+        unsafe {
+            let font = CreateFontW(
+                -(f.points * dpi + 36) / 72,
+                0,
+                0,
+                0,
+                400,
+                0,
+                0,
+                0,
+                DEFAULT_CHARSET,
+                OUT_DEFAULT_PRECIS,
+                CLIP_DEFAULT_PRECIS,
+                DEFAULT_QUALITY,
+                u32::from(FF_SWISS.0),
+                PCWSTR(name.as_ptr()),
+            );
+            assert!(!font.is_invalid());
+            let previous = SelectObject(surface.dc, font.into());
+            SetBkMode(surface.dc, TRANSPARENT);
+            skin.paint(surface.dc, content, u32::try_from(dpi).unwrap());
+            SelectObject(surface.dc, previous);
+            DeleteObject(font.into()).ok().unwrap();
+            (0..surface.height)
+                .flat_map(|y| (0..surface.width).map(move |x| GetPixel(surface.dc, x, y).0))
+                .collect()
+        }
+    }
+
+    #[test]
+    fn bmp_rate_precision_depends_on_the_measured_width_with_the_rendered_font_and_dpi() {
+        let mut model =
+            LegacySkin::read(std::path::Path::new("tests/fixtures/skins/legacy03")).unwrap();
+        model
+            .small
+            .items
+            .retain(|p| p.item == Some(MonitorItem::Download));
+        model.small.items[0].x = 4;
+        let settings = SkinSettings {
+            font: Some(SkinFont {
+                name: "Consolas".into(),
+                points: 10,
+                style: 0,
+            }),
+            labels: Some([String::new(), "RX ".into(), String::new(), String::new()]),
+            ..Default::default()
+        };
+        let mut skin = NativeSkin::load(model, settings).unwrap();
+        let mut precise =
+            DisplaySettings::default().content_for_items(None, &[MonitorItem::Download]);
+        precise.items[0].value = "104.1 KiB/s".into();
+        let mut integer = precise.clone();
+        integer.items[0].value = "104 KiB/s".into();
+        for dpi in [96, 144, 192] {
+            for align in 0..=3 {
+                skin.model.small.items[0].align = align;
+                skin.model.small.items[0].width = 94;
+                assert!(
+                    pixels(&skin, &precise, dpi) == pixels(&skin, &integer, dpi),
+                    "overflow must render the integer rate: dpi={dpi}, align={align}"
+                );
+                skin.model.small.items[0].width = 200;
+                assert!(
+                    pixels(&skin, &precise, dpi) != pixels(&skin, &integer, dpi),
+                    "a fitting rate must retain its decimal: dpi={dpi}, align={align}"
+                );
+            }
+        }
+        assert_eq!(precise.items[0].value, "104.1 KiB/s");
+    }
+}
+
 pub(super) struct NativeSkin {
     pub model: LegacySkin,
     pub settings: SkinSettings,
@@ -252,8 +343,8 @@ impl NativeSkin {
                 SelectObject(memory, previous);
                 let _ = DeleteDC(memory);
             }
-            for item in self.model.text(content, &self.settings) {
-                let p = item.placement;
+            for mut item in self.model.text(content, &self.settings) {
+                let p = &item.placement;
                 let mut rect = RECT {
                     left: scale(p.x),
                     top: scale(p.y),
@@ -261,13 +352,24 @@ impl NativeSkin {
                     bottom: scale(p.y) + scale(self.model.text_height),
                 };
                 SetTextColor(dc, COLORREF(item.color));
-                let text = format!("{}{}", item.label, item.value);
+                let mut text = format!("{}{}", item.label, item.value);
                 let mut bounds = windows::Win32::Foundation::SIZE::default();
                 let _ = GetTextExtentPoint32W(
                     dc,
                     &text.encode_utf16().collect::<Vec<_>>(),
                     &raw mut bounds,
                 );
+                if bounds.cx > rect.right - rect.left
+                    && let Some(value) = item.rounded_rate_value()
+                {
+                    item.value = value;
+                    text = format!("{}{}", item.label, item.value);
+                    let _ = GetTextExtentPoint32W(
+                        dc,
+                        &text.encode_utf16().collect::<Vec<_>>(),
+                        &raw mut bounds,
+                    );
+                }
                 if p.align == 3 && bounds.cx < rect.right - rect.left {
                     DrawTextW(
                         dc,

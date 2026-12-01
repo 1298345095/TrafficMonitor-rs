@@ -166,8 +166,8 @@ impl PngRenderer {
                 StringFormatFlagsNoFitBlackBox.0 | StringFormatFlagsNoWrap.0,
             ))?;
             check(GdipSetStringFormatTrimming(format.0, StringTrimmingNone))?;
-            for item in model.text(content, settings) {
-                let p = item.placement;
+            for mut item in model.text(content, settings) {
+                let p = &item.placement;
                 let rect = RectF {
                     X: scale(p.x) as f32,
                     Y: scale(p.y) as f32,
@@ -181,22 +181,16 @@ impl PngRenderer {
                 let mut brush = std::ptr::null_mut();
                 check(GdipCreateSolidFill(color, &raw mut brush))?;
                 let brush = Brush(brush);
-                let text = format!("{}{}", item.label, item.value);
-                let wide: Vec<_> = text.encode_utf16().chain(Some(0)).collect();
-                let mut measured = RectF::default();
-                let origin = RectF::default();
-                check(GdipMeasureString(
-                    graphics.0,
-                    PCWSTR(wide.as_ptr()),
-                    -1,
-                    font.0,
-                    &raw const origin,
-                    std::ptr::null(),
-                    &raw mut measured,
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                ))?;
-                if p.align == 3 && ((measured.Width + 0.5) as i32) < scale(p.width) {
+                let mut text = format!("{}{}", item.label, item.value);
+                let mut width = measure_width(graphics.0, font.0, &text)?;
+                if width > rect.Width
+                    && let Some(value) = item.rounded_rate_value()
+                {
+                    item.value = value;
+                    text = format!("{}{}", item.label, item.value);
+                    width = measure_width(graphics.0, font.0, &text)?;
+                }
+                if p.align == 3 && ((width + 0.5) as i32) < scale(p.width) {
                     draw(
                         graphics.0,
                         font.0,
@@ -246,6 +240,30 @@ impl PngRenderer {
             })
         }
     }
+}
+unsafe fn measure_width(
+    graphics: *mut GpGraphics,
+    font: *mut GpFont,
+    text: &str,
+) -> windows::core::Result<f32> {
+    let wide: Vec<_> = text.encode_utf16().chain(Some(0)).collect();
+    let mut measured = RectF::default();
+    let origin = RectF::default();
+    // SAFETY: caller retains the frame-owned graphics/font; text and output live through the call.
+    unsafe {
+        check(GdipMeasureString(
+            graphics,
+            PCWSTR(wide.as_ptr()),
+            -1,
+            font,
+            &raw const origin,
+            std::ptr::null(),
+            &raw mut measured,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        ))?;
+    }
+    Ok(measured.Width)
 }
 unsafe fn draw(
     graphics: *mut GpGraphics,
@@ -392,5 +410,93 @@ impl Drop for Surface {
             let _ = DeleteObject(self.bitmap.into());
             let _ = DeleteDC(self.dc);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        display_settings::{DisplaySettings, MonitorItem},
+        skins::SkinFont,
+    };
+    use std::path::Path;
+
+    #[test]
+    fn rounding_fallback_preserves_units_labels_and_other_metrics() {
+        let model = LegacySkin::read(Path::new("tests/fixtures/skins/png_default")).unwrap();
+        let content = DisplaySettings::default().content_for_items(None, &[MonitorItem::Download]);
+        let mut text = model.text(&content, &SkinSettings::default()).remove(1);
+        let label = text.label.clone();
+        for (value, rounded) in [
+            ("104.1 KiB/s", "104 KiB/s"),
+            ("104.5 MiB/s", "105 MiB/s"),
+            ("999.9 Gbit/s", "1000 Gbit/s"),
+            ("0.1 B/s", "0 B/s"),
+        ] {
+            text.value = value.into();
+            assert_eq!(text.rounded_rate_value().as_deref(), Some(rounded));
+            assert_eq!(text.value, value);
+            assert_eq!(text.label, label);
+        }
+        for status in ["采样中", "不可用", "采样中断", "104 KiB/s", "—"] {
+            text.value = status.into();
+            assert_eq!(text.rounded_rate_value(), None);
+        }
+        for item in [
+            MonitorItem::Cpu,
+            MonitorItem::CpuFrequency,
+            MonitorItem::Memory,
+            MonitorItem::TodayTraffic,
+        ] {
+            text.placement.item = Some(item);
+            text.value = "104.1 KiB/s".into();
+            assert_eq!(text.rounded_rate_value(), None);
+        }
+    }
+
+    #[test]
+    fn png_rate_precision_depends_on_the_measured_width_with_the_rendered_font_and_dpi() {
+        let mut model = LegacySkin::read(Path::new("tests/fixtures/skins/png_default")).unwrap();
+        model
+            .small
+            .items
+            .retain(|p| p.item == Some(MonitorItem::Download));
+        model.small.items[0].x = 4;
+        let renderer = PngRenderer::new(&model).unwrap();
+        let settings = SkinSettings {
+            font: Some(SkinFont {
+                name: "Consolas".into(),
+                points: 10,
+                style: 0,
+            }),
+            labels: Some([String::new(), "RX ".into(), String::new(), String::new()]),
+            ..Default::default()
+        };
+        let mut precise =
+            DisplaySettings::default().content_for_items(None, &[MonitorItem::Download]);
+        precise.items[0].value = "104.1 KiB/s".into();
+        let mut integer = precise.clone();
+        integer.items[0].value = "104 KiB/s".into();
+        for dpi in [96, 144, 192] {
+            for align in 0..=3 {
+                model.small.items[0].align = align;
+                model.small.items[0].width = 98;
+                let narrow = renderer.render(&model, &settings, &precise, dpi).unwrap();
+                let expected = renderer.render(&model, &settings, &integer, dpi).unwrap();
+                assert!(
+                    narrow.pixels == expected.pixels,
+                    "overflow must render the complete integer rate: dpi={dpi}, align={align}"
+                );
+                model.small.items[0].width = 200;
+                let wide = renderer.render(&model, &settings, &precise, dpi).unwrap();
+                let rounded = renderer.render(&model, &settings, &integer, dpi).unwrap();
+                assert!(
+                    wide.pixels != rounded.pixels,
+                    "a fitting rate must retain its decimal: dpi={dpi}, align={align}"
+                );
+            }
+        }
+        assert_eq!(precise.items[0].value, "104.1 KiB/s");
     }
 }
