@@ -1,7 +1,7 @@
 # 固定皮肤网速文字超宽时减少小数位
 
 Status: ready-for-human
-Progress: verified
+Progress: packaged
 
 用户只批准先实现这一条：使用当前字体和 DPI 测量完整标签、网速及单位；超出皮肤该项宽度时，将网速从一位小数四舍五入为整数，再绘制。不超宽时保持原样。
 
@@ -23,3 +23,10 @@ Progress: verified
 ## Comments
 
 - 修复前 `cargo test --lib png_rate_precision --target-dir E:/RIIR/TrafficMonitor-rs-notes/build-ticket49-target` 确定失败，96 DPI 左对齐的窄框仍绘制小数。日志：`E:/RIIR/TrafficMonitor-rs-notes/skin-rate-precision-red-20261201.log`。
+
+## 交付
+
+- 源码提交：`01bd8d3dba98fce6ebf5fc331d7e2eb0bb34b749`。
+- ZIP：`E:/RIIR/TrafficMonitor-rs-notes/skin-rate-precision-package-20261201/TrafficMonitor-rs-0.1.0-01bd8d3dba98-1796158169625-windows-x64.zip`，6,105,090 字节。
+- SHA256：`E81015428D9B0DB55FAFD2D84F4EF07DB61782661D8A134C85AC6CC8CB155692`。
+- 精简 framework-dependent 包的 52 个文件已通过干净解压与逐文件哈希检查，未启动真实桌面产品或服务。
