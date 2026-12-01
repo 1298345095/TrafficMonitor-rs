@@ -286,7 +286,7 @@ fn loopback_top5_stays_live_when_lan_mdns_receives_recur() {
 }
 
 #[test]
-fn non_loopback_selections_keep_unattributed_multicast_unavailable() {
+fn non_loopback_selections_mark_unattributed_multicast_partial() {
     use traffic_monitor_rs::{
         monitor::NetworkSelection,
         process_monitor::{CaptureState, select_snapshot},
@@ -301,7 +301,7 @@ fn non_loopback_selections_keep_unattributed_multicast_unavailable() {
             selection,
             &loopback_mdns_topology(),
         );
-        assert_eq!(output.state, CaptureState::Interrupted);
+        assert_eq!(output.state, CaptureState::Partial);
         assert_eq!(output.unattributed_events, 1);
         assert!(output.error.is_some());
         assert!(output.flows.is_empty());

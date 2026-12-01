@@ -4,6 +4,7 @@
   "ui.hover_sampling_starting": "Starting process sampling…",
   "ui.hover_sampling_disabled": "Process sampling is off",
   "ui.hover_sampling_interrupted": "Sampling interrupted; current process rates unavailable",
+  "ui.partial_network_attribution": "Some multicast lacks an interface; ranking shows attributed traffic only",
   "ui.hover_sampling_failed": "Collection service unavailable",
   "ui.view_process_details": "View process details",
   "ui.pin_hover_card": "Pin",

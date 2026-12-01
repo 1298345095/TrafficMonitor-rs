@@ -468,7 +468,7 @@ impl Publisher {
         let available = update
             .tcp
             .as_ref()
-            .is_some_and(|snapshot| snapshot.state == CaptureState::Available);
+            .is_some_and(|snapshot| snapshot.state.has_ranking_rates());
         if self.history.is_some() {
             if let Some(snapshot) = update.tcp.as_ref().filter(|snapshot| {
                 snapshot.state == CaptureState::Available && snapshot.interval_ns > 0
@@ -945,7 +945,7 @@ fn worker_with_service(
                                             },
                                         );
                                     if valid {
-                                        let available = snapshot.state == CaptureState::Available;
+                                        let available = snapshot.state.has_ranking_rates();
                                         let text = crate::localization::format(
                                             "ui.service_available_application_requests",
                                             &[
@@ -1012,7 +1012,7 @@ fn worker_with_service(
                                     } else if requested
                                         && progress_at.max(resumed_observation_at).elapsed()
                                             >= FRESHNESS_LIMIT
-                                        && matches!(snapshot.state, CaptureState::Available)
+                                        && snapshot.state.has_ranking_rates()
                                     {
                                         updates.send(Update {
                                             text: crate::localization::text(
@@ -1226,6 +1226,7 @@ fn capture_text(snapshot: &ProcessSnapshot) -> String {
         CaptureState::Idle => "ui.idle",
         CaptureState::Starting => "ui.preparing_samples_no_valid_interval_yet",
         CaptureState::Available => "ui.available",
+        CaptureState::Partial => "ui.partial_network_attribution",
         CaptureState::Interrupted => "ui.sampling_interrupted_rates_unavailable_2",
         CaptureState::Failed => "ui.collection_failed_rates_unavailable_2",
     });
@@ -2860,6 +2861,69 @@ mod tests {
     fn publish_network_interval(server: &mut PipeServer, sequence: u64) {
         let (snapshot, topology) = network_interval(sequence);
         server.publish_network_snapshot(snapshot, Ok(topology));
+    }
+
+    #[test]
+    fn partial_multicast_ranking_crosses_pipe_and_expires_without_progress() {
+        let name = format!(r"\\.\pipe\tm-partial-multicast-{}", std::process::id());
+        let mut server = PipeServer::bind(&name).unwrap();
+        let controller = ProcessMonitorController::spawn(
+            name,
+            || {
+                Ok(ServiceState::Running {
+                    pid: std::process::id(),
+                })
+            },
+            |_| panic!("fixture must not manage services"),
+            |_| panic!("fixture must not restart services"),
+        );
+        let handle = controller.handle();
+        handle.request_collection(true);
+        wait(&mut server, &handle, |view| {
+            view.text.contains("应用请求数 1")
+        });
+        let (mut input, topology) = network_interval(1);
+        let mut multicast = input.flows[0].clone();
+        multicast.protocol = super::super::Protocol::Udp;
+        multicast.source = "192.0.2.207:5353".parse().unwrap();
+        multicast.destination = "224.0.0.251:5353".parse().unwrap();
+        multicast.upload_bytes = 0;
+        multicast.download_bytes = 77;
+        input.flows.push(multicast);
+        server.publish_network_snapshot(input, Ok(topology));
+        wait(&mut server, &handle, |view| {
+            view.ranking.state() == CaptureState::Partial
+        });
+        let view = handle.snapshot();
+        assert!(
+            view.text
+                .contains(crate::localization::text("ui.partial_network_attribution"))
+        );
+        assert_eq!(
+            view.ranking.top(Direction::Upload)[0].rate(Direction::Upload),
+            1024.0
+        );
+        assert!(
+            view.tcp.is_none(),
+            "partial must not enter complete-rate views"
+        );
+
+        let deadline = Instant::now() + FRESHNESS_LIMIT + Duration::from_secs(2);
+        while !handle.snapshot().ranking.top(Direction::Upload).is_empty()
+            && Instant::now() < deadline
+        {
+            server.poll().unwrap();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(
+            handle.snapshot().ranking.top(Direction::Upload).is_empty(),
+            "duplicate partial intervals must expire"
+        );
+        assert!(
+            controller
+                .events()
+                .any(|view| view.operation == "snapshot_stalled")
+        );
     }
 
     fn wait_observing_requests(

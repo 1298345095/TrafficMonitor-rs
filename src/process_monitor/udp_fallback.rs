@@ -29,6 +29,7 @@ impl UdpCoverage {
                 "ui.no_eligible_ipv4_capture_interface_is_currently_present"
             }
             CaptureState::Available => "ui.udp_ipv4_observations_available",
+            CaptureState::Partial => "ui.partial_network_attribution",
             CaptureState::Starting => "ui.establishing_udp_endpoint_baselines",
             CaptureState::Interrupted => "ui.udp_observation_gap_rates_unavailable",
             CaptureState::Failed => "ui.udp_capture_failed_rates_unavailable",

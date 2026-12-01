@@ -160,6 +160,7 @@ fn interval_traffic_text(snapshot: &ProcessSnapshot) -> String {
             CaptureState::Idle => "ui.collection_idle",
             CaptureState::Starting => "ui.preparing_to_sample",
             CaptureState::Available => "ui.available",
+            CaptureState::Partial => "ui.partial_network_attribution",
             CaptureState::Interrupted => "ui.sampling_interrupted_rates_unavailable",
             CaptureState::Failed => "ui.collection_failed_rates_unavailable",
         });

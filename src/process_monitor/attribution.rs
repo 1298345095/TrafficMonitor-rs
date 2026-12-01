@@ -3,7 +3,7 @@
     unsafe_code,
     reason = "read-only IP Helper address table copied into owned values"
 )]
-use super::{CaptureError, CaptureState, FlowTraffic, ProcessSnapshot, ProcessTraffic};
+use super::{CaptureError, CaptureState, FlowTraffic, ProcessSnapshot, ProcessTraffic, Protocol};
 use crate::monitor::NetworkSelection;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -374,6 +374,12 @@ fn select_interval(
             .filter(|interface| snapshot.effective_interfaces.contains(&interface.id))
             .all(|interface| interface.loopback);
     let mut evidence = diagnostics.then(|| AttributionDiagnostics::new(topology));
+    let capture_complete = snapshot.state == CaptureState::Available
+        && snapshot.interval_ns > 0
+        && snapshot.events_lost == 0
+        && snapshot.buffers_lost == 0
+        && snapshot.unattributed_events == 0;
+    let mut only_multicast_receives_rejected = true;
     snapshot.flows.retain_mut(|flow| {
         // Multicast receives may have no endpoint matching a local address.
         // A loopback-only view can exclude two definite non-loopback endpoints
@@ -389,6 +395,14 @@ fn select_interval(
         let interface = match topology.locate(flow.source.ip(), flow.destination.ip()) {
             Ok(interface) => interface,
             Err(reason) => {
+                let source = flow.source.ip().to_canonical();
+                only_multicast_receives_rejected &= flow.protocol == Protocol::Udp
+                    && flow.upload_bytes == 0
+                    && flow.download_bytes > 0
+                    && flow.destination.ip().to_canonical().is_multicast()
+                    && !source.is_unspecified()
+                    && !source.is_multicast()
+                    && !source.is_loopback();
                 snapshot.unattributed_events = snapshot.unattributed_events.saturating_add(1);
                 if let Some(evidence) = &mut evidence {
                     evidence.reject(flow, reason);
@@ -417,7 +431,18 @@ fn select_interval(
         )
         .collect();
     if snapshot.unattributed_events > 0 || snapshot.effective_interfaces.is_empty() {
-        snapshot.state = CaptureState::Interrupted;
+        // Classic network ETW supplies no ingress interface for multicast receives.
+        // Do not guess from the default route or an IPv6 link-local prefix shared
+        // by several adapters. Keep known current ranking data explicitly partial;
+        // losses, unresolved unicast, and pre-existing gaps still invalidate rates.
+        let partial = capture_complete
+            && only_multicast_receives_rejected
+            && !snapshot.effective_interfaces.is_empty();
+        snapshot.state = if partial {
+            CaptureState::Partial
+        } else {
+            CaptureState::Interrupted
+        };
         snapshot.error = Some(CaptureError {
             operation: "network attribution".into(),
             windows_error: None,
@@ -425,6 +450,8 @@ fn select_interval(
             // record availability transitions instead of one error per sample.
             message: if snapshot.effective_interfaces.is_empty() {
                 "No connected selected network interface is available"
+            } else if partial {
+                "Some multicast receives have no provable ingress interface; rankings contain only attributed traffic, complete rates unavailable"
             } else {
                 "Some socket flows have unknown or ambiguous interface attribution; interval incomplete"
             }.into(),

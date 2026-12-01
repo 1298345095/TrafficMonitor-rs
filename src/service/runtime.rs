@@ -268,7 +268,7 @@ fn run() {
                     pipe.publish_network_snapshot(snapshot, topology);
                     let status = pipe.attribution_status();
                     if capture_status.as_ref() != Some(&status) {
-                        log.record(Event {level:if status.1.is_some(){Level::Error}else{Level::Info},module:"process_monitor",operation:"capture_state",result:match status.0 {CaptureState::Available=>"available",CaptureState::Starting=>"starting",CaptureState::Interrupted=>"interrupted",CaptureState::Failed=>"failed",CaptureState::Idle=>"idle"},windows_error:status.1.as_ref().and_then(|error|error.windows_error),details:&format!("session_id={session_id}; consumer_thread_id={consumer_thread_id:?}; state={:?}; events_lost={events_lost}; error={:?}; source-specific coverage in capture_source; per-client network selection",status.0,status.1)})?;
+                        log.record(Event {level:if status.1.is_some(){Level::Error}else{Level::Info},module:"process_monitor",operation:"capture_state",result:match status.0 {CaptureState::Available=>"available",CaptureState::Partial=>"partial",CaptureState::Starting=>"starting",CaptureState::Interrupted=>"interrupted",CaptureState::Failed=>"failed",CaptureState::Idle=>"idle"},windows_error:status.1.as_ref().and_then(|error|error.windows_error),details:&format!("session_id={session_id}; consumer_thread_id={consumer_thread_id:?}; state={:?}; events_lost={events_lost}; error={:?}; source-specific coverage in capture_source; per-client network selection",status.0,status.1)})?;
                         capture_status = Some(status);
                     }
                 }

@@ -493,6 +493,10 @@ impl DisplaySettings {
                 CaptureState::Available => self
                     .network_unit
                     .format(top.first().map_or(0.0, |row| row.rate(direction))),
+                CaptureState::Partial => top.first().map_or_else(
+                    || "—".into(),
+                    |row| format!("≥ {}", self.network_unit.format(row.rate(direction))),
+                ),
                 CaptureState::Interrupted => text("ui.interrupted").into(),
                 CaptureState::Starting => text("ui.sampling").into(),
                 CaptureState::Idle => text("ui.disabled").into(),

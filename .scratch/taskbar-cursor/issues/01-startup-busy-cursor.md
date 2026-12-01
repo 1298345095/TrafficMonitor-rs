@@ -1,7 +1,7 @@
 # 启动后悬停任务栏显示时继承忙指针
 
 Status: ready-for-human
-Progress: packaged
+Progress: verified
 
 用户报告刚启动的一段时间内，悬停任务栏显示会出现忙指针。
 
@@ -22,6 +22,8 @@ Progress: packaged
 - 整套任务栏显示 58 项测试通过；格式、差异空白检查、库／桌面 Clippy 通过（沿用既有四项 lint 排除）。包收据在交付时补记。
 
 ## Comments
+
+- 2026-12-01，用户确认启动后悬停任务栏区域的忙指针“不出现了”。随后报告的悬停排行采样中断另见 `.scratch/hover-ranking-attribution/issues/01-multicast-intervals.md`。
 
 - RED：`E:/RIIR/TrafficMonitor-rs-notes/taskbar-busy-cursor-red-20261201.log`。
 - 局部修复 RED：`E:/RIIR/TrafficMonitor-rs-notes/taskbar-busy-cursor-view-only-20261201.log`。

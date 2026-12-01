@@ -1468,6 +1468,28 @@ unsafe fn verify_hover_card(
         updated.metrics[0].1 = "13.4 KiB/s".into();
         ui.publish(updated);
         wait_until(ui, || window_text_contains(automation, card, "13.4 KiB/s"));
+        let original = ui.snapshot.lock().unwrap().clone();
+        let mut partial = original.clone();
+        let view = partial.process.as_ref().unwrap();
+        let mut sample = (**view.tcp.as_ref().unwrap()).clone();
+        sample.sequence += 1;
+        sample.state = traffic_monitor_rs::process_monitor::CaptureState::Partial;
+        let mut ranking = (*view.ranking).clone();
+        ranking.observe(Some(&sample));
+        let mut view = (**view).clone();
+        view.ranking = Arc::new(ranking);
+        partial.process = Some(Arc::new(view));
+        ui.publish(partial);
+        wait_until(ui, || {
+            window_text_contains(automation, card, tr("ui.partial_network_attribution"))
+                && window_text_contains(automation, card, "msedgewebview2.exe")
+        });
+        assert!(!window_text_contains(
+            automation,
+            card,
+            tr("ui.hover_sampling_interrupted")
+        ));
+        ui.publish(original);
         let mut updated_bounds = RECT::default();
         GetWindowRect(card, &raw mut updated_bounds).unwrap();
         assert_eq!(

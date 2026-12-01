@@ -52,6 +52,7 @@ impl TcpCoverage {
         use crate::localization as l10n;
         let state = l10n::text(match self.counter_state {
             CaptureState::Available => "ui.adjacent_tcp_counter_deltas_verified",
+            CaptureState::Partial => "ui.partial_network_attribution",
             CaptureState::Starting => "ui.establishing_tcp_connection_baselines",
             CaptureState::Interrupted => "ui.tcp_counter_interval_incomplete_rates_unavailable",
             CaptureState::Failed => "ui.tcp_counter_read_failed_rates_unavailable",

@@ -76,8 +76,19 @@ pub enum CaptureState {
     Idle,
     Starting,
     Available,
+    /// Capture progressed, but some received multicast has no provable interface.
+    /// Rankings may show this interval's attributed flows with an explicit limitation.
+    /// Complete-rate views and history must not treat this as Available.
+    Partial,
     Interrupted,
     Failed,
+}
+
+impl CaptureState {
+    #[must_use]
+    pub const fn has_ranking_rates(self) -> bool {
+        matches!(self, Self::Available | Self::Partial)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

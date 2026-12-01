@@ -706,6 +706,7 @@ impl State {
                     "ui.valid_current_sample_recently_idle_processes_show_zero_rates"
                 }
                 CaptureState::Interrupted => "ui.sampling_interrupted_current_rates_unavailable",
+                CaptureState::Partial => "ui.partial_network_attribution",
                 CaptureState::Starting => "ui.starting_process_sampling",
                 CaptureState::Idle => {
                     "ui.process_monitoring_is_disabled_enable_it_in_the_collection_service"

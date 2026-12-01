@@ -166,6 +166,7 @@ impl Component for HoverWindow {
             .opacity(0.7)
             .text(tr(match state {
                 CaptureState::Available => "ui.hover_sampling_available",
+                CaptureState::Partial => "ui.partial_network_attribution",
                 CaptureState::Starting => "ui.hover_sampling_starting",
                 CaptureState::Idle => "ui.hover_sampling_disabled",
                 CaptureState::Interrupted => "ui.hover_sampling_interrupted",

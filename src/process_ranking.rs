@@ -236,14 +236,16 @@ impl Default for ProcessRanking {
 }
 impl ProcessRanking {
     /// Consume each service interval once. Unavailable intervals freeze recent history
-    /// but never expose its rates as live data. A new session starts fresh history.
+    /// but never expose its rates as live data. Partial intervals show only current
+    /// attributed observations; they never turn retained rows into measured zeroes.
+    /// A new session starts fresh history.
     pub fn observe(&mut self, snapshot: Option<&ProcessSnapshot>) {
         let Some(snapshot) = snapshot else {
             self.state = CaptureState::Failed;
             return;
         };
-        if snapshot.state != CaptureState::Available || snapshot.interval_ns == 0 {
-            self.state = if snapshot.state == CaptureState::Available {
+        if !snapshot.state.has_ranking_rates() || snapshot.interval_ns == 0 {
+            self.state = if snapshot.state.has_ranking_rates() {
                 CaptureState::Interrupted
             } else {
                 snapshot.state
@@ -263,7 +265,7 @@ impl ProcessRanking {
         {
             return;
         }
-        self.state = CaptureState::Available;
+        self.state = snapshot.state;
         self.last = Some((snapshot.session_id, snapshot.sequence));
         let rows = Arc::make_mut(&mut self.rows);
         // A PID without its creation time is only a current-interval observation.
@@ -328,10 +330,14 @@ impl ProcessRanking {
     }
     #[must_use]
     pub fn top(&self, direction: Direction) -> Vec<RankedProcess> {
-        if self.state != CaptureState::Available {
+        if !self.state.has_ranking_rates() {
             return Vec::new();
         }
-        let mut rows: Vec<_> = self.rows.values().collect();
+        let mut rows: Vec<_> = self
+            .rows
+            .values()
+            .filter(|row| self.state != CaptureState::Partial || row.idle_rounds == 0)
+            .collect();
         rows.sort_by(|a, b| {
             b.score(direction)
                 .total_cmp(&a.score(direction))
