@@ -1,13 +1,12 @@
 use super::{
     Button, ButtonStyle, ComboBox, Command, DialogInput, DialogWindow, Feature, FontWeight,
-    HorizontalAlignment, Host, LanguageSettings, LoginSettings, NotificationSettings, NumberBox,
+    HorizontalAlignment, Host, LoginSettings, NotificationSettings, NumberBox,
     NumberBoxSpinButtonPlacementMode, Orientation, ProcessRankingSettings, ShortcutChoice,
     StackPanel, TextBlock, TextBox, ToggleSwitch, View, ViewContext, info, mpsc, request, tr,
 };
 use std::{collections::BTreeSet, path::PathBuf};
 use traffic_monitor_rs::{
-    host_shortcuts::ShortcutStore, localization::LanguageStore, notifications::TrafficUnit,
-    process_ranking::RankingColorMode,
+    host_shortcuts::ShortcutStore, notifications::TrafficUnit, process_ranking::RankingColorMode,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -19,7 +18,6 @@ pub enum Field {
     TrafficUnit,
     Memory,
     MemoryValue,
-    Language,
     FloatingAction,
     TaskbarAction,
     FloatingProgram,
@@ -46,14 +44,12 @@ pub enum Message {
 enum Draft {
     Login(LoginSettings),
     Shortcuts([ShortcutChoice; 2]),
-    Language(LanguageSettings),
     Notifications(NotificationSettings),
     Ranking(ProcessRankingSettings),
     Invalid,
 }
 pub struct Form {
     draft: Draft,
-    languages: Vec<LanguageSettings>,
     invalid: BTreeSet<Field>,
     pending: Option<mpsc::Receiver<Result<String, String>>>,
     status: String,
@@ -76,11 +72,6 @@ impl Form {
                 } else {
                     Default::default()
                 }),
-                Feature::Language => Draft::Language(
-                    root.map(|root| LanguageStore::new(root).load())
-                        .transpose()?
-                        .unwrap_or_default(),
-                ),
                 Feature::Notifications => Draft::Notifications(
                     root.map(NotificationSettings::load)
                         .transpose()?
@@ -95,11 +86,6 @@ impl Form {
             })
         })()
         .map_err(|error: std::io::Error| error.to_string());
-        let mut languages = vec![
-            LanguageSettings::default(),
-            LanguageSettings::for_language("zh-CN").expect("built-in language"),
-            LanguageSettings::for_language("en-US").expect("built-in language"),
-        ];
         let (draft, mut status, error) = match loaded {
             Ok(draft) => (draft, String::new(), false),
             Err(error) => (Draft::Invalid, error, true),
@@ -117,14 +103,8 @@ impl Form {
                     );
             }
         }
-        if let Draft::Language(choice) = &draft {
-            if !languages.contains(choice) {
-                languages.push(choice.clone());
-            }
-        }
         Self {
             draft,
-            languages,
             invalid: BTreeSet::new(),
             pending: None,
             status,
@@ -205,11 +185,6 @@ impl Form {
                 }
             }
             Message::Select(field, Some(index)) => match (&mut self.draft, field) {
-                (Draft::Language(settings), Field::Language) => {
-                    if let Some(choice) = self.languages.get(index) {
-                        *settings = choice.clone();
-                    }
-                }
                 (Draft::Notifications(settings), Field::TrafficUnit) => {
                     settings.traffic_tip_unit = if index == 0 {
                         TrafficUnit::Mb
@@ -252,7 +227,6 @@ impl Form {
             Message::Save => {
                 let command = match &self.draft {
                     Draft::Login(settings) => Some(Command::Login(*settings)),
-                    Draft::Language(settings) => Some(Command::Language(settings.clone())),
                     Draft::Notifications(settings) => {
                         Some(Command::Notifications(settings.clone()))
                     }
@@ -306,31 +280,6 @@ impl Form {
                 ),
                 super::super::caption(tr("ui.closing_this_window_keeps_collection_running_exiting_the_app_releases_its_collection_req"))
                     .into(),
-            ]),
-            Draft::Language(selected) => body.extend([
-                super::super::card(
-                    ComboBox::new()
-                        .header(tr("ui.use_on_next_start"))
-                        .horizontal_alignment(HorizontalAlignment::Stretch)
-                        .items_source(self.languages.iter().map(|language| {
-                            match language.requested() {
-                                "system" => tr("ui.follow_system"),
-                                "zh-CN" => "简体中文",
-                                "en-US" => "English",
-                                other => other,
-                            }
-                        }))
-                        .selected_index(
-                            self.languages
-                                .iter()
-                                .position(|language| language == selected),
-                        )
-                        .on_selection_changed(context.callback(|value| {
-                            super::Message::Form(Message::Select(Field::Language, value))
-                        })),
-                )
-                .into(),
-                super::super::caption(tr("ui.changes_apply_on_the_next_start_the_current_interface_language_stays_unchanged")).into(),
             ]),
             Draft::Notifications(settings) => body.extend([
                 section(

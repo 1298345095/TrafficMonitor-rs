@@ -1052,6 +1052,31 @@ fn close_to_tray_reopen_and_shutdown() {
             .GetCurrentPatternAs(UIA_RangeValuePatternId)
             .unwrap();
         range.SetValue(750.0).unwrap();
+        let language_before = traffic_monitor_rs::localization::active_language();
+        let language_store = LanguageStore::new(&feature_root);
+        let language_baseline = language_store.load().unwrap();
+        select_combo(&ui, &automation, window, "interface-language", "English");
+        ui.events.send(Event::Page("about".into())).unwrap();
+        wait_until(&ui, || {
+            find_automation(&automation, window, "interface-language").is_none()
+        });
+        ui.show_general();
+        wait_until(&ui, || {
+            find_automation(&automation, window, "interface-language").is_some()
+        });
+        assert_eq!(
+            language_store.load().unwrap(),
+            language_baseline,
+            "selection and navigation must not save before Apply"
+        );
+        let language_title: Vec<_> = tr("ui.interface_language")
+            .encode_utf16()
+            .chain(Some(0))
+            .collect();
+        assert!(
+            FindWindowW(None, windows::core::PCWSTR(language_title.as_ptr())).is_err(),
+            "language selection must stay in the existing settings window"
+        );
         wait_until(&ui, || {
             find_automation(&automation, window, "apply-settings")
                 .is_some_and(|button| button.CurrentIsEnabled().unwrap().as_bool())
@@ -1061,10 +1086,12 @@ fn close_to_tray_reopen_and_shutdown() {
             button.GetCurrentPatternAs(UIA_InvokePatternId).unwrap();
         invoke.Invoke().unwrap();
         let deadline = Instant::now() + Duration::from_secs(10);
-        let (candidate, session) = 'saved: loop {
+        let (candidate, session, language) = 'saved: loop {
             for action in ui.actions() {
                 match action {
-                    Action::Save(candidate, session) => break 'saved (candidate, session),
+                    Action::Save(candidate, session, language) => {
+                        break 'saved (candidate, session, language);
+                    }
                     Action::Failed(error) => panic!("WinUI failed: {error}"),
                     _ => {}
                 }
@@ -1074,6 +1101,7 @@ fn close_to_tray_reopen_and_shutdown() {
         };
         assert_eq!(candidate.refresh_ms(), 750);
         assert_eq!(candidate.cpu_usage_method(), CpuUsageMethod::Pdh);
+        assert_eq!(language.as_ref().unwrap().requested(), "en-US");
         let mut expected_items = snapshot().display.items().to_vec();
         expected_items.swap(0, 1);
         assert_eq!(candidate.items(), expected_items);
@@ -1084,11 +1112,23 @@ fn close_to_tray_reopen_and_shutdown() {
         let store = traffic_monitor_rs::display_settings::SettingsStore::new(&data);
         store.save(&candidate).unwrap();
         assert_eq!(store.load().unwrap().settings, candidate);
+        language_store.save(language.as_ref().unwrap()).unwrap();
+        assert_eq!(
+            traffic_monitor_rs::localization::LanguageSession::start(&language_store, "zh-CN")
+                .unwrap()
+                .language(),
+            "en-US"
+        );
+        assert_eq!(
+            traffic_monitor_rs::localization::active_language(),
+            language_before
+        );
         let mut updated = snapshot();
+        updated.root = Some(feature_root.clone());
         updated.display = candidate.clone();
         updated.gpu_session = session.clone();
         ui.publish(updated);
-        ui.saved(Ok((candidate, session)));
+        ui.saved(Ok((candidate, session, language)));
         wait_until(&ui, || {
             find_automation(&automation, window, "apply-settings")
                 .is_some_and(|button| !button.CurrentIsEnabled().unwrap().as_bool())

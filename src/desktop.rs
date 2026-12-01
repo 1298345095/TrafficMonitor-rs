@@ -573,10 +573,9 @@ impl WindowState {
                         }
                     }
                 }
-                modern_ui::Action::Save(candidate, gpu_session) => {
-                    let result = self
-                        .commit_display_settings(hwnd, candidate.clone(), gpu_session.clone())
-                        .map(|_| (candidate, gpu_session));
+                modern_ui::Action::Save(candidate, gpu_session, language) => {
+                    let result =
+                        self.commit_modern_settings(hwnd, candidate, gpu_session, language);
                     if let Some(ui) = self.modern_ui.borrow().as_ref() {
                         ui.publish(self.modern_snapshot());
                         ui.saved(result);
@@ -863,7 +862,7 @@ impl WindowState {
     }
     fn open_language(&self, hwnd: HWND) {
         if let Some(ui) = self.modern_ui.borrow().as_ref() {
-            ui.open(modern_ui::dialogs::Feature::Language);
+            ui.show_general();
             return;
         }
         let existing = self.language_window.borrow_mut().take();

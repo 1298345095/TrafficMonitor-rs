@@ -1,10 +1,14 @@
 //! Applies typed feature commands on the existing desktop owner.
 use super::{
-    AppearanceStore, Event, HWND, LanguageStore, Level, LoginStartup, PCWSTR, SW_SHOWNORMAL,
-    ShortcutStore, ThemeState, WindowState, localization, modern_ui, wide,
+    AppearanceStore, Event, HWND, Level, LoginStartup, PCWSTR, SW_SHOWNORMAL, ShortcutStore,
+    ThemeState, WindowState, localization, modern_ui, wide,
 };
 use modern_ui::dialogs::{Command, Reply};
 use traffic_monitor_rs::process_import::{ImportReply, ProcessImportWorker};
+use traffic_monitor_rs::{
+    display_settings::DisplaySettings,
+    localization::{LanguageSettings, LanguageStore},
+};
 pub(super) struct ProcessJob {
     worker: ProcessImportWorker,
     reply: Reply,
@@ -12,6 +16,35 @@ pub(super) struct ProcessJob {
     awaiting_history: bool,
 }
 impl WindowState {
+    pub(super) fn commit_modern_settings(
+        &self,
+        hwnd: HWND,
+        candidate: DisplaySettings,
+        gpu_session: Option<String>,
+        language: Option<LanguageSettings>,
+    ) -> Result<modern_ui::SavedSettings, String> {
+        let display_changed = candidate != *self.display_settings.borrow()
+            || gpu_session != self.monitor.gpu_current_luid();
+        if display_changed {
+            self.commit_display_settings(hwnd, candidate.clone(), gpu_session.clone())?;
+        }
+        if let Some(choice) = &language {
+            LanguageStore::new(&self.data_root)
+                .save(choice)
+                .map_err(|error| {
+                    if display_changed {
+                        localization::format(
+                            "ui.display_settings_saved_but_language_not_saved",
+                            &[&error.to_string()],
+                        )
+                    } else {
+                        error.to_string()
+                    }
+                })?;
+        }
+        Ok((candidate, gpu_session, language))
+    }
+
     #[allow(
         clippy::too_many_lines,
         reason = "the controller dispatches concrete domain commands without UI control access"
@@ -193,9 +226,6 @@ impl WindowState {
                 }
                 Command::Shortcut(host, choice) => ShortcutStore::new(&self.data_root)
                     .save(host, &choice)
-                    .map_err(|error| error.to_string())?,
-                Command::Language(choice) => LanguageStore::new(&self.data_root)
-                    .save(&choice)
                     .map_err(|error| error.to_string())?,
                 Command::Notifications(settings) => {
                     settings

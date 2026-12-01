@@ -7,7 +7,7 @@ use std::{
 use traffic_monitor_rs::{
     display_settings::{DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit},
     floating::FloatingSettings,
-    localization::text as tr,
+    localization::{LanguageSettings, LanguageStore, text as tr},
     monitor::{CpuUsageMethod, NetworkSelection},
 };
 use windows_reactor::{
@@ -152,7 +152,7 @@ pub(super) struct Snapshot {
 pub(super) enum Action {
     Dialog(dialogs::Command, dialogs::Reply),
     Close,
-    Save(DisplaySettings, Option<String>),
+    Save(DisplaySettings, Option<String>, Option<LanguageSettings>),
     Network(NetworkSelection),
     Floating(u16, bool),
     Debug(bool),
@@ -160,13 +160,14 @@ pub(super) enum Action {
     Failed(String),
 }
 
+pub(super) type SavedSettings = (DisplaySettings, Option<String>, Option<LanguageSettings>);
+
 enum Event {
     Open(dialogs::Feature),
     Show,
     Hide,
-    Saved(Result<(DisplaySettings, Option<String>), String>),
+    Saved(Result<SavedSettings, String>),
     Stop,
-    #[cfg(test)]
     Page(String),
 }
 
@@ -236,6 +237,11 @@ impl ModernUi {
         let _ = self.events.send(Event::Open(feature));
     }
 
+    pub fn show_general(&self) {
+        let _ = self.events.send(Event::Page("general".into()));
+        let _ = self.events.send(Event::Show);
+    }
+
     pub fn hide(&self) {
         let _ = self.events.send(Event::Hide);
     }
@@ -244,7 +250,7 @@ impl ModernUi {
         self.actions.try_iter().collect()
     }
 
-    pub fn saved(&self, result: Result<(DisplaySettings, Option<String>), String>) {
+    pub fn saved(&self, result: Result<SavedSettings, String>) {
         let _ = self.events.send(Event::Saved(result));
     }
 }
@@ -277,6 +283,9 @@ impl PartialEq for Input {
 struct Draft {
     baseline: DisplaySettings,
     baseline_gpu_session: Option<String>,
+    baseline_language: Option<LanguageSettings>,
+    language: Option<LanguageSettings>,
+    language_error: Option<String>,
     items: Vec<MonitorItem>,
     network_unit: NetworkUnit,
     memory_unit: MemoryUnit,
@@ -293,6 +302,7 @@ impl Draft {
         let mut draft = Self::new(&snapshot.display);
         draft.gpu_session.clone_from(&snapshot.gpu_session);
         draft.baseline_gpu_session.clone_from(&snapshot.gpu_session);
+        draft.reload_language(snapshot.root.as_deref());
         draft
     }
 
@@ -300,6 +310,9 @@ impl Draft {
         Self {
             baseline: settings.clone(),
             baseline_gpu_session: None,
+            baseline_language: Some(LanguageSettings::default()),
+            language: Some(LanguageSettings::default()),
+            language_error: None,
             items: settings.items().to_vec(),
             network_unit: settings.network_unit(),
             memory_unit: settings.memory_unit(),
@@ -342,6 +355,47 @@ impl Draft {
     fn dirty(&self) -> bool {
         self.candidate().as_ref() != Ok(&self.baseline)
             || self.gpu_session != self.baseline_gpu_session
+            || self.language != self.baseline_language
+    }
+
+    fn reload_language(&mut self, root: Option<&std::path::Path>) {
+        match root.map(|root| LanguageStore::new(root).load()).transpose() {
+            Ok(language) => {
+                self.language = Some(language.unwrap_or_default());
+                self.language_error = None;
+            }
+            Err(error) => {
+                self.language = None;
+                self.language_error = Some(error.to_string());
+            }
+        }
+        self.baseline_language.clone_from(&self.language);
+    }
+
+    fn language_choices(&self) -> Vec<LanguageSettings> {
+        let mut choices = vec![
+            LanguageSettings::default(),
+            LanguageSettings::for_language("zh-CN").expect("built-in language"),
+            LanguageSettings::for_language("en-US").expect("built-in language"),
+        ];
+        // Keep imported tags and their legacy metadata until explicitly replaced by the user.
+        for saved in self.baseline_language.iter().chain(&self.language) {
+            if let Some(choice) = choices
+                .iter_mut()
+                .find(|choice| choice.requested() == saved.requested())
+            {
+                *choice = saved.clone();
+            } else {
+                choices.push(saved.clone());
+            }
+        }
+        choices
+    }
+
+    fn language_change(&self) -> Option<LanguageSettings> {
+        (self.language != self.baseline_language)
+            .then(|| self.language.clone())
+            .flatten()
     }
 
     fn move_item(&mut self, item: MonitorItem, up: bool) {
@@ -378,6 +432,7 @@ enum Message {
     MemoryUnit(Option<usize>),
     Interval(Option<f64>),
     CpuUsageMethod(Option<usize>),
+    Language(Option<usize>),
     Gpu(Option<usize>),
     Disk(Option<usize>),
     Taskbar(Option<usize>),
@@ -430,6 +485,7 @@ impl Component for SettingsWindow {
             | Message::NetworkUnit(None)
             | Message::MemoryUnit(None)
             | Message::CpuUsageMethod(None)
+            | Message::Language(None)
             | Message::Gpu(None)
             | Message::Disk(None)
             | Message::Taskbar(None)
@@ -452,6 +508,11 @@ impl Component for SettingsWindow {
             Message::CpuUsageMethod(Some(index)) => {
                 if let Some(method) = CpuUsageMethod::ALL.get(index) {
                     self.draft.cpu_usage_method = *method;
+                }
+            }
+            Message::Language(Some(index)) => {
+                if let Some(choice) = self.draft.language_choices().get(index) {
+                    self.draft.language = Some(choice.clone());
                 }
             }
             Message::Gpu(Some(index)) => {
@@ -487,7 +548,11 @@ impl Component for SettingsWindow {
                     self.saving = true;
                     self.send(
                         context,
-                        Action::Save(candidate, self.draft.gpu_session.clone()),
+                        Action::Save(
+                            candidate,
+                            self.draft.gpu_session.clone(),
+                            self.draft.language_change(),
+                        ),
                     );
                 }
                 Err(error) => {
@@ -562,6 +627,9 @@ impl SettingsWindow {
             match event {
                 Event::Open(feature) => context.input().shell.call(ShellMessage::Open(feature)),
                 Event::Show => {
+                    if !self.draft.dirty() && !self.saving {
+                        self.draft.reload_language(self.snapshot.root.as_deref());
+                    }
                     let _ = context.run_window(|window| {
                         native::show(window.as_raw());
                         Message::Ready
@@ -585,15 +653,20 @@ impl SettingsWindow {
                     self.timer = None;
                     return;
                 }
-                #[cfg(test)]
                 Event::Page(page) => self.page = page,
                 Event::Saved(result) => {
                     self.saving = false;
                     match result {
-                        Ok((settings, gpu_session)) => {
+                        Ok((settings, gpu_session, language)) => {
                             self.draft.baseline = settings;
                             self.draft.baseline_gpu_session = gpu_session;
                             self.status = tr("ui.settings_applied_and_saved").into();
+                            if let Some(language) = language {
+                                self.draft.baseline_language = Some(language);
+                                self.draft.language_error = None;
+                                self.status.push(' ');
+                                self.status.push_str(tr("ui.changes_apply_on_the_next_start_the_current_interface_language_stays_unchanged"));
+                            }
                             self.error = false;
                         }
                         Err(error) => {
@@ -722,9 +795,9 @@ impl SettingsWindow {
                         .text(tr(if self.saving {
                             "ui.saving"
                         } else if self.draft.dirty() {
-                            "ui.unsaved_display_settings"
+                            "ui.unsaved_settings"
                         } else {
-                            "ui.display_settings_saved"
+                            "ui.settings_saved"
                         }))
                         .opacity(0.65)
                         .vertical_alignment(VerticalAlignment::Center),
@@ -1096,6 +1169,7 @@ impl SettingsWindow {
     fn general_page(&self, context: &ViewContext<Self>) -> View {
         let gpus = self.gpu_choices();
         let disks = self.disk_choices();
+        let languages = self.draft.language_choices();
         StackPanel::new()
             .spacing(20.0)
             .children((
@@ -1184,11 +1258,28 @@ impl SettingsWindow {
                             "ui.mouse_actions_for_the_main_window_and_taskbar",
                             super::OPEN_SHORTCUTS,
                         ),
-                        Self::action_row(
-                            context,
-                            "ui.language_3",
-                            "ui.choose_the_application_language",
-                            super::OPEN_LANGUAGE,
+                        row(
+                            "ui.interface_language",
+                            "ui.changes_apply_on_the_next_start_the_current_interface_language_stays_unchanged",
+                            StackPanel::new().width(300.0).spacing(8.0).children((
+                                ComboBox::new()
+                                    .automation_id("interface-language")
+                                    .automation_name(tr("ui.interface_language"))
+                                    .horizontal_alignment(HorizontalAlignment::Stretch)
+                                    .items_source(languages.iter().map(|language| match language.requested() {
+                                        "system" => tr("ui.follow_system"),
+                                        "zh-CN" => "简体中文",
+                                        "en-US" => "English",
+                                        other => other,
+                                    }))
+                                    .selected_index(languages.iter().position(|choice| Some(choice) == self.draft.language.as_ref()))
+                                    .on_selection_changed(context.callback(Message::Language)),
+                                InfoBar::new()
+                                    .is_open(self.draft.language_error.is_some())
+                                    .is_closable(false)
+                                    .severity(InfoBarSeverity::Error)
+                                    .message(self.draft.language_error.as_deref().unwrap_or("")),
+                            )).into(),
                         ),
                     ],
                 ),
@@ -1503,6 +1594,71 @@ mod tests {
             reverted.candidate().unwrap().cpu_usage_method(),
             CpuUsageMethod::CpuTime
         );
+    }
+
+    #[test]
+    fn general_settings_retain_imported_language_until_explicitly_saved() {
+        let root = std::env::temp_dir().join(format!("tm-inline-language-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let store = LanguageStore::new(&root);
+        for source in ["fr-FR|Français|Translator", "en-US|English|Translator"] {
+            let saved = LanguageSettings::from_legacy(source).unwrap();
+            store.save(&saved).unwrap();
+            let original = std::fs::read(store.path()).unwrap();
+            let mut snapshot = super::native_tests::snapshot();
+            snapshot.root = Some(root.clone());
+            let mut draft = Draft::from_snapshot(&snapshot);
+            assert!(!draft.dirty());
+            assert_eq!(draft.language, Some(saved.clone()));
+            let choices = draft.language_choices();
+            assert_eq!(
+                choices
+                    .iter()
+                    .filter(|choice| choice.requested() == saved.requested())
+                    .count(),
+                1
+            );
+            assert!(choices.contains(&saved));
+            draft.refresh_ms = Some(750.0);
+            assert!(draft.dirty());
+            assert!(draft.language_change().is_none());
+            draft.language = Some(LanguageSettings::default());
+            assert_eq!(draft.language_change(), Some(LanguageSettings::default()));
+            assert_eq!(std::fs::read(store.path()).unwrap(), original);
+            let reverted = Draft::from_snapshot(&snapshot);
+            assert!(!reverted.dirty());
+            assert_eq!(reverted.language, Some(saved.clone()));
+            // An in-flight save acknowledgment can change the baseline after a further edit.
+            draft.baseline_language = Some(LanguageSettings::default());
+            draft.language = Some(saved.clone());
+            assert!(draft.language_choices().contains(&saved));
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn unreadable_language_does_not_block_other_settings_or_get_silently_replaced() {
+        let root =
+            std::env::temp_dir().join(format!("tm-inline-language-invalid-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let store = LanguageStore::new(&root);
+        std::fs::write(store.path(), b"invalid language file").unwrap();
+        let mut snapshot = super::native_tests::snapshot();
+        snapshot.root = Some(root.clone());
+        let mut draft = Draft::from_snapshot(&snapshot);
+        assert!(draft.language_error.is_some());
+        assert!(draft.language.is_none());
+        assert!(!draft.dirty());
+        draft.refresh_ms = Some(750.0);
+        assert!(draft.candidate().is_ok());
+        assert!(draft.language_change().is_none());
+        draft.language = Some(LanguageSettings::default());
+        assert_eq!(draft.language_change(), Some(LanguageSettings::default()));
+        assert_eq!(
+            std::fs::read(store.path()).unwrap(),
+            b"invalid language file"
+        );
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

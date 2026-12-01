@@ -1,7 +1,7 @@
 # 悬浮窗口启动时的黑色矩形
 
 Status: ready-for-human
-Progress: packaged
+Progress: verified
 
 用户确认发生在显示网速、CPU、内存的小悬浮窗口：启动先出现黑色矩形，稍后恢复。
 
@@ -24,6 +24,7 @@ Progress: packaged
 
 ## Comments
 
+- 2026-12-01：用户确认新版启动时不再出现黑框。
 - 未修改真实用户设置或启动真实桌面的产品窗口。实际启动的视觉结果仍待用户确认。
 - RED：`E:/RIIR/TrafficMonitor-rs-notes/startup-black-floating-red-20261201.log`。
 - GREEN：`E:/RIIR/TrafficMonitor-rs-notes/startup-black-floating-green-20261201.log`。

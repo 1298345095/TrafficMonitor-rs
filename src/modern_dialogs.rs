@@ -3,7 +3,7 @@ use super::{Input, ShellMessage};
 use std::{sync::mpsc, time::Duration};
 use traffic_monitor_rs::{
     host_shortcuts::{Host, ShortcutChoice},
-    localization::{LanguageSettings, text as tr},
+    localization::text as tr,
     login::LoginSettings,
     notifications::NotificationSettings,
     process_ranking::ProcessRankingSettings,
@@ -28,7 +28,6 @@ pub(crate) enum Feature {
     Appearance,
     Login,
     Shortcuts,
-    Language,
     Notifications,
     Ranking,
     RankingOptions,
@@ -42,7 +41,7 @@ pub(crate) enum Feature {
 }
 
 impl Feature {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 17] = [
         Self::Network,
         Self::History,
         Self::Service,
@@ -50,7 +49,6 @@ impl Feature {
         Self::Appearance,
         Self::Login,
         Self::Shortcuts,
-        Self::Language,
         Self::Notifications,
         Self::Ranking,
         Self::RankingOptions,
@@ -71,7 +69,6 @@ impl Feature {
             Self::Appearance => "appearance",
             Self::Login => "login",
             Self::Shortcuts => "shortcuts",
-            Self::Language => "language",
             Self::Notifications => "notifications",
             Self::Ranking => "ranking",
             Self::RankingOptions => "ranking-options",
@@ -93,7 +90,6 @@ impl Feature {
             Self::Appearance => "ui.taskbar_appearance",
             Self::Login => "ui.startup_and_process_monitoring",
             Self::Shortcuts => "ui.shortcuts",
-            Self::Language => "ui.interface_language",
             Self::Notifications => "ui.notify",
             Self::Ranking => "ui.top_5_processes_2",
             Self::RankingOptions => "ui.ranking_settings",
@@ -115,7 +111,6 @@ impl Feature {
             super::super::OPEN_APPEARANCE => Self::Appearance,
             super::super::OPEN_LOGIN_SETTINGS => Self::Login,
             super::super::OPEN_SHORTCUTS => Self::Shortcuts,
-            super::super::OPEN_LANGUAGE => Self::Language,
             super::super::OPEN_NOTIFICATIONS => Self::Notifications,
             super::super::OPEN_PROCESS_RANKING => Self::Ranking,
             super::super::OPEN_RANKING_OPTIONS => Self::RankingOptions,
@@ -137,7 +132,6 @@ pub(crate) enum Command {
     ProcessRefresh(u32),
     Login(LoginSettings),
     Shortcut(Host, ShortcutChoice),
-    Language(LanguageSettings),
     Notifications(NotificationSettings),
     Ranking(ProcessRankingSettings),
     HistoryView(traffic_monitor_rs::history_browser::BrowserSettings),
@@ -231,7 +225,6 @@ impl Component for DialogWindow {
             Feature::Service => Model::Service(service::Service::new(&snapshot)),
             Feature::Login
             | Feature::Shortcuts
-            | Feature::Language
             | Feature::Notifications
             | Feature::RankingOptions => Model::Form(forms::Form::new(input.feature, &snapshot)),
             Feature::Geo | Feature::Help | Feature::Diagnostics => {
