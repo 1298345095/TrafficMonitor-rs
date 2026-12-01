@@ -1,7 +1,7 @@
 # 启动后悬停任务栏显示时继承忙指针
 
 Status: ready-for-human
-Progress: implemented
+Progress: packaged
 
 用户报告刚启动的一段时间内，悬停任务栏显示会出现忙指针。
 
@@ -28,3 +28,10 @@ Progress: implemented
 - GREEN：`E:/RIIR/TrafficMonitor-rs-notes/taskbar-busy-cursor-green-20261201.log`。
 - Win32 参考：<https://learn.microsoft.com/en-us/windows/win32/learnwin32/setting-the-cursor-image>、<https://learn.microsoft.com/en-us/windows/win32/menurc/using-cursors>。
 - 未操作真实桌面、Explorer、系统网络或服务；未修改真实用户数据。
+
+## 交付
+
+- 源码：`f0b74fa88ffad7da3d39be31c713f0a2fd6937b0`。
+- ZIP：`E:/RIIR/TrafficMonitor-rs-notes/taskbar-cursor-package-20261201/TrafficMonitor-rs-0.1.0-f0b74fa88ffa-1796150860034-windows-x64.zip`，6,041,755 字节。
+- SHA256：`65994CFE7C9F8CB8DFC17414D00B68647940021D1A15A037F4E40F8F1A9BCBE2`。
+- 52 个文件干净解压及哈希核验通过，打包核验未启动产品。
