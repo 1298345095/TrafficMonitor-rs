@@ -20,7 +20,7 @@ use windows::{
             FF_SWISS, FillRect, GetDC, GetMonitorInfoW, GetStockObject, GetTextExtentPoint32W,
             HBRUSH, HDC, HFONT, InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO,
             MonitorFromRect, MonitorFromWindow, OUT_DEFAULT_PRECIS, ReleaseDC, SelectObject,
-            SetBkMode, SetTextColor, TRANSPARENT, WHITE_BRUSH,
+            SetBkMode, SetTextColor, TRANSPARENT, UpdateWindow, WHITE_BRUSH,
         },
         System::LibraryLoader::GetModuleHandleW,
         UI::{
@@ -36,9 +36,9 @@ use windows::{
                 CREATESTRUCTW, CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DestroyWindow,
                 GWL_EXSTYLE, GWLP_USERDATA, GetClassNameW, GetClientRect, GetForegroundWindow,
                 GetWindowLongPtrW, GetWindowRect, HTCAPTION, HTCLIENT, HWND_NOTOPMOST,
-                HWND_TOPMOST, IDC_ARROW, IsWindow, LWA_ALPHA, LoadCursorW, PostMessageW,
-                RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-                SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetLayeredWindowAttributes,
+                HWND_TOPMOST, IDC_ARROW, IsWindow, IsWindowVisible, LWA_ALPHA, LoadCursorW,
+                PostMessageW, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED,
+                SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetLayeredWindowAttributes,
                 SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE,
                 WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_DPICHANGED, WM_EXITSIZEMOVE,
                 WM_LBUTTONDBLCLK, WM_MOVING, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST,
@@ -82,6 +82,7 @@ struct State {
     fullscreen: Cell<bool>,
     skin: RefCell<Option<NativeSkin>>,
     per_pixel: Cell<bool>,
+    presentation_enabled: Cell<bool>,
 }
 /// A native floating view, exclusively used and destroyed on its creating UI thread.
 pub struct FloatingWindow {
@@ -93,6 +94,19 @@ impl FloatingWindow {
     /// # Errors
     /// Returns native allocation/layout errors to desktop startup. This view never owns the collector.
     pub fn create(
+        controller: HWND,
+        settings: FloatingSettings,
+        content: DisplayContent,
+    ) -> windows::core::Result<Self> {
+        let view = Self::create_deferred(controller, settings, content)?;
+        view.present()?;
+        Ok(view)
+    }
+    /// Prepares a hidden view so startup can restore its skin before the first visible frame.
+    /// The requested visibility is retained; call `present` after restoring initial resources.
+    /// # Errors
+    /// Returns native allocation, style or layout failures.
+    pub fn create_deferred(
         controller: HWND,
         settings: FloatingSettings,
         content: DisplayContent,
@@ -121,6 +135,7 @@ impl FloatingWindow {
             fullscreen: Cell::new(false),
             skin: RefCell::new(None),
             per_pixel: Cell::new(false),
+            presentation_enabled: Cell::new(false),
         });
         // SAFETY: Box supplies a stable pointer until the window is destroyed before State is dropped.
         let hwnd = unsafe {
@@ -145,6 +160,15 @@ impl FloatingWindow {
         settings.dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
         view.apply(settings)?;
         Ok(view)
+    }
+    /// Shows the prepared view according to the user's visibility and fullscreen settings.
+    /// # Errors
+    /// Returns a failed thread DPI context change.
+    pub fn present(&self) -> windows::core::Result<()> {
+        let _dpi = DpiContext::enter()?;
+        self.state.presentation_enabled.set(true);
+        self.state.visibility(self.hwnd);
+        Ok(())
     }
     #[must_use]
     pub const fn hwnd(&self) -> HWND {
@@ -327,11 +351,20 @@ impl Drop for State {
 }
 impl State {
     fn visibility(&self, hwnd: HWND) {
-        let s = self.settings.borrow();
-        let visible = s.visible && !(s.always_on_top && s.hide_fullscreen && self.fullscreen.get());
+        let visible = {
+            let s = self.settings.borrow();
+            self.presentation_enabled.get()
+                && s.visible
+                && !(s.always_on_top && s.hide_fullscreen && self.fullscreen.get())
+        };
         // SAFETY: showing/hiding only this view never activates it or changes the collector.
         unsafe {
+            let was_visible = IsWindowVisible(hwnd).as_bool();
             let _ = ShowWindow(hwnd, if visible { SW_SHOWNOACTIVATE } else { SW_HIDE });
+            if visible && !was_visible {
+                // Startup may still be busy before GetMessage; submit the first complete GDI frame now.
+                let _ = UpdateWindow(hwnd);
+            }
         }
     }
     fn styles(&self, hwnd: HWND) -> windows::core::Result<()> {

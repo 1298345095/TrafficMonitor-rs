@@ -76,6 +76,28 @@ fn switching_png_bmp_default_and_bad_image_keeps_native_view_operable() {
         let view = FloatingWindow::create(parent, FloatingSettings::default(), content).unwrap();
         let png = LegacySkin::read(std::path::Path::new("tests/fixtures/skins/xml_test")).unwrap();
         let bmp = LegacySkin::read(std::path::Path::new("tests/fixtures/skins/legacy11")).unwrap();
+        // Match controller startup: retain the requested visibility while restoring the skin,
+        // then expose a complete frame without waiting for the controller's message loop.
+        for skin in [None, Some(png.clone()), Some(bmp.clone())] {
+            let prepared = FloatingWindow::create_deferred(
+                parent,
+                FloatingSettings::default(),
+                DisplaySettings::default().content(None),
+            )
+            .unwrap();
+            assert!(prepared.settings().visible);
+            assert!(!IsWindowVisible(prepared.hwnd()).as_bool());
+            prepared.set_skin(skin, SkinSettings::default()).unwrap();
+            prepared.apply(prepared.settings()).unwrap();
+            prepared.observe_fullscreen(false);
+            assert!(!IsWindowVisible(prepared.hwnd()).as_bool());
+            prepared.present().unwrap();
+            assert!(IsWindowVisible(prepared.hwnd()).as_bool());
+            assert!(
+                !windows::Win32::Graphics::Gdi::GetUpdateRect(prepared.hwnd(), None, false)
+                    .as_bool()
+            );
+        }
         let mut color = COLORREF(0);
         let mut alpha = 0;
         let mut flags = LAYERED_WINDOW_ATTRIBUTES_FLAGS(0);

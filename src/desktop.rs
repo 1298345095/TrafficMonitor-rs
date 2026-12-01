@@ -3606,7 +3606,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         login_settings,
         &login_status,
     )?));
-    state.floating.replace(Some(FloatingWindow::create(
+    state.floating.replace(Some(FloatingWindow::create_deferred(
         window.0,
         floating_settings,
         state.display_content(),
@@ -3625,6 +3625,9 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
                 &[&error],
             ));
         }
+    }
+    if let Some(view) = state.floating.borrow().as_ref() {
+        view.present()?;
     }
     match if state
         .floating

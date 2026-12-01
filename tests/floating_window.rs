@@ -139,6 +139,16 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
         let caller = GetThreadDpiAwarenessContext();
         let view =
             FloatingWindow::create(parent, FloatingSettings::default(), content.clone()).unwrap();
+        // The desktop can still be restoring settings before it starts pumping messages.
+        // The first visible frame must be committed without pumping messages in the test.
+        {
+            use windows::Win32::Graphics::Gdi::GetUpdateRect;
+            assert!(IsWindowVisible(view.hwnd()).as_bool());
+            assert!(
+                !GetUpdateRect(view.hwnd(), None, false).as_bool(),
+                "visible floating window still needs its first WM_PAINT before startup message pumping"
+            );
+        }
         assert_eq!(GetThreadDpiAwarenessContext(), caller);
         assert_eq!(
             GetAwarenessFromDpiAwarenessContext(caller),
