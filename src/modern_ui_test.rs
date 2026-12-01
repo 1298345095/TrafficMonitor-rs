@@ -122,16 +122,28 @@ pub(super) fn snapshot() -> Snapshot {
         monitor: None,
         base: None,
         history: Some(Arc::new(traffic_monitor_rs::monitor::HistorySnapshot {
-            rows: vec![traffic_monitor_rs::history::DailyTraffic {
-                date: {
-                    let today = traffic_monitor_rs::history::LocalDate::now();
-                    traffic_monitor_rs::history::LocalDate::new(today.year(), today.month(), 1)
-                        .unwrap()
+            rows: vec![
+                traffic_monitor_rs::history::DailyTraffic {
+                    date: {
+                        let today = traffic_monitor_rs::history::LocalDate::now();
+                        traffic_monitor_rs::history::LocalDate::new(today.year(), today.month(), 2)
+                            .unwrap()
+                    },
+                    upload_bytes: 1_048_576_000,
+                    download_bytes: 2_097_152_000,
+                    unknown_direction_bytes: 0,
                 },
-                upload_bytes: 1_048_576,
-                download_bytes: 2_097_152,
-                unknown_direction_bytes: 0,
-            }],
+                traffic_monitor_rs::history::DailyTraffic {
+                    date: {
+                        let today = traffic_monitor_rs::history::LocalDate::now();
+                        traffic_monitor_rs::history::LocalDate::new(today.year(), today.month(), 1)
+                            .unwrap()
+                    },
+                    upload_bytes: 1_048_576,
+                    download_bytes: 2_097_152,
+                    unknown_direction_bytes: 0,
+                },
+            ],
             status: String::new(),
             error: None,
         })),
@@ -401,6 +413,153 @@ fn close_to_tray_reopen_and_shutdown() {
                 pattern.SetValue(&windows::core::BSTR::from(value)).unwrap();
             };
             match feature {
+                dialogs::Feature::Skin => {
+                    use traffic_monitor_rs::{
+                        display_settings::MonitorItem, skins::SkinSettingsStore,
+                    };
+                    let skin_a = seed_fixture_skin(&feature_root, "skin-a");
+                    let skin_b = seed_fixture_skin(&feature_root, "skin-b");
+                    let read = |directory: &std::path::Path| {
+                        wait_until(&ui, || {
+                            find_automation(&automation, handle, "skin-read")
+                                .unwrap()
+                                .CurrentIsEnabled()
+                                .unwrap()
+                                .as_bool()
+                        });
+                        set_text("appearance-Directory", &directory.to_string_lossy());
+                        invoke("skin-read");
+                        wait_until(&ui, || {
+                            find_automation(&automation, handle, "dialog-apply")
+                                .unwrap()
+                                .CurrentIsEnabled()
+                                .unwrap()
+                                .as_bool()
+                        });
+                    };
+                    let toggle = |id: &str| {
+                        let pattern: IUIAutomationTogglePattern =
+                            find_automation(&automation, handle, id)
+                                .unwrap()
+                                .GetCurrentPatternAs(UIA_TogglePatternId)
+                                .unwrap();
+                        pattern.Toggle().unwrap();
+                    };
+                    let value = |id: &str| {
+                        let pattern: IUIAutomationValuePattern =
+                            find_automation(&automation, handle, id)
+                                .unwrap()
+                                .GetCurrentPatternAs(UIA_ValuePatternId)
+                                .unwrap();
+                        pattern.CurrentValue().unwrap().to_string()
+                    };
+                    let store = SkinSettingsStore::new(&feature_root);
+                    read(&skin_a);
+                    toggle("appearance-FontOverride");
+                    toggle("appearance-LabelsOverride");
+                    toggle("appearance-ColorsOverride");
+                    wait_until(&ui, || {
+                        find_automation(&automation, handle, "appearance-Label(5)").is_some()
+                    });
+                    set_text("appearance-Font", "Consolas");
+                    for index in [0, 1, 2, 3, 4, 5, 6, 9, 10] {
+                        assert!(
+                            find_automation(
+                                &automation,
+                                handle,
+                                &format!("appearance-Label({index})")
+                            )
+                            .is_some()
+                        );
+                        assert!(
+                            find_automation(
+                                &automation,
+                                handle,
+                                &format!("appearance-color-Item({index}, 0)")
+                            )
+                            .is_some()
+                        );
+                    }
+                    set_text("appearance-Label(5)", "GPU A");
+                    set_text("appearance-Label(10)", "Today A");
+                    assert!(
+                        !store.path().exists(),
+                        "reading/editing a skin must not write settings"
+                    );
+                    invoke("dialog-apply");
+                    let saved = commit_fixture_skin(&ui, &feature_root);
+                    assert_eq!(saved.label_override(MonitorItem::Gpu), Some("GPU A"));
+                    assert_eq!(saved.color_override(MonitorItem::Gpu), Some(5));
+                    assert_eq!(saved.font.as_ref().unwrap().name, "Consolas");
+                    read(&skin_b);
+                    assert_eq!(store.load().unwrap().directory.as_ref(), Some(&skin_a));
+                    toggle("appearance-FontOverride");
+                    toggle("appearance-LabelsOverride");
+                    wait_until(&ui, || {
+                        find_automation(&automation, handle, "appearance-Label(5)").is_some()
+                    });
+                    set_text("appearance-Font", "Segoe UI");
+                    set_text("appearance-Label(5)", "GPU B");
+                    invoke("dialog-apply");
+                    commit_fixture_skin(&ui, &feature_root);
+                    wait_until(&ui, || {
+                        find_automation(&automation, handle, "skin-saved")
+                            .unwrap()
+                            .CurrentIsEnabled()
+                            .unwrap()
+                            .as_bool()
+                    });
+                    let choice = skin_a.to_string_lossy();
+                    select_combo(
+                        &ui,
+                        &automation,
+                        handle,
+                        "skin-saved",
+                        choice.strip_prefix(r"\\?\").unwrap_or(&choice),
+                    );
+                    wait_until(&ui, || {
+                        find_automation(&automation, handle, "appearance-Label(5)").is_some()
+                            && value("appearance-Label(5)") == "GPU A"
+                    });
+                    assert_eq!(value("appearance-Label(10)"), "Today A");
+                    assert_eq!(value("appearance-Font"), "Consolas");
+                    assert_eq!(
+                        store.load().unwrap().directory.as_ref(),
+                        Some(&skin_b),
+                        "selecting a saved skin remains a draft"
+                    );
+                    invoke("dialog-apply");
+                    let saved = commit_fixture_skin(&ui, &feature_root);
+                    assert_eq!(store.load().unwrap(), saved);
+                    let mut other = saved;
+                    other.select_directory(Some(skin_b)).unwrap();
+                    assert_eq!(other.label_override(MonitorItem::Gpu), Some("GPU B"));
+                    toggle("appearance-Large");
+                    invoke("appearance-reset");
+                    let large: IUIAutomationTogglePattern =
+                        find_automation(&automation, handle, "appearance-Large")
+                            .unwrap()
+                            .GetCurrentPatternAs(UIA_TogglePatternId)
+                            .unwrap();
+                    assert_eq!(
+                        large.CurrentToggleState().unwrap(),
+                        windows::Win32::UI::Accessibility::ToggleState_Off
+                    );
+                    select_combo(
+                        &ui,
+                        &automation,
+                        handle,
+                        "skin-saved",
+                        choice.strip_prefix(r"\\?\").unwrap_or(&choice),
+                    );
+                    wait_until(&ui, || {
+                        find_automation(&automation, handle, "appearance-Label(5)").is_some()
+                            && value("appearance-Label(5)") == "GPU A"
+                    });
+                    println!(
+                        "WinUI nine-item skin overrides, multi-skin drafts and save/readback passed"
+                    );
+                }
                 dialogs::Feature::Ranking => {
                     wait_until(&ui, || {
                         find_automation(&automation, handle, "ranking-0-900001-name").is_some()
@@ -433,6 +592,56 @@ fn close_to_tray_reopen_and_shutdown() {
                     );
                 }
                 dialogs::Feature::History => {
+                    use windows::Win32::UI::Accessibility::{
+                        IUIAutomationRangeValuePattern, UIA_RangeValuePatternId,
+                    };
+                    let today = traffic_monitor_rs::history::LocalDate::now();
+                    let first_day =
+                        traffic_monitor_rs::history::LocalDate::new(today.year(), today.month(), 1)
+                            .unwrap();
+                    let id = format!("history-bar-{first_day}");
+                    wait_until(&ui, || find_automation(&automation, handle, &id).is_some());
+                    let bar: IUIAutomationRangeValuePattern =
+                        find_automation(&automation, handle, &id)
+                            .unwrap()
+                            .GetCurrentPatternAs(UIA_RangeValuePatternId)
+                            .unwrap();
+                    assert!((bar.CurrentValue().unwrap() - 0.001).abs() < 1e-6);
+                    select_combo(&ui, &automation, handle, "history-scale", tr("对数"));
+                    let (command, reply) = next_dialog_command(&ui);
+                    let dialogs::Command::HistoryView(settings) = command else {
+                        panic!("wrong graph preference command")
+                    };
+                    assert_eq!(
+                        settings.scale,
+                        traffic_monitor_rs::history_browser::BarScale::Logarithmic
+                    );
+                    settings.save(&feature_root).unwrap();
+                    reply.send(Ok("Fixture saved".into())).unwrap();
+                    wait_until(&ui, || {
+                        let Some(element) = find_automation(&automation, handle, &id) else {
+                            return false;
+                        };
+                        let pattern: IUIAutomationRangeValuePattern = element
+                            .GetCurrentPatternAs(UIA_RangeValuePatternId)
+                            .unwrap();
+                        pattern.CurrentValue().unwrap() > 0.6
+                    });
+                    assert!(!feature_root.join("host-traffic.json").exists());
+                    if let Some(directory) = std::env::var_os("TM_WINUI_CAPTURE_DIR") {
+                        let directory = std::path::PathBuf::from(directory);
+                        std::fs::create_dir_all(&directory).unwrap();
+                        scroll_to_bottom(&ui, &automation, handle, "feature-scroller");
+                        assert!(
+                            !find_automation(&automation, handle, &id)
+                                .unwrap()
+                                .CurrentIsOffscreen()
+                                .unwrap()
+                                .as_bool(),
+                            "the graph must actually be in the capture"
+                        );
+                        capture(handle, &directory.join("dialog-history-bars.bmp"));
+                    }
                     let toggle: IUIAutomationTogglePattern =
                         find_automation(&automation, handle, "history-calendar")
                             .unwrap()
@@ -452,6 +661,9 @@ fn close_to_tray_reopen_and_shutdown() {
                     let expected = format!("↑ {}", settings.unit.format(Some(1_048_576)));
                     assert!(window_text_contains(&automation, handle, &expected));
                     assert!(window_text_contains(&automation, handle, tr("无记录")));
+                    println!(
+                        "WinUI linear/logarithmic graph values, saved preference and calendar passed"
+                    );
                 }
                 dialogs::Feature::Login => {
                     let toggle: IUIAutomationTogglePattern =
@@ -565,38 +777,7 @@ fn close_to_tray_reopen_and_shutdown() {
                         let pattern: IUIAutomationScrollPattern =
                             scroller.GetCurrentPatternAs(UIA_ScrollPatternId).unwrap();
                         if pattern.CurrentVerticallyScrollable().unwrap().as_bool() {
-                            find_automation(&automation, handle, "feature-close")
-                                .unwrap()
-                                .SetFocus()
-                                .unwrap();
-                            let pages = (100.0
-                                / pattern.CurrentVerticalViewSize().unwrap().max(1.0))
-                            .ceil();
-                            let deadline =
-                                Instant::now() + Duration::from_secs_f64(15.0 + pages * 4.0);
-                            loop {
-                                if !pattern.CurrentVerticallyScrollable().unwrap().as_bool()
-                                    || pattern.CurrentVerticalScrollPercent().unwrap() >= 99.0
-                                {
-                                    thread::sleep(Duration::from_millis(800));
-                                    if !pattern.CurrentVerticallyScrollable().unwrap().as_bool()
-                                        || pattern.CurrentVerticalScrollPercent().unwrap() >= 99.0
-                                    {
-                                        break;
-                                    }
-                                }
-                                let previous = pattern.CurrentVerticalScrollPercent().unwrap();
-                                pattern.Scroll(windows::Win32::UI::Accessibility::ScrollAmount_NoAmount,windows::Win32::UI::Accessibility::ScrollAmount_LargeIncrement).unwrap();
-                                wait_until(&ui, || {
-                                    !pattern.CurrentVerticallyScrollable().unwrap().as_bool()
-                                        || pattern.CurrentVerticalScrollPercent().unwrap()
-                                            > previous + 0.01
-                                });
-                                assert!(
-                                    Instant::now() < deadline,
-                                    "content bottom unreachable: {feature:?}/{id}"
-                                );
-                            }
+                            scroll_to_bottom(&ui, &automation, handle, id);
                             capture(
                                 handle,
                                 &directory.join(format!("dialog-{}-bottom.bmp", feature.key())),
@@ -827,6 +1008,12 @@ fn close_to_tray_reopen_and_shutdown() {
         SetThreadDesktop(previous).unwrap();
         CloseDesktop(desktop).unwrap();
         drop(feature_data);
+        for directory in ["skin-a", "skin-b"] {
+            let path = feature_root.join(directory);
+            if path.exists() {
+                std::fs::remove_dir_all(path).unwrap();
+            }
+        }
         for entry in std::fs::read_dir(&feature_root).unwrap() {
             let entry = entry.unwrap();
             if entry.file_type().unwrap().is_file() {
@@ -857,6 +1044,148 @@ fn next_dialog_command(ui: &ModernUi) -> (dialogs::Command, dialogs::Reply) {
         thread::sleep(Duration::from_millis(25));
     }
 }
+
+fn seed_fixture_skin(root: &std::path::Path, name: &str) -> std::path::PathBuf {
+    let directory = root.join(name);
+    std::fs::create_dir(&directory).unwrap();
+    for file in ["background.png", "background_l.png"] {
+        std::fs::copy(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/skins/xml_test")
+                .join(file),
+            directory.join(file),
+        )
+        .unwrap();
+    }
+    let placements = [
+        "up",
+        "down",
+        "cpu",
+        "memory",
+        "gpu",
+        "hdd",
+        "cpu_freq",
+        "total_speed",
+        "today_traffic",
+    ]
+    .iter()
+    .enumerate()
+    .map(|(i, key)| format!("<{key} x=\"5\" y=\"{}\" width=\"310\" show=\"1\"/>", i * 22))
+    .collect::<String>();
+    std::fs::write(directory.join("skin.xml"),format!("<root><skin><font name=\"Segoe UI\" size=\"10\"/><text_color>1,2,3,4,5,6,7,8,9</text_color><specify_each_item_color>1</specify_each_item_color></skin><layout text_height=\"20\"><layout_l width=\"320\" height=\"210\">{placements}</layout_l><layout_s width=\"320\" height=\"210\">{placements}</layout_s></layout></root>")).unwrap();
+    std::fs::canonicalize(directory).unwrap()
+}
+
+fn commit_fixture_skin(
+    ui: &ModernUi,
+    root: &std::path::Path,
+) -> traffic_monitor_rs::skins::SkinSettings {
+    let (command, reply) = next_dialog_command(ui);
+    let dialogs::Command::Skin(settings, theme) = command else {
+        panic!("wrong skin command")
+    };
+    let store = traffic_monitor_rs::skins::SkinSettingsStore::new(root);
+    store.save(&settings).unwrap();
+    traffic_monitor_rs::skins::SkinThemeStore::new(root)
+        .save(&theme)
+        .unwrap();
+    assert_eq!(store.load().unwrap(), settings);
+    reply.send(Ok("Fixture saved".into())).unwrap();
+    settings
+}
+unsafe fn scroll_to_bottom(
+    ui: &ModernUi,
+    automation: &windows::Win32::UI::Accessibility::IUIAutomation,
+    window: HWND,
+    id: &str,
+) {
+    use windows::Win32::UI::Accessibility::{
+        IUIAutomationScrollPattern, ScrollAmount_LargeIncrement, ScrollAmount_NoAmount,
+        UIA_ScrollPatternId,
+    };
+    // SAFETY: all handles and automation elements belong to the private fixture desktop.
+    unsafe {
+        let pattern: IUIAutomationScrollPattern = find_automation(automation, window, id)
+            .unwrap()
+            .GetCurrentPatternAs(UIA_ScrollPatternId)
+            .unwrap();
+        find_automation(automation, window, "feature-close")
+            .unwrap()
+            .SetFocus()
+            .unwrap();
+        let pages = (100.0 / pattern.CurrentVerticalViewSize().unwrap().max(1.0)).ceil();
+        let deadline = Instant::now() + Duration::from_secs_f64(15.0 + pages * 4.0);
+        loop {
+            if !pattern.CurrentVerticallyScrollable().unwrap().as_bool()
+                || pattern.CurrentVerticalScrollPercent().unwrap() >= 99.0
+            {
+                thread::sleep(Duration::from_millis(800));
+                if !pattern.CurrentVerticallyScrollable().unwrap().as_bool()
+                    || pattern.CurrentVerticalScrollPercent().unwrap() >= 99.0
+                {
+                    break;
+                }
+            }
+            let previous = pattern.CurrentVerticalScrollPercent().unwrap();
+            pattern
+                .Scroll(ScrollAmount_NoAmount, ScrollAmount_LargeIncrement)
+                .unwrap();
+            wait_until(ui, || {
+                !pattern.CurrentVerticallyScrollable().unwrap().as_bool()
+                    || pattern.CurrentVerticalScrollPercent().unwrap() > previous + 0.01
+            });
+            assert!(
+                Instant::now() < deadline,
+                "content bottom unreachable: {id}"
+            );
+        }
+    }
+}
+
+unsafe fn select_combo(
+    ui: &ModernUi,
+    automation: &windows::Win32::UI::Accessibility::IUIAutomation,
+    window: HWND,
+    id: &str,
+    name: &str,
+) {
+    use windows::Win32::UI::Accessibility::{
+        IUIAutomationExpandCollapsePattern, IUIAutomationSelectionItemPattern,
+        TreeScope_Descendants, UIA_ExpandCollapsePatternId, UIA_SelectionItemPatternId,
+    };
+    // SAFETY: only the fixture's private-desktop controls are queried and invoked.
+    unsafe {
+        let element = find_automation(automation, window, id).unwrap();
+        let expand: IUIAutomationExpandCollapsePattern = element
+            .GetCurrentPatternAs(UIA_ExpandCollapsePatternId)
+            .unwrap();
+        expand.Expand().unwrap();
+        let find = || {
+            let root = automation.ElementFromHandle(window).unwrap();
+            let elements = root
+                .FindAll(
+                    TreeScope_Descendants,
+                    &automation.CreateTrueCondition().unwrap(),
+                )
+                .unwrap();
+            (0..elements.Length().unwrap())
+                .filter_map(|i| elements.GetElement(i).ok())
+                .find_map(|item| {
+                    (item.CurrentName().ok()?.to_string() == name)
+                        .then(|| {
+                            item.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(
+                                UIA_SelectionItemPatternId,
+                            )
+                            .ok()
+                        })
+                        .flatten()
+                })
+        };
+        wait_until(ui, || find().is_some());
+        find().unwrap().Select().unwrap();
+    }
+}
+
 unsafe fn window_text_contains(
     automation: &windows::Win32::UI::Accessibility::IUIAutomation,
     window: HWND,

@@ -70,6 +70,7 @@ impl WindowState {
                     self.modern_details_settings.replace(Some(settings));
                 }
                 Command::Skin(settings, theme) => {
+                    settings.validate().map_err(|error| error.to_string())?;
                     self.skin_theme_store
                         .save(&theme)
                         .map_err(|e| e.to_string())?;

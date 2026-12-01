@@ -1,6 +1,8 @@
 use traffic_monitor_rs::{
     history::{DailyTraffic, LocalDate},
-    history_browser::{BrowserQuery, BrowserSettings, Grouping, HistoryBrowser, SortColumn, Unit},
+    history_browser::{
+        BarScale, BrowserQuery, BrowserSettings, Grouping, HistoryBrowser, SortColumn, Unit,
+    },
 };
 
 fn date(year: u16, month: u16, day: u16) -> LocalDate {
@@ -96,6 +98,7 @@ fn view_preferences_round_trip_in_the_user_directory_without_saving_traffic() {
         descending: false,
         unit: Unit::MiB,
         sunday_first: false,
+        scale: BarScale::Logarithmic,
     };
     settings.save(&root).unwrap();
     assert_eq!(BrowserSettings::load(&root).unwrap(), settings);
@@ -195,4 +198,56 @@ fn an_inclusive_cross_year_range_uses_the_same_totals_in_daily_monthly_and_calen
             .total_bytes,
         0
     );
+}
+
+#[test]
+fn linear_and_logarithmic_bars_preserve_zero_and_range_maximum_in_every_unit() {
+    for scale in BarScale::ALL {
+        assert_eq!(scale.fraction(0, 0), 0.0);
+        assert_eq!(scale.fraction(0, 1_000_000), 0.0);
+        assert_eq!(scale.fraction(1_000_000, 1_000_000), 1.0);
+        assert_eq!(scale.fraction(u128::MAX, u128::MAX), 1.0);
+        assert!(scale.fraction(1, u128::MAX).is_finite());
+        assert!(scale.fraction(10, 1_000_000) < scale.fraction(100, 1_000_000));
+    }
+    assert_eq!(BarScale::Linear.fraction(100, 1000), 0.1);
+    assert!(BarScale::Logarithmic.fraction(100, 1000) > 0.6);
+    let total_only = DailyTraffic {
+        date: date(2026, 1, 1),
+        upload_bytes: 0,
+        download_bytes: 0,
+        unknown_direction_bytes: 100,
+    };
+    let result = HistoryBrowser::new(vec![total_only])
+        .query(&BrowserQuery::range(date(2026, 1, 1), date(2026, 1, 1)))
+        .unwrap();
+    assert_eq!(result.rows[0].traffic.upload_bytes, None);
+    assert_eq!(result.rows[0].traffic.download_bytes, None);
+    for unit in [Unit::Bytes, Unit::KiB, Unit::MiB, Unit::GiB] {
+        let _ = unit.format(Some(result.rows[0].traffic.total_bytes));
+        assert_eq!(
+            BarScale::Logarithmic.fraction(result.rows[0].traffic.total_bytes, 100),
+            1.0
+        );
+    }
+}
+
+#[test]
+fn older_view_preferences_default_to_linear_and_invalid_new_scale_is_rejected() {
+    let root = std::env::temp_dir().join(format!("tm-history-scale-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    BrowserSettings::default().save(&root).unwrap();
+    let path = root.join("history-view.json");
+    let mut value: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    value.as_object_mut().unwrap().remove("scale");
+    std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+    assert_eq!(
+        BrowserSettings::load(&root).unwrap().scale,
+        BarScale::Linear
+    );
+    value["scale"] = 3.into();
+    std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+    assert!(BrowserSettings::load(&root).is_err());
+    std::fs::remove_dir_all(root).unwrap();
 }

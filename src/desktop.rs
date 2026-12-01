@@ -909,6 +909,7 @@ impl WindowState {
         }
     }
     fn apply_skin(&self, mut settings: SkinSettings, save: bool) -> Result<(), String> {
+        settings.validate().map_err(|error| error.to_string())?;
         let effective = self
             .skin_theme
             .borrow()

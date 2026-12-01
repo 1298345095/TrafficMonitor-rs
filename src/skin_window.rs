@@ -37,6 +37,7 @@ const DARK_PATH: i32 = 3409;
 const LIGHT_PATH: i32 = 3410;
 pub struct SkinWindow {
     hwnd: HWND,
+    baseline: std::cell::RefCell<SkinSettings>,
 }
 impl SkinWindow {
     pub fn create(parent: HWND) -> windows::core::Result<Self> {
@@ -63,7 +64,10 @@ impl SkinWindow {
                 None,
                 None,
             )?;
-            let view = Self { hwnd };
+            let view = Self {
+                hwnd,
+                baseline: std::cell::RefCell::new(SkinSettings::default()),
+            };
             view.control(w!("STATIC"),l10n::text("输入现有皮肤目录（skin.xml 或 skin.ini，及两种大小的 PNG / BMP 背景）。\r\n支持 PNG 透明边缘；原资源保持不变，更改仅保存在新版设置中。"),0,(16,12,710,54),WINDOW_STYLE::default())?;
             view.control(
                 w!("EDIT"),
@@ -207,6 +211,7 @@ impl SkinWindow {
         Ok(())
     }
     pub fn show(&self, settings: &SkinSettings) {
+        self.baseline.replace(settings.clone());
         self.set(
             PATH,
             &settings
@@ -317,13 +322,15 @@ impl SkinWindow {
             GetDlgItem(Some(self.hwnd), LARGE)
                 .is_ok_and(|c| SendMessageW(c, BM_GETCHECK, None, None).0 == 1)
         };
-        Ok(SkinSettings {
-            directory: (!path.trim().is_empty()).then(|| PathBuf::from(path.trim())),
-            large,
-            font,
-            colors,
-            labels,
-        })
+        let mut settings = self.baseline.borrow().clone();
+        settings.font = font;
+        settings.colors = colors;
+        settings.labels = labels;
+        settings
+            .select_directory((!path.trim().is_empty()).then(|| PathBuf::from(path.trim())))
+            .map_err(|error| error.to_string())?;
+        settings.large = large;
+        Ok(settings)
     }
     pub fn set_theme(&self, settings: &SkinThemeSettings) {
         self.set(

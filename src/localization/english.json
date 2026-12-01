@@ -1624,6 +1624,18 @@
     "迁移已有的网络流量记录": "Migrate existing network traffic records",
     "打开": "Open",
     "所选设备暂不可用（保留选择）": "Selected device unavailable (selection retained)",
-    "WinUI 界面无法启动：{0}": "The WinUI interface could not start: {0}"
+    "WinUI 界面无法启动：{0}": "The WinUI interface could not start: {0}",
+    "已从历史备份恢复：{0}。": "History restored from backup: {0}.",
+    "损坏原件已保留：{0}。": "The damaged original was preserved: {0}.",
+    "图形刻度": "Chart scale",
+    "线性": "Linear",
+    "对数": "Logarithmic",
+    "条形长度表示合计流量，按当前范围的最大值归一化。": "Bars show total traffic, relative to the largest total in the current range.",
+    "读取皮肤": "Load skin",
+    "切换皮肤": "Switch skin",
+    "默认外观": "Default appearance",
+    "正在读取皮肤…": "Loading skin…",
+    "皮肤已读取；外观草稿按皮肤保留，点击应用并保存后生效。": "Skin loaded. Each skin retains its appearance draft. Choose Apply and save to use it.",
+    "输入目录后读取皮肤，再编辑该皮肤的外观；应用并保存前不会改动已保存设置。": "Enter a folder and load the skin to edit its appearance. Saved settings change only after Apply and save."
   }
 }

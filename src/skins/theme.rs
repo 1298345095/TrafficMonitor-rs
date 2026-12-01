@@ -21,7 +21,7 @@ impl SkinThemeSettings {
     pub fn selection(&self, manual: &SkinSettings, light: bool) -> io::Result<SkinSettings> {
         let mut selected = manual.clone();
         if self.auto_adapt {
-            selected.directory = Some(
+            let directory = Some(
                 if light {
                     &self.light_directory
                 } else {
@@ -36,6 +36,12 @@ impl SkinThemeSettings {
                     })
                 })?,
             );
+            if manual.profiles.is_empty() {
+                // Preserve the former global override policy until per-skin choices are made.
+                selected.directory = directory;
+            } else {
+                selected.select_directory(directory)?;
+            }
         }
         Ok(selected)
     }

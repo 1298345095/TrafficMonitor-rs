@@ -99,13 +99,14 @@ impl MonitorWorker {
                     let windows_error = result.as_ref().err().and_then(crate::history::windows_error);
                     let error = result.as_ref().err().map(ToString::to_string);
                     let imported = result.as_ref().ok().and_then(HistoryRecorder::import_summary).unwrap_or_default();
+                    let recovery = result.as_ref().ok().and_then(HistoryRecorder::recovery_status).unwrap_or_default();
                     let state = HistorySnapshot {
                         rows: result.as_ref().map_or_else(|_| Vec::new(), HistoryRecorder::rows),
-                        status: error.as_ref().map_or_else(|| format!("历史已读取：{}\n{imported}", root.join(crate::history::HISTORY_FILE).display()), |error| format!("读取历史失败；为保留原文件，已停止历史写入。请检查文件后重启：{error}")),
+                        status: error.as_ref().map_or_else(|| format!("历史已读取：{}\n{imported}\n{recovery}", root.join(crate::history::HISTORY_FILE).display()), |error| format!("读取历史失败；为保留原文件，已停止历史写入。请检查文件后重启：{error}")),
                         error: error.clone(),
                     };
                     if let Ok(mut slot) = history_output.lock() { *slot = Some(state); }
-                    let _ = history_sender.send(HistoryEvent { operation: "load", error, windows_error, details:root.join(crate::history::HISTORY_FILE).display().to_string() });
+                    let _ = history_sender.send(HistoryEvent { operation: "load", error, windows_error, details:format!("{} {recovery}", root.join(crate::history::HISTORY_FILE).display()) });
                     result.ok()
                 });
                 let mut previous_error = None;
@@ -123,7 +124,7 @@ impl MonitorWorker {
                         if let Ok(mut slot) = history_output.lock() {
                             *slot = Some(HistorySnapshot {
                                 rows: recorder.rows(),
-                                status: error.as_ref().map_or_else(|| format!("历史记录正常；有效采样自动保存。文件：{}\n{}", root.as_ref().expect("recorder has root").join(crate::history::HISTORY_FILE).display(), recorder.import_summary().unwrap_or_default()), |error| format!("保存失败；新增流量暂存在内存，下次采样重试。请检查目录权限和可用空间：{error}")),
+                                status: error.as_ref().map_or_else(|| format!("历史记录正常；有效采样自动保存。文件：{}\n{}\n{}", root.as_ref().expect("recorder has root").join(crate::history::HISTORY_FILE).display(), recorder.import_summary().unwrap_or_default(),recorder.recovery_status().unwrap_or_default()), |error| format!("保存失败；新增流量暂存在内存，下次采样重试。请检查目录权限和可用空间：{error}")),
                                 error,
                             });
                         }

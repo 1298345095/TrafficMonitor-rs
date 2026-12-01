@@ -8,13 +8,17 @@ use super::{
 use std::{collections::BTreeSet, path::PathBuf};
 use traffic_monitor_rs::{
     display_settings::MonitorItem,
-    skins::{SkinFont, SkinSettings, SkinSettingsStore, SkinThemeSettings, SkinThemeStore},
+    skins::{
+        LegacySkin, SKIN_ITEMS, SkinFont, SkinSettings, SkinSettingsStore, SkinThemeSettings,
+        SkinThemeStore,
+    },
     taskbar_appearance::{Appearance, AppearanceStore, MemoryFormat, SpeedUnit},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Field {
     Directory,
+    SavedSkin,
     DarkDirectory,
     LightDirectory,
     Large,
@@ -72,9 +76,18 @@ pub enum Message {
     StorePreset,
     Reset,
     Save,
+    ReadSkin,
+}
+struct LoadedSkin {
+    settings: SkinSettings,
+    model: Option<Box<LegacySkin>>,
 }
 pub struct Editor {
     skin: SkinSettings,
+    directory: String,
+    skin_model: Option<Box<LegacySkin>>,
+    skin_items: Vec<MonitorItem>,
+    skin_loading: Option<mpsc::Receiver<Result<LoadedSkin, String>>>,
     theme: SkinThemeSettings,
     appearance: Appearance,
     loaded: bool,
@@ -88,6 +101,10 @@ impl Editor {
     pub fn new(snapshot: &super::super::Snapshot, feature: Feature) -> Self {
         let mut value = Self {
             skin: SkinSettings::default(),
+            directory: String::new(),
+            skin_model: None,
+            skin_items: SKIN_ITEMS.to_vec(),
+            skin_loading: None,
             theme: SkinThemeSettings::default(),
             appearance: Appearance::default(),
             loaded: true,
@@ -116,12 +133,43 @@ impl Editor {
                 value.status = error.to_string();
             }
         }
+        value.directory = display_path(value.skin.directory.as_deref());
+        if feature == Feature::Skin && value.loaded && value.skin.directory.is_some() {
+            value.read_skin();
+        }
         value
     }
     pub fn needs_poll(&self) -> bool {
-        self.pending.is_some()
+        self.pending.is_some() || self.skin_loading.is_some()
     }
     pub fn poll(&mut self) {
+        if let Some(result) = self
+            .skin_loading
+            .as_ref()
+            .and_then(|receiver| receiver.try_recv().ok())
+        {
+            self.skin_loading = None;
+            match result {
+                Ok(loaded) => {
+                    self.skin = loaded.settings;
+                    self.directory = display_path(self.skin.directory.as_deref());
+                    self.skin_items = loaded
+                        .model
+                        .as_ref()
+                        .map_or_else(|| SKIN_ITEMS.to_vec(), |model| model.monitor_items());
+                    self.skin_model = loaded.model;
+                    self.selected_color = None;
+                    self.invalid.clear();
+                    self.error = false;
+                    self.status =
+                        tr("皮肤已读取；外观草稿按皮肤保留，点击应用并保存后生效。").into();
+                }
+                Err(error) => {
+                    self.error = true;
+                    self.status = error;
+                }
+            }
+        }
         if let Some(result) = self
             .pending
             .as_ref()
@@ -132,6 +180,75 @@ impl Editor {
             self.status = result.unwrap_or_else(|error| error);
         }
     }
+    fn read_skin(&mut self) {
+        let directory = path(&self.directory);
+        let mut settings = self.skin.clone();
+        let (sender, receiver) = mpsc::channel();
+        match std::thread::Builder::new()
+            .name("skin-preview".into())
+            .spawn(move || {
+                let result = (|| {
+                    let model = directory
+                        .as_deref()
+                        .map(LegacySkin::read)
+                        .transpose()
+                        .map_err(|error| error.to_string())?
+                        .map(Box::new);
+                    let directory = model.as_ref().map(|model| model.directory.clone());
+                    settings
+                        .select_directory(directory)
+                        .map_err(|error| error.to_string())?;
+                    settings.validate().map_err(|error| error.to_string())?;
+                    Ok(LoadedSkin { settings, model })
+                })();
+                let _ = sender.send(result);
+            }) {
+            Ok(_) => {
+                self.skin_loading = Some(receiver);
+                self.error = false;
+                self.status = tr("正在读取皮肤…").into();
+            }
+            Err(error) => {
+                self.error = true;
+                self.status = error.to_string();
+            }
+        }
+    }
+
+    fn saved_skins(&self) -> Vec<Option<PathBuf>> {
+        let mut directories: Vec<_> = self
+            .skin
+            .profiles
+            .values()
+            .map(|profile| profile.directory.clone())
+            .collect();
+        directories.push(None);
+        directories.push(self.skin.directory.clone());
+        directories.sort();
+        directories.dedup();
+        directories
+    }
+
+    fn skin_label(&self, item: MonitorItem) -> String {
+        self.skin.label_override(item).map_or_else(
+            || {
+                self.skin_model.as_ref().map_or_else(
+                    || format!("{}: ", item.label()),
+                    |model| model.default_label(item),
+                )
+            },
+            str::to_owned,
+        )
+    }
+
+    fn skin_color(&self, item: MonitorItem) -> u32 {
+        self.skin.color_override(item).unwrap_or_else(|| {
+            self.skin_model
+                .as_ref()
+                .map_or(0, |model| model.default_color(item))
+        })
+    }
+
     #[allow(
         clippy::too_many_lines,
         reason = "typed skin and taskbar fields share candidate validation"
@@ -145,7 +262,10 @@ impl Editor {
         let skin = input.feature == Feature::Skin;
         match message {
             Message::Text(field, value) => match field {
-                Field::Directory => self.skin.directory = path(&value),
+                Field::Directory => {
+                    self.directory = value;
+                    self.skin_loading = None;
+                }
                 Field::DarkDirectory => self.theme.dark_directory = path(&value),
                 Field::LightDirectory => self.theme.light_directory = path(&value),
                 Field::Font => {
@@ -159,8 +279,8 @@ impl Editor {
                 }
                 Field::Label(index) => {
                     if skin {
-                        if let Some(labels) = &mut self.skin.labels {
-                            labels[index] = value;
+                        if let Some(item) = MonitorItem::ALL.get(index) {
+                            self.skin.set_label_override(*item, value);
                         }
                     } else {
                         self.appearance.items[index].label = (!value.is_empty()).then_some(value);
@@ -195,16 +315,34 @@ impl Editor {
                 }
                 match field {
                     Field::FontOverride => {
-                        self.skin.font = value.then(|| SkinFont {
-                            name: "Segoe UI".into(),
-                            points: 10,
-                            style: 0,
+                        self.skin.font = value.then(|| {
+                            self.skin_model.as_ref().map_or_else(
+                                || SkinFont {
+                                    name: "Segoe UI".into(),
+                                    points: 10,
+                                    style: 0,
+                                },
+                                |model| model.font.clone(),
+                            )
                         });
                     }
-                    Field::ColorsOverride => self.skin.colors = value.then_some([0; 4]),
+                    Field::ColorsOverride => {
+                        if value {
+                            for item in self.skin_items.clone() {
+                                self.skin.set_color_override(item, self.skin_color(item));
+                            }
+                        } else {
+                            self.skin.clear_colors();
+                        }
+                    }
                     Field::LabelsOverride => {
-                        self.skin.labels = value
-                            .then(|| ["上传: ", "下载: ", "CPU: ", "内存: "].map(String::from));
+                        if value {
+                            for item in self.skin_items.clone() {
+                                self.skin.set_label_override(item, self.skin_label(item));
+                            }
+                        } else {
+                            self.skin.clear_labels();
+                        }
                     }
                     Field::Bold | Field::Italic | Field::Underline | Field::Strike => {
                         let mask = match field {
@@ -257,6 +395,12 @@ impl Editor {
                 }
             }
             Message::Select(field, Some(index)) => match field {
+                Field::SavedSkin => {
+                    if let Some(directory) = self.saved_skins().get(index) {
+                        self.directory = display_path(directory.as_deref());
+                        self.read_skin();
+                    }
+                }
                 Field::Speed => {
                     self.appearance.format.speed = index
                         .checked_sub(1)
@@ -289,8 +433,8 @@ impl Editor {
                 match field {
                     Field::Item(i, j) => {
                         if skin {
-                            if let Some(colors) = &mut self.skin.colors {
-                                colors[i] = color;
+                            if let Some(item) = MonitorItem::ALL.get(i) {
+                                self.skin.set_color_override(*item, color);
                             }
                         } else {
                             self.appearance.colors.items[i][j] = color;
@@ -323,13 +467,33 @@ impl Editor {
                     self.appearance.colors.clone();
             }
             Message::Reset => {
-                self.skin = SkinSettings::default();
+                if let Err(error) = self.skin.select_directory(None) {
+                    self.error = true;
+                    self.status = error.to_string();
+                    return;
+                }
+                self.skin.font = None;
+                self.skin.large = false;
+                self.skin.clear_colors();
+                self.skin.clear_labels();
+                self.directory.clear();
+                self.skin_model = None;
+                self.skin_items = SKIN_ITEMS.to_vec();
+                self.skin_loading = None;
                 self.theme = SkinThemeSettings::default();
                 self.appearance = Appearance::default();
                 self.invalid.clear();
                 self.selected_color = None;
             }
-            Message::Save if self.loaded && self.invalid.is_empty() && self.pending.is_none() => {
+            Message::ReadSkin if self.pending.is_none() => self.read_skin(),
+            Message::Save
+                if self.loaded
+                    && self.invalid.is_empty()
+                    && self.pending.is_none()
+                    && self.skin_loading.is_none()
+                    && (!skin
+                        || self.directory == display_path(self.skin.directory.as_deref())) =>
+            {
                 self.pending = Some(request(
                     input,
                     if skin {
@@ -390,11 +554,57 @@ impl Editor {
             rows.push(forms::section(
                 "皮肤与布局",
                 vec![
-                    text(
-                        "皮肤目录（留空使用默认外观）",
-                        Field::Directory,
-                        &display_path(self.skin.directory.as_deref()),
-                    ),
+                    windows_reactor::Grid::new()
+                        .columns([
+                            windows_reactor::GridLength::STAR,
+                            windows_reactor::GridLength::Auto,
+                        ])
+                        .column_spacing(12.0)
+                        .children((
+                            text(
+                                "皮肤目录（留空使用默认外观）",
+                                Field::Directory,
+                                &self.directory,
+                            ),
+                            Button::new()
+                                .grid_column(1)
+                                .vertical_alignment(windows_reactor::VerticalAlignment::Bottom)
+                                .content(tr("读取皮肤"))
+                                .automation_id("skin-read")
+                                .is_enabled(self.pending.is_none() && self.skin_loading.is_none())
+                                .on_click(
+                                    context.message(super::Message::Appearance(Message::ReadSkin)),
+                                ),
+                        ))
+                        .into(),
+                    ComboBox::new()
+                        .header(tr("切换皮肤"))
+                        .automation_id("skin-saved")
+                        .items_source(
+                            self.saved_skins()
+                                .iter()
+                                .map(|directory| {
+                                    directory.as_deref().map_or_else(
+                                        || tr("默认外观").to_owned(),
+                                        |directory| display_path(Some(directory)),
+                                    )
+                                })
+                                .collect::<Vec<_>>(),
+                        )
+                        .selected_index(
+                            self.saved_skins()
+                                .iter()
+                                .position(|directory| *directory == self.skin.directory),
+                        )
+                        .is_enabled(self.skin_loading.is_none() && self.pending.is_none())
+                        .on_selection_changed(context.callback(|index| {
+                            super::Message::Appearance(Message::Select(Field::SavedSkin, index))
+                        }))
+                        .into(),
+                    super::super::caption(tr(
+                        "输入目录后读取皮肤，再编辑该皮肤的外观；应用并保存前不会改动已保存设置。",
+                    ))
+                    .into(),
                     check("显示更多信息（大布局）", Field::Large, self.skin.large),
                     check("跟随系统深浅主题", Field::AutoTheme, self.theme.auto_adapt),
                     text(
@@ -419,24 +629,61 @@ impl Editor {
                 overrides.push(number("字号（pt）", Field::Points, f64::from(font.points)));
                 overrides.extend(styles(context, font.style));
             }
-            overrides.push(check(
-                "覆盖标签",
-                Field::LabelsOverride,
-                self.skin.labels.is_some(),
-            ));
-            if let Some(labels) = &self.skin.labels {
-                for (i, title) in ["上传", "下载", "CPU", "内存"].iter().enumerate() {
-                    overrides.push(text(title, Field::Label(i), &labels[i]));
-                }
-            }
-            overrides.push(check(
-                "覆盖颜色",
-                Field::ColorsOverride,
-                self.skin.colors.is_some(),
-            ));
-            if let Some(colors) = self.skin.colors {
-                for (i, title) in ["上传", "下载", "CPU", "内存"].iter().enumerate() {
-                    overrides.push(self.color_button(context, title, Field::Item(i, 0), colors[i]));
+            let labels = self.skin.has_label_overrides();
+            let colors = self.skin.has_color_overrides();
+            overrides.push(
+                windows_reactor::Grid::new()
+                    .columns([windows_reactor::GridLength::STAR; 2])
+                    .column_spacing(12.0)
+                    .children((
+                        check("覆盖标签", Field::LabelsOverride, labels),
+                        Border::new().grid_column(1).content(check(
+                            "覆盖颜色",
+                            Field::ColorsOverride,
+                            colors,
+                        )),
+                    ))
+                    .into(),
+            );
+            if labels || colors {
+                for item in &self.skin_items {
+                    let i = MonitorItem::ALL
+                        .iter()
+                        .position(|value| value == item)
+                        .expect("known skin metric");
+                    let label = if labels {
+                        text(item.label(), Field::Label(i), &self.skin_label(*item))
+                    } else {
+                        TextBlock::new().text(item.label()).into()
+                    };
+                    let color = if colors {
+                        self.color_button(
+                            context,
+                            "颜色",
+                            Field::Item(i, 0),
+                            self.skin_color(*item),
+                        )
+                    } else {
+                        View::from("")
+                    };
+                    overrides.push(
+                        windows_reactor::Grid::new()
+                            .columns([
+                                windows_reactor::GridLength::STAR,
+                                windows_reactor::GridLength::Auto,
+                            ])
+                            .column_spacing(12.0)
+                            .children((
+                                Border::new()
+                                    .vertical_alignment(windows_reactor::VerticalAlignment::Top)
+                                    .content(label),
+                                Border::new()
+                                    .grid_column(1)
+                                    .vertical_alignment(windows_reactor::VerticalAlignment::Bottom)
+                                    .content(color),
+                            ))
+                            .into(),
+                    );
                 }
             }
             rows.push(forms::section("自定义覆盖", overrides));
@@ -663,6 +910,7 @@ impl Editor {
     ) -> View {
         let mut rows = vec![
             Button::new()
+                .automation_id(format!("appearance-color-{field:?}"))
                 .content(
                     StackPanel::new()
                         .orientation(Orientation::Horizontal)
@@ -681,6 +929,7 @@ impl Editor {
         if self.selected_color == Some(field) {
             rows.push(
                 ColorPicker::new()
+                    .automation_id(format!("appearance-picker-{field:?}"))
                     .color(color(value))
                     .on_color_changed(context.callback(move |value| {
                         super::Message::Appearance(Message::Color(field, value))
@@ -699,10 +948,17 @@ impl Editor {
                     .content(tr("应用并保存"))
                     .style(ButtonStyle::Accent)
                     .automation_id("dialog-apply")
-                    .is_enabled(self.loaded && self.invalid.is_empty() && self.pending.is_none())
+                    .is_enabled(
+                        self.loaded
+                            && self.invalid.is_empty()
+                            && self.pending.is_none()
+                            && self.skin_loading.is_none()
+                            && self.directory == display_path(self.skin.directory.as_deref()),
+                    )
                     .on_click(context.message(super::Message::Appearance(Message::Save))),
                 Button::new()
                     .content(tr("恢复默认草稿"))
+                    .automation_id("appearance-reset")
                     .on_click(context.message(super::Message::Appearance(Message::Reset))),
             ))
             .into()
@@ -712,7 +968,12 @@ fn path(value: &str) -> Option<PathBuf> {
     (!value.trim().is_empty()).then(|| PathBuf::from(value.trim()))
 }
 fn display_path(value: Option<&std::path::Path>) -> String {
-    value.map_or_else(String::new, |p| p.to_string_lossy().into_owned())
+    let value = value.map_or_else(String::new, |path| path.to_string_lossy().into_owned());
+    if let Some(path) = value.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{path}")
+    } else {
+        value.strip_prefix(r"\\?\").unwrap_or(&value).to_owned()
+    }
 }
 fn color(value: u32) -> Color {
     let [r, g, b, _] = value.to_le_bytes();
@@ -735,6 +996,7 @@ fn toggle(
     value: bool,
 ) -> View {
     ToggleSwitch::new()
+        .automation_id(format!("appearance-{field:?}"))
         .header(tr(title))
         .is_on(value)
         .on_content(tr("开"))

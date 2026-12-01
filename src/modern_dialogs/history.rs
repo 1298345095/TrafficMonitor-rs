@@ -8,11 +8,11 @@ use std::sync::Arc;
 use traffic_monitor_rs::{
     history::{DailyTraffic, LocalDate},
     history_browser::{
-        BrowserQuery, BrowserResult, BrowserSettings, CalendarMonth, Grouping, HistoryBrowser,
-        SortColumn, Unit,
+        BarScale, BrowserQuery, BrowserResult, BrowserSettings, CalendarMonth, Grouping,
+        HistoryBrowser, SortColumn, Unit,
     },
 };
-use windows_reactor::{Border, CornerRadius, FontWeight, TextAlignment, ThemeBrush};
+use windows_reactor::{Border, CornerRadius, FontWeight, ProgressBar, TextAlignment, ThemeBrush};
 const PAGE_SIZE: usize = 366;
 #[derive(Clone)]
 pub struct QueryResult {
@@ -25,6 +25,7 @@ pub enum Message {
     End(String),
     Grouping(Option<usize>),
     Unit(Option<usize>),
+    Scale(Option<usize>),
     Calendar(Option<bool>),
     Sunday(Option<bool>),
     Date(Option<DateTime>),
@@ -67,11 +68,17 @@ impl History {
             .as_ref()
             .map_or_else(Vec::new, |snapshot| snapshot.rows.clone());
         let start = rows
-            .first()
-            .map_or_else(|| LocalDate::now().to_string(), |row| row.date.to_string());
+            .iter()
+            .map(|row| row.date)
+            .min()
+            .unwrap_or_else(LocalDate::now)
+            .to_string();
         let end = rows
-            .last()
-            .map_or_else(|| LocalDate::now().to_string(), |row| row.date.to_string());
+            .iter()
+            .map(|row| row.date)
+            .max()
+            .unwrap_or_else(LocalDate::now)
+            .to_string();
         let loaded = error.is_empty();
         Self {
             loaded,
@@ -121,6 +128,12 @@ impl History {
                     save = true;
                 }
             }
+            Message::Scale(Some(index)) => {
+                if let Some(scale) = BarScale::ALL.get(index) {
+                    self.settings.scale = *scale;
+                    save = true;
+                }
+            }
             Message::Calendar(value) => {
                 self.settings.calendar = value == Some(true);
                 save = true;
@@ -152,12 +165,18 @@ impl History {
             Message::All => {
                 self.start = self
                     .rows
-                    .first()
-                    .map_or_else(|| LocalDate::now().to_string(), |row| row.date.to_string());
+                    .iter()
+                    .map(|row| row.date)
+                    .min()
+                    .unwrap_or_else(LocalDate::now)
+                    .to_string();
                 self.end = self
                     .rows
-                    .last()
-                    .map_or_else(|| LocalDate::now().to_string(), |row| row.date.to_string());
+                    .iter()
+                    .map(|row| row.date)
+                    .max()
+                    .unwrap_or_else(LocalDate::now)
+                    .to_string();
                 self.dirty = true;
                 self.page = 0;
             }
@@ -203,7 +222,7 @@ impl History {
                     }
                 }
             }
-            Message::Grouping(None) | Message::Unit(None) => {}
+            Message::Grouping(None) | Message::Unit(None) | Message::Scale(None) => {}
         }
         if save {
             self.save_dirty = true;
@@ -329,9 +348,9 @@ impl History {
                                 .vertical_alignment(VerticalAlignment::Bottom)
                                 .on_click(context.message(message(Message::All))),
                         )),
-                    StackPanel::new()
-                        .orientation(Orientation::Horizontal)
-                        .spacing(12.0)
+                    Grid::new()
+                        .columns([GridLength::STAR; 3])
+                        .column_spacing(12.0)
                         .children((
                             ComboBox::new()
                                 .header(tr("分组"))
@@ -353,6 +372,7 @@ impl History {
                                 })),
                             ComboBox::new()
                                 .header(tr("单位"))
+                                .grid_column(1)
                                 .items_source(["B", "KiB", "MiB", "GiB"])
                                 .selected_index(
                                     [Unit::Bytes, Unit::KiB, Unit::MiB, Unit::GiB]
@@ -362,6 +382,25 @@ impl History {
                                 .on_selection_changed(context.callback(|value| {
                                     super::Message::History(Message::Unit(value))
                                 })),
+                            ComboBox::new()
+                                .header(tr("图形刻度"))
+                                .automation_id("history-scale")
+                                .grid_column(2)
+                                .is_enabled(!self.settings.calendar)
+                                .items_source([tr("线性"), tr("对数")])
+                                .selected_index(
+                                    BarScale::ALL
+                                        .iter()
+                                        .position(|scale| *scale == self.settings.scale),
+                                )
+                                .on_selection_changed(context.callback(|value| {
+                                    super::Message::History(Message::Scale(value))
+                                })),
+                        )),
+                    StackPanel::new()
+                        .orientation(Orientation::Horizontal)
+                        .spacing(12.0)
+                        .children((
                             CheckBox::new()
                                 .content(tr("日历视图"))
                                 .automation_id("history-calendar")
@@ -435,6 +474,17 @@ impl History {
                     .cloned()
                     .collect::<Vec<_>>(),
             );
+            let maximum = result
+                .rows
+                .iter()
+                .map(|row| row.traffic.total_bytes)
+                .max()
+                .unwrap_or(0);
+            let scale = self.settings.scale;
+            rows.push(
+                super::super::caption(tr("条形长度表示合计流量，按当前范围的最大值归一化。"))
+                    .into(),
+            );
             let keys = Arc::clone(&items);
             let source = VirtualSource::new(
                 self.revision,
@@ -442,21 +492,31 @@ impl History {
                 move |index| keys[index].label.clone(),
                 move |index| {
                     let item = &items[index];
-                    Grid::new()
-                        .columns([GridLength::STAR; 4])
-                        .column_spacing(8.0)
+                    StackPanel::new()
+                        .spacing(6.0)
                         .margin(Thickness::xy(8.0, 10.0))
                         .children((
-                            TextBlock::new().text(&item.label),
-                            TextBlock::new()
-                                .text(unit.format(item.traffic.upload_bytes))
-                                .grid_column(1),
-                            TextBlock::new()
-                                .text(unit.format(item.traffic.download_bytes))
-                                .grid_column(2),
-                            TextBlock::new()
-                                .text(unit.format(Some(item.traffic.total_bytes)))
-                                .grid_column(3),
+                            Grid::new()
+                                .columns([GridLength::STAR; 4])
+                                .column_spacing(8.0)
+                                .children((
+                                    TextBlock::new().text(&item.label),
+                                    TextBlock::new()
+                                        .text(unit.format(item.traffic.upload_bytes))
+                                        .grid_column(1),
+                                    TextBlock::new()
+                                        .text(unit.format(item.traffic.download_bytes))
+                                        .grid_column(2),
+                                    TextBlock::new()
+                                        .text(unit.format(Some(item.traffic.total_bytes)))
+                                        .grid_column(3),
+                                )),
+                            ProgressBar::new()
+                                .automation_id(format!("history-bar-{}", item.label))
+                                .minimum(0.0)
+                                .maximum(1.0)
+                                .value(scale.fraction(item.traffic.total_bytes, maximum))
+                                .height(6.0),
                         ))
                 },
             );
@@ -581,4 +641,27 @@ fn calendar_view(month: &CalendarMonth, sunday_first: bool, unit: Unit) -> View 
                 .children(cells),
         ))
         .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn initial_and_all_dates_are_order_independent() {
+        let mut snapshot = super::super::super::native_tests::snapshot();
+        let history = Arc::make_mut(snapshot.history.as_mut().unwrap());
+        let mut older = history.rows[0].clone();
+        let mut newer = older.clone();
+        older.date = LocalDate::new(2025, 12, 31).unwrap();
+        newer.date = LocalDate::new(2026, 1, 2).unwrap();
+        history.rows = vec![newer, older];
+        let mut model = History::new(&snapshot);
+        assert_eq!(model.start, "2025-12-31");
+        assert_eq!(model.end, "2026-01-02");
+        model.start.clear();
+        model.end.clear();
+        model.update(Message::All);
+        assert_eq!(model.start, "2025-12-31");
+        assert_eq!(model.end, "2026-01-02");
+    }
 }

@@ -1,7 +1,9 @@
 //! Read-only compatibility with `CSkinFile` at Lite baseline 930f1753.
 pub(crate) mod image;
+mod preferences;
 mod render;
 mod theme;
+pub use preferences::{SkinItemOverride, SkinProfile};
 mod xml;
 use crate::{
     display_settings::{DisplayContent, MonitorItem},
@@ -233,6 +235,34 @@ impl LegacySkin {
         }
         items
     }
+
+    #[must_use]
+    pub fn default_label(&self, item: MonitorItem) -> String {
+        if let Some(i) = SKIN_ITEMS.iter().position(|value| *value == item) {
+            return self.labels[i].clone();
+        }
+        self.large
+            .items
+            .iter()
+            .chain(&self.small.items)
+            .find(|placement| placement.item == Some(item))
+            .and_then(|placement| self.item_labels.get(&placement.key).cloned())
+            .unwrap_or_else(|| format!("{}: ", item.label()))
+    }
+
+    #[must_use]
+    pub fn default_color(&self, item: MonitorItem) -> u32 {
+        if let Some(i) = SKIN_ITEMS.iter().position(|value| *value == item) {
+            return self.colors[i];
+        }
+        self.large
+            .items
+            .iter()
+            .chain(&self.small.items)
+            .find(|placement| placement.item == Some(item))
+            .and_then(|placement| self.item_colors.get(&placement.key).copied())
+            .unwrap_or(self.colors[0])
+    }
     #[must_use]
     pub fn text(&self, content: &DisplayContent, settings: &SkinSettings) -> Vec<SkinText> {
         self.layout(settings.large)
@@ -247,29 +277,44 @@ impl LegacySkin {
                     label: if self.no_label {
                         String::new()
                     } else {
-                        index.map_or_else(
-                            || {
-                                self.item_labels
-                                    .get(&p.key)
-                                    .cloned()
-                                    .unwrap_or_else(|| format!("{}: ", p.key))
-                            },
-                            |i| settings.labels.as_ref().unwrap_or(&self.labels)[i].clone(),
-                        )
+                        p.item
+                            .and_then(|item| settings.label_override(item))
+                            .map_or_else(
+                                || {
+                                    index.map_or_else(
+                                        || {
+                                            self.item_labels
+                                                .get(&p.key)
+                                                .cloned()
+                                                .unwrap_or_else(|| format!("{}: ", p.key))
+                                        },
+                                        |i| {
+                                            settings.labels.as_ref().unwrap_or(&self.labels)[i]
+                                                .clone()
+                                        },
+                                    )
+                                },
+                                str::to_owned,
+                            )
                     },
                     value: metric.map_or_else(
                         || crate::localization::text("不可用").into(),
                         |v| v.value.clone(),
                     ),
-                    color: index.map_or_else(
-                        || {
-                            self.item_colors
-                                .get(&p.key)
-                                .copied()
-                                .unwrap_or(self.colors[0])
-                        },
-                        |i| settings.colors.unwrap_or(self.colors)[i],
-                    ),
+                    color: p
+                        .item
+                        .and_then(|item| settings.color_override(item))
+                        .unwrap_or_else(|| {
+                            index.map_or_else(
+                                || {
+                                    self.item_colors
+                                        .get(&p.key)
+                                        .copied()
+                                        .unwrap_or(self.colors[0])
+                                },
+                                |i| settings.colors.unwrap_or(self.colors)[i],
+                            )
+                        }),
                 }
             })
             .collect()
@@ -320,6 +365,10 @@ pub struct SkinSettings {
     pub font: Option<SkinFont>,
     pub colors: Option<[u32; 4]>,
     pub labels: Option<[String; 4]>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub item_overrides: BTreeMap<String, SkinItemOverride>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub profiles: BTreeMap<String, SkinProfile>,
 }
 pub struct SkinSettingsStore {
     path: PathBuf,
@@ -344,13 +393,11 @@ impl SkinSettingsStore {
             Err(e) => return Err(e),
         };
         let value: serde_json::Value = serde_json::from_slice(&bytes)?;
-        if value["version"] != 1 {
+        if !matches!(value["version"].as_u64(), Some(1 | 2)) {
             return Err(invalid("不支持的皮肤设置版本"));
         }
         let settings: SkinSettings = serde_json::from_value(value["settings"].clone())?;
-        if let Some(font) = &settings.font {
-            validate_font(font)?;
-        }
+        settings.validate()?;
         Ok(settings)
     }
     /// # Errors
@@ -364,9 +411,7 @@ impl SkinSettingsStore {
         {
             *directory = fs::canonicalize(&*directory)?;
         }
-        if let Some(font) = &settings.font {
-            validate_font(font)?;
-        }
+        settings.validate()?;
         let temporary = self
             .path
             .with_extension(format!("{}.tmp", std::process::id()));
@@ -375,8 +420,13 @@ impl SkinSettingsStore {
             .create_new(true)
             .open(&temporary)?;
         let result = (|| {
+            let version = if settings.item_overrides.is_empty() && settings.profiles.is_empty() {
+                1
+            } else {
+                2
+            };
             file.write_all(&serde_json::to_vec_pretty(
-                &serde_json::json!({"version":1,"settings":persisted}),
+                &serde_json::json!({"version":version,"settings":persisted}),
             )?)?;
             file.sync_all()?;
             drop(file);
@@ -492,7 +542,7 @@ pub(crate) fn import_candidate(
             .strip_prefix("./skins/")
             .unwrap_or(&name)
             .trim_matches('/');
-        settings.directory = if name.is_empty() {
+        let directory = if name.is_empty() {
             None
         } else {
             Some(
@@ -503,9 +553,13 @@ pub(crate) fn import_candidate(
                     .join(name),
             )
         };
+        if settings.select_directory(directory).is_err() {
+            return (current.clone(), keys);
+        }
         settings.font = None;
         settings.colors = None;
         settings.labels = None;
+        settings.item_overrides.clear();
         keys.push(("config".into(), "skin_selected".into()));
         let section = format!("skin_{name}");
         let font = font_from(ini, &section);

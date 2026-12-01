@@ -6,17 +6,17 @@ use crate::monitor::BaseSnapshot;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
-    fmt,
-    fs::{self, File},
-    io::{self, Write},
+    fmt, io,
     path::{Path, PathBuf},
 };
 use windows::Win32::System::SystemInformation::GetLocalTime;
 
 mod legacy;
+mod recovery;
 pub use legacy::{LegacyHistoryImport, LegacyImportResult};
 
 pub const HISTORY_FILE: &str = "host-traffic.json";
+pub const HISTORY_BACKUP_FILE: &str = "host-traffic.json.bak";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct LocalDate {
@@ -113,26 +113,31 @@ pub struct HistoryRecorder {
     imported: Option<LegacyHistoryImport>,
     last_sequence: u64,
     dirty: bool,
+    recovery_status: Option<String>,
 }
 
 impl HistoryRecorder {
-    /// Loads native history and the confirmed import receipt. Invalid data is never overwritten.
+    /// Loads committed history, recovering a missing/damaged file from a valid previous save.
+    /// Damaged bytes are retained separately; unsupported versions are never rolled back.
     /// # Errors
     /// Returns the path and read/format error; callers should retain and display it.
     pub fn open(root: &Path) -> io::Result<Self> {
         let path = root.join(HISTORY_FILE);
-        let (days, imported) = match fs::read(&path) {
-            Ok(bytes) => decode(&bytes).map_err(|error| at_path(&path, error))?,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => (BTreeMap::new(), None),
-            Err(error) => return Err(at_path(&path, error)),
-        };
+        let loaded = recovery::load(&path).map_err(|error| at_path(&path, error))?;
         Ok(Self {
             path,
-            days,
-            imported,
+            days: loaded.days,
+            imported: loaded.imported,
             last_sequence: 0,
             dirty: false,
+            recovery_status: loaded.notice,
         })
+    }
+
+    /// Recovery remains visible for this run, including the preserved damaged-file path.
+    #[must_use]
+    pub fn recovery_status(&self) -> Option<&str> {
+        self.recovery_status.as_deref()
     }
 
     /// Records each validated interval once. Reads and view visibility cannot add traffic.
@@ -205,20 +210,7 @@ impl HistoryRecorder {
         }
         let rows: Vec<_> = self.days.values().map(|day| json!({"date":day.date.to_string(), "upload_bytes":day.upload_bytes, "download_bytes":day.download_bytes})).collect();
         let bytes = serde_json::to_vec_pretty(&json!({"version":1,"unit":"bytes","date_semantics":"interval-end-local-date","native_days":rows,"legacy_import":self.imported.as_ref().map(LegacyHistoryImport::encode)})).map_err(io::Error::other)?;
-        let temporary = self
-            .path
-            .with_extension(format!("json.{}.tmp", std::process::id()));
-        let result = (|| {
-            let mut file = File::create(&temporary)?;
-            file.write_all(&bytes)?;
-            file.sync_all()?;
-            drop(file);
-            fs::rename(&temporary, &self.path)
-        })();
-        if let Err(error) = result {
-            let _ = fs::remove_file(&temporary);
-            return Err(at_path(&self.path, error));
-        }
+        recovery::save(&self.path, &bytes).map_err(|error| at_path(&self.path, error))?;
         self.dirty = false;
         Ok(())
     }
@@ -248,13 +240,9 @@ impl std::error::Error for HistoryFileError {
 /// Extracts the original filesystem error through a path-specific history error.
 #[must_use]
 pub fn windows_error(error: &io::Error) -> Option<i32> {
-    error.raw_os_error().or_else(|| {
-        error
-            .get_ref()?
-            .downcast_ref::<HistoryFileError>()?
-            .source
-            .raw_os_error()
-    })
+    error
+        .raw_os_error()
+        .or_else(|| windows_error(&error.get_ref()?.downcast_ref::<HistoryFileError>()?.source))
 }
 
 pub(crate) fn at_path(path: &Path, error: io::Error) -> io::Error {
@@ -270,11 +258,15 @@ type HistoryDays = BTreeMap<LocalDate, DailyTraffic>;
 fn decode(bytes: &[u8]) -> io::Result<(HistoryDays, Option<LegacyHistoryImport>)> {
     let value: Value =
         serde_json::from_slice(bytes).map_err(|error| invalid(&error.to_string()))?;
-    if value["version"] != 1
+    let version = value["version"]
+        .as_u64()
+        .ok_or_else(|| invalid("missing history version"))?;
+    if version != 1
         || value["unit"] != "bytes"
         || value["date_semantics"] != "interval-end-local-date"
     {
-        return Err(invalid(
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
             "unsupported history version, unit or date semantics",
         ));
     }

@@ -21,6 +21,34 @@ pub enum SortColumn {
     Download,
     Total,
 }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BarScale {
+    #[default]
+    Linear,
+    Logarithmic,
+}
+impl BarScale {
+    pub const ALL: [Self; 2] = [Self::Linear, Self::Logarithmic];
+
+    /// Visual fraction of the query's largest total; byte totals remain exact integers.
+    #[must_use]
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "only the normalized display width uses floating point"
+    )]
+    pub fn fraction(self, bytes: u128, maximum: u128) -> f64 {
+        if maximum == 0 || bytes == 0 {
+            return 0.0;
+        }
+        let value = bytes.min(maximum) as f64;
+        let maximum = maximum as f64;
+        match self {
+            Self::Linear => value / maximum,
+            Self::Logarithmic => value.ln_1p() / maximum.ln_1p(),
+        }
+    }
+}
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Unit {
     #[default]
@@ -288,6 +316,7 @@ pub struct BrowserSettings {
     pub descending: bool,
     pub unit: Unit,
     pub sunday_first: bool,
+    pub scale: BarScale,
 }
 impl Default for BrowserSettings {
     fn default() -> Self {
@@ -298,6 +327,7 @@ impl Default for BrowserSettings {
             descending: true,
             unit: Unit::Bytes,
             sunday_first: true,
+            scale: BarScale::Linear,
         }
     }
 }
@@ -346,6 +376,12 @@ impl BrowserSettings {
                 _ => return Err(invalid()),
             },
             sunday_first: value["sunday_first"].as_bool().ok_or_else(invalid)?,
+            scale: match value.get("scale").and_then(serde_json::Value::as_u64) {
+                None if value.get("scale").is_none() => BarScale::Linear,
+                Some(0) => BarScale::Linear,
+                Some(1) => BarScale::Logarithmic,
+                _ => return Err(invalid()),
+            },
         })
     }
     /// # Errors
@@ -354,7 +390,7 @@ impl BrowserSettings {
         let path = root.join("history-view.json");
         let temporary = root.join(format!("history-view.{}.tmp", std::process::id()));
         let bytes = serde_json::to_vec_pretty(
-            &json!({"version":1,"calendar":self.calendar,"grouping":self.grouping as u8,"sort":self.sort as u8,"descending":self.descending,"unit":self.unit as u8,"sunday_first":self.sunday_first}),
+            &json!({"version":1,"calendar":self.calendar,"grouping":self.grouping as u8,"sort":self.sort as u8,"descending":self.descending,"unit":self.unit as u8,"sunday_first":self.sunday_first,"scale":self.scale as u8}),
         )?;
         std::fs::write(&temporary, bytes)?;
         std::fs::rename(&temporary, path)
