@@ -48,12 +48,40 @@ impl Default for Colors {
             items: [[0, 0]; 11],
             per_item: false,
             background: 0xff_ff_ff,
-            transparent: 0xff_00_ff,
+            transparent: 0xff_ff_ff,
             graph: 0xa5_a5_a5,
         }
     }
 }
 impl Colors {
+    /// The background is keyed out while text and graphs remain opaque.
+    #[must_use]
+    pub const fn is_background_transparent(&self) -> bool {
+        self.background == self.transparent
+    }
+
+    pub fn set_background_transparent(&mut self, enabled: bool) {
+        if enabled {
+            self.transparent = self.background;
+        } else if self.is_background_transparent() {
+            // Keep the persisted color pair compatible with the original INI model.
+            // The renderer disables color keying for an opaque background.
+            const OPAQUE_COLOR_KEY: u32 = 0xff_00_ff;
+            self.transparent = if self.background == OPAQUE_COLOR_KEY {
+                OPAQUE_COLOR_KEY ^ 1
+            } else {
+                OPAQUE_COLOR_KEY
+            };
+        }
+    }
+
+    /// Editing the background retains the user's transparency choice.
+    pub fn set_background(&mut self, color: u32) {
+        let transparent = self.is_background_transparent();
+        self.background = color;
+        self.set_background_transparent(transparent);
+    }
+
     fn readable(&self) -> bool {
         self.items
             .iter()

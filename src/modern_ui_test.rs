@@ -688,14 +688,40 @@ fn close_to_tray_reopen_and_shutdown() {
                 }
                 dialogs::Feature::Appearance => {
                     set_text("appearance-Font", "Consolas");
+                    let transparency = || {
+                        find_automation(&automation, handle, "appearance-TransparentBackground")
+                            .unwrap()
+                            .GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)
+                            .unwrap()
+                    };
+                    assert_eq!(
+                        transparency().CurrentToggleState().unwrap(),
+                        windows::Win32::UI::Accessibility::ToggleState_On
+                    );
+                    transparency().Toggle().unwrap();
                     invoke("dialog-apply");
                     let (command, reply) = next_dialog_command(&ui);
                     let dialogs::Command::Appearance(settings) = command else {
                         panic!("wrong appearance command");
                     };
                     assert_eq!(settings.font.face, "Consolas");
+                    assert!(!settings.colors.is_background_transparent());
                     let store =
                         traffic_monitor_rs::taskbar_appearance::AppearanceStore::new(&feature_root);
+                    store.save(&settings).unwrap();
+                    assert_eq!(store.load().unwrap(), *settings);
+                    reply.send(Ok("Fixture saved".into())).unwrap();
+                    wait_until(&ui, || {
+                        find_automation(&automation, handle, "dialog-apply")
+                            .is_some_and(|button| button.CurrentIsEnabled().unwrap().as_bool())
+                    });
+                    transparency().Toggle().unwrap();
+                    invoke("dialog-apply");
+                    let (command, reply) = next_dialog_command(&ui);
+                    let dialogs::Command::Appearance(settings) = command else {
+                        panic!("wrong appearance command");
+                    };
+                    assert!(settings.colors.is_background_transparent());
                     store.save(&settings).unwrap();
                     assert_eq!(store.load().unwrap(), *settings);
                     reply.send(Ok("Fixture saved".into())).unwrap();

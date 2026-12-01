@@ -360,8 +360,8 @@ impl TaskbarDisplay {
         };
         let mut display = display;
         display.layout_ranking_area(area)?;
-        // SAFETY: our child has its own opaque redirected surface; this prevents the shell's
-        // composited taskbar background from interpreting GDI text pixels as transparent.
+        // SAFETY: the owned layered surface keeps GDI foreground opaque; only the configured
+        // background is keyed out. This does not change the shell's composition policy.
         let (key, flags) = opacity(&display.state.content.borrow());
         unsafe { SetLayeredWindowAttributes(window, key, 255, flags) }
             .map_err(|e| failure("set taskbar opacity", e))?;
@@ -642,7 +642,7 @@ impl TaskbarDisplay {
             }
             let text = wide(&self.state.content.borrow().text());
             self.window = create_child(self.parent, view, &self.state, &text)?;
-            // SAFETY: this newly owned child needs the same opaque redirected surface as attach.
+            // SAFETY: the new owned child receives the same layered surface policy as attach.
             let (key, flags) = opacity(&self.state.content.borrow());
             unsafe { SetLayeredWindowAttributes(self.window, key, 255, flags) }
                 .map_err(|e| failure("set recovered taskbar opacity", e))?;
@@ -827,14 +827,15 @@ fn view_state(
     })
 }
 fn opacity(content: &DisplayContent) -> (COLORREF, LAYERED_WINDOW_ATTRIBUTES_FLAGS) {
-    content
-        .taskbar_frame()
-        .map_or((COLORREF(0), LWA_ALPHA), |frame| {
-            (
-                COLORREF(frame.appearance.resolved_colors(frame.theme).transparent),
-                LWA_ALPHA | LWA_COLORKEY,
-            )
-        })
+    let Some(frame) = content.taskbar_frame() else {
+        return (COLORREF(0), LWA_ALPHA);
+    };
+    let colors = frame.appearance.resolved_colors(frame.theme);
+    if colors.is_background_transparent() {
+        (COLORREF(colors.background), LWA_ALPHA | LWA_COLORKEY)
+    } else {
+        (COLORREF(0), LWA_ALPHA)
+    }
 }
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(Some(0)).collect()

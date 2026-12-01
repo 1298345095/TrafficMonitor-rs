@@ -1831,6 +1831,69 @@ fn total_and_today_reach_both_native_views_without_sampling_or_owning_history() 
 }
 
 #[test]
+fn default_taskbar_background_is_the_live_windows_transparency_key_on_both_hosts() {
+    use traffic_monitor_rs::taskbar_appearance::{Appearance, Colors, ThemeState};
+    fn check(display: &TaskbarDisplay, colors: &Colors) {
+        let mut key = windows::Win32::Foundation::COLORREF::default();
+        let mut alpha = 0;
+        let mut flags = LAYERED_WINDOW_ATTRIBUTES_FLAGS::default();
+        // SAFETY: read metadata only from the production view owned by this private fixture.
+        unsafe {
+            GetLayeredWindowAttributes(
+                display.status().unwrap().window,
+                Some(&raw mut key),
+                Some(&raw mut alpha),
+                Some(&raw mut flags),
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            flags.contains(LWA_COLORKEY),
+            colors.is_background_transparent()
+        );
+        assert!(flags.contains(LWA_ALPHA));
+        assert_eq!(alpha, 255, "foreground must remain opaque");
+        if colors.is_background_transparent() {
+            assert_eq!(
+                key.0, colors.background,
+                "painted backdrop must be keyed out"
+            );
+        }
+    }
+    on_host(|host| {
+        for native in [false, true] {
+            if native {
+                host.native_bridge();
+            }
+            let mut appearance = Appearance::default();
+            let colors = appearance.resolved_colors(ThemeState::default());
+            assert!(colors.is_background_transparent());
+            let content = |appearance: &Appearance| {
+                appearance.content(
+                    DisplaySettings::default().content(None),
+                    None,
+                    1,
+                    ThemeState::default(),
+                )
+            };
+            let mut display = TaskbarDisplay::attach(host.root, content(&appearance)).unwrap();
+            check(&display, &colors);
+            for transparent in [false, true] {
+                appearance.colors.set_background_transparent(transparent);
+                appearance.colors.set_background(0x12_34_56);
+                display.update(content(&appearance)).unwrap();
+                check(&display, &appearance.colors);
+                // SAFETY: destroy only our fixture's owned child to exercise production recovery.
+                unsafe { DestroyWindow(display.status().unwrap().window).unwrap() };
+                display.reconcile().unwrap();
+                check(&display, &appearance.colors);
+            }
+            display.detach().unwrap();
+        }
+    });
+}
+
+#[test]
 fn transparent_entry_reserves_configured_width_and_remains_clickable_without_process_rows() {
     on_host(|host| {
         let content = DisplaySettings::default().content(None);

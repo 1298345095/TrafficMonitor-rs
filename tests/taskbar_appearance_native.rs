@@ -91,6 +91,28 @@ fn colored_pixels_at_dpi(
 }
 
 #[test]
+fn transparent_palettes_paint_the_color_key_and_keep_foreground_text() {
+    let mut appearance = Appearance::default();
+    for preset in [None, Some(0), Some(3)] {
+        if let Some(preset) = preset {
+            appearance.apply_preset(preset).unwrap();
+        }
+        let colors = appearance.resolved_colors(ThemeState::default());
+        assert!(colors.is_background_transparent());
+        let content = appearance.content(
+            DisplaySettings::default().content(None),
+            None,
+            1,
+            ThemeState::default(),
+        );
+        assert!(colored_pixels(&content, colors.transparent, 0..80).len() > 1000);
+        let foreground = colors.for_item(MonitorItem::Upload)[0];
+        assert_ne!(foreground, colors.transparent);
+        assert!(!colored_pixels(&content, foreground, 0..80).is_empty());
+    }
+}
+
+#[test]
 fn simulated_target_dpis_scale_text_and_keep_paired_process_rows_in_their_hit_halves() {
     let mut appearance = Appearance::default();
     appearance.colors.background = 0xff_ff_ff;

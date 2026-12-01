@@ -46,6 +46,70 @@ fn appearance_round_trip_keeps_font_labels_and_individual_color_pairs() {
 }
 
 #[test]
+fn transparent_background_can_be_toggled_edited_and_saved_without_changing_foreground_colors() {
+    let root = root();
+    let store = AppearanceStore::new(&root);
+    let mut appearance = store.load().unwrap();
+    assert!(appearance.colors.is_background_transparent());
+    let foreground = appearance.colors.items;
+    appearance.colors.set_background(0x12_34_56);
+    assert_eq!(appearance.colors.transparent, 0x12_34_56);
+    store.save(&appearance).unwrap();
+    assert_eq!(store.load().unwrap(), appearance);
+
+    appearance.colors.set_background_transparent(false);
+    assert!(!appearance.colors.is_background_transparent());
+    // Selecting the previous key as a background must retain opaque mode.
+    appearance
+        .colors
+        .set_background(appearance.colors.transparent);
+    assert!(!appearance.colors.is_background_transparent());
+    store.save(&appearance).unwrap();
+    assert_eq!(store.load().unwrap(), appearance);
+    appearance.colors.set_background_transparent(true);
+    assert!(appearance.colors.is_background_transparent());
+    assert_eq!(appearance.colors.items, foreground);
+    store.save(&appearance).unwrap();
+    assert_eq!(store.load().unwrap(), appearance);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn saved_opaque_color_pairs_and_theme_preset_transparency_are_preserved() {
+    use traffic_monitor_rs::taskbar_appearance::ThemeState;
+    let root = root();
+    let store = AppearanceStore::new(&root);
+    let mut appearance = Appearance::default();
+    // The previously shipped default (or a custom opaque palette) remains opaque on load.
+    appearance.colors.transparent = 0xff_00_ff;
+    let raw = serde_json::to_vec(&appearance).unwrap();
+    fs::write(store.path(), &raw).unwrap();
+    assert_eq!(store.load().unwrap(), appearance);
+    assert_eq!(fs::read(store.path()).unwrap(), raw);
+    appearance.follow_system = true;
+    appearance.presets[0].set_background_transparent(false);
+    let dark = ThemeState {
+        light: false,
+        accent: 0,
+    };
+    let light = ThemeState {
+        light: true,
+        accent: 0,
+    };
+    assert!(!appearance.resolved_colors(dark).is_background_transparent());
+    assert!(
+        appearance
+            .resolved_colors(light)
+            .is_background_transparent()
+    );
+    appearance.apply_preset(3).unwrap();
+    assert!(appearance.colors.is_background_transparent());
+    store.save(&appearance).unwrap();
+    assert_eq!(store.load().unwrap(), appearance);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn graph_and_text_share_raw_snapshot_and_bit_layout_does_not_change_graph_scale() {
     use traffic_monitor_rs::{
         display_settings::DisplaySettings,

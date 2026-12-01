@@ -35,7 +35,7 @@ pub enum Field {
     Label(usize),
     Item(usize, usize),
     Background,
-    Transparent,
+    TransparentBackground,
     GraphColor,
     PerItem,
     Short,
@@ -314,6 +314,9 @@ impl Editor {
                     return;
                 }
                 match field {
+                    Field::TransparentBackground => {
+                        self.appearance.colors.set_background_transparent(value);
+                    }
                     Field::FontOverride => {
                         self.skin.font = value.then(|| {
                             self.skin_model.as_ref().map_or_else(
@@ -440,8 +443,7 @@ impl Editor {
                             self.appearance.colors.items[i][j] = color;
                         }
                     }
-                    Field::Background => self.appearance.colors.background = color,
-                    Field::Transparent => self.appearance.colors.transparent = color,
+                    Field::Background => self.appearance.colors.set_background(color),
                     Field::GraphColor => self.appearance.colors.graph = color,
                     _ => {}
                 }
@@ -808,9 +810,13 @@ impl Editor {
                 ],
             ));
             let mut colors = vec![
+                check(
+                    "透明背景",
+                    Field::TransparentBackground,
+                    a.colors.is_background_transparent(),
+                ),
                 check("各项目使用独立颜色", Field::PerItem, a.colors.per_item),
                 self.color_button(context, "背景色", Field::Background, a.colors.background),
-                self.color_button(context, "透明色", Field::Transparent, a.colors.transparent),
                 self.color_button(context, "图表色", Field::GraphColor, a.colors.graph),
             ];
             for (index, item) in MonitorItem::ALL.iter().enumerate() {
