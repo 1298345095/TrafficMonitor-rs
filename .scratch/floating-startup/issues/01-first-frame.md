@@ -1,7 +1,7 @@
 # 悬浮窗口启动时的黑色矩形
 
 Status: ready-for-human
-Progress: implemented
+Progress: packaged
 
 用户确认发生在显示网速、CPU、内存的小悬浮窗口：启动先出现黑色矩形，稍后恢复。
 
@@ -28,3 +28,10 @@ Progress: implemented
 - RED：`E:/RIIR/TrafficMonitor-rs-notes/startup-black-floating-red-20261201.log`。
 - GREEN：`E:/RIIR/TrafficMonitor-rs-notes/startup-black-floating-green-20261201.log`。
 - Win32 文档说明 `UpdateWindow` 在待绘制区域非空时直接发送 `WM_PAINT`，绕过消息队列：<https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-updatewindow>。
+
+## 交付
+
+- 源码：`fa9f92bd373ee23689598f5f1f122e213037f2ee`。
+- ZIP：`E:/RIIR/TrafficMonitor-rs-notes/floating-first-frame-package-20261201/TrafficMonitor-rs-0.1.0-fa9f92bd373e-1796147672537-windows-x64.zip`，6,015,173 字节。
+- SHA256：`751165F61B5A1B483ACAEC0257A4239E2D16FE5E6B6409A787247EAEA90B3552`。
+- 沿用精简 framework-dependent 发布方式，52 个文件干净解压及哈希核验通过；打包验证未启动产品。
