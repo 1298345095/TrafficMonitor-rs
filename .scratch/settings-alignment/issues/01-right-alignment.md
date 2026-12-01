@@ -1,7 +1,7 @@
 # 统一设置控件右对齐，任务栏监控项按勾选框对齐
 
 Status: ready-for-human
-Progress: verified-source
+Progress: packaged
 
 用户要求设置行中的开关、下拉框、数字框和按钮统一靠右；任务栏监控项是明确例外，应按每列勾选框本体对齐，文字跟随方框。
 
@@ -28,3 +28,10 @@ Progress: verified-source
 - 最终原生验证与 Clippy：`E:/RIIR/TrafficMonitor-rs-notes/control-alignment-{final,clippy}-20261201.log`。
 - 最终截图：`E:/RIIR/TrafficMonitor-rs-notes/control-alignment-final-visual-20261201/`。初轮一般设置截图在同级 `control-alignment-visual-20261201/`；其中任务栏右对齐截图已被用户后续要求及最终截图取代。
 - 大 BMP 仅用 Windows System.Drawing 无损转成 PNG 供子代理查看，没有改变像素或操作真实桌面。未修改真实用户数据、服务、启动项、网络或 Explorer。
+
+## 交付
+
+- 源码：`f95b04539c8b75d3d6bbdd9ccf585c2e614879a9`。
+- ZIP：`E:/RIIR/TrafficMonitor-rs-notes/control-alignment-package-20261201/TrafficMonitor-rs-0.1.0-f95b04539c8b-1796156342742-windows-x64.zip`，6,103,237 字节。
+- SHA256：`33A4125D0895982D1ED4DBFF846D8B8D346869D50D6C0BBD2921A1020333F7C0`。
+- 52 个文件干净解压及逐文件哈希核验通过；继续使用精简 framework-dependent 分发，核验未启动真实桌面产品或服务。
