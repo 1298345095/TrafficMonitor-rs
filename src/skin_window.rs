@@ -53,7 +53,7 @@ impl SkinWindow {
             let hwnd = create_window(
                 WINDOW_EX_STYLE::default(),
                 class.lpszClassName,
-                PCWSTR(wide(l10n::text("TrafficMonitor Rust — 皮肤")).as_ptr()),
+                PCWSTR(wide(l10n::text("ui.trafficmonitor_rust_skin")).as_ptr()),
                 WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
@@ -68,7 +68,7 @@ impl SkinWindow {
                 hwnd,
                 baseline: std::cell::RefCell::new(SkinSettings::default()),
             };
-            view.control(w!("STATIC"),l10n::text("输入现有皮肤目录（skin.xml 或 skin.ini，及两种大小的 PNG / BMP 背景）。\r\n支持 PNG 透明边缘；原资源保持不变，更改仅保存在新版设置中。"),0,(16,12,710,54),WINDOW_STYLE::default())?;
+            view.control(w!("STATIC"),l10n::text("ui.enter_an_existing_skin_folder_skin_xml_or_skin_ini_with_small_large_png_or_bmp_backgroun"),0,(16,12,710,54),WINDOW_STYLE::default())?;
             view.control(
                 w!("EDIT"),
                 "",
@@ -78,29 +78,17 @@ impl SkinWindow {
             )?;
             view.control(
                 w!("BUTTON"),
-                l10n::text("显示更多信息（大布局）"),
+                l10n::text("ui.show_more_information_large_layout"),
                 LARGE,
                 (16, 112, 480, 26),
                 WS_TABSTOP | WINDOW_STYLE(BS_AUTOCHECKBOX as u32),
             )?;
             for (label, id, y) in [
-                (l10n::text("覆盖字体（空白使用皮肤字体）"), FONT, 152),
-                (l10n::text("覆盖字号（pt）"), POINTS, 190),
-                (
-                    l10n::text("字体样式（0–15：粗体1、斜体2、下划线4、删除线8）"),
-                    STYLE,
-                    228,
-                ),
-                (
-                    l10n::text("覆盖颜色（上传/下载/CPU/内存；四个 COLORREF 整数）"),
-                    COLORS,
-                    266,
-                ),
-                (
-                    l10n::text("覆盖标签（上传|下载|CPU|内存；空白使用皮肤标签）"),
-                    LABELS,
-                    304,
-                ),
+                (l10n::text("ui.skin_font_override"), FONT, 152),
+                (l10n::text("ui.font_size_override_pt"), POINTS, 190),
+                (l10n::text("ui.skin_font_style"), STYLE, 228),
+                (l10n::text("ui.skin_color_overrides"), COLORS, 266),
+                (l10n::text("ui.skin_label_overrides"), LABELS, 304),
             ] {
                 view.control(
                     w!("STATIC"),
@@ -119,21 +107,21 @@ impl SkinWindow {
             }
             view.control(
                 w!("BUTTON"),
-                l10n::text("应用并保存"),
+                l10n::text("ui.apply_and_save"),
                 i32::from(APPLY_SKIN),
                 (16, 500, 160, 30),
                 WS_TABSTOP,
             )?;
             view.control(
                 w!("BUTTON"),
-                l10n::text("使用默认外观"),
+                l10n::text("ui.use_default_appearance"),
                 i32::from(traffic_monitor_rs::skins::RESET_SKIN),
                 (190, 500, 160, 30),
                 WS_TABSTOP,
             )?;
             view.control(
                 w!("STATIC"),
-                l10n::text("尚未选择皮肤。"),
+                l10n::text("ui.no_skin_selected"),
                 RESULT,
                 (16, 542, 710, 94),
                 WINDOW_STYLE::default(),
@@ -148,14 +136,14 @@ impl SkinWindow {
         unsafe {
             self.control(
                 w!("BUTTON"),
-                l10n::text("跟随系统深浅主题（立即应用当前主题）"),
+                l10n::text("ui.follow_system_light_dark_theme_apply_the_current_theme_immediately"),
                 AUTO_THEME,
                 (16, 346, 690, 26),
                 WS_TABSTOP | WINDOW_STYLE(BS_AUTOCHECKBOX as u32),
             )?;
             for (label, id, y) in [
-                (l10n::text("深色主题皮肤目录"), DARK_PATH, 380),
-                (l10n::text("浅色主题皮肤目录"), LIGHT_PATH, 418),
+                (l10n::text("ui.dark_theme_skin_folder"), DARK_PATH, 380),
+                (l10n::text("ui.light_theme_skin_folder"), LIGHT_PATH, 418),
             ] {
                 self.control(
                     w!("STATIC"),
@@ -174,7 +162,7 @@ impl SkinWindow {
             }
             self.control(
                 w!("STATIC"),
-                l10n::text("上方目录为手动选择；关闭自动适配后恢复它。自动切换保留布局及覆盖。"),
+                l10n::text("ui.the_folder_above_is_the_manual_choice_turning_off_automatic_adaptation_restores_it_theme"),
                 0,
                 (16, 458, 710, 30),
                 WINDOW_STYLE::default(),
@@ -278,12 +266,16 @@ impl SkinWindow {
                 points: if points.is_empty() {
                     10
                 } else {
-                    points.parse().map_err(|_| l10n::text("字号须为整数"))?
+                    points
+                        .parse()
+                        .map_err(|_| l10n::text("ui.font_size_must_be_an_integer"))?
                 },
                 style: if style.is_empty() {
                     0
                 } else {
-                    style.parse().map_err(|_| l10n::text("样式须为 0–15"))?
+                    style
+                        .parse()
+                        .map_err(|_| l10n::text("ui.style_must_be_from_0_to_15"))?
                 },
             })
         };
@@ -296,11 +288,13 @@ impl SkinWindow {
                 .map(|s| {
                     s.trim()
                         .parse()
-                        .map_err(|_| l10n::text("颜色须为四个逗号分隔整数"))
+                        .map_err(|_| l10n::text("ui.enter_four_comma_separated_color_integers"))
                 })
                 .collect::<Result<_, _>>()?;
             if values.len() != 4 || values.iter().any(|v| *v > 0x00ff_ffff) {
-                return Err(l10n::text("请输入四个 0–16777215 的 COLORREF 整数").into());
+                return Err(
+                    l10n::text("ui.enter_four_colorref_integers_from_0_to_16777215").into(),
+                );
             }
             Some(values.try_into().expect("four colors"))
         };
@@ -314,7 +308,7 @@ impl SkinWindow {
                     .map(str::to_owned)
                     .collect::<Vec<_>>()
                     .try_into()
-                    .map_err(|_| l10n::text("标签须用 | 分隔为四项"))?,
+                    .map_err(|_| l10n::text("ui.enter_four_labels_separated_by"))?,
             )
         };
         // SAFETY: reading one live checkbox owned by this modeless window.

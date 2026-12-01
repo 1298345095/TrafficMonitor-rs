@@ -105,7 +105,9 @@ impl ProcessRankingSettings {
         if self.version != 1 || self.transparent_width > 500 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                crate::localization::text("进程排行设置版本或透明区域宽度无效。"),
+                crate::localization::text(
+                    "ui.invalid_process_ranking_settings_version_or_transparent_area_width",
+                ),
             ));
         }
         Ok(())
@@ -141,7 +143,7 @@ impl ProcessRankingSettings {
                 _ => {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidData,
-                        crate::localization::text("进程排行颜色模式无效。"),
+                        crate::localization::text("ui.invalid_process_ranking_color_mode"),
                     ));
                 }
             };

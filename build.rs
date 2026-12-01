@@ -1,4 +1,15 @@
+#[path = "src/localization/resources.rs"]
+mod localization_resources;
+
 fn main() {
+    for path in ["locales/zh-CN.json", "locales/en-US.json"] {
+        println!("cargo:rerun-if-changed={path}");
+    }
+    localization_resources::validate(
+        &std::fs::read_to_string("locales/zh-CN.json").expect("read Chinese messages"),
+        &std::fs::read_to_string("locales/en-US.json").expect("read English messages"),
+    )
+    .expect("localization resources must have matching IDs and arguments");
     #[cfg(feature = "self-contained")]
     windows_reactor_setup::as_self_contained();
     // The timestamp distinguishes rebuilt binaries, including uncommitted source builds.

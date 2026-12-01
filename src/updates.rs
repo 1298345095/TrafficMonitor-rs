@@ -34,12 +34,18 @@ impl UpdateSettings {
         };
         let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
         Ok(Self {
-            check_at_startup: value["check_at_startup"]
-                .as_bool()
-                .ok_or_else(|| io::Error::other(crate::localization::text("缺少启动检查设置")))?,
+            check_at_startup: value["check_at_startup"].as_bool().ok_or_else(|| {
+                io::Error::other(crate::localization::text(
+                    "ui.the_startup_check_setting_is_missing",
+                ))
+            })?,
             source: value["source"]
                 .as_str()
-                .ok_or_else(|| io::Error::other(crate::localization::text("缺少发布来源设置")))?
+                .ok_or_else(|| {
+                    io::Error::other(crate::localization::text(
+                        "ui.the_release_source_setting_is_missing",
+                    ))
+                })?
                 .into(),
         })
     }
@@ -92,7 +98,10 @@ impl UpdateCheck {
             Ok(result) => Some(result),
             Err(TryRecvError::Empty) => None,
             Err(TryRecvError::Disconnected) => Some(UpdateStatus::Unavailable {
-                reason: crate::localization::text("版本检查线程已结束，未返回结果").into(),
+                reason: crate::localization::text(
+                    "ui.the_update_check_worker_ended_without_a_result",
+                )
+                .into(),
             }),
         }
     }
@@ -110,10 +119,10 @@ impl UpdateStatus {
     #[must_use]
     pub fn display_text(&self) -> String {
         match self {
-            Self::SourceUnconfigured => crate::localization::text("来源尚未配置：本项目尚无已确认的 Rust 发布地址。请只填写本项目维护者提供的发布清单地址。").into(),
-            Self::Latest => crate::localization::text("当前已是最新版本（相对于已配置来源）。").into(),
-            Self::NewVersion { version } => crate::localization::format("有新版本：{0}。请通过已确认的项目发布渠道获取；本程序不会自动下载或安装。", &[version]),
-            Self::Unavailable { reason } => crate::localization::format("无法检查：{0}。基础监控继续运行，可稍后重试。", &[reason]),
+            Self::SourceUnconfigured => crate::localization::text("ui.no_source_is_configured_this_project_has_no_confirmed_rust_release_url_use_only_a_releas").into(),
+            Self::Latest => crate::localization::text("ui.up_to_date_relative_to_the_configured_source").into(),
+            Self::NewVersion { version } => crate::localization::format("ui.new_version_use_the_confirmed_project_release_channel_this_program_does_not_download_or", &[version]),
+            Self::Unavailable { reason } => crate::localization::format("ui.could_not_check_basic_monitoring_continues_try_again_later", &[reason]),
         }
     }
 }
@@ -148,11 +157,16 @@ fn fetch_release(source: &str, current: &str) -> Result<UpdateStatus, String> {
     let release: serde_json::Value =
         serde_json::from_str(&body).map_err(|error| error.to_string())?;
     if release["project"] != "TrafficMonitor-rs" {
-        return Err(crate::localization::text("发布来源不是 TrafficMonitor-rs 项目").into());
+        return Err(crate::localization::text(
+            "ui.the_release_source_is_not_the_trafficmonitor_rs_project",
+        )
+        .into());
     }
     let version = release["version"]
         .as_str()
-        .ok_or(crate::localization::text("来源没有可用发布版本"))?;
+        .ok_or(crate::localization::text(
+            "ui.the_source_has_no_available_release",
+        ))?;
     let latest = semver::Version::parse(version).map_err(|error| error.to_string())?;
     let current = semver::Version::parse(current).map_err(|error| error.to_string())?;
     Ok(if latest.cmp_precedence(&current).is_gt() {

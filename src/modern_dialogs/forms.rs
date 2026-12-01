@@ -285,36 +285,36 @@ impl Form {
         match &self.draft {
             Draft::Login(settings) => body.extend([
                 section(
-                    "启动",
+                    "ui.startup",
                     vec![toggle(
                         context,
-                        "登录 Windows 时启动",
-                        "保存时应用当前用户的登录启动项",
+                        "ui.start_when_signing_in_to_windows",
+                        "ui.apply_the_current_user_s_startup_registration_when_saving",
                         Field::Startup,
                         settings.login_startup_enabled,
                     )],
                 ),
                 section(
-                    "进程监控",
+                    "ui.process_monitoring",
                     vec![toggle(
                         context,
-                        "启动后请求进程采集",
-                        "基础监控始终可用；采集需要已安装的可选服务",
+                        "ui.request_process_collection_at_startup",
+                        "ui.basic_monitoring_is_always_available_process_collection_requires_the_optional_service",
                         Field::Collection,
                         settings.process_monitoring_enabled,
                     )],
                 ),
-                super::super::caption(tr("关闭详情窗口不会停止采集；退出程序后释放采集请求。"))
+                super::super::caption(tr("ui.closing_this_window_keeps_collection_running_exiting_the_app_releases_its_collection_req"))
                     .into(),
             ]),
             Draft::Language(selected) => body.extend([
                 super::super::card(
                     ComboBox::new()
-                        .header(tr("下次启动使用"))
+                        .header(tr("ui.use_on_next_start"))
                         .horizontal_alignment(HorizontalAlignment::Stretch)
                         .items_source(self.languages.iter().map(|language| {
                             match language.requested() {
-                                "system" => tr("跟随系统"),
+                                "system" => tr("ui.follow_system"),
                                 "zh-CN" => "简体中文",
                                 "en-US" => "English",
                                 other => other,
@@ -330,22 +330,22 @@ impl Form {
                         })),
                 )
                 .into(),
-                super::super::caption(tr("修改后将在下次启动生效；当前界面语言保持不变。")).into(),
+                super::super::caption(tr("ui.changes_apply_on_the_next_start_the_current_interface_language_stays_unchanged")).into(),
             ]),
             Draft::Notifications(settings) => body.extend([
                 section(
-                    "流量提醒",
+                    "ui.traffic_alerts",
                     vec![
                         toggle(
                             context,
-                            "启用流量提醒",
-                            "按今日累计流量判断",
+                            "ui.enable_traffic_alerts",
+                            "ui.based_on_today_s_accumulated_traffic",
                             Field::Traffic,
                             settings.traffic_tip_enable,
                         ),
                         number(
                             context,
-                            "流量阈值",
+                            "ui.traffic_threshold",
                             Field::TrafficValue,
                             f64::from(settings.traffic_tip_value),
                             1.0,
@@ -353,7 +353,7 @@ impl Form {
                         ),
                         choice(
                             context,
-                            "流量单位",
+                            "ui.traffic_unit",
                             Field::TrafficUnit,
                             &["MB", "GB"],
                             usize::from(settings.traffic_tip_unit == TrafficUnit::Gb),
@@ -361,18 +361,18 @@ impl Form {
                     ],
                 ),
                 section(
-                    "内存提醒",
+                    "ui.memory_alerts",
                     vec![
                         toggle(
                             context,
-                            "启用内存提醒",
-                            "当物理内存使用率达到阈值时提醒",
+                            "ui.enable_memory_alerts",
+                            "ui.notify_when_physical_memory_usage_reaches_the_threshold",
                             Field::Memory,
                             settings.memory_usage_tip_enable,
                         ),
                         number(
                             context,
-                            "内存阈值 (%)",
+                            "ui.memory_threshold",
                             Field::MemoryValue,
                             f64::from(settings.memory_tip_value),
                             1.0,
@@ -383,20 +383,20 @@ impl Form {
             ]),
             Draft::Ranking(settings) => body.extend([
                 section(
-                    "进程显示",
+                    "ui.process_display",
                     vec![
                         toggle(
                             context,
-                            "显示进程名称",
-                            "影响主窗口和任务栏的进程监控项",
+                            "ui.show_process_names",
+                            "ui.applies_to_process_items_in_the_main_window_and_taskbar",
                             Field::Names,
                             settings.show_process_name,
                         ),
                         choice(
                             context,
-                            "颜色模式",
+                            "ui.color_scheme",
                             Field::Color,
-                            &[tr("跟随系统"), tr("浅色"), tr("深色")],
+                            &[tr("ui.follow_system"), tr("ui.light"), tr("ui.dark")],
                             match settings.color_mode {
                                 RankingColorMode::System => 0,
                                 RankingColorMode::Light => 1,
@@ -405,26 +405,26 @@ impl Form {
                         ),
                         toggle(
                             context,
-                            "启用 Top 5 窗口",
-                            "点击进程监控项时打开排行",
+                            "ui.enable_the_top_5_window",
+                            "ui.open_ranking_when_clicking_process_monitoring_items",
                             Field::Popup,
                             settings.popup_enabled,
                         ),
                     ],
                 ),
                 section(
-                    "任务栏排行区域",
+                    "ui.taskbar_ranking_area",
                     vec![
                         toggle(
                             context,
-                            "显示透明排行区域",
-                            "为任务栏中的进程排行入口保留位置",
+                            "ui.show_a_transparent_ranking_area",
+                            "ui.reserve_space_for_the_taskbar_process_ranking_entry",
                             Field::Area,
                             settings.transparent_area,
                         ),
                         number(
                             context,
-                            "区域宽度",
+                            "ui.area_width",
                             Field::AreaWidth,
                             f64::from(settings.transparent_width),
                             20.0,
@@ -433,26 +433,26 @@ impl Form {
                     ],
                 ),
                 section(
-                    "提示信息",
+                    "ui.tooltips",
                     vec![
                         toggle(
                             context,
-                            "启用原生提示",
-                            "显示进程监控项的悬停提示",
+                            "ui.enable_native_tooltips",
+                            "ui.show_tooltips_for_process_monitoring_items",
                             Field::NativeTooltip,
                             settings.native_tooltip_enabled,
                         ),
                         toggle(
                             context,
-                            "任务栏提示",
-                            "显示任务栏的进程排行提示",
+                            "ui.taskbar_tooltips",
+                            "ui.show_process_ranking_tooltips_on_the_taskbar",
                             Field::TaskbarTooltip,
                             settings.taskbar_tooltip_enabled,
                         ),
                         toggle(
                             context,
-                            "主窗口提示",
-                            "显示主窗口的进程排行提示",
+                            "ui.main_window_tooltips",
+                            "ui.show_process_ranking_tooltips_in_the_main_window",
                             Field::FloatingTooltip,
                             settings.floating_tooltip_enabled,
                         ),
@@ -473,9 +473,9 @@ impl Form {
                     };
                     body.push(section(
                         if index == 0 {
-                            "主窗口双击"
+                            "ui.main_window_double_click"
                         } else {
-                            "任务栏双击"
+                            "ui.taskbar_double_click"
                         },
                         vec![
                             ComboBox::new()
@@ -491,7 +491,7 @@ impl Form {
                                 }))
                                 .into(),
                             TextBox::new()
-                                .header(tr("指定程序路径"))
+                                .header(tr("ui.program_path"))
                                 .text(choices[index].program.to_string_lossy())
                                 .on_text_changed(context.callback(move |text: std::rc::Rc<str>| {
                                     super::Message::Form(Message::Text(
@@ -518,14 +518,14 @@ impl Form {
                 .spacing(8.0)
                 .children((
                     Button::new()
-                        .content(tr("保存主窗口操作"))
+                        .content(tr("ui.save_main_window_action"))
                         .is_enabled(enabled)
                         .on_click(
                             context
                                 .message(super::Message::Form(Message::Shortcut(Host::Floating))),
                         ),
                     Button::new()
-                        .content(tr("保存任务栏操作"))
+                        .content(tr("ui.save_taskbar_action"))
                         .is_enabled(enabled)
                         .on_click(
                             context.message(super::Message::Form(Message::Shortcut(Host::Taskbar))),
@@ -534,7 +534,7 @@ impl Form {
                 .into()
         } else {
             Button::new()
-                .content(tr("应用并保存"))
+                .content(tr("ui.apply_and_save"))
                 .style(ButtonStyle::Accent)
                 .is_enabled(enabled)
                 .horizontal_alignment(HorizontalAlignment::Left)
@@ -568,8 +568,8 @@ fn toggle(
         description,
         ToggleSwitch::new()
             .is_on(value)
-            .on_content(tr("开"))
-            .off_content(tr("关"))
+            .on_content(tr("ui.on"))
+            .off_content(tr("ui.off"))
             .automation_name(tr(title))
             .automation_id(format!("form-{field:?}"))
             .on_toggled(

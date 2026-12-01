@@ -278,7 +278,7 @@ fn run(
                             .as_ref()
                             .map(|()| {
                                 crate::localization::format(
-                                    "{0}\n导入快照已保存；新版采样已保留。",
+                                    "ui.imported_snapshot_saved_native_observations_retained",
                                     &[&import.summary()],
                                 )
                             })

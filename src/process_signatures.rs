@@ -34,32 +34,32 @@ impl SignatureResult {
     #[must_use]
     pub fn text(&self) -> String {
         match self {
-            Self::Pending => l10n::text("待定").into(),
+            Self::Pending => l10n::text("ui.pending").into(),
             Self::Verified {
                 publisher,
                 microsoft,
                 ..
             } => l10n::format(
-                "{0}：{1}",
+                "ui.label_value",
                 &[
                     l10n::text(if *microsoft {
-                        "系统程序（离线签名）"
+                        "ui.system_program_offline_signature"
                     } else {
-                        "第三方程序（离线签名）"
+                        "ui.third_party_program_offline_signature"
                     }),
                     publisher,
                 ],
             ),
-            Self::Unsigned => l10n::text("未签名").into(),
+            Self::Unsigned => l10n::text("ui.unsigned").into(),
             Self::Invalid { operation, status } => l10n::format(
-                "签名无效：{0} (0x{1})",
+                "ui.invalid_signature_0x",
                 &[
                     operation,
                     &format!("{:08X}", u32::from_ne_bytes(status.to_ne_bytes())),
                 ],
             ),
             Self::Unavailable { operation, status } => l10n::format(
-                "无法验证：{0}{1}",
+                "ui.cannot_verify",
                 &[
                     operation,
                     &status.map_or_else(String::new, |code| {
@@ -75,7 +75,7 @@ impl SignatureResult {
 #[must_use]
 pub fn signature_group_text(results: &[SignatureResult]) -> String {
     let Some(first) = results.first() else {
-        return l10n::text("无法验证：进程或路径不可用").into();
+        return l10n::text("ui.cannot_verify_process_or_path_unavailable").into();
     };
     if results.iter().all(|result| result == first) {
         return first.text();
@@ -86,9 +86,9 @@ pub fn signature_group_text(results: &[SignatureResult]) -> String {
             SignatureResult::Pending | SignatureResult::Unavailable { .. }
         )
     }) {
-        l10n::text("待定 / 无法验证（未全确认）").into()
+        l10n::text("ui.pending_cannot_verify_not_all_confirmed").into()
     } else {
-        l10n::text("混合签名分类（展开查看）").into()
+        l10n::text("ui.mixed_signature_categories_expand_to_inspect").into()
     }
 }
 

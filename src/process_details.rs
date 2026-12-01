@@ -89,7 +89,7 @@ impl ProcessDetailsSettings {
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                l10n::text("进程详情设置版本或窗口尺寸无效。"),
+                l10n::text("ui.the_process_details_settings_version_or_window_size_is_invalid"),
             ));
         }
         Ok(value)
@@ -195,10 +195,13 @@ impl ProcessDetailsModel {
     #[must_use]
     pub fn connection_message(&self, identity: &ProcessIdentity) -> String {
         if self.is_exited(identity) {
-            return l10n::text("所选进程已退出；旧连接不再显示，累计流量记录保留。").into();
+            return l10n::text("ui.the_selected_process_exited_old_connections_are_hidden_and_cumulative_traffic_is_retaine").into();
         }
         let Some(snapshot) = self.state.connections.as_ref() else {
-            return l10n::text("连接不可用：尚未提供、已过期或采集已停止。").into();
+            return l10n::text(
+                "ui.connections_unavailable_not_provided_expired_or_collection_stopped",
+            )
+            .into();
         };
         if identity.started_at_100ns.is_none() || self.connection_details(identity).is_none() {
             let issue = snapshot
@@ -212,13 +215,13 @@ impl ProcessDetailsModel {
             let mut text = issue.map_or_else(
                 || {
                     l10n::text(
-                        "连接身份不可用：进程已退出、身份不完整、未跟踪/目标超限或生命周期已变化。",
+                        "ui.connection_identity_unavailable_the_process_exited_its_identity_is_incomplete_it_is_untr",
                     )
                     .into()
                 },
                 |error| {
                     l10n::format(
-                        "连接身份不可用：{0} ({1}) {2}",
+                        "ui.connection_identity_unavailable",
                         &[
                             &error.operation,
                             &format!("{:?}", error.windows_error),
@@ -237,10 +240,10 @@ impl ProcessDetailsModel {
             return text;
         }
         let mut text =
-            l10n::text("所有网卡系统连接（含监听及 UDP 端点）；约每 3 秒刷新。").to_owned();
+            l10n::text("ui.system_connections_across_all_adapters_including_listeners_and_udp_endpoints_refreshed_a").to_owned();
         if snapshot.truncated || !snapshot.errors.is_empty() {
             text.push_str(l10n::text(
-                " 快照不完整；未列成员或不完整行集的计数不可用。",
+                "ui.the_snapshot_is_incomplete_counts_for_missing_members_or_incomplete_row_sets_are_unavail",
             ));
         }
         for error in &snapshot.errors {

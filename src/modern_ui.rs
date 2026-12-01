@@ -314,7 +314,9 @@ impl Draft {
         let interval = self
             .refresh_ms
             .filter(|v| v.is_finite() && v.fract() == 0.0 && (250.0..=3000.0).contains(v))
-            .ok_or_else(|| tr("刷新间隔必须为 250–3000 毫秒的整数。").to_owned())?;
+            .ok_or_else(|| {
+                tr("ui.the_interval_must_be_an_integer_from_250_to_3000_ms").to_owned()
+            })?;
         #[allow(
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss,
@@ -507,12 +509,12 @@ impl Component for SettingsWindow {
                 .theme(WindowTheme::System),
         );
         let pages = [
-            ("overview", "概览", "\u{e80f}"),
-            ("floating", "主窗口", "\u{e737}"),
-            ("taskbar", "任务栏", "\u{e7f4}"),
-            ("general", "常规", "\u{e713}"),
-            ("process", "进程监控", "\u{e9d9}"),
-            ("about", "关于", "\u{e946}"),
+            ("overview", "ui.overview", "\u{e80f}"),
+            ("floating", "ui.floating_window", "\u{e737}"),
+            ("taskbar", "ui.taskbar", "\u{e7f4}"),
+            ("general", "ui.general", "\u{e713}"),
+            ("process", "ui.process_monitoring", "\u{e9d9}"),
+            ("about", "ui.about_2", "\u{e946}"),
         ];
         let navigation = NavigationView::new()
             .pane_title("TrafficMonitor")
@@ -581,7 +583,7 @@ impl SettingsWindow {
                         Ok((settings, gpu_session)) => {
                             self.draft.baseline = settings;
                             self.draft.baseline_gpu_session = gpu_session;
-                            self.status = tr("已应用并保存。").into();
+                            self.status = tr("ui.settings_applied_and_saved").into();
                             self.error = false;
                         }
                         Err(error) => {
@@ -613,7 +615,7 @@ impl SettingsWindow {
         if !context.input().controller.send(action) {
             self.saving = false;
             self.error = true;
-            self.status = tr("无法连接桌面控制器。").into();
+            self.status = tr("ui.cannot_connect_to_the_desktop_controller").into();
         }
     }
 
@@ -635,29 +637,33 @@ impl SettingsWindow {
     fn page_view(&self, context: &ViewContext<Self>) -> View {
         let (title, subtitle, body) = match self.page.as_str() {
             "floating" => (
-                "主窗口",
-                "让需要的信息始终触手可及。",
+                "ui.floating_window",
+                "ui.keep_the_information_you_need_within_reach",
                 self.floating_page(context),
             ),
             "taskbar" => (
-                "任务栏",
-                "选择监控项，按你的习惯显示。",
+                "ui.taskbar",
+                "ui.choose_what_appears_on_your_taskbar",
                 self.taskbar_page(context),
             ),
-            "general" => ("常规", "采样、设备与应用偏好。", self.general_page(context)),
+            "general" => (
+                "ui.general",
+                "ui.sampling_devices_and_application_preferences",
+                self.general_page(context),
+            ),
             "process" => (
-                "进程监控",
-                "查看哪些进程正在使用网络。",
+                "ui.process_monitoring",
+                "ui.see_which_processes_are_using_your_network",
                 self.process_page(context),
             ),
             "about" => (
-                "关于",
+                "ui.about_2",
                 "TrafficMonitor for Windows",
                 Self::about_page(context),
             ),
             _ => (
-                "概览",
-                "网络与系统资源，一目了然。",
+                "ui.overview",
+                "ui.your_network_and_system_resources_at_a_glance",
                 self.overview_page(context),
             ),
         };
@@ -704,11 +710,11 @@ impl SettingsWindow {
                 .children((
                     TextBlock::new()
                         .text(tr(if self.saving {
-                            "正在保存…"
+                            "ui.saving"
                         } else if self.draft.dirty() {
-                            "有未保存的显示设置"
+                            "ui.unsaved_display_settings"
                         } else {
-                            "显示设置已保存"
+                            "ui.display_settings_saved"
                         }))
                         .opacity(0.65)
                         .vertical_alignment(VerticalAlignment::Center),
@@ -718,17 +724,17 @@ impl SettingsWindow {
                         .grid_column(1)
                         .children((
                             Button::new()
-                                .content(tr("还原"))
+                                .content(tr("ui.revert"))
                                 .is_enabled(self.draft.dirty() && !self.saving)
                                 .on_click(context.message(Message::Revert)),
                             Button::new()
-                                .content(tr("应用并保存"))
+                                .content(tr("ui.apply_and_save"))
                                 .automation_id("apply-settings")
                                 .style(ButtonStyle::Accent)
                                 .is_enabled(self.draft.dirty() && !self.saving)
                                 .on_click(context.message(Message::Apply)),
                             Button::new()
-                                .content(tr("关闭"))
+                                .content(tr("ui.close"))
                                 .on_click(context.message(Message::Hide)),
                         )),
                 ))
@@ -778,10 +784,10 @@ impl SettingsWindow {
             })
             .collect();
         if metrics.is_empty() {
-            metrics.push(card(caption(tr("正在读取系统资源…"))).into());
+            metrics.push(card(caption(tr("ui.reading_system_resources"))).into());
         }
         let network = ComboBox::new()
-            .header(tr("网络连接"))
+            .header(tr("ui.network_connection"))
             .horizontal_alignment(HorizontalAlignment::Stretch)
             .items_source(self.snapshot.networks.iter().map(|(_, name)| name.as_str()))
             .selected_index(
@@ -804,14 +810,14 @@ impl SettingsWindow {
                     network,
                     Self::action_row(
                         context,
-                        "网络详细信息",
-                        "地址、接口状态与连接信息",
+                        "ui.network_details",
+                        "ui.addresses_interface_status_and_connection_information",
                         super::OPEN_NETWORK_DETAILS,
                     ),
                     Self::action_row(
                         context,
-                        "历史流量",
-                        "按日期查看上传与下载累计",
+                        "ui.history",
+                        "ui.view_daily_upload_and_download_totals",
                         super::OPEN_HISTORY,
                     ),
                 ))),
@@ -829,57 +835,57 @@ impl SettingsWindow {
             .spacing(20.0)
             .children((
                 Self::section(
-                    "显示与交互",
+                    "ui.display_and_interaction",
                     vec![
                         Self::toggle(
                             context,
-                            "显示主窗口",
-                            "在桌面上显示悬浮监控窗口",
+                            "ui.show_main_window",
+                            "ui.show_the_floating_monitor_on_your_desktop",
                             SHOW_FLOATING,
                             s.visible,
                         ),
                         Self::toggle(
                             context,
-                            "始终置顶",
-                            "保持在其他窗口上方",
+                            "ui.always_on_top_4",
+                            "ui.keep_above_other_windows",
                             TOPMOST_FLOATING,
                             s.always_on_top,
                         ),
                         Self::toggle(
                             context,
-                            "锁定位置",
-                            "避免拖动时意外移动",
+                            "ui.lock_position",
+                            "ui.prevent_accidental_movement",
                             LOCK_FLOATING,
                             s.locked,
                         ),
                         Self::toggle(
                             context,
-                            "鼠标穿透",
-                            "鼠标可以操作窗口下方的内容",
+                            "ui.mouse_penetrate",
+                            "ui.let_mouse_input_pass_through_the_window",
                             MOUSE_THROUGH_FLOATING,
                             s.click_through,
                         ),
                         Self::toggle(
                             context,
-                            "全屏时隐藏",
-                            "全屏应用运行时隐藏主窗口",
+                            "ui.hide_in_full_screen",
+                            "ui.hide_while_a_full_screen_application_is_active",
                             FULLSCREEN_FLOATING,
                             s.hide_fullscreen,
                         ),
                     ],
                 ),
                 Self::section(
-                    "外观",
+                    "ui.appearance",
                     vec![
                         Self::action_row(
                             context,
-                            "皮肤与布局",
-                            "选择皮肤、尺寸和监控项目布局",
+                            "ui.skins_and_layout",
+                            "ui.choose_a_skin_size_and_monitor_layout",
                             super::CHOOSE_SKIN,
                         ),
                         row(
-                            "不透明度",
-                            "调整悬浮窗口的透明程度",
+                            "ui.opacity",
+                            "ui.adjust_the_floating_window_opacity",
                             ComboBox::new()
                                 .width(160.0)
                                 .items_source(["100%", "80%", "60%", "40%"])
@@ -899,13 +905,13 @@ impl SettingsWindow {
                         ),
                         Self::action_row(
                             context,
-                            "找回主窗口",
-                            "将窗口恢复到可见位置",
+                            "ui.recover_main_window",
+                            "ui.bring_the_window_back_into_view",
                             RECOVER_FLOATING,
                         ),
                     ],
                 ),
-                caption(tr("本页开关立即生效。")),
+                caption(tr("ui.switches_on_this_page_take_effect_immediately")),
             ))
             .into()
     }
@@ -940,13 +946,13 @@ impl SettingsWindow {
             .children((
                 card(Self::toggle(
                     context,
-                    "显示任务栏窗口",
-                    "在任务栏中直接查看监控数据",
+                    "ui.show_taskbar_window",
+                    "ui.show_monitoring_data_directly_on_the_taskbar",
                     traffic_monitor_rs::floating::SHOW_TASKBAR,
                     self.snapshot.floating.taskbar_visible,
                 )),
                 Self::section(
-                    "监控项",
+                    "ui.monitor_items",
                     vec![
                         Grid::new()
                             .columns([GridLength::STAR, GridLength::STAR])
@@ -959,7 +965,7 @@ impl SettingsWindow {
                 ),
                 Expander::new()
                     .automation_id("display-order")
-                    .header(tr("显示顺序"))
+                    .header(tr("ui.display_order"))
                     .horizontal_alignment(HorizontalAlignment::Stretch)
                     .content(
                         StackPanel::new().spacing(8.0).children(
@@ -981,7 +987,7 @@ impl SettingsWindow {
                                                     .style(ButtonStyle::Subtle)
                                                     .automation_name(format!(
                                                         "{} {}",
-                                                        tr("上移"),
+                                                        tr("ui.move_up"),
                                                         item.label()
                                                     ))
                                                     .is_enabled(index > 0)
@@ -995,7 +1001,7 @@ impl SettingsWindow {
                                                     .style(ButtonStyle::Subtle)
                                                     .automation_name(format!(
                                                         "{} {}",
-                                                        tr("下移"),
+                                                        tr("ui.move_down"),
                                                         item.label()
                                                     ))
                                                     .is_enabled(index + 1 < self.draft.items.len())
@@ -1012,11 +1018,11 @@ impl SettingsWindow {
                         ),
                     ),
                 Self::section(
-                    "单位与外观",
+                    "ui.units_and_appearance",
                     vec![
                         row(
-                            "显示位置",
-                            "选择承载监控区域的任务栏",
+                            "ui.display_location",
+                            "ui.choose_the_taskbar_for_the_monitor",
                             ComboBox::new()
                                 .width(250.0)
                                 .items_source(
@@ -1034,8 +1040,8 @@ impl SettingsWindow {
                                 .into(),
                         ),
                         row(
-                            "网速单位",
-                            "选择字节或比特，以及自动换算方式",
+                            "ui.speed_unit_2",
+                            "ui.choose_bytes_bits_and_automatic_scaling",
                             ComboBox::new()
                                 .width(250.0)
                                 .items_source(NetworkUnit::ALL.map(NetworkUnit::label))
@@ -1048,8 +1054,8 @@ impl SettingsWindow {
                                 .into(),
                         ),
                         row(
-                            "内存单位",
-                            "使用率或实际容量",
+                            "ui.memory_unit",
+                            "ui.percentage_or_actual_capacity",
                             ComboBox::new()
                                 .width(250.0)
                                 .items_source(MemoryUnit::ALL.map(MemoryUnit::label))
@@ -1063,8 +1069,8 @@ impl SettingsWindow {
                         ),
                         Self::action_row(
                             context,
-                            "任务栏外观",
-                            "字体、颜色与布局",
+                            "ui.taskbar_appearance",
+                            "ui.fonts_colors_and_layout",
                             super::OPEN_APPEARANCE,
                         ),
                     ],
@@ -1084,11 +1090,11 @@ impl SettingsWindow {
             .spacing(20.0)
             .children((
                 Self::section(
-                    "采样与设备",
+                    "ui.sampling_and_devices",
                     vec![
                         row(
-                            "刷新间隔",
-                            "250–3000 毫秒",
+                            "ui.interval",
+                            "ui.250_3000_milliseconds",
                             NumberBox::new()
                                 .automation_id("refresh-interval")
                                 .width(180.0)
@@ -1104,7 +1110,7 @@ impl SettingsWindow {
                         ),
                         row(
                             "GPU",
-                            "自动汇总或指定显卡",
+                            "ui.monitor_all_gpus_or_a_specific_adapter",
                             ComboBox::new()
                                 .width(300.0)
                                 .items_source(gpus.iter().map(|choice| choice.label.as_str()))
@@ -1116,8 +1122,8 @@ impl SettingsWindow {
                                 .into(),
                         ),
                         row(
-                            "磁盘",
-                            "全部物理磁盘或指定设备",
+                            "ui.disk_2",
+                            "ui.monitor_all_physical_disks_or_a_specific_device",
                             ComboBox::new()
                                 .width(300.0)
                                 .items_source(disks.iter().map(|choice| choice.label.as_str()))
@@ -1132,53 +1138,58 @@ impl SettingsWindow {
                     ],
                 ),
                 Self::section(
-                    "应用偏好",
+                    "ui.application_preferences",
                     vec![
                         Self::action_row(
                             context,
-                            "启动与进程监控",
-                            "登录启动和采集偏好",
+                            "ui.startup_and_process_monitoring",
+                            "ui.sign_in_startup_and_collection_preferences",
                             super::OPEN_LOGIN_SETTINGS,
                         ),
                         Self::action_row(
                             context,
-                            "通知",
-                            "设置流量与资源使用提醒",
+                            "ui.notify",
+                            "ui.configure_traffic_and_resource_alerts",
                             super::OPEN_NOTIFICATIONS,
                         ),
                         Self::action_row(
                             context,
-                            "快捷操作",
-                            "主窗口和任务栏的鼠标操作",
+                            "ui.shortcuts",
+                            "ui.mouse_actions_for_the_main_window_and_taskbar",
                             super::OPEN_SHORTCUTS,
                         ),
-                        Self::action_row(context, "语言", "选择应用显示语言", super::OPEN_LANGUAGE),
+                        Self::action_row(
+                            context,
+                            "ui.language_3",
+                            "ui.choose_the_application_language",
+                            super::OPEN_LANGUAGE,
+                        ),
                     ],
                 ),
                 Self::section(
-                    "诊断",
+                    "ui.diagnostics_2",
                     vec![
                         row(
-                            "调试日志",
-                            "记录更详细的诊断信息",
+                            "ui.debug_logging",
+                            "ui.record_detailed_diagnostic_information",
                             ToggleSwitch::new()
                                 .is_on(self.snapshot.debug)
-                                .on_content(tr("开"))
-                                .off_content(tr("关"))
-                                .automation_name(tr("调试日志"))
+                                .on_content(tr("ui.on"))
+                                .off_content(tr("ui.off"))
+                                .automation_name(tr("ui.debug_logging"))
                                 .on_toggled(context.callback(Message::Debug))
                                 .into(),
                         ),
                         Self::action_row(
                             context,
-                            "运行日志",
-                            "打开本次运行的诊断目录",
+                            "ui.run_logs",
+                            "ui.open_the_diagnostic_folder_for_this_run",
                             super::LOGS_CONTROL,
                         ),
                         Self::action_row(
                             context,
-                            "崩溃记录",
-                            "查看异常报告与转储",
+                            "ui.crash_reports",
+                            "ui.view_crash_reports_and_dumps",
                             super::CRASHES_CONTROL,
                         ),
                     ],
@@ -1195,15 +1206,15 @@ impl SettingsWindow {
                     StackPanel::new().spacing(12.0).children((
                         TextBlock::new()
                             .text(tr(if self.snapshot.collection {
-                                "进程采集已请求"
+                                "ui.process_collection_requested"
                             } else {
-                                "进程采集未启用"
+                                "ui.process_collection_disabled"
                             }))
                             .font_size(20.0)
                             .font_weight(FontWeight::SEMI_BOLD),
-                        caption(tr("采集服务提供按进程的网速、累计流量和连接信息。")),
+                        caption(tr("ui.the_collection_service_provides_per_process_rates_traffic_totals_and_connections")),
                         Button::new()
-                            .content(tr("管理采集服务"))
+                            .content(tr("ui.manage_collection_service"))
                             .style(ButtonStyle::Accent)
                             .on_click(
                                 context.message(Message::Command(crate::service_panel::OPEN)),
@@ -1211,41 +1222,41 @@ impl SettingsWindow {
                     )),
                 ),
                 Self::section(
-                    "查看",
+                    "ui.view",
                     vec![
                         Self::action_row(
                             context,
-                            "实时进程详情",
-                            "查看进程速率、连接和历史累计",
+                            "ui.live_process_details_2",
+                            "ui.view_process_rates_connections_and_historical_totals",
                             super::OPEN_PROCESS_DETAILS,
                         ),
                         Self::action_row(
                             context,
-                            "Top 5 进程排行",
-                            "快速找到当前使用网络最多的进程",
+                            "ui.top_5_processes_2",
+                            "ui.find_the_processes_currently_using_the_most_bandwidth",
                             super::OPEN_PROCESS_RANKING,
                         ),
                         Self::action_row(
                             context,
-                            "排行设置",
-                            "选择方向、筛选条件和显示外观",
+                            "ui.ranking_settings",
+                            "ui.choose_direction_filters_and_appearance",
                             super::OPEN_RANKING_OPTIONS,
                         ),
                     ],
                 ),
                 Self::section(
-                    "数据与位置",
+                    "ui.data_and_location",
                     vec![
                         Self::action_row(
                             context,
-                            "导入进程历史",
-                            "导入已有的进程流量记录",
+                            "ui.import_process_history",
+                            "ui.import_existing_process_traffic_records",
                             super::OPEN_PROCESS_IMPORT,
                         ),
                         Self::action_row(
                             context,
-                            "IP 地理数据库",
-                            "管理连接地址的位置数据库",
+                            "ui.ip_geolocation_database",
+                            "ui.manage_the_location_database_for_connection_addresses",
                             super::OPEN_GEO_DATABASE,
                         ),
                     ],
@@ -1264,7 +1275,7 @@ impl SettingsWindow {
                             .text("TrafficMonitor")
                             .font_size(32.0)
                             .font_weight(FontWeight::SEMI_BOLD),
-                        caption(tr("网络、资源与进程流量监控")),
+                        caption(tr("ui.network_resource_and_process_traffic_monitoring")),
                         TextBlock::new()
                             .text(format!(
                                 "{} · {}",
@@ -1277,24 +1288,24 @@ impl SettingsWindow {
                     )),
                 ),
                 Self::section(
-                    "帮助与数据",
+                    "ui.help_and_data",
                     vec![
                         Self::action_row(
                             context,
-                            "使用帮助",
-                            "了解应用功能和常见问题",
+                            "ui.help_2",
+                            "ui.explore_features_and_frequently_asked_questions",
                             super::OPEN_HELP,
                         ),
                         Self::action_row(
                             context,
-                            "导入原版设置",
-                            "迁移已有的显示偏好",
+                            "ui.import_original_settings",
+                            "ui.migrate_existing_display_preferences",
                             super::OPEN_HOST_SETTINGS_IMPORT,
                         ),
                         Self::action_row(
                             context,
-                            "导入历史流量",
-                            "迁移已有的网络流量记录",
+                            "ui.import_traffic_history",
+                            "ui.migrate_existing_network_traffic_records",
                             super::OPEN_HISTORY_IMPORT,
                         ),
                     ],
@@ -1326,7 +1337,7 @@ impl SettingsWindow {
             title,
             description,
             Button::new()
-                .content(tr("打开"))
+                .content(tr("ui.open"))
                 .automation_name(tr(title))
                 .on_click(context.message(Message::Command(command)))
                 .into(),
@@ -1345,8 +1356,8 @@ impl SettingsWindow {
             description,
             ToggleSwitch::new()
                 .is_on(enabled)
-                .on_content(tr("开"))
-                .off_content(tr("关"))
+                .on_content(tr("ui.on"))
+                .off_content(tr("ui.off"))
                 .automation_name(tr(title))
                 .on_toggled(context.callback(move |value| Message::Floating(command, value)))
                 .into(),
@@ -1367,7 +1378,7 @@ fn retained_choices(
         choices.push(DeviceChoice {
             key: key.map(str::to_owned),
             session: session.map(str::to_owned),
-            label: tr("所选设备暂不可用（保留选择）").into(),
+            label: tr("ui.selected_device_unavailable_selection_retained").into(),
         });
     }
     choices

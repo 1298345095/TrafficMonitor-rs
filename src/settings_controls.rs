@@ -81,11 +81,11 @@ impl SettingsControls {
         status: &str,
     ) -> windows::core::Result<Self> {
         let mut taskbar = ControlGroup::new(parent);
-        taskbar.label(l10n::text("显示器"), (20, 80, 70, 26))?;
+        taskbar.label(l10n::text("ui.display"), (20, 80, 70, 26))?;
         let target = taskbar.combo(3501, 100, 80, 610)?;
         let mut target_items = vec![TargetChoice {
             preference: TaskbarTargetPreference::Primary,
-            label: l10n::text("主显示器").into(),
+            label: l10n::text("ui.primary_display").into(),
         }];
         if let Some(preference) = settings
             .taskbar_target()
@@ -93,14 +93,20 @@ impl SettingsControls {
         {
             target_items.push(TargetChoice {
                 preference: preference.clone(),
-                label: l10n::text("所选显示器不可用；暂用主显示器（保留选择）").into(),
+                label: l10n::text(
+                    "ui.selected_display_unavailable_using_primary_selection_retained",
+                )
+                .into(),
             });
         }
         for choice in &target_items {
             add(target, &choice.label);
         }
         select(target, target_items.len() - 1);
-        taskbar.group(l10n::text("显示项目与顺序"), (20, 122, 704, 230))?;
+        taskbar.group(
+            l10n::text("ui.display_items_and_order"),
+            (20, 122, 704, 230),
+        )?;
         let mut items = [HWND::default(); MonitorItem::ALL.len()];
         let rows = MonitorItem::ALL.len().div_ceil(2);
         for (index, item) in items.iter_mut().enumerate() {
@@ -109,11 +115,11 @@ impl SettingsControls {
             let x = 32 + column * 356;
             let y = 150 + row * 31;
             taskbar.label(
-                &l10n::format("第 {0} 项", &[&(index + 1).to_string()]),
+                &l10n::format("ui.item_2", &[&(index + 1).to_string()]),
                 (x, y, 55, 24),
             )?;
             *item = taskbar.combo(item_control_id(index), x + 58, y, 260)?;
-            add(*item, l10n::text("不显示"));
+            add(*item, l10n::text("ui.hidden"));
             for choice in MonitorItem::ALL {
                 add(*item, choice.label());
             }
@@ -128,8 +134,8 @@ impl SettingsControls {
                 }),
             );
         }
-        taskbar.group(l10n::text("单位与刷新"), (20, 364, 704, 130))?;
-        taskbar.label(l10n::text("网速单位"), (32, 391, 70, 26))?;
+        taskbar.group(l10n::text("ui.units_and_refresh"), (20, 364, 704, 130))?;
+        taskbar.label(l10n::text("ui.speed_unit_2"), (32, 391, 70, 26))?;
         let network = taskbar.combo(1504, 106, 391, 240)?;
         for unit in NetworkUnit::ALL {
             add(network, unit.label());
@@ -141,7 +147,7 @@ impl SettingsControls {
                 .position(|unit| *unit == settings.network_unit())
                 .unwrap_or(0),
         );
-        taskbar.label(l10n::text("内存单位"), (388, 391, 70, 26))?;
+        taskbar.label(l10n::text("ui.memory_unit"), (388, 391, 70, 26))?;
         let memory = taskbar.combo(1505, 462, 391, 244)?;
         for unit in MemoryUnit::ALL {
             add(memory, unit.label());
@@ -153,7 +159,7 @@ impl SettingsControls {
                 .position(|unit| *unit == settings.memory_unit())
                 .unwrap_or(0),
         );
-        taskbar.label(l10n::text("刷新间隔"), (32, 431, 70, 26))?;
+        taskbar.label(l10n::text("ui.interval"), (32, 431, 70, 26))?;
         let interval = taskbar.control(
             w!("EDIT"),
             &settings.refresh_ms().to_string(),
@@ -161,21 +167,21 @@ impl SettingsControls {
             (106, 431, 105, 28),
             WS_TABSTOP | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
         )?;
-        taskbar.label(l10n::text("毫秒 (250–3000)"), (224, 431, 185, 26))?;
+        taskbar.label(l10n::text("ui.ms_250_3000"), (224, 431, 185, 26))?;
         taskbar.label(
-            l10n::text("字节按 1024 换算；比特按 1000 换算。"),
+            l10n::text("ui.bytes_use_1024_bits_use_1000"),
             (32, 465, 660, 24),
         )?;
         taskbar.control(
             w!("BUTTON"),
-            l10n::text("任务栏外观与图形…"),
+            l10n::text("ui.taskbar_appearance_and_graphs_2"),
             42700,
             (20, 506, 250, 30),
             WS_TABSTOP,
         )?;
         taskbar.control(
             w!("BUTTON"),
-            l10n::text("应用并保存"),
+            l10n::text("ui.apply_and_save"),
             usize::from(APPLY_DISPLAY_SETTINGS),
             (500, 550, 120, 32),
             WS_TABSTOP,
@@ -191,8 +197,8 @@ impl SettingsControls {
         )?;
 
         let mut hardware = ControlGroup::new(parent);
-        hardware.group(l10n::text("GPU 监控"), (20, 170, 704, 150))?;
-        hardware.label(l10n::text("监控的 GPU"), (32, 193, 680, 24))?;
+        hardware.group(l10n::text("ui.gpu_monitoring"), (20, 170, 704, 150))?;
+        hardware.label(l10n::text("ui.gpu_to_monitor"), (32, 193, 680, 24))?;
         let gpu = hardware.combo(2601, 32, 222, 680)?;
         // SAFETY: width-only message to the owned dropdown keeps duplicate-name IDs readable.
         unsafe {
@@ -202,14 +208,14 @@ impl SettingsControls {
             device: None,
             luid: None,
             session_only: false,
-            label: l10n::text("自动：全部硬件 GPU").into(),
+            label: l10n::text("ui.automatic_all_hardware_gpus").into(),
         }];
         if let Some(id) = settings.gpu_device() {
             gpu_items.push(GpuChoice {
                 device: Some(id.into()),
                 luid: None,
                 session_only: false,
-                label: l10n::text("已保存 GPU（等待发现设备）").into(),
+                label: l10n::text("ui.saved_gpu_waiting_for_discovery").into(),
             });
         }
         for choice in &gpu_items {
@@ -218,25 +224,25 @@ impl SettingsControls {
         select(gpu, usize::from(settings.gpu_device().is_some()));
         let gpu_status = hardware.control(
             w!("EDIT"),
-            l10n::text("GPU：采样中"),
+            l10n::text("ui.gpu_sampling"),
             2602,
             (32, 258, 680, 50),
             WS_VSCROLL | WINDOW_STYLE((ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL) as u32),
         )?;
-        hardware.group(l10n::text("磁盘监控"), (20, 330, 704, 150))?;
+        hardware.group(l10n::text("ui.disk_monitoring"), (20, 330, 704, 150))?;
         hardware.label(
-            l10n::text("监控的磁盘（显示活动时间占比）"),
+            l10n::text("ui.disk_to_monitor_active_time"),
             (32, 353, 680, 24),
         )?;
         let disk = hardware.combo(3301, 32, 382, 680)?;
         let mut disk_items = vec![DiskChoice {
             device: None,
-            label: l10n::text("_Total：全部物理磁盘").into(),
+            label: l10n::text("ui.total_all_physical_disks").into(),
         }];
         if let Some(key) = settings.disk_device() {
             disk_items.push(DiskChoice {
                 device: Some(key.into()),
-                label: l10n::text("已保存磁盘（等待发现硬件标识）").into(),
+                label: l10n::text("ui.saved_disk_waiting_for_hardware_id").into(),
             });
         }
         for choice in &disk_items {
@@ -245,7 +251,7 @@ impl SettingsControls {
         select(disk, usize::from(settings.disk_device().is_some()));
         let disk_status = hardware.control(
             w!("EDIT"),
-            l10n::text("磁盘：采样中"),
+            l10n::text("ui.disk_sampling"),
             3302,
             (32, 418, 680, 50),
             WS_VSCROLL | WINDOW_STYLE((ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL) as u32),
@@ -308,7 +314,7 @@ impl SettingsControls {
             .unwrap_or_else(|| {
                 choices.push(DiskChoice {
                     device: choice,
-                    label: l10n::text("已保存磁盘（等待发现硬件标识）").into(),
+                    label: l10n::text("ui.saved_disk_waiting_for_hardware_id").into(),
                 });
                 add(self.disk, &choices.last().expect("inserted choice").label);
                 choices.len() - 1
@@ -322,7 +328,10 @@ impl SettingsControls {
             .unwrap_or_else(|| {
                 targets.push(TargetChoice {
                     preference,
-                    label: l10n::text("所选显示器不可用；暂用主显示器（保留选择）").into(),
+                    label: l10n::text(
+                        "ui.selected_display_unavailable_using_primary_selection_retained",
+                    )
+                    .into(),
                 });
                 add(self.target, &targets.last().expect("inserted choice").label);
                 targets.len() - 1
@@ -337,16 +346,16 @@ impl SettingsControls {
                 items.push(
                     *MonitorItem::ALL
                         .get(index - 1)
-                        .ok_or(l10n::text("请选择有效的监控项。"))?,
+                        .ok_or(l10n::text("ui.select_a_valid_monitor_item"))?,
                 );
             }
         }
         let network = *NetworkUnit::ALL
             .get(selected(self.network)?)
-            .ok_or(l10n::text("请选择网速单位。"))?;
+            .ok_or(l10n::text("ui.select_a_speed_unit"))?;
         let memory = *MemoryUnit::ALL
             .get(selected(self.memory)?)
-            .ok_or(l10n::text("请选择内存单位。"))?;
+            .ok_or(l10n::text("ui.select_a_memory_unit"))?;
         let mut text = [0_u16; 256];
         // SAFETY: owned child and writable stack buffer; no pointers are retained.
         let count = unsafe { GetWindowTextW(self.interval, &mut text) };
@@ -354,26 +363,26 @@ impl SettingsControls {
         let refresh = text
             .trim()
             .parse::<u32>()
-            .map_err(|_| l10n::text("刷新间隔必须为 250–3000 毫秒的整数。"))?;
+            .map_err(|_| l10n::text("ui.the_interval_must_be_an_integer_from_250_to_3000_ms"))?;
         let device = self
             .gpu_items
             .borrow()
             .get(selected(self.gpu)?)
-            .ok_or(l10n::text("请选择有效的 GPU。"))?
+            .ok_or(l10n::text("ui.select_a_valid_gpu"))?
             .device
             .clone();
         let disk = self
             .disk_items
             .borrow()
             .get(selected(self.disk)?)
-            .ok_or(l10n::text("请选择有效的磁盘。"))?
+            .ok_or(l10n::text("ui.select_a_valid_disk"))?
             .device
             .clone();
         let target = self
             .target_items
             .borrow()
             .get(selected(self.target)?)
-            .ok_or(l10n::text("请选择有效的任务栏显示器。"))?
+            .ok_or(l10n::text("ui.select_a_valid_taskbar_display"))?
             .preference
             .clone();
         DisplaySettings::new(items, network, memory, refresh).map(|s| {
@@ -396,10 +405,10 @@ impl SettingsControls {
             });
         let mut choices = vec![TargetChoice {
             preference: TaskbarTargetPreference::Primary,
-            label: l10n::text("主显示器").into(),
+            label: l10n::text("ui.primary_display").into(),
         }];
         if let Some(primary)=primary.filter(|primary|matches!(&previous,TaskbarTargetPreference::Device(device) if device.eq_ignore_ascii_case(&primary.device))) {
-            choices.push(TargetChoice {preference:previous.clone(),label:format!("{} — {}",l10n::text("主显示器"),primary.label)});
+            choices.push(TargetChoice {preference:previous.clone(),label:format!("{} — {}",l10n::text("ui.primary_display"),primary.label)});
         }
         for (index, target) in targets.iter().enumerate() {
             let preference = TaskbarTargetPreference::Device(target.device.clone());
@@ -408,7 +417,7 @@ impl SettingsControls {
                     preference,
                     label: format!(
                         "{} {} — {}",
-                        l10n::text("副显示器"),
+                        l10n::text("ui.secondary_display"),
                         index + 1,
                         target.label
                     ),
@@ -421,7 +430,10 @@ impl SettingsControls {
             .unwrap_or_else(|| {
                 choices.push(TargetChoice {
                     preference: previous,
-                    label: l10n::text("所选显示器不可用；暂用主显示器（保留选择）").into(),
+                    label: l10n::text(
+                        "ui.selected_display_unavailable_using_primary_selection_retained",
+                    )
+                    .into(),
                 });
                 choices.len() - 1
             });
@@ -464,7 +476,7 @@ impl SettingsControls {
             device: None,
             luid: None,
             session_only: false,
-            label: l10n::text("自动：全部硬件 GPU").into(),
+            label: l10n::text("ui.automatic_all_hardware_gpus").into(),
         }];
         items.extend(snapshot.devices.iter().map(|d| {
             GpuChoice {
@@ -501,7 +513,7 @@ impl SettingsControls {
                 device: previous.device.clone(),
                 luid: previous.luid.clone(),
                 session_only: previous.session_only,
-                label: l10n::text("所选 GPU 不可用或存在相同硬件；请重新选择").into(),
+                label: l10n::text("ui.the_gpu_is_unavailable_or_ambiguous_select_it_again").into(),
             });
             items.len() - 1
         });
@@ -518,7 +530,7 @@ impl SettingsControls {
         }
         let _ = traffic_monitor_rs::native_metric_label::update(
             self.gpu_status,
-            &hardware_status(&snapshot.percent, "当前使用率：{0}", 1),
+            &hardware_status(&snapshot.percent, "ui.current_usage", 1),
         );
     }
     pub fn status(&self, message: &str) {
@@ -532,7 +544,7 @@ impl SettingsControls {
             .cloned();
         let mut items = vec![DiskChoice {
             device: None,
-            label: l10n::text("_Total：全部物理磁盘").into(),
+            label: l10n::text("ui.total_all_physical_disks").into(),
         }];
         items.extend(snapshot.devices.iter().map(|device| {
             DiskChoice {
@@ -546,13 +558,13 @@ impl SettingsControls {
                     device.instance.clone()
                 } else {
                     l10n::format(
-                        "{0}（无法恢复硬件标识：{1}）",
+                        "ui.hardware_identity_unavailable",
                         &[
                             &device.instance,
-                            &device
-                                .identity_error
-                                .as_ref()
-                                .map_or_else(|| l10n::text("未知原因").into(), ToString::to_string),
+                            &device.identity_error.as_ref().map_or_else(
+                                || l10n::text("ui.unknown_cause").into(),
+                                ToString::to_string,
+                            ),
                         ],
                     )
                 },
@@ -565,7 +577,7 @@ impl SettingsControls {
                 .unwrap_or_else(|| {
                     items.push(DiskChoice {
                         device: previous.device.clone(),
-                        label: l10n::text("所选磁盘已移除或硬件标识不可用；保留选择").into(),
+                        label: l10n::text("ui.the_disk_was_removed_or_its_hardware_id_is_unavailable_the_choice_is_retained").into(),
                     });
                     items.len() - 1
                 })
@@ -583,7 +595,7 @@ impl SettingsControls {
         }
         let _ = traffic_monitor_rs::native_metric_label::update(
             self.disk_status,
-            &hardware_status(&snapshot.percent, "当前活动时间占比：{0}", 0),
+            &hardware_status(&snapshot.percent, "ui.current_active_time", 0),
         );
     }
 }
@@ -608,9 +620,11 @@ fn wide(text: &str) -> Vec<u16> {
 }
 fn hardware_status(reading: &Reading<f64>, label: &'static str, precision: usize) -> String {
     match reading {
-        Reading::Sampling => l10n::text("采样中…").into(),
+        Reading::Sampling => l10n::text("ui.sampling_2").into(),
         Reading::Available(value) => l10n::format(label, &[&format!("{value:.precision$}%")]),
-        Reading::Unavailable(error) => l10n::format("暂不可用：{0}", &[&error.to_string()]),
+        Reading::Unavailable(error) => {
+            l10n::format("ui.currently_unavailable", &[&error.to_string()])
+        }
     }
 }
 
@@ -713,5 +727,5 @@ fn select(combo: HWND, index: usize) {
 fn selected(combo: HWND) -> Result<usize, String> {
     // SAFETY: index-only query to an owned native combo.
     usize::try_from(unsafe { SendMessageW(combo, CB_GETCURSEL, None, None) }.0)
-        .map_err(|_| l10n::text("请选择列表中的有效值。").into())
+        .map_err(|_| l10n::text("ui.select_a_valid_entry_from_the_list").into())
 }

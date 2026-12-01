@@ -23,9 +23,9 @@ impl Action {
     #[must_use]
     pub fn label(self) -> &'static str {
         l10n::text(match self {
-            Self::LocateFile => "定位文件",
-            Self::Properties => "文件属性",
-            Self::Terminate { .. } => "结束进程",
+            Self::LocateFile => "ui.open_file_location",
+            Self::Properties => "ui.properties",
+            Self::Terminate { .. } => "ui.end_process_2",
         })
     }
     #[must_use]
@@ -63,29 +63,29 @@ impl ActionOutcome {
     #[must_use]
     pub fn text(&self) -> String {
         match self {
-            Self::Requested => l10n::text("操作处理中…").into(),
-            Self::Cancelled => l10n::text("已取消结束进程。").into(),
-            Self::IdentityUnavailable => l10n::text("无法核实进程创建身份，未结束进程。").into(),
-            Self::IdentityChanged => l10n::text("PID 已属于另一进程实例，未结束进程。").into(),
-            Self::AlreadyExited => l10n::text("所选进程已退出。").into(),
-            Self::Terminated => l10n::text("所选进程已结束；累计流量记录保留。").into(),
+            Self::Requested => l10n::text("ui.action_in_progress").into(),
+            Self::Cancelled => l10n::text("ui.process_termination_cancelled").into(),
+            Self::IdentityUnavailable => l10n::text("ui.process_creation_identity_could_not_be_verified_it_was_not_terminated").into(),
+            Self::IdentityChanged => l10n::text("ui.the_pid_belongs_to_another_process_instance_it_was_not_terminated").into(),
+            Self::AlreadyExited => l10n::text("ui.the_selected_process_already_exited").into(),
+            Self::Terminated => l10n::text("ui.the_selected_process_was_terminated_cumulative_traffic_is_retained").into(),
             Self::TerminationRequested => {
-                l10n::text("已请求结束；3 秒内未确认退出，可稍后重试核实。").into()
+                l10n::text("ui.termination_was_requested_exit_was_not_confirmed_within_3_seconds_check_again_later").into()
             }
-            Self::Dispatched => l10n::text("操作已交给 Windows，请查看系统窗口。").into(),
-            Self::PathUnavailable(reason) => l10n::format("程序文件路径不可用：{0}", &[reason]),
+            Self::Dispatched => l10n::text("ui.the_action_was_handed_to_windows_see_the_system_window").into(),
+            Self::PathUnavailable(reason) => l10n::format("ui.executable_path_unavailable", &[reason]),
             Self::Failed {
                 operation,
                 windows_error,
                 message,
             } => {
                 let permission = if *windows_error == Some(5) {
-                    l10n::text("权限不足；")
+                    l10n::text("ui.permission_denied")
                 } else {
                     ""
                 };
                 l10n::format(
-                    "操作失败：{0}{1} ({2}) {3}",
+                    "ui.action_failed",
                     &[
                         permission,
                         operation,
@@ -124,7 +124,7 @@ impl ActionResult {
     #[must_use]
     pub fn text(&self) -> String {
         let mut text = l10n::format(
-            "{0} — {1} — PID {2} / 创建 {3}：{4}",
+            "ui.pid_started",
             &[
                 self.request.action.label(),
                 &self.request.target.identity.name,
@@ -140,7 +140,7 @@ impl ActionResult {
                 let _ = write!(
                     text,
                     "\r\n{}",
-                    l10n::format("文件：{0}", &[&path.display().to_string()])
+                    l10n::format("ui.file", &[&path.display().to_string()])
                 );
             }
         }
@@ -197,7 +197,7 @@ impl ActionWorker {
     /// An operation is already pending, or its worker has stopped.
     pub fn submit(&mut self, request: ActionRequest) -> Result<(), String> {
         if self.pending.is_some() {
-            return Err(l10n::text("上一个进程操作尚未完成。").into());
+            return Err(l10n::text("ui.the_previous_process_action_is_still_pending").into());
         }
         self.requests
             .try_send(request.clone())
@@ -217,7 +217,7 @@ impl ActionWorker {
                 outcome: ActionOutcome::Failed {
                     operation: "background action".into(),
                     windows_error: None,
-                    message: l10n::text("操作线程已停止。").into(),
+                    message: l10n::text("ui.the_action_worker_stopped").into(),
                 },
             }),
         }
@@ -239,7 +239,9 @@ impl ActionTarget {
             .identity
             .as_ref()
             .filter(|_| !row.group)
-            .ok_or_else(|| l10n::text("请展开同名进程并选择一个明确成员。").to_owned())?
+            .ok_or_else(|| {
+                l10n::text("ui.expand_the_group_and_select_a_specific_process_member").to_owned()
+            })?
             .clone();
         let details = model.connection_details(&identity);
         Ok(Self {

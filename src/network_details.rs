@@ -140,12 +140,12 @@ impl NetworkDetails {
     pub fn display_text(&self) -> String {
         use crate::localization as l10n;
         let mode = l10n::text(match self.selection {
-            NetworkSelection::Automatic => "自动",
-            NetworkSelection::All => "全部（不含回环）",
-            NetworkSelection::Interface(_) => "指定连接",
+            NetworkSelection::Automatic => "ui.auto",
+            NetworkSelection::All => "ui.all_excluding_loopback",
+            NetworkSelection::Interface(_) => "ui.selected_interface",
         });
         let mut text = l10n::format(
-            "当前网络选择：{0}\r\n程序已运行：{1} 小时 {2} 分 {3} 秒\r\n",
+            "ui.network_selection_application_uptime_h_min_s",
             &[
                 mode,
                 &(self.elapsed.as_secs() / 3600).to_string(),
@@ -156,43 +156,45 @@ impl NetworkDetails {
         if self.interfaces.is_empty() {
             if let NetworkSelection::Interface(id) = self.selection {
                 text.push_str(&l10n::format(
-                    "指定接口 {0} 已移除或不可用。\r\n",
+                    "ui.selected_interface_was_removed_or_is_unavailable",
                     &[&id.to_string()],
                 ));
             } else {
-                text.push_str(l10n::text("没有当前可用的所选接口。\r\n"));
+                text.push_str(l10n::text(
+                    "ui.no_selected_interface_is_currently_available",
+                ));
             }
         }
         if let Some(error) = &self.base_error {
             text.push_str(&l10n::format(
-                "基础采集不可用：{0}\r\n",
+                "ui.basic_collection_unavailable",
                 &[&error.to_string()],
             ));
         }
         for interface in &self.interfaces {
             text.push_str(&l10n::format(
-                "\r\n{0} [LUID {1}] — {2}\r\n连接状态：{3}\r\n",
+                "ui.luid_connection_state",
                 &[
                     &interface.name,
                     &interface.id.to_string(),
                     l10n::text(if self.base_error.is_some() {
-                        "采集不可用"
+                        "ui.collection_unavailable"
                     } else if self.effective.contains(&interface.id) {
-                        "当前采集"
+                        "ui.currently_collecting"
                     } else {
-                        "未参与当前采集"
+                        "ui.not_selected_for_collection"
                     }),
                     l10n::text(if interface.connected {
-                        "已连接"
+                        "ui.connected"
                     } else {
-                        "未连接"
+                        "ui.disconnected"
                     }),
                 ],
             ));
             match &self.properties {
                 Some(Reading::Available(rows)) => {
                     if let Some(row) = rows.iter().find(|r| r.id == interface.id) {
-                        text.push_str(&l10n::format("接口名：{0}\r\n接口描述：{1}\r\n连接类型：{2}\r\n链路速度：接收 {3} Mbps / 发送 {4} Mbps\r\n物理地址：{5}\r\n接口运行状态：{6}\r\n", &[&row.interface_name, &row.description, &type_text(row.interface_type), &(row.receive_bps/1_000_000).to_string(), &(row.transmit_bps/1_000_000).to_string(), nonempty(&row.physical_address), &row.status]));
+                        text.push_str(&l10n::format("ui.interface_name_description_connection_type_link_speed_receive_mbps_transmit_mbps_physica", &[&row.interface_name, &row.description, &type_text(row.interface_type), &(row.receive_bps/1_000_000).to_string(), &(row.transmit_bps/1_000_000).to_string(), nonempty(&row.physical_address), &row.status]));
                         let addresses: Vec<_> =
                             row.ipv4.iter().map(|(ip, _)| ip.to_string()).collect();
                         let masks: Vec<_> = row
@@ -209,26 +211,26 @@ impl NetworkDetails {
                             .collect();
                         let gateways: Vec<_> =
                             row.gateways.iter().map(ToString::to_string).collect();
-                        text.push_str(&l10n::format("IP 地址 (IPv4)：{0}\r\n子网掩码（与地址顺序对应）：{1}\r\n默认网关 (IPv4)：{2}\r\n", &[nonempty(&addresses.join("、")), nonempty(&masks.join("、")), nonempty(&gateways.join("、"))]));
+                        text.push_str(&l10n::format("ui.ip_addresses_ipv4_subnet_masks_in_address_order_default_gateways_ipv4", &[nonempty(&addresses.join("、")), nonempty(&masks.join("、")), nonempty(&gateways.join("、"))]));
                     } else {
                         text.push_str(l10n::text(
-                            "接口详细信息：接口已移除或不再可读；等待基础采集刷新。\r\n",
+                            "ui.interface_details_the_interface_was_removed_or_is_unreadable_waiting_for_a_basic_refresh",
                         ));
                     }
                 }
                 Some(Reading::Unavailable(error)) => {
                     let code = error.windows_error.map_or_else(String::new, |code| {
-                        l10n::format("；Windows 错误 0x{0}", &[&format!("{code:08X}")])
+                        l10n::format("ui.windows_error_0x", &[&format!("{code:08X}")])
                     });
                     text.push_str(&l10n::format(
-                        "接口详细信息：不可用（{0}{1}）\r\n",
+                        "ui.interface_details_unavailable",
                         &[&error.to_string(), &code],
                     ));
                 }
-                _ => text.push_str(l10n::text("接口详细信息：正在读取…\r\n")),
+                _ => text.push_str(l10n::text("ui.interface_details_reading")),
             }
             text.push_str(&l10n::format(
-                "已接收字节数：{0}\r\n已发送字节数：{1}\r\n",
+                "ui.bytes_received_bytes_sent",
                 &[
                     &bytes(interface.download_bytes),
                     &bytes(interface.upload_bytes),
@@ -236,11 +238,13 @@ impl NetworkDetails {
             ));
             if let Some(traffic) = self.session_traffic.iter().find(|t| t.id == interface.id) {
                 text.push_str(&l10n::format(
-                    "自程序启动以来已接收：{0}\r\n自程序启动以来已发送：{1}\r\n",
+                    "ui.received_since_application_start_sent_since_application_start",
                     &[&bytes(traffic.download_bytes), &bytes(traffic.upload_bytes)],
                 ));
             } else {
-                text.push_str(l10n::text("自程序启动以来流量：等待采样基线\r\n"));
+                text.push_str(l10n::text(
+                    "ui.traffic_since_application_start_waiting_for_a_sampling_baseline",
+                ));
             }
         }
         text
@@ -249,14 +253,14 @@ impl NetworkDetails {
 
 fn nonempty(value: &str) -> &str {
     if value.is_empty() {
-        crate::localization::text("无")
+        crate::localization::text("ui.none")
     } else {
         value
     }
 }
 fn bytes(value: u64) -> String {
     crate::localization::format(
-        "{0} 字节（{1} KiB）",
+        "ui.bytes_kib",
         &[&value.to_string(), &(value / 1024).to_string()],
     )
 }

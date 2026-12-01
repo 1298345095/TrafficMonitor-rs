@@ -184,7 +184,7 @@ impl Appearance {
             .presets
             .get(index)
             .filter(|colors| colors.readable())
-            .ok_or_else(|| io::Error::other(l10n::text("颜色预设无效。")))?;
+            .ok_or_else(|| io::Error::other(l10n::text("ui.invalid_color_preset")))?;
         self.colors = palette.clone();
         self.selected_preset = u8::try_from(index).unwrap_or(0);
         Ok(())
@@ -287,7 +287,7 @@ impl Appearance {
                         .label
                         .as_deref()
                         .unwrap_or(value.item.label()),
-                    l10n::text("进程名称进程名"),
+                    l10n::text("ui.process_name"),
                     "8".repeat(usize::from(self.layout.digits))
                 )
             } else {
@@ -387,7 +387,7 @@ impl Appearance {
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                l10n::text("任务栏字体、颜色、标签、布局或图形量程无效。"),
+                l10n::text("ui.invalid_taskbar_font_colors_labels_layout_or_graph_range"),
             ));
         }
         Ok(())

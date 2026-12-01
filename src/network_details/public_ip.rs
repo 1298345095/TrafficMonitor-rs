@@ -23,11 +23,18 @@ impl PublicIp {
         let address: IpAddr = json
             .get("ip")
             .and_then(serde_json::Value::as_str)
-            .ok_or(crate::localization::text("来源未返回 IP 地址"))?
+            .ok_or(crate::localization::text(
+                "ui.the_source_returned_no_ip_address",
+            ))?
             .parse()
-            .map_err(|_| crate::localization::text("来源返回的 IP 地址无效"))?;
+            .map_err(|_| {
+                crate::localization::text("ui.the_source_returned_an_invalid_ip_address")
+            })?;
         if address.is_ipv6() != ipv6 {
-            return Err(crate::localization::text("来源返回的 IP 地址类型不匹配").into());
+            return Err(crate::localization::text(
+                "ui.the_source_returned_the_wrong_ip_address_family",
+            )
+            .into());
         }
         let location = json
             .get("location")

@@ -161,14 +161,14 @@ fn utf16(text: &[u16]) -> String {
 }
 fn status_text(status: i32) -> &'static str {
     crate::localization::text(match status {
-        1 => "已连接 / 运行中",
-        2 => "未连接",
-        3 => "测试中",
-        4 => "未知",
-        5 => "休眠",
-        6 => "接口不存在",
-        7 => "下层连接断开",
-        _ => "未知接口状态",
+        1 => "ui.connected_running",
+        2 => "ui.disconnected",
+        3 => "ui.testing",
+        4 => "ui.unknown",
+        5 => "ui.dormant",
+        6 => "ui.interface_absent",
+        7 => "ui.lower_layer_connection_down",
+        _ => "ui.unknown_interface_state",
     })
 }
 fn win32_error(operation: &str, code: u32) -> SamplingError {

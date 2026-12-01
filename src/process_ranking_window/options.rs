@@ -31,21 +31,21 @@ const CONTROLS: [(u16, &str, &str, [i32; 4], u32); 12] = [
     (
         POPUP,
         "BUTTON",
-        "启用进程悬浮排行（悬停 / 任务栏点击）",
+        "ui.enable_the_process_popup_hover_taskbar_click",
         [20, 20, 560, 28],
         BS_AUTOCHECKBOX as u32,
     ),
     (
         AREA,
         "BUTTON",
-        "透明任务栏点击区域",
+        "ui.transparent_taskbar_click_area",
         [20, 60, 560, 28],
         BS_AUTOCHECKBOX as u32,
     ),
     (
         3510,
         "STATIC",
-        "区域宽度（96 DPI 像素，0–500）：",
+        "ui.area_width_96_dpi_pixels_0_500",
         [20, 100, 340, 28],
         0,
     ),
@@ -53,28 +53,28 @@ const CONTROLS: [(u16, &str, &str, [i32; 4], u32); 12] = [
     (
         TASKBAR_TIP,
         "BUTTON",
-        "显示任务栏原生悬停提示",
+        "ui.show_native_taskbar_tooltips",
         [20, 140, 560, 28],
         BS_AUTOCHECKBOX as u32,
     ),
     (
         FLOATING_TIP,
         "BUTTON",
-        "显示主悬浮窗原生悬停提示",
+        "ui.show_native_floating_window_tooltips",
         [20, 180, 560, 28],
         BS_AUTOCHECKBOX as u32,
     ),
     (
         TIP,
         "BUTTON",
-        "在主程序原生悬停提示中显示进程网速",
+        "ui.show_process_speeds_in_the_native_application_tooltip",
         [20, 220, 560, 28],
         BS_AUTOCHECKBOX as u32,
     ),
     (
         3511,
         "STATIC",
-        "进程主题（详情与排行）：",
+        "ui.process_theme_details_and_ranking",
         [20, 260, 260, 28],
         0,
     ),
@@ -86,8 +86,8 @@ const CONTROLS: [(u16, &str, &str, [i32; 4], u32); 12] = [
         CBS_DROPDOWNLIST as u32,
     ),
     (STATUS, "STATIC", "", [20, 306, 560, 50], 0),
-    (APPLY, "BUTTON", "应用并保存", [310, 370, 140, 30], 0),
-    (CLOSE_OPTIONS, "BUTTON", "关闭", [470, 370, 110, 30], 0),
+    (APPLY, "BUTTON", "ui.apply_and_save", [310, 370, 140, 30], 0),
+    (CLOSE_OPTIONS, "BUTTON", "ui.close", [470, 370, 110, 30], 0),
 ];
 struct OptionsState {
     parent: HWND,
@@ -132,7 +132,7 @@ impl RankingOptionsWindow {
                 WS_EX_TOOLWINDOW,
                 CLASS,
                 PCWSTR(
-                    l10n::text("TrafficMonitor Rust — 进程排行选项")
+                    l10n::text("ui.trafficmonitor_rust_process_ranking_options")
                         .encode_utf16()
                         .chain(Some(0))
                         .collect::<Vec<_>>()
@@ -177,7 +177,7 @@ impl RankingOptionsWindow {
             }
         }
         let theme = unsafe { GetDlgItem(Some(hwnd), i32::from(THEME))? };
-        for title in ["跟随系统", "深色", "浅色"] {
+        for title in ["ui.follow_system", "ui.dark", "ui.light"] {
             let title = l10n::text(title)
                 .encode_utf16()
                 .chain(Some(0))
@@ -326,7 +326,11 @@ impl OptionsState {
             String::from_utf16_lossy(&width[..usize::try_from(count).unwrap_or(0)])
                 .trim()
                 .parse()
-                .map_err(|_| std::io::Error::other(l10n::text("透明区域宽度必须为 0–500。")))?;
+                .map_err(|_| {
+                    std::io::Error::other(l10n::text(
+                        "ui.the_transparent_area_width_must_be_from_0_to_500",
+                    ))
+                })?;
         unsafe {
             candidate.popup_enabled = SendMessageW(control(POPUP)?, BM_GETCHECK, None, None).0 == 1;
             candidate.transparent_area =
@@ -358,7 +362,7 @@ impl OptionsState {
         .0 != 0;
         if failed {
             return Err(std::io::Error::other(l10n::text(
-                "设置已保存；部分进程窗口主题应用失败，可重开窗口或重试。",
+                "ui.settings_saved_the_theme_could_not_be_applied_to_some_process_windows_reopen_the_windows",
             )));
         }
         Ok(())
@@ -387,8 +391,10 @@ unsafe extern "system" fn options_proc(
         match message {
             WM_COMMAND if wp.0 & 0xffff == usize::from(APPLY) => {
                 let status = state.save(hwnd).map_or_else(
-                    |error| l10n::format("应用结果：{0}", &[&error.to_string()]),
-                    |()| l10n::text("已保存并应用。宽度 0 表示不占用任务栏空间。").into(),
+                    |error| l10n::format("ui.apply_result", &[&error.to_string()]),
+                    |()| {
+                        l10n::text("ui.saved_and_applied_width_0_reserves_no_taskbar_space").into()
+                    },
                 );
                 let status: Vec<_> = status.encode_utf16().chain(Some(0)).collect();
                 if let Ok(control) = unsafe { GetDlgItem(Some(hwnd), i32::from(STATUS)) } {

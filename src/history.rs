@@ -373,7 +373,7 @@ impl HistoryRecorder {
             return Ok(LegacyImportResult {
                 changed: false,
                 summary: crate::localization::format(
-                    "已导入相同数据；未重复累计。{0}",
+                    "ui.identical_data_was_already_imported_no_duplicate_accumulation",
                     &[&import.summary()],
                 ),
             });
@@ -390,7 +390,7 @@ impl HistoryRecorder {
         Ok(LegacyImportResult {
             changed: true,
             summary: crate::localization::format(
-                "导入成功；已替换先前原版快照，新版累计已保留。{0}",
+                "ui.import_succeeded_the_previous_original_snapshot_was_replaced_and_native_totals_were_reta",
                 &[&import.summary()],
             ),
         })

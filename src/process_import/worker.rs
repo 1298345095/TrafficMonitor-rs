@@ -146,7 +146,7 @@ fn prepare(request: PreviewRequest) -> io::Result<PreparedImport> {
             settings
                 .preview(&request.root, request.policy)
                 .unwrap_or_else(|error| l10n::format(
-                    "设置预览失败：{0}；历史仍可独立导入",
+                    "ui.settings_preview_failed_history_remains_independently_importable",
                     &[&error.to_string()]
                 ))
         );
@@ -165,23 +165,34 @@ fn commit(prepared: PreparedImport) -> ImportCommit {
     match prepared.import.settings {
         Ok(settings) => {
             match settings.commit(&prepared.root, prepared.policy) {
-                Ok(report) => reports.push(l10n::format("设置：\n{0}", &[&report])),
-                Err(error) => reports.push(l10n::format("设置失败：{0}", &[&error.to_string()])),
+                Ok(report) => reports.push(l10n::format("ui.settings_3", &[&report])),
+                Err(error) => {
+                    reports.push(l10n::format("ui.settings_failed", &[&error.to_string()]));
+                }
             }
             match ProcessRankingSettings::load(&prepared.root) {
                 Ok(settings) => ranking = Some(settings),
                 Err(error) => {
-                    reports.push(l10n::format("排行设置读取失败：{0}", &[&error.to_string()]));
+                    reports.push(l10n::format(
+                        "ui.ranking_reload_failed",
+                        &[&error.to_string()],
+                    ));
                 }
             }
             match ProcessDetailsSettings::load(&prepared.root) {
                 Ok(settings) => details = Some(settings),
                 Err(error) => {
-                    reports.push(l10n::format("详情设置读取失败：{0}", &[&error.to_string()]));
+                    reports.push(l10n::format(
+                        "ui.details_reload_failed",
+                        &[&error.to_string()],
+                    ));
                 }
             }
         }
-        Err(error) => reports.push(l10n::format("设置未导入：{0}", &[&error.to_string()])),
+        Err(error) => reports.push(l10n::format(
+            "ui.settings_not_imported",
+            &[&error.to_string()],
+        )),
     }
     ImportCommit {
         summary: reports.join("\n\n"),

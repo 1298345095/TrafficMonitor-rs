@@ -55,7 +55,7 @@ impl ProcessImport {
     #[must_use]
     pub fn summary(&self) -> String {
         crate::localization::format(
-            "设置：{0}\n历史：{1}\n旧历史快照替换此前导入，新版采样保留并相加。原文件保持不变。",
+            "ui.settings_history_one_legacy_history_snapshot_replaces_the_previous_import_native_observa",
             &[
                 &self
                     .settings

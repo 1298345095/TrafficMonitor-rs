@@ -261,11 +261,11 @@ impl History {
         }
         self.dirty = false;
         let Some(start) = LocalDate::parse(&self.start) else {
-            self.error = tr("请输入 YYYY-MM-DD 格式的有效起始日期。").into();
+            self.error = tr("ui.enter_a_valid_start_date_in_yyyy_mm_dd_format").into();
             return;
         };
         let Some(end) = LocalDate::parse(&self.end) else {
-            self.error = tr("请输入 YYYY-MM-DD 格式的有效结束日期。").into();
+            self.error = tr("ui.enter_a_valid_end_date_in_yyyy_mm_dd_format").into();
             return;
         };
         let query = BrowserQuery {
@@ -323,13 +323,13 @@ impl History {
                         .column_spacing(8.0)
                         .children((
                             TextBox::new()
-                                .header(tr("起始日期"))
+                                .header(tr("ui.start_date"))
                                 .text(&self.start)
                                 .on_text_changed(context.callback(|value: std::rc::Rc<str>| {
                                     super::Message::History(Message::Start(value.to_string()))
                                 })),
                             TextBox::new()
-                                .header(tr("结束日期"))
+                                .header(tr("ui.end_date"))
                                 .is_enabled(!self.settings.calendar)
                                 .text(&self.end)
                                 .grid_column(1)
@@ -337,12 +337,12 @@ impl History {
                                     super::Message::History(Message::End(value.to_string()))
                                 })),
                             Button::new()
-                                .content(tr("应用范围"))
+                                .content(tr("ui.apply_range"))
                                 .grid_column(2)
                                 .vertical_alignment(VerticalAlignment::Bottom)
                                 .on_click(context.message(message(Message::Apply))),
                             Button::new()
-                                .content(tr("全部日期"))
+                                .content(tr("ui.all_dates"))
                                 .is_enabled(!self.settings.calendar)
                                 .grid_column(3)
                                 .vertical_alignment(VerticalAlignment::Bottom)
@@ -353,9 +353,15 @@ impl History {
                         .column_spacing(12.0)
                         .children((
                             ComboBox::new()
-                                .header(tr("分组"))
+                                .header(tr("ui.group_by"))
                                 .is_enabled(!self.settings.calendar)
-                                .items_source([tr("日"), tr("周"), tr("月"), tr("季度"), tr("年")])
+                                .items_source([
+                                    tr("ui.sun_2"),
+                                    tr("ui.week"),
+                                    tr("ui.month"),
+                                    tr("ui.quarter"),
+                                    tr("ui.year"),
+                                ])
                                 .selected_index(
                                     [
                                         Grouping::Day,
@@ -371,7 +377,7 @@ impl History {
                                     super::Message::History(Message::Grouping(value))
                                 })),
                             ComboBox::new()
-                                .header(tr("单位"))
+                                .header(tr("ui.unit"))
                                 .grid_column(1)
                                 .items_source(["B", "KiB", "MiB", "GiB"])
                                 .selected_index(
@@ -383,11 +389,11 @@ impl History {
                                     super::Message::History(Message::Unit(value))
                                 })),
                             ComboBox::new()
-                                .header(tr("图形刻度"))
+                                .header(tr("ui.chart_scale"))
                                 .automation_id("history-scale")
                                 .grid_column(2)
                                 .is_enabled(!self.settings.calendar)
-                                .items_source([tr("线性"), tr("对数")])
+                                .items_source([tr("ui.linear"), tr("ui.logarithmic")])
                                 .selected_index(
                                     BarScale::ALL
                                         .iter()
@@ -402,14 +408,14 @@ impl History {
                         .spacing(12.0)
                         .children((
                             CheckBox::new()
-                                .content(tr("日历视图"))
+                                .content(tr("ui.calendar_view"))
                                 .automation_id("history-calendar")
                                 .is_checked(self.settings.calendar)
                                 .on_is_checked_changed(context.callback(|value| {
                                     super::Message::History(Message::Calendar(value))
                                 })),
                             CheckBox::new()
-                                .content(tr("周日为一周首日"))
+                                .content(tr("ui.start_the_week_on_sunday"))
                                 .is_checked(self.settings.sunday_first)
                                 .on_is_checked_changed(context.callback(|value| {
                                     super::Message::History(Message::Sunday(value))
@@ -422,8 +428,8 @@ impl History {
         if self.settings.calendar {
             rows.push(
                 CalendarDatePicker::new()
-                    .header(tr("选择日期"))
-                    .placeholder_text(tr("选择日期"))
+                    .header(tr("ui.select_a_date"))
+                    .placeholder_text(tr("ui.select_a_date"))
                     .on_date_changed(
                         context.callback(|dates| super::Message::History(Message::Date(dates))),
                     )
@@ -450,7 +456,7 @@ impl History {
                 Grid::new()
                     .columns([GridLength::STAR; 4])
                     .children(
-                        ["日期", "上传", "下载", "合计"]
+                        ["ui.date", "ui.upload", "ui.download", "ui.total"]
                             .map(tr)
                             .into_iter()
                             .enumerate()
@@ -482,8 +488,10 @@ impl History {
                 .unwrap_or(0);
             let scale = self.settings.scale;
             rows.push(
-                super::super::caption(tr("条形长度表示合计流量，按当前范围的最大值归一化。"))
-                    .into(),
+                super::super::caption(tr(
+                    "ui.bars_show_total_traffic_relative_to_the_largest_total_in_the_current_range",
+                ))
+                .into(),
             );
             let keys = Arc::clone(&items);
             let source = VirtualSource::new(
@@ -534,14 +542,14 @@ impl History {
             .spacing(8.0)
             .children((
                 Button::new()
-                    .content(tr("上一页"))
+                    .content(tr("ui.previous_page"))
                     .is_enabled(self.page > 0)
                     .on_click(context.message(super::Message::History(Message::Page(false)))),
                 TextBlock::new()
                     .text(format!("{} / {}", self.page + 1, pages))
                     .vertical_alignment(VerticalAlignment::Center),
                 Button::new()
-                    .content(tr("下一页"))
+                    .content(tr("ui.next_page"))
                     .is_enabled(self.page + 1 < pages)
                     .on_click(context.message(super::Message::History(Message::Page(true)))),
             ))
@@ -551,7 +559,9 @@ impl History {
 
 fn calendar_view(month: &CalendarMonth, sunday_first: bool, unit: Unit) -> View {
     const DAYS_PER_WEEK: usize = 7;
-    let mut headers = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+    let mut headers = [
+        "ui.sun", "ui.mon", "ui.tue", "ui.wed", "ui.thu", "ui.fri", "ui.sat",
+    ];
     if !sunday_first {
         headers.rotate_left(1);
     }
@@ -602,7 +612,7 @@ fn calendar_view(month: &CalendarMonth, sunday_first: bool, unit: Unit) -> View 
         } else {
             content.push(
                 TextBlock::new()
-                    .text(tr("无记录"))
+                    .text(tr("ui.no_records"))
                     .font_size(12.0)
                     .opacity(0.6)
                     .text_wrapping(TextWrapping::Wrap)

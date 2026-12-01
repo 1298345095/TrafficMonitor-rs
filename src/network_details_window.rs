@@ -76,7 +76,7 @@ impl NetworkDetailsWindow {
             public_lookup: RefCell::new(None),
             public_context: RefCell::new(None),
             public_text: RefCell::new(
-                l10n::text("公网 IP (IPv4 / IPv6)：点击按钮按需查询。").into(),
+                l10n::text("ui.public_ip_ipv4_ipv6_click_the_button_to_query_on_demand").into(),
             ),
             diagnostics: RefCell::new(Vec::new()),
             last_error: RefCell::new(None),
@@ -100,7 +100,7 @@ impl NetworkDetailsWindow {
             create_window(
                 WINDOW_EX_STYLE::default(),
                 class.lpszClassName,
-                PCWSTR(wide(l10n::text("TrafficMonitor Rust — 网络详细信息")).as_ptr()),
+                PCWSTR(wide(l10n::text("ui.trafficmonitor_rust_network_details")).as_ptr()),
                 WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
@@ -116,7 +116,7 @@ impl NetworkDetailsWindow {
         view.state.content.set(child(
             hwnd,
             "EDIT",
-            l10n::text("正在等待基础采集…"),
+            l10n::text("ui.waiting_for_a_basic_sample"),
             CONTENT,
             [15, 15, 775, 485],
             (ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL) as u32 | WS_VSCROLL.0 | WS_BORDER.0,
@@ -124,7 +124,7 @@ impl NetworkDetailsWindow {
         child(
             hwnd,
             "BUTTON",
-            l10n::text("查询公网 IPv4 / IPv6"),
+            l10n::text("ui.query_public_ipv4_ipv6"),
             LOOKUP_PUBLIC_IP,
             [15, 510, 230, 30],
             0,
@@ -132,7 +132,9 @@ impl NetworkDetailsWindow {
         child(
             hwnd,
             "STATIC",
-            l10n::text("使用系统路由查询；结果不代表所选接口的绑定出口。"),
+            l10n::text(
+                "ui.uses_system_routing_the_result_does_not_identify_a_bound_egress_for_the_selected_interfa",
+            ),
             1702,
             [260, 515, 530, 28],
             0,
@@ -148,7 +150,9 @@ impl NetworkDetailsWindow {
         child(
             hwnd,
             "STATIC",
-            l10n::text("关闭此窗口后基础采集继续运行。可选择文本并按 Ctrl+C 复制。"),
+            l10n::text(
+                "ui.basic_monitoring_continues_after_this_window_closes_select_text_and_press_ctrl_c_to_copy",
+            ),
             1703,
             [15, 685, 775, 25],
             0,
@@ -168,7 +172,10 @@ impl NetworkDetailsWindow {
                     self.state.worker.replace(Some(worker));
                 }
                 Err(error) => self.state.report(SamplingError {
-                    message: l10n::format("无法启动网络详细信息查询：{0}", &[&error.to_string()]),
+                    message: l10n::format(
+                        "ui.could_not_start_the_network_details_query",
+                        &[&error.to_string()],
+                    ),
                     windows_error: error.raw_os_error(),
                 }),
             }
@@ -202,7 +209,7 @@ impl NetworkDetailsWindow {
             self.state.public_context.borrow_mut().take();
             self.state
                 .public_text
-                .replace(l10n::text("网络选择或接口状态已变化；公网 IP 需重新查询。").into());
+                .replace(l10n::text("ui.the_network_selection_or_interface_state_changed_look_up_the_public_ip_again").into());
             self.state.render_public();
         }
         if self.state.visible.get() {
@@ -254,7 +261,8 @@ impl State {
             .is_some_and(|at| at.elapsed() > Duration::from_secs(5))
         {
             let error = SamplingError {
-                message: l10n::text("网络详细信息查询已中断，等待恢复").into(),
+                message: l10n::text("ui.network_details_were_interrupted_waiting_to_recover")
+                    .into(),
                 windows_error: Some(1460),
             };
             let request = self.model.borrow().request();
@@ -287,15 +295,15 @@ impl State {
                         Ok(ip) => ip.display_text(),
                         Err(error) => {
                             self.report(SamplingError::from(l10n::format(
-                                "公网 IP 查询失败：{0}",
+                                "ui.public_ip_query_failed",
                                 &[&error],
                             )));
-                            l10n::format("读取失败：{0}", &[&error])
+                            l10n::format("ui.read_failed", &[&error])
                         }
                     })
                     .collect();
                 self.public_text.replace(l10n::format(
-                    "公网 IP (IPv4)：{0}\r\n公网 IP (IPv6)：{1}",
+                    "ui.public_ip_ipv4_public_ip_ipv6",
                     &[&texts[0], &texts[1]],
                 ));
                 self.render_public();
@@ -354,7 +362,7 @@ impl State {
         set_text(
             self.public_status.get(),
             &l10n::format(
-                "{0}\r\n来源：{1}\r\n来源：{2}",
+                "ui.source_source",
                 &[
                     &self.public_text.borrow(),
                     PUBLIC_IPV4_SOURCE,
@@ -372,12 +380,14 @@ impl State {
         match PublicIpLookup::start() {
             Ok(lookup) => {
                 self.public_lookup.replace(Some((request, lookup)));
-                self.public_text
-                    .replace(l10n::text("正在查询公网 IPv4 / IPv6…可继续使用其他窗口。").into());
+                self.public_text.replace(
+                    l10n::text("ui.looking_up_public_ipv4_ipv6_other_windows_remain_available")
+                        .into(),
+                );
             }
             Err(error) => {
                 self.public_text.replace(l10n::format(
-                    "公网 IP 查询无法启动：{0}",
+                    "ui.could_not_start_the_public_ip_query",
                     &[&error.to_string()],
                 ));
                 self.report(SamplingError {
@@ -393,8 +403,9 @@ impl State {
         self.worker.borrow_mut().take();
         self.public_lookup.borrow_mut().take();
         self.public_context.borrow_mut().take();
-        self.public_text
-            .replace(l10n::text("公网 IP (IPv4 / IPv6)：点击按钮按需查询。").into());
+        self.public_text.replace(
+            l10n::text("ui.public_ip_ipv4_ipv6_click_the_button_to_query_on_demand").into(),
+        );
         self.render_public();
         self.requested.set(None);
         self.replied.set(None);

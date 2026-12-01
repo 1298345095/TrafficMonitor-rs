@@ -66,7 +66,7 @@ impl ProcessSettingsImport {
     #[must_use]
     pub fn summary(&self) -> String {
         l10n::format(
-            "{0}：JSON 设置，{1} 个字段（{2} 源字节）",
+            "ui.json_settings_fields_source_bytes",
             &[
                 &self.source.display().to_string(),
                 &self.values.len().to_string(),
@@ -121,8 +121,7 @@ impl ProcessSettingsImport {
                         .values_mut()
                         .filter(|s| s.contains(file.as_str()))
                     {
-                        *status =
-                            l10n::format("未应用：保存 {0}：{1}", &[file, &error.to_string()]);
+                        *status = l10n::format("ui.not_applied_save", &[file, &error.to_string()]);
                     }
                 }
             }
@@ -255,7 +254,7 @@ impl ProcessSettingsImport {
             let Some((file, candidate)) = mapped else {
                 statuses.insert(
                     key.clone(),
-                    l10n::text("未应用：没有对应的原生设置；原值已保留").into(),
+                    l10n::text("ui.not_applied_feature_has_no_equivalent_native_setting_original_value_retained").into(),
                 );
                 continue;
             };
@@ -264,7 +263,10 @@ impl ProcessSettingsImport {
                 Err(error) => {
                     statuses.insert(
                         key.clone(),
-                        l10n::format("未应用：{0}；原值已保留", &[&error.to_string()]),
+                        l10n::format(
+                            "ui.not_applied_original_value_retained",
+                            &[&error.to_string()],
+                        ),
                     );
                     continue;
                 }
@@ -289,7 +291,7 @@ impl ProcessSettingsImport {
                 statuses.insert(
                     key.clone(),
                     l10n::format(
-                        "未应用：{0}：{1}；保留现有原生文件",
+                        "ui.not_applied_existing_native_file_retained",
                         &[&root.join(file).display().to_string(), &error.to_string()],
                     ),
                 );
@@ -302,7 +304,7 @@ impl ProcessSettingsImport {
                     statuses.insert(
                         key.clone(),
                         l10n::format(
-                            "未应用：{0}：{1}",
+                            "ui.not_applied_2",
                             &[&root.join(file).display().to_string(), &e.to_string()],
                         ),
                     );
@@ -320,14 +322,14 @@ impl ProcessSettingsImport {
             if native_refresh {
                 statuses.insert(
                     key.clone(),
-                    l10n::text("保护：进程数据刷新已有明确原生选择；原导入值已保留").into(),
+                    l10n::text("ui.protected_process_data_refresh_has_an_explicit_native_choice_the_imported_value_is_retai").into(),
                 );
                 continue;
             }
             if matches!(policy, SettingsPolicy::PreserveNative) && changed {
                 statuses.insert(
                     key.clone(),
-                    l10n::format("保护：{0} 中已有原生选择；须明确确认覆盖", &[file]),
+                    l10n::format("ui.protected_existing_native_choice_in_explicit_replacenative_confirmation_required", &[file]),
                 );
                 continue;
             }
@@ -377,16 +379,16 @@ impl ProcessSettingsImport {
                 statuses.insert(
                     key.clone(),
                     l10n::format(
-                        "部分应用：{0}；{1} {2} 未应用：类别/连接/未知列无对应原生项；原值已保留",
+                        "ui.partially_applied_not_applied_category_connection_unknown_column_has_no_native_equivalen",
                         &[
                             file,
                             if candidate.get("sort").is_none() {
-                                l10n::text("实时排序")
+                                l10n::text("ui.real_time_sort")
                             } else {
                                 ""
                             },
                             if candidate.get("history_sort").is_none() {
-                                l10n::text("历史排序")
+                                l10n::text("ui.history_sort")
                             } else {
                                 ""
                             },
@@ -396,19 +398,21 @@ impl ProcessSettingsImport {
                 continue;
             }
             let detail = if key == "color_mode" {
-                l10n::text("（详情与排行共用主题）")
+                l10n::text("ui.shared_theme_for_details_and_ranking")
             } else if key == "refresh_ms" {
                 l10n::text(
-                    "（数据完成区间毫秒；保存待采集服务确认生效；旧100–2000ms原值可精确应用，原生选择提供四档）",
+                    "ui.data_completion_period_in_milliseconds_saved_pending_collector_service_confirmation_lega",
                 )
             } else if key == "win_w" || key == "win_h" {
-                l10n::text("（旧物理像素按预览固定目标 DPI 转为外窗 DIP）")
+                l10n::text(
+                    "ui.legacy_physical_pixels_converted_to_outer_dips_using_fixed_preview_destination_dpi",
+                )
             } else if file == "geolocation-settings.json" || file == "language-settings.json" {
-                l10n::text("（保存待下次启动；导入不发起网络）")
+                l10n::text("ui.saved_for_next_application_start_import_performs_no_network_work")
             } else {
                 ""
             };
-            statuses.insert(key.clone(), l10n::format("已应用：{0}{1}", &[file, detail]));
+            statuses.insert(key.clone(), l10n::format("ui.applied_2", &[file, detail]));
         }
         Ok(Plan { writes, statuses })
     }

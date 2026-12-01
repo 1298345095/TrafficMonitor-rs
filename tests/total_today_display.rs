@@ -25,14 +25,15 @@ fn snapshot(network: Reading<NetworkRate>) -> BaseSnapshot {
 fn new_metric_names_and_promotion_failures_use_the_active_catalog_contract() {
     let english = traffic_monitor_rs::localization::Catalog::new("en-US");
     for key in [
-        "总网速",
-        "今日流量",
-        "显示激活记录未保存，且原显示设置无法恢复：{0}",
-        "显示激活记录未保存；原显示设置已恢复，可重试",
-        "外观激活记录未保存，且原外观设置无法恢复：{0}",
-        "外观激活记录未保存；原外观设置已恢复，可重试",
+        "ui.total_speed",
+        "ui.today_s_traffic",
+        "ui.display_activation_receipt_could_not_be_saved_and_the_previous_display_settings_could_no",
+        "ui.display_activation_receipt_could_not_be_saved_previous_display_settings_were_restored_re",
+        "ui.appearance_activation_receipt_could_not_be_saved_and_the_previous_appearance_settings_co",
+        "ui.appearance_activation_receipt_could_not_be_saved_previous_appearance_settings_were_resto",
     ] {
         assert_eq!(english.lookup(key).fallback, None, "{key}");
+        assert_ne!(english.lookup(key).text, key);
     }
 }
 

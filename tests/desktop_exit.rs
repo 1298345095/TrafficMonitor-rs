@@ -1539,6 +1539,11 @@ fn menu_exit_succeeds_after_notification_icon_recovers() {
 
 #[test]
 fn tray_submenu_attachment_failure_releases_its_native_menu_resource() {
+    // USER counts are process-wide; other native tests must not affect this measurement.
+    if std::env::var_os("TM_EXIT_CHILD").is_none() {
+        run_hidden_fixture(thread::current().name().unwrap());
+        return;
+    }
     use windows::Win32::System::{
         StationsAndDesktops::{CloseDesktop, GetThreadDesktop},
         Threading::{GR_USEROBJECTS, GetCurrentProcess, GetGuiResources},

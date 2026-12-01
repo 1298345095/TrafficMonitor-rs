@@ -58,24 +58,24 @@ const ITEM: usize = 32010;
 const PRESET_APPLY: usize = 32021;
 const PRESET_SAVE: usize = 32022;
 const CHECKS: [(i32, &str); 18] = [
-    (32002, "粗体"),
-    (32003, "斜体"),
-    (32004, "下划线"),
-    (32005, "删除线"),
-    (32011, "自定义标签"),
-    (32023, "逐项颜色"),
-    (32024, "跟随系统深浅主题"),
-    (32027, "应用时保存到当前颜色预设"),
-    (32028, "图形跟随系统强调色"),
-    (32042, "简洁网速"),
-    (32043, "隐藏固定网速单位"),
-    (32044, "隐藏百分号"),
-    (32045, "数值与单位间空格"),
-    (32050, "单行排列"),
-    (32051, "数值右对齐"),
-    (32060, "利用率图形"),
-    (32061, "网速图形"),
-    (32062, "滚动图形"),
+    (32002, "ui.bold"),
+    (32003, "ui.italic"),
+    (32004, "ui.underline"),
+    (32005, "ui.strikeout"),
+    (32011, "ui.custom_label"),
+    (32023, "ui.per_item_colors"),
+    (32024, "ui.follow_system_light_dark_theme"),
+    (32027, "ui.save_colors_to_current_preset_on_apply"),
+    (32028, "ui.use_system_accent_for_graphs"),
+    (32042, "ui.compact_speed"),
+    (32043, "ui.hide_fixed_speed_units_2"),
+    (32044, "ui.hide_percent_sign"),
+    (32045, "ui.space_before_units"),
+    (32050, "ui.single_row"),
+    (32051, "ui.align_values_to_the_right"),
+    (32060, "ui.utilization_graphs"),
+    (32061, "ui.network_speed_graphs"),
+    (32062, "ui.scrolling_graphs_2"),
 ];
 struct DpiContext(DPI_AWARENESS_CONTEXT);
 impl DpiContext {
@@ -159,7 +159,7 @@ impl AppearanceWindow {
             CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
                 class.lpszClassName,
-                PCWSTR(wide(l10n::text("任务栏外观与图形")).as_ptr()),
+                PCWSTR(wide(l10n::text("ui.taskbar_appearance_and_graphs")).as_ptr()),
                 WS_OVERLAPPEDWINDOW,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
@@ -186,9 +186,9 @@ impl AppearanceWindow {
             )?;
         }
         let s = &view.state;
-        s.label(hwnd, "字体", 12, 12, 60)?;
+        s.label(hwnd, l10n::text("ui.font"), 12, 12, 60)?;
         s.edit(hwnd, 32000, 80, 12, 260)?;
-        s.label(hwnd, "字号 pt", 350, 12, 70)?;
+        s.label(hwnd, l10n::text("ui.size_pt"), 350, 12, 70)?;
         s.edit(hwnd, 32001, 420, 12, 45)?;
         for (id, x) in [(32002, 480), (32003, 590), (32004, 700), (32005, 810)] {
             s.check(hwnd, id, x, 12, 100)?;
@@ -206,9 +206,9 @@ impl AppearanceWindow {
         )?;
         s.check(hwnd, 32011, 172, 52, 130)?;
         s.edit(hwnd, 32012, 304, 52, 360)?;
-        s.label(hwnd, "标签色 #RRGGBB", 674, 42, 140)?;
+        s.label(hwnd, l10n::text("ui.label_rrggbb"), 674, 42, 140)?;
         s.edit(hwnd, 32013, 674, 65, 136)?;
-        s.label(hwnd, "数值色 #RRGGBB", 824, 42, 145)?;
+        s.label(hwnd, l10n::text("ui.value_rrggbb"), 824, 42, 145)?;
         s.edit(hwnd, 32014, 824, 65, 145)?;
         s.combo(
             hwnd,
@@ -217,28 +217,42 @@ impl AppearanceWindow {
             100,
             138,
             &[
-                "预设 1（深色）",
-                "预设 2（深色彩色）",
-                "预设 3（浅色彩色）",
-                "预设 4（浅色）",
+                l10n::text("ui.preset_1_dark"),
+                l10n::text("ui.preset_2_dark_colors"),
+                l10n::text("ui.preset_3_light_colors"),
+                l10n::text("ui.preset_4_light"),
             ],
         )?;
-        s.button(hwnd, PRESET_APPLY, "应用颜色预设", 160, 100, 132)?;
-        s.button(hwnd, PRESET_SAVE, "保存此颜色预设", 302, 100, 148)?;
+        s.button(
+            hwnd,
+            PRESET_APPLY,
+            l10n::text("ui.apply_color_preset"),
+            160,
+            100,
+            132,
+        )?;
+        s.button(
+            hwnd,
+            PRESET_SAVE,
+            l10n::text("ui.save_this_color_preset"),
+            302,
+            100,
+            148,
+        )?;
         s.check(hwnd, 32023, 460, 100, 110)?;
         s.check(hwnd, 32024, 580, 100, 190)?;
         s.check(hwnd, 32028, 780, 100, 200)?;
         for (label, id, x, width) in [
-            ("背景色", 32029, 12, 150),
-            ("透明色", 32030, 180, 150),
-            ("图形色", 32031, 348, 150),
+            (l10n::text("ui.background"), 32029, 12, 150),
+            (l10n::text("ui.transparent_color"), 32030, 180, 150),
+            (l10n::text("ui.graph_color_2"), 32031, 348, 150),
         ] {
             s.label(hwnd, label, x, 140, 70)?;
             s.edit(hwnd, id, x + 70, 140, width - 70)?;
         }
-        s.label(hwnd, "深色预设", 520, 140, 90)?;
+        s.label(hwnd, l10n::text("ui.dark_preset"), 520, 140, 90)?;
         s.combo(hwnd, 32025, 610, 140, 54, &["1", "2", "3", "4"])?;
-        s.label(hwnd, "浅色预设", 680, 140, 90)?;
+        s.label(hwnd, l10n::text("ui.light_preset"), 680, 140, 90)?;
         s.combo(hwnd, 32026, 770, 140, 54, &["1", "2", "3", "4"])?;
         s.check(hwnd, 32027, 12, 180, 292)?;
         s.combo(
@@ -248,14 +262,14 @@ impl AppearanceWindow {
             180,
             340,
             &[
-                "沿用基础显示单位",
-                "自动字节（1024）",
-                "KB/s 字节（1024）",
-                "MB/s 字节（1024²）",
-                "自动比特（1024）",
-                "Kb/s 比特（1024）",
-                "Mb/s 比特（1024²）",
-                "自动比特（1000，保留现有选择）",
+                l10n::text("ui.use_basic_display_units"),
+                l10n::text("ui.automatic_bytes_1024"),
+                l10n::text("ui.kb_s_bytes_1024"),
+                l10n::text("ui.mb_s_bytes_1024"),
+                l10n::text("ui.automatic_bits_1024"),
+                l10n::text("ui.kb_s_bits_1024"),
+                l10n::text("ui.mb_s_bits_1024"),
+                l10n::text("ui.automatic_bits_1000_existing_choice"),
             ],
         )?;
         s.combo(
@@ -265,10 +279,10 @@ impl AppearanceWindow {
             180,
             300,
             &[
-                "内存：沿用基础选择",
-                "内存：百分比",
-                "内存：已用（1024）",
-                "内存：可用（1024）",
+                l10n::text("ui.memory_basic_display_choice"),
+                l10n::text("ui.memory_percent"),
+                l10n::text("ui.memory_used_1024"),
+                l10n::text("ui.memory_available_1024"),
             ],
         )?;
         for (id, x, width) in [
@@ -281,15 +295,17 @@ impl AppearanceWindow {
         }
         s.check(hwnd, 32050, 12, 260, 170)?;
         s.check(hwnd, 32051, 190, 260, 170)?;
-        for (label, id, x) in [("宽度位数 3–7", 32052, 372), ("项目间距 0–32", 32053, 568)]
-        {
+        for (label, id, x) in [
+            (l10n::text("ui.width_digits_3_7"), 32052, 372),
+            (l10n::text("ui.item_spacing_0_32"), 32053, 568),
+        ] {
             s.label(hwnd, label, x, 260, 146)?;
             s.edit(hwnd, id, x + 146, 260, 45)?;
         }
         for (label, id, x) in [
-            ("垂直边距 −10–10", 32054, 12),
-            ("内容水平偏移 −32–32", 32055, 310),
-            ("内容垂直偏移 −32–32", 32056, 640),
+            (l10n::text("ui.vertical_margin_10_10"), 32054, 12),
+            (l10n::text("ui.content_x_offset_32_32"), 32055, 310),
+            (l10n::text("ui.content_y_offset_32_32"), 32056, 640),
         ] {
             s.label(hwnd, label, x, 300, 220)?;
             s.edit(hwnd, id, x + 220, 300, 54)?;
@@ -297,12 +313,19 @@ impl AppearanceWindow {
         for (id, x, width) in [(32060, 12, 150), (32061, 172, 150), (32062, 332, 150)] {
             s.check(hwnd, id, x, 340, width)?;
         }
-        s.raw_check(hwnd, 32063, "图形虚线边框", 492, 340, 176)?;
-        s.label(hwnd, "网速量程 1–1024", 680, 340, 160)?;
+        s.raw_check(
+            hwnd,
+            32063,
+            l10n::text("ui.dashed_graph_border"),
+            492,
+            340,
+            176,
+        )?;
+        s.label(hwnd, l10n::text("ui.speed_range_1_1024"), 680, 340, 160)?;
         s.edit(hwnd, 32064, 840, 340, 60)?;
         s.combo(hwnd, 32065, 910, 340, 60, &["KiB/s", "MiB/s"])?;
-        s.button(hwnd, APPLY, "应用并保存", 12, 382, 180)?;
-        s.button(hwnd, CLOSE, "关闭", 204, 382, 110)?;
+        s.button(hwnd, APPLY, l10n::text("ui.apply_and_save"), 12, 382, 180)?;
+        s.button(hwnd, CLOSE, l10n::text("ui.close"), 204, 382, 110)?;
         s.control(
             hwnd,
             "EDIT",
@@ -316,7 +339,7 @@ impl AppearanceWindow {
         )?;
         s.label(
             hwnd,
-            "修改先预览；“应用并保存”更新实际任务栏。",
+            l10n::text("ui.preview_changes_first_apply_and_save_updates_the_taskbar"),
             12,
             432,
             958,
@@ -731,7 +754,8 @@ impl State {
     }
     fn read(&self, hwnd: HWND) -> Result<Appearance, String> {
         let mut value = self.draft.borrow().clone();
-        let invalid = || l10n::text("请检查字号、颜色、间距和量程范围。").to_owned();
+        let invalid =
+            || l10n::text("ui.check_the_font_size_colors_spacing_and_graph_range").to_owned();
         value.font.face = Self::text(hwnd, 32000);
         value.font.points = Self::text(hwnd, 32001).parse().map_err(|_| invalid())?;
         value.font.style = 0;
@@ -848,7 +872,7 @@ impl State {
                             LPARAM(0),
                         );
                     }
-                    Self::status(hwnd, l10n::text("任务栏外观已应用并保存。"));
+                    Self::status(hwnd, l10n::text("ui.taskbar_appearance_applied_and_saved"));
                 }
                 self.draft.replace(value);
                 if id == PRESET_APPLY || id == PRESET_SAVE {

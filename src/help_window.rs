@@ -77,7 +77,10 @@ impl HelpWindow {
                     source: String::new(),
                 },
                 Some(UpdateStatus::Unavailable {
-                    reason: l10n::format("读取版本设置失败：{0}", &[&error.to_string()]),
+                    reason: l10n::format(
+                        "ui.could_not_read_update_settings",
+                        &[&error.to_string()],
+                    ),
                 }),
             ),
         };
@@ -85,9 +88,10 @@ impl HelpWindow {
         let status = load_error.as_ref().map_or_else(
             || {
                 if check.is_some() {
-                    l10n::text("正在检查版本…").into()
+                    l10n::text("ui.checking_for_updates").into()
                 } else {
-                    l10n::text("启动检查已关闭。可随时手动检查。").into()
+                    l10n::text("ui.startup_checks_are_off_you_can_check_manually_at_any_time")
+                        .into()
                 }
             },
             UpdateStatus::display_text,
@@ -119,7 +123,7 @@ impl HelpWindow {
             create_window(
                 WINDOW_EX_STYLE::default(),
                 class.lpszClassName,
-                PCWSTR(wide(l10n::text("TrafficMonitor Rust — 帮助与版本")).as_ptr()),
+                PCWSTR(wide(l10n::text("ui.trafficmonitor_rust_help_and_version")).as_ptr()),
                 WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
@@ -143,7 +147,7 @@ impl HelpWindow {
             self.hwnd,
             "STATIC",
             &l10n::format(
-                "TrafficMonitor-rs {0}\r\n构建：{1}",
+                "ui.trafficmonitor_rs_build",
                 &[env!("CARGO_PKG_VERSION"), BUILD_ID],
             ),
             1110,
@@ -153,7 +157,7 @@ impl HelpWindow {
         child(
             self.hwnd,
             "BUTTON",
-            l10n::text("使用帮助"),
+            l10n::text("ui.help_2"),
             HELP,
             [20, 75, 120, 30],
             0,
@@ -161,7 +165,7 @@ impl HelpWindow {
         child(
             self.hwnd,
             "BUTTON",
-            l10n::text("本项目说明"),
+            l10n::text("ui.about_this_project"),
             PROJECT,
             [150, 75, 130, 30],
             0,
@@ -177,7 +181,9 @@ impl HelpWindow {
         child(
             self.hwnd,
             "STATIC",
-            l10n::text("Rust 发布清单地址（未配置时留空；仅填写维护者提供的真实来源）："),
+            l10n::text(
+                "ui.rust_release_manifest_url_leave_blank_if_unconfigured_use_only_a_source_provided_by_the",
+            ),
             1111,
             [20, 400, 710, 25],
             0,
@@ -193,7 +199,7 @@ impl HelpWindow {
         state.automatic.set(child(
             self.hwnd,
             "BUTTON",
-            l10n::text("启动时检查新版本"),
+            l10n::text("ui.check_for_updates_at_startup_2"),
             AUTOMATIC,
             [20, 475, 250, 30],
             BS_AUTOCHECKBOX as u32,
@@ -212,7 +218,7 @@ impl HelpWindow {
         child(
             self.hwnd,
             "BUTTON",
-            l10n::text("保存设置"),
+            l10n::text("ui.save_settings"),
             SAVE,
             [310, 475, 130, 30],
             0,
@@ -220,7 +226,7 @@ impl HelpWindow {
         child(
             self.hwnd,
             "BUTTON",
-            l10n::text("立即检查"),
+            l10n::text("ui.check_now_2"),
             CHECK,
             [460, 475, 130, 30],
             0,
@@ -252,7 +258,9 @@ impl HelpWindow {
         self.state.settings.replace(settings);
         set_text(
             self.state.status.get(),
-            l10n::text("导入设置已保存；启动检查开关下次启动生效。"),
+            l10n::text(
+                "ui.imported_settings_saved_the_startup_check_choice_applies_on_the_next_start",
+            ),
         );
         Ok(())
     }
@@ -335,12 +343,12 @@ impl State {
                         set_text(
                             self.status.get(),
                             l10n::text(
-                                "设置已保存。启动检查开关下次启动生效；立即检查使用已保存的来源。",
+                                "ui.settings_saved_startup_checks_apply_on_the_next_start_check_now_uses_the_saved_source",
                             ),
                         );
                     }
                     Err(error) => self.report(UpdateStatus::Unavailable {
-                        reason: l10n::format("保存设置失败：{0}", &[&error.to_string()]),
+                        reason: l10n::format("ui.could_not_save_settings", &[&error.to_string()]),
                     }),
                 }
             }
@@ -350,7 +358,9 @@ impl State {
                 )));
                 set_text(
                     self.status.get(),
-                    l10n::text("正在检查版本…可继续监控或退出程序。"),
+                    l10n::text(
+                        "ui.checking_for_updates_you_can_keep_monitoring_or_exit_the_application",
+                    ),
                 );
             }
             _ => {}

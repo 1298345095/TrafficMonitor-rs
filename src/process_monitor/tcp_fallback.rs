@@ -51,14 +51,14 @@ impl TcpCoverage {
     pub(crate) fn description(&self) -> String {
         use crate::localization as l10n;
         let state = l10n::text(match self.counter_state {
-            CaptureState::Available => "已读取相邻 TCP 计数差值",
-            CaptureState::Starting => "正在建立 TCP 连接基线",
-            CaptureState::Interrupted => "TCP 计数间断；速率不可用",
-            CaptureState::Failed => "TCP 计数读取失败；速率不可用",
-            CaptureState::Idle => "TCP 轮询未启用",
+            CaptureState::Available => "ui.adjacent_tcp_counter_deltas_verified",
+            CaptureState::Starting => "ui.establishing_tcp_connection_baselines",
+            CaptureState::Interrupted => "ui.tcp_counter_interval_incomplete_rates_unavailable",
+            CaptureState::Failed => "ui.tcp_counter_read_failed_rates_unavailable",
+            CaptureState::Idle => "ui.tcp_polling_is_disabled",
         });
         let mut text = l10n::format(
-            "传统 TCP（EStats，IPv4/IPv6）。仅轮询已建立的非回环连接 DataBytesIn/Out，含重传；短连接和关闭尾量可能漏记。{0}；可读 {1}，基线 {2}，不可读 {3}，丢弃基线 {4}。",
+            "ui.traditional_tcp_estats_ipv4_ipv6_polls_databytesin_out_only_for_established_non_loopback",
             &[
                 state,
                 &self.readable_connections.to_string(),
@@ -68,22 +68,22 @@ impl TcpCoverage {
             ],
         );
         if let Some(error) = &self.counter_error {
-            text.push_str(&l10n::format("计数器：{0}。", &[&error_text(error)]));
+            text.push_str(&l10n::format("ui.counters", &[&error_text(error)]));
         }
         if let Some(error) = &self.etw_error {
-            text.push_str(&l10n::format("上次 ETW 状态：{0}。", &[&error_text(error)]));
+            text.push_str(&l10n::format("ui.last_etw_state", &[&error_text(error)]));
         }
         if let Some(udp) = &self.udp {
             text.push_str(&udp.description());
         } else {
-            text.push_str(l10n::text("UDP 不支持。"));
+            text.push_str(l10n::text("ui.udp_is_not_supported"));
         }
         if let Some(reason) = self.fallback_reason {
             text.push_str(l10n::text(match reason {
                 super::udp_fallback::FallbackReason::NetworkIdle => {
-                    "ETW 连续 15 秒无保留网络事件；自动回退（与消费者心跳健康独立）。"
+                    "ui.etw_has_retained_no_network_event_for_15_seconds_automatic_fallback_independent_of_consu"
                 }
-                super::udp_fallback::FallbackReason::EtwUnavailable => "ETW 不可用；自动回退。",
+                super::udp_fallback::FallbackReason::EtwUnavailable => "ui.etw_unavailable_automatic_fallback",
             }));
         }
         text

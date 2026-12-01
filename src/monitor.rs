@@ -148,12 +148,12 @@ impl BaseSnapshot {
     #[must_use]
     pub fn network_text(&self) -> String {
         match &self.network {
-            Reading::Sampling => crate::localization::text("上传 / 下载：采样中…").into(),
+            Reading::Sampling => crate::localization::text("ui.upload_download_sampling").into(),
             Reading::Unavailable(error) => {
-                crate::localization::format("上传 / 下载：不可用（{0}）", &[&error.to_string()])
+                crate::localization::format("ui.upload_download_unavailable", &[&error.to_string()])
             }
             Reading::Available(rate) => crate::localization::format(
-                "上传：{0} KiB/s    下载：{1} KiB/s",
+                "ui.upload_kib_s_download_kib_s",
                 &[
                     &format!("{:.1}", rate.upload_bytes_per_second / 1024.0),
                     &format!("{:.1}", rate.download_bytes_per_second / 1024.0),
@@ -165,12 +165,12 @@ impl BaseSnapshot {
     #[must_use]
     pub fn cpu_text(&self) -> String {
         match &self.cpu_percent {
-            Reading::Sampling => crate::localization::text("CPU：采样中…").into(),
+            Reading::Sampling => crate::localization::text("ui.cpu_sampling").into(),
             Reading::Unavailable(error) => {
-                crate::localization::format("CPU：不可用（{0}）", &[&error.to_string()])
+                crate::localization::format("ui.cpu_unavailable", &[&error.to_string()])
             }
             Reading::Available(value) => {
-                crate::localization::format("CPU：{0}%", &[&format!("{value:.1}")])
+                crate::localization::format("ui.cpu_2", &[&format!("{value:.1}")])
             }
         }
     }
@@ -178,9 +178,9 @@ impl BaseSnapshot {
     #[must_use]
     pub fn selection_text(&self) -> String {
         let mode = crate::localization::text(match self.selection {
-            NetworkSelection::Automatic => "自动",
-            NetworkSelection::All => "全部（不含回环）",
-            NetworkSelection::Interface(_) => "指定连接",
+            NetworkSelection::Automatic => "ui.auto",
+            NetworkSelection::All => "ui.all_excluding_loopback",
+            NetworkSelection::Interface(_) => "ui.selected_interface",
         });
         let names: Vec<_> = self
             .interfaces
@@ -189,11 +189,11 @@ impl BaseSnapshot {
             .map(|i| i.name.as_str())
             .collect();
         crate::localization::format(
-            "当前选择：{0}；生效：{1}",
+            "ui.selected_effective",
             &[
                 mode,
                 &if names.is_empty() {
-                    crate::localization::text("无").into()
+                    crate::localization::text("ui.none").into()
                 } else {
                     names.join("、")
                 },
@@ -405,16 +405,16 @@ impl MemoryReading {
                 used_bytes,
                 total_bytes,
             } if total_bytes > 0 => crate::localization::format(
-                "内存：{0} MiB / {1} MiB ({2}%)",
+                "ui.memory_mib_mib",
                 &[
                     &(used_bytes / (1024 * 1024)).to_string(),
                     &(total_bytes / (1024 * 1024)).to_string(),
                     &(used_bytes.saturating_mul(100) / total_bytes).to_string(),
                 ],
             ),
-            Self::Available { .. } => crate::localization::text("内存：不可用").to_owned(),
+            Self::Available { .. } => crate::localization::text("ui.memory_unavailable").to_owned(),
             Self::Unavailable { error_code } => crate::localization::format(
-                "内存：不可用（错误 0x{0}）",
+                "ui.memory_unavailable_error_0x",
                 &[&format!("{error_code:08X}")],
             ),
         }

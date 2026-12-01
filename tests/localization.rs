@@ -31,12 +31,12 @@ fn saved_language_applies_on_next_start_without_changing_the_current_session() {
     let fixture = Fixture::new();
     let store = LanguageStore::new(&fixture.0);
     let current = LanguageSession::start(&store, "zh-CN").unwrap();
-    assert_eq!(current.text("上传"), "上传");
+    assert_eq!(current.text("ui.upload"), "上传");
     let selected = LanguageSettings::for_language("en-US").unwrap();
     store.save(&selected).unwrap();
-    assert_eq!(current.text("上传"), "上传");
+    assert_eq!(current.text("ui.upload"), "上传");
     let restarted = LanguageSession::start(&store, "zh-CN").unwrap();
-    assert_eq!(restarted.text("上传"), "Upload");
+    assert_eq!(restarted.text("ui.upload"), "Upload");
     assert_eq!(store.load().unwrap(), selected);
 }
 
@@ -44,13 +44,13 @@ fn saved_language_applies_on_next_start_without_changing_the_current_session() {
 fn missing_language_or_translation_returns_chinese_text_with_an_explicit_reason() {
     use traffic_monitor_rs::localization::{Catalog, FallbackReason};
     let unknown = Catalog::new("zz-ZZ");
-    let upload = unknown.lookup("上传");
+    let upload = unknown.lookup("ui.upload");
     assert_eq!(upload.text, "上传");
     assert_eq!(upload.fallback, Some(FallbackReason::MissingLanguage));
     let english = Catalog::new("en-GB");
-    assert_eq!(english.lookup("上传").text, "Upload");
-    let missing = english.lookup("尚未提供译文的项目");
-    assert_eq!(missing.text, "尚未提供译文的项目");
+    assert_eq!(english.lookup("ui.upload").text, "Upload");
+    let missing = english.lookup("ui.nonexistent_message");
+    assert_eq!(missing.text, "Missing interface text");
     assert_eq!(missing.fallback, Some(FallbackReason::MissingTranslation));
     let empty = english.lookup("");
     assert!(!empty.text.is_empty());
@@ -61,29 +61,98 @@ fn missing_language_or_translation_returns_chinese_text_with_an_explicit_reason(
 fn shipped_english_keeps_host_metrics_and_process_monitor_wording_available() {
     use traffic_monitor_rs::localization::Catalog;
     let english = Catalog::new("en-US");
-    assert_eq!(english.lookup("上传").text, "Upload");
-    assert_eq!(english.lookup("程序类别").text, "Category");
-    assert_eq!(english.lookup("协议").text, "Protocol");
-    assert_eq!(english.lookup("界面语言").text, "Language");
+    assert_eq!(english.lookup("ui.upload").text, "Upload");
+    assert_eq!(english.lookup("ui.category").text, "Category");
+    assert_eq!(english.lookup("ui.protocol").text, "Protocol");
+    assert_eq!(english.lookup("ui.interface_language").text, "Language");
+}
+
+#[path = "../src/localization/resources.rs"]
+mod resources;
+
+#[test]
+fn embedded_resources_reject_missing_ids_empty_messages_and_changed_parameters() {
+    let chinese = r#"{"_version":1,"ui.saved":"已保存 %{arg0}"}"#;
+    assert!(resources::messages("not JSON").is_err());
+    assert!(resources::validate(chinese, r#"{"_version":1}"#).is_err());
+    assert!(resources::validate(chinese, r#"{"_version":1,"ui.saved":""}"#).is_err());
+    assert!(resources::validate(chinese, r#"{"_version":1,"ui.saved":"Saved %{arg1}"}"#).is_err());
+    assert!(resources::validate(chinese, r#"{"_version":1,"ui.saved":"Saved %{arg0}"}"#).is_ok());
+    assert!(resources::messages(r#"{"_version":1,"ui.saved":"Saved %{arg0"}"#).is_err());
 }
 
 #[test]
-fn malformed_translation_resources_and_templates_have_explicit_nonblank_fallbacks() {
+fn rust_i18n_formats_arguments_once_and_preserves_literal_braces_in_user_values() {
     use traffic_monitor_rs::localization::{Catalog, FallbackReason};
-    assert!(Catalog::from_json("en-US", "not JSON").is_err());
-    let catalog = Catalog::from_json("en-US", r#"{"version":1,"language":"en-US","entries":{"已保存 {0}":"Saved {1}","已读取 {0}":"Read {0}","状态":""}}"#).unwrap();
-    let invalid = catalog.format("已保存 {0}", &["custom 用户路径"]);
-    assert_eq!(invalid.text, "已保存 custom 用户路径");
-    assert_eq!(invalid.fallback, Some(FallbackReason::InvalidFormat));
+    let catalog = Catalog::new("en-US");
+    let raw = "C:/用户/%{arg0}/{native-error}/worker.exe";
     assert_eq!(
-        catalog.format("已读取 {0}", &["custom 用户路径"]).text,
-        "Read custom 用户路径"
+        catalog.format("ui.not_attached", &[raw]).text,
+        format!("Not attached: {raw}")
     );
-    assert_eq!(catalog.lookup("状态").text, "状态");
     assert_eq!(
-        catalog.lookup("状态").fallback,
-        Some(FallbackReason::MissingTranslation)
+        catalog.format("ui.not_attached", &[]).fallback,
+        Some(FallbackReason::InvalidFormat)
     );
+    assert_eq!(
+        catalog.legacy_status("已应用并保存").text,
+        "Applied and saved"
+    );
+    assert_eq!(catalog.legacy_status(raw).text, raw);
+    assert_eq!(catalog.lookup("ui.build_label").text, "Build");
+    assert_eq!(
+        catalog.format("ui.build", &["revision-42"]).text,
+        "Build: revision-42"
+    );
+}
+
+#[test]
+fn shipped_resources_have_matching_stable_ids_and_every_message_uses_the_crate_backend() {
+    let chinese = include_str!("../locales/zh-CN.json");
+    let english = include_str!("../locales/en-US.json");
+    resources::validate(chinese, english).unwrap();
+    let zh = resources::messages(chinese).unwrap();
+    let en = resources::messages(english).unwrap();
+    let catalog = traffic_monitor_rs::localization::Catalog::new("en-US");
+    let backend = traffic_monitor_rs::_rust_i18n_backend();
+    assert!(zh.len() > 1600);
+    for (id, expected) in en {
+        assert_eq!(catalog.lookup(&id).text, expected, "{id}");
+        assert!(catalog.lookup(&id).fallback.is_none(), "{id}");
+        assert_eq!(backend.translate("en-US", &id).unwrap(), expected, "{id}");
+        assert_eq!(backend.translate("zh-CN", &id).unwrap(), zh[&id], "{id}");
+    }
+}
+
+#[test]
+fn source_message_ids_resolve_to_embedded_resources() {
+    fn inspect(directory: &std::path::Path, ids: &std::collections::BTreeMap<String, String>) {
+        for entry in fs::read_dir(directory).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                inspect(&path, ids);
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                let source = fs::read_to_string(&path).unwrap();
+                for tail in source.split("\"ui.").skip(1) {
+                    let suffix = tail.split('"').next().unwrap();
+                    if !suffix.is_empty()
+                        && suffix
+                            .bytes()
+                            .all(|c| c.is_ascii_alphanumeric() || b"._".contains(&c))
+                    {
+                        let id = format!("ui.{suffix}");
+                        assert!(
+                            ids.contains_key(&id),
+                            "{} refers to missing {id}",
+                            path.display()
+                        );
+                    }
+                }
+            }
+        }
+    }
+    let ids = resources::messages(include_str!("../locales/zh-CN.json")).unwrap();
+    inspect(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src"), &ids);
 }
 
 #[test]
@@ -128,11 +197,11 @@ fn confirmed_host_import_saves_one_language_for_the_next_start_and_keeps_origina
     let selected = language.load().unwrap();
     assert_eq!(selected.requested(), "en-US");
     assert_eq!(selected.legacy_alias(), Some("en-US|English|Translator"));
-    assert_eq!(current.text("上传"), "上传");
+    assert_eq!(current.text("ui.upload"), "上传");
     assert_eq!(
         LanguageSession::start(&language, "zh-CN")
             .unwrap()
-            .text("上传"),
+            .text("ui.upload"),
         "Upload"
     );
     assert!(
@@ -252,6 +321,7 @@ fn shared_monitor_content_uses_startup_language_in_isolated_processes() {
         .save(&LanguageSettings::for_language(&language).unwrap())
         .unwrap();
     localization::initialize(LanguageSession::start(&store, "zh-CN").unwrap()).unwrap();
+    assert_eq!(&*rust_i18n::locale(), language);
     store
         .save(
             &LanguageSettings::for_language(if language == "en-US" {
@@ -263,6 +333,11 @@ fn shared_monitor_content_uses_startup_language_in_isolated_processes() {
         )
         .unwrap();
     let content = DisplaySettings::default().content(None).text();
+    assert_eq!(
+        &*rust_i18n::locale(),
+        language,
+        "saving a preference must not switch the running locale"
+    );
     // The parser knows whether a value was supplied; equal-to-default text remains user data.
     let skin_root = fixture.0.join("skin");
     fs::create_dir(&skin_root).unwrap();

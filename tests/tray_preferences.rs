@@ -251,20 +251,20 @@ fn english_tray_controls_and_dynamic_failure_details_have_complete_catalog_entri
     use traffic_monitor_rs::localization::Catalog;
     let english = Catalog::new("en-US");
     for label in [
-        "默认托盘图标（白色）",
-        "托盘图标 1（白色）",
-        "托盘图标 2（蓝色）",
-        "托盘图标 3（应用图标）",
-        "托盘图标 4（黑色）",
-        "托盘图标 5（黑色）",
-        "托盘图标自动适配系统主题",
-        "显示托盘图标",
-        "托盘图标设置",
-        "托盘保持显示：任务栏入口不可用，且悬浮窗已隐藏或鼠标穿透。请先恢复一个可操作入口。",
-        "托盘图标资源不可用；基础监控和设置仍可使用。",
-        "已保存选择：托盘；实际显示受恢复入口保护，Shell结果见运行诊断",
-        "失败：托盘序号须为 0–5，开关须为布尔值；原值保留",
-        "未生效：已有新版托盘选择；原值保留",
+        "ui.default_tray_icon_white",
+        "ui.tray_icon_1_white",
+        "ui.tray_icon_2_blue",
+        "ui.tray_icon_3_application_icon",
+        "ui.tray_icon_4_black",
+        "ui.tray_icon_5_black",
+        "ui.adapt_tray_icon_to_system_theme",
+        "ui.show_tray_icon",
+        "ui.tray_icon_settings",
+        "ui.the_tray_stays_visible_because_the_taskbar_entry_is_unavailable_and_the_floating_window",
+        "ui.tray_icon_resources_are_unavailable_basic_monitoring_and_settings_remain_available",
+        "ui.tray_choice_saved_visibility_is_subject_to_recovery_protection_with_shell_results_in_run",
+        "ui.failed_tray_index_must_be_0_5_and_switches_must_be_boolean_original_value_retained",
+        "ui.not_applied_a_native_tray_choice_already_exists_original_value_retained",
     ] {
         let translated = english.lookup(label);
         assert!(translated.fallback.is_none(), "{label}");
@@ -272,11 +272,11 @@ fn english_tray_controls_and_dynamic_failure_details_have_complete_catalog_entri
     }
     let raw = "C:/用户/{0}/tray-settings.json: provider {payload}";
     for template in [
-        "托盘选择已应用，但未能保存：{0}",
-        "托盘请求未完成；保留实际状态：{0}",
-        "\r\n托盘选择已保存，但当前 Shell 应用未完成：{0}",
-        "\r\n托盘设置读取失败；使用默认值，原文件保留：{0}",
-        "\r\n托盘图标资源读取失败：{0}",
+        "ui.tray_choice_applied_but_could_not_be_saved",
+        "ui.tray_request_incomplete_actual_state_retained",
+        "ui.tray_choice_saved_but_the_current_shell_request_is_incomplete",
+        "ui.tray_settings_could_not_be_read_using_defaults_and_preserving_the_original_file",
+        "ui.tray_icon_resources_could_not_be_loaded",
     ] {
         let translated = english.format(template, &[raw]);
         assert!(translated.fallback.is_none(), "{template}");

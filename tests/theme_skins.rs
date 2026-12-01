@@ -165,19 +165,19 @@ fn native_skin_settings_and_synthetic_theme_targets_use_existing_bmp_and_png_ren
         settings_window.show(&manual);
         for (source, expected) in [
             (
-                "主题皮肤选择未保存、未应用：{0}",
+                "ui.theme_skin_choices_were_not_saved_or_applied",
                 "Theme skin choices were not saved or applied: C:\\用户\\皮肤{0}\\missing.bmp",
             ),
             (
-                "主题目标未能载入，保留当前外观：{0}。可修改目录或关闭自动适配。",
+                "ui.the_theme_target_could_not_be_loaded_the_current_appearance_is_retained_edit_the_folder",
                 "The theme target could not be loaded; the current appearance is retained: C:\\用户\\皮肤{0}\\missing.bmp. Edit the folder or turn off automatic adaptation.",
             ),
             (
-                "皮肤操作未完成：{0}\r\n仍可修改路径或恢复默认外观。",
+                "ui.the_skin_operation_did_not_complete_you_can_edit_the_path_or_restore_the_default_appeara",
                 "The skin operation did not complete: C:\\用户\\皮肤{0}\\missing.bmp\r\nYou can edit the path or restore the default appearance.",
             ),
             (
-                "主题皮肤设置无法读取或激活：{0}",
+                "ui.theme_skin_settings_could_not_be_read_or_activated",
                 "Theme skin settings could not be read or activated: C:\\用户\\皮肤{0}\\missing.bmp",
             ),
         ] {
@@ -188,7 +188,7 @@ fn native_skin_settings_and_synthetic_theme_targets_use_existing_bmp_and_png_ren
             assert_eq!(read_text(GetDlgItem(Some(hwnd), 3404).unwrap()), expected);
         }
         settings_window.result(traffic_monitor_rs::localization::text(
-            "\r\n主题皮肤选择已独立保存；载入结果见皮肤设置。",
+            "ui.theme_skin_choices_were_saved_independently_see_skin_settings_for_the_loading_result",
         ));
         assert_eq!(
             read_text(GetDlgItem(Some(hwnd), 3404).unwrap()),

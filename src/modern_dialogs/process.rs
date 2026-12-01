@@ -191,7 +191,7 @@ impl Process {
             Message::Action(action) => {
                 let target = self
                     .selected()
-                    .ok_or_else(|| tr("请先选择进程。").to_string())
+                    .ok_or_else(|| tr("ui.select_a_process_first").to_string())
                     .and_then(|row| ActionTarget::from_row(&self.activity, row));
                 match target {
                     Ok(target) => {
@@ -404,7 +404,9 @@ impl Process {
             info(
                 self.view
                     .as_ref()
-                    .map_or(tr("采集服务未连接"), |v| v.text.as_str()),
+                    .map_or(tr("ui.collection_service_disconnected"), |v| {
+                        v.text.as_str()
+                    }),
                 false,
             ),
         ];
@@ -415,9 +417,17 @@ impl Process {
                     .column_spacing(12.0)
                     .children((
                         ComboBox::new()
-                            .header(tr("时间范围"))
+                            .header(tr("ui.time_range"))
                             .items_source(
-                                ["实时", "今天", "昨天", "近3天", "近7天", "近30天"].map(tr),
+                                [
+                                    "ui.live",
+                                    "ui.today",
+                                    "ui.yesterday",
+                                    "ui.3_days",
+                                    "ui.7_days",
+                                    "ui.30_days",
+                                ]
+                                .map(tr),
                             )
                             .selected_index(
                                 self.range
@@ -428,17 +438,17 @@ impl Process {
                                 context.callback(|v| super::Message::Process(Message::Range(v))),
                             ),
                         ComboBox::new()
-                            .header(tr("排序"))
+                            .header(tr("ui.sort_by"))
                             .grid_column(1)
                             .items_source(
                                 [
-                                    "进程",
+                                    "ui.process",
                                     "PID",
-                                    "启动时间",
-                                    "上传速率",
-                                    "下载速率",
-                                    "累计上传",
-                                    "累计下载",
+                                    "ui.start_time",
+                                    "ui.upload_rate",
+                                    "ui.download_rate",
+                                    "ui.total_uploaded",
+                                    "ui.total_downloaded",
                                 ]
                                 .map(tr),
                             )
@@ -449,7 +459,7 @@ impl Process {
                         CheckBox::new()
                             .grid_column(2)
                             .vertical_alignment(VerticalAlignment::Bottom)
-                            .content(tr("降序"))
+                            .content(tr("ui.descending"))
                             .is_checked(descending)
                             .on_is_checked_changed(context.callback(|v| {
                                 super::Message::Process(Message::Descending(v == Some(true)))
@@ -542,32 +552,43 @@ impl Process {
                 ])
                 .column_spacing(10.0)
                 .children(
-                    ["进程", "上传速率", "下载速率", "累计上传", "累计下载"]
-                        .into_iter()
-                        .enumerate()
-                        .map(|(i, s)| {
-                            TextBlock::new()
-                                .text(tr(s))
-                                .font_weight(FontWeight::SEMI_BOLD)
-                                .text_wrapping(TextWrapping::Wrap)
-                                .grid_column(i32::try_from(i).expect("fixed table columns"))
-                                .into()
-                        })
-                        .collect::<Vec<_>>(),
+                    [
+                        "ui.process",
+                        "ui.upload_rate",
+                        "ui.download_rate",
+                        "ui.total_uploaded",
+                        "ui.total_downloaded",
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, s)| {
+                        TextBlock::new()
+                            .text(tr(s))
+                            .font_weight(FontWeight::SEMI_BOLD)
+                            .text_wrapping(TextWrapping::Wrap)
+                            .grid_column(i32::try_from(i).expect("fixed table columns"))
+                            .into()
+                    })
+                    .collect::<Vec<_>>(),
                 )
                 .into(),
         );
         list.push(ItemsRepeater::new().virtual_source(source).into());
         if self.rows.is_empty() {
-            list.push(info(tr("当前范围没有进程数据。"), false));
+            list.push(info(tr("ui.no_process_data_in_this_range"), false));
         }
         let mut panel = vec![self.selected().map_or_else(
-            || info(tr("选择一个进程查看身份、连接和操作。"), false),
+            || {
+                info(
+                    tr("ui.select_a_process_to_view_its_identity_connections_and_actions"),
+                    false,
+                )
+            },
             |row| self.selection(row, context),
         )];
         if let Some(target) = &self.confirmation {
             panel.push(forms::section(
-                "确认结束进程",
+                "ui.confirm_ending_the_process",
                 vec![
                     TextBlock::new()
                         .text(format!(
@@ -575,7 +596,7 @@ impl Process {
                             target.identity.name,
                             target.identity.pid,
                             format_process_start(target.identity.started_at_100ns),
-                            tr("结束进程可能丢失未保存的数据。是否继续？")
+                            tr("ui.ending_the_process_may_lose_unsaved_data_continue")
                         ))
                         .text_wrapping(TextWrapping::Wrap)
                         .into(),
@@ -583,10 +604,10 @@ impl Process {
                         .orientation(Orientation::Horizontal)
                         .spacing(8.0)
                         .children((
-                            Button::new().content(tr("确认结束")).on_click(
+                            Button::new().content(tr("ui.end_process")).on_click(
                                 context.message(super::Message::Process(Message::Confirm(true))),
                             ),
-                            Button::new().content(tr("取消")).on_click(
+                            Button::new().content(tr("ui.cancel")).on_click(
                                 context.message(super::Message::Process(Message::Confirm(false))),
                             ),
                         ))
@@ -625,7 +646,7 @@ impl Process {
         if row.group {
             body.push(
                 Button::new()
-                    .content(tr("展开／折叠同名进程"))
+                    .content(tr("ui.expand_collapse_processes_with_the_same_name"))
                     .automation_id("process-expand")
                     .on_click(context.message(super::Message::Process(Message::Expand)))
                     .into(),
@@ -639,9 +660,9 @@ impl Process {
                         identity.pid,
                         format_process_start(identity.started_at_100ns),
                         if row.active {
-                            tr("正在运行")
+                            tr("ui.running")
                         } else {
-                            tr("已退出或当前无活动")
+                            tr("ui.exited_or_currently_inactive")
                         }
                     ))
                     .is_text_selection_enabled(true)
@@ -672,7 +693,7 @@ impl Process {
             if self.range.is_none() {
                 body.push(
                     CheckBox::new()
-                        .content(tr("连接详情"))
+                        .content(tr("ui.connections"))
                         .is_checked(self.connections)
                         .on_is_checked_changed(context.callback(|v| {
                             super::Message::Process(Message::Connections(v == Some(true)))
@@ -748,7 +769,7 @@ impl Process {
                         .and_then(|d| d.path.as_ref())
                         .map_or(
                             traffic_monitor_rs::process_signatures::SignatureResult::Unavailable {
-                                operation: tr("路径不可用").into(),
+                                operation: tr("ui.path_unavailable").into(),
                                 status: None,
                             },
                             |path| {
@@ -769,7 +790,7 @@ impl Process {
                 );
             }
         }
-        forms::section("所选进程", body)
+        forms::section("ui.selected_process", body)
     }
     fn ranking(
         &self,
@@ -800,9 +821,9 @@ impl Process {
                     .children((
                         TextBlock::new()
                             .text(tr(if direction == Direction::Upload {
-                                "上传 Top 5"
+                                "ui.top_5_uploads"
                             } else {
-                                "下载 Top 5"
+                                "ui.top_5_downloads"
                             }))
                             .font_size(18.0)
                             .font_weight(FontWeight::SEMI_BOLD),
@@ -819,7 +840,9 @@ impl Process {
         let mut body = vec![info(
             self.view
                 .as_ref()
-                .map_or(tr("采集服务未连接"), |v| v.text.as_str()),
+                .map_or(tr("ui.collection_service_disconnected"), |v| {
+                    v.text.as_str()
+                }),
             false,
         )];
         if !self.error.is_empty() {
@@ -836,10 +859,10 @@ impl Process {
                 .spacing(8.0)
                 .children((
                     Button::new()
-                        .content(tr("实时进程详情"))
+                        .content(tr("ui.live_process_details_2"))
                         .on_click(context.message(super::Message::Open(Feature::Details))),
                     Button::new()
-                        .content(tr("排行设置"))
+                        .content(tr("ui.ranking_settings"))
                         .on_click(context.message(super::Message::Open(Feature::RankingOptions))),
                 ))
                 .into(),
@@ -914,7 +937,7 @@ fn row_key(row: &ProcessDetailsRow) -> String {
     )
 }
 fn rate(value: Option<f64>, unit: traffic_monitor_rs::display_settings::NetworkUnit) -> String {
-    value.map_or_else(|| tr("不可用").into(), |v| unit.format(v))
+    value.map_or_else(|| tr("ui.unavailable").into(), |v| unit.format(v))
 }
 fn bytes(value: u64) -> String {
     traffic_monitor_rs::history_browser::Unit::MiB.format(Some(u128::from(value)))

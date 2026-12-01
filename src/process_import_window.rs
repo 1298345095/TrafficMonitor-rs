@@ -54,7 +54,12 @@ impl ProcessImportWindow {
             let hwnd = create_window(
                 WINDOW_EX_STYLE::default(),
                 class.lpszClassName,
-                PCWSTR(wide(l10n::text("ProcessNetMonitor — 导入设置与历史")).as_ptr()),
+                PCWSTR(
+                    wide(l10n::text(
+                        "ui.processnetmonitor_import_settings_and_history",
+                    ))
+                    .as_ptr(),
+                ),
                 WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
@@ -72,7 +77,7 @@ impl ProcessImportWindow {
                 busy: Cell::new(false),
                 committing: Cell::new(false),
             };
-            window.control(w!("STATIC"),"显式输入旧插件或备份目录（内含 settings.json / history.dat）。先预览再确认；文件分别报告，原文件保持不变。导入无需采集服务或管理员授权。",0,16,16,790,50,WINDOW_STYLE::default())?;
+            window.control(w!("STATIC"),"ui.enter_the_legacy_plugin_or_backup_directory_containing_settings_json_history_dat_preview",0,16,16,790,50,WINDOW_STYLE::default())?;
             window.control(
                 w!("EDIT"),
                 "",
@@ -85,7 +90,7 @@ impl ProcessImportWindow {
             )?;
             window.control(
                 w!("BUTTON"),
-                "明确覆盖已存在的新版设置（预览列出本次影响）",
+                "ui.explicitly_replace_existing_native_settings_preview_lists_the_effects",
                 REPLACE,
                 16,
                 114,
@@ -95,7 +100,7 @@ impl ProcessImportWindow {
             )?;
             window.control(
                 w!("BUTTON"),
-                "预览并确认导入",
+                "ui.preview_and_confirm_import",
                 i32::from(PREVIEW_PROCESS_IMPORT),
                 16,
                 152,
@@ -103,7 +108,7 @@ impl ProcessImportWindow {
                 32,
                 WS_TABSTOP,
             )?;
-            window.control(w!("EDIT"),"仅保留一个旧历史快照。重新导入替换此前旧快照，新版已采集数据始终保留，重叠日期相加。v1/v2日期按预览固定参考钟估算。",RESULT,16,201,790,390,WS_BORDER|WS_TABSTOP|WS_VSCROLL|WINDOW_STYLE((ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL) as u32))?;
+            window.control(w!("EDIT"),"ui.one_legacy_history_snapshot_is_retained_reimport_replaces_it_native_observations_are_alw",RESULT,16,201,790,390,WS_BORDER|WS_TABSTOP|WS_VSCROLL|WINDOW_STYLE((ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL) as u32))?;
             traffic_monitor_rs::native_ui_font::apply(hwnd)?;
             Ok(window)
         }
@@ -145,7 +150,9 @@ impl ProcessImportWindow {
     }
     pub fn begin_preview(&self, root: &Path, destination_dpi: u32) -> std::io::Result<()> {
         if self.busy.get() {
-            return Err(std::io::Error::other(l10n::text("导入操作仍在进行。")));
+            return Err(std::io::Error::other(l10n::text(
+                "ui.an_import_operation_is_still_in_progress",
+            )));
         }
         // SAFETY: source and checkbox belong to this live UI-thread window; text buffers span each call.
         let (path, policy) = unsafe {
@@ -168,7 +175,7 @@ impl ProcessImportWindow {
         };
         if path.as_os_str().is_empty() {
             return Err(std::io::Error::other(l10n::text(
-                "请选择实际旧插件数据目录。",
+                "ui.select_the_actual_legacy_plugin_data_directory",
             )));
         }
         let mut worker = self.worker.borrow_mut();
@@ -183,7 +190,9 @@ impl ProcessImportWindow {
         )?;
         self.busy.set(true);
         self.committing.set(false);
-        self.set_result(l10n::text("正在后台读取并验证来源；准备完成后确认。"));
+        self.set_result(l10n::text(
+            "ui.reading_and_validating_sources_in_the_background_confirm_when_ready",
+        ));
         Ok(())
     }
     pub fn poll(&self) -> std::io::Result<Option<ImportReply>> {
@@ -224,7 +233,7 @@ impl ProcessImportWindow {
             MessageBoxW(
                 Some(self.hwnd),
                 PCWSTR(text.as_ptr()),
-                PCWSTR(wide(l10n::text("确认来源与合并/覆盖规则")).as_ptr()),
+                PCWSTR(wide(l10n::text("ui.confirm_source_and_merge_replacement_rules")).as_ptr()),
                 MB_YESNO | MB_ICONQUESTION,
             ) == IDYES
         };
@@ -235,10 +244,10 @@ impl ProcessImportWindow {
                 .ok_or_else(|| std::io::Error::other("import worker closed"))?
                 .confirm(prepared)?;
             self.committing.set(true);
-            self.set_result(l10n::text("正在后台保存已确认的设置；历史随后独立持久化。"));
+            self.set_result(l10n::text("ui.saving_confirmed_settings_in_the_background_history_will_persist_independently_afterward"));
         } else {
             self.busy.set(false);
-            self.set_result(l10n::text("已取消；尚未提交导入。"));
+            self.set_result(l10n::text("ui.cancelled_the_import_has_not_been_committed"));
         }
         Ok(())
     }
@@ -246,7 +255,7 @@ impl ProcessImportWindow {
         if !self.committing.get() {
             self.busy.set(false);
             self.worker.borrow_mut().take();
-            self.set_result(l10n::text("已取消；尚未提交导入。"));
+            self.set_result(l10n::text("ui.cancelled_the_import_has_not_been_committed"));
         }
     }
     pub fn append_result(&self, result: &str) {
@@ -288,7 +297,7 @@ fn wide(text: &str) -> Vec<u16> {
 }
 pub fn confirmation_text(summary: &str) -> String {
     l10n::format(
-        "{0}\n\n确认导入以上已识别的快照？失败文件不会阻止另一类数据。",
+        "ui.confirm_import_of_these_recognized_snapshots_a_failed_file_does_not_block_the_other_data",
         &[summary],
     )
 }

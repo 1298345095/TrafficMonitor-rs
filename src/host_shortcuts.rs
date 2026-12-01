@@ -116,14 +116,14 @@ impl Action {
     #[must_use]
     pub fn label(self) -> &'static str {
         crate::localization::text(match self {
-            Self::Connection => "连接详情",
-            Self::History => "历史流量",
-            Self::MoreInfo => "显示/隐藏更多信息",
-            Self::Settings => "设置",
-            Self::TaskManager => "任务管理器",
-            Self::Program => "指定程序",
-            Self::Skin => "换皮肤",
-            Self::None => "不执行",
+            Self::Connection => "ui.connections",
+            Self::History => "ui.history",
+            Self::MoreInfo => "ui.show_hide_more_info",
+            Self::Settings => "ui.settings",
+            Self::TaskManager => "ui.task_manager",
+            Self::Program => "ui.specified_program",
+            Self::Skin => "ui.choose_skin",
+            Self::None => "ui.do_nothing",
         })
     }
 }

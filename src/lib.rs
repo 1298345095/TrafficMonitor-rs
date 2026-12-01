@@ -1,3 +1,5 @@
+rust_i18n::i18n!("locales", fallback = "zh-CN");
+
 pub mod crashes;
 pub mod diagnostics;
 pub mod display_settings;

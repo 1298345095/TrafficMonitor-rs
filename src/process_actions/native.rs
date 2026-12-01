@@ -73,14 +73,14 @@ fn file_action_with(
             };
         }
         return ActionOutcome::PathUnavailable(
-            crate::localization::text("快照未提供可确认的路径；请等待新快照或重新选择成员。")
+            crate::localization::text("ui.the_snapshot_has_no_confirmed_path_wait_for_a_new_snapshot_or_select_the_member_again")
                 .into(),
         );
     };
     let mut wide: Vec<_> = path.as_os_str().encode_wide().collect();
     if !path.is_absolute() || wide.contains(&0) {
         return ActionOutcome::PathUnavailable(
-            crate::localization::text("不是有效的绝对文件路径。").into(),
+            crate::localization::text("ui.not_a_valid_absolute_file_path").into(),
         );
     }
     let check = File::open(path).and_then(|file| {
@@ -88,7 +88,7 @@ fn file_action_with(
             Ok(())
         } else {
             Err(std::io::Error::other(crate::localization::text(
-                "所选路径不是程序文件。",
+                "ui.the_selected_path_is_not_a_program_file",
             )))
         }
     });

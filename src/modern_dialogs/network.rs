@@ -32,7 +32,7 @@ impl Network {
             replied: None,
             public: None,
             public_context: None,
-            public_text: tr("公网 IP (IPv4 / IPv6)：点击按钮按需查询。").into(),
+            public_text: tr("ui.public_ip_ipv4_ipv6_click_the_button_to_query_on_demand").into(),
             error: String::new(),
         }
     }
@@ -46,7 +46,8 @@ impl Network {
                         Ok(lookup) => {
                             self.public = Some((request, lookup));
                             self.public_text =
-                                tr("正在查询公网 IPv4 / IPv6…可继续使用其他窗口。").into();
+                                tr("ui.looking_up_public_ipv4_ipv6_other_windows_remain_available")
+                                    .into();
                         }
                         Err(error) => self.public_text = error.to_string(),
                     }
@@ -87,7 +88,7 @@ impl Network {
             self.model.complete(
                 &self.model.request(),
                 Err(traffic_monitor_rs::monitor::SamplingError::from(tr(
-                    "网络详细信息查询已中断，等待恢复",
+                    "ui.network_details_were_interrupted_waiting_to_recover",
                 ))),
             );
         }
@@ -98,7 +99,10 @@ impl Network {
         {
             self.public = None;
             self.public_context = None;
-            self.public_text = tr("网络选择或接口状态已变化；公网 IP 需重新查询。").into();
+            self.public_text = tr(
+                "ui.the_network_selection_or_interface_state_changed_look_up_the_public_ip_again",
+            )
+            .into();
         }
         if let Some(result) = self
             .public
@@ -111,7 +115,7 @@ impl Network {
                     .1
                     .map(|value| value.map_or_else(|error| error, |value| value.display_text()));
                 self.public_text = traffic_monitor_rs::localization::format(
-                    "公网 IP (IPv4)：{0}\r\n公网 IP (IPv6)：{1}",
+                    "ui.public_ip_ipv4_public_ip_ipv6",
                     &[&values[0], &values[1]],
                 );
             }
@@ -134,10 +138,10 @@ impl Network {
                         .is_text_selection_enabled(true),
                 ),
                 forms::section(
-                    "公网地址",
+                    "ui.public_address",
                     vec![
                         Button::new()
-                            .content(tr("查询公网 IPv4 / IPv6"))
+                            .content(tr("ui.query_public_ipv4_ipv6"))
                             .is_enabled(self.public.is_none() && snapshot.root.is_some())
                             .on_click(context.message(super::Message::Network(Message::Public)))
                             .into(),
@@ -147,7 +151,7 @@ impl Network {
                             .is_text_selection_enabled(true)
                             .into(),
                         super::super::caption(tr(
-                            "使用系统路由查询；结果不代表所选接口的绑定出口。",
+                            "ui.uses_system_routing_the_result_does_not_identify_a_bound_egress_for_the_selected_interfa",
                         ))
                         .into(),
                         TextBlock::new()

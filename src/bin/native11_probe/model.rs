@@ -208,7 +208,9 @@ impl Report {
         if bytes.len() > cap {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                traffic_monitor_rs::localization::text("观察结果超过输出字节上限。"),
+                traffic_monitor_rs::localization::text(
+                    "ui.the_observation_exceeds_the_output_byte_cap",
+                ),
             ));
         }
         Ok(bytes)

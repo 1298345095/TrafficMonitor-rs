@@ -86,24 +86,24 @@ impl Feature {
     }
     pub fn title(self) -> &'static str {
         tr(match self {
-            Self::Network => "网络详细信息",
-            Self::History => "历史流量",
-            Self::Service => "可选进程采集服务",
-            Self::Skin => "皮肤与布局",
-            Self::Appearance => "任务栏外观",
-            Self::Login => "启动与进程监控",
-            Self::Shortcuts => "快捷操作",
-            Self::Language => "界面语言",
-            Self::Notifications => "通知",
-            Self::Ranking => "Top 5 进程排行",
-            Self::RankingOptions => "排行设置",
-            Self::Details => "实时进程详情",
-            Self::Geo => "IP 地理数据库",
-            Self::HistoryImport => "导入历史流量",
-            Self::ProcessImport => "导入进程历史",
-            Self::HostImport => "导入原版设置",
-            Self::Help => "帮助与版本",
-            Self::Diagnostics => "诊断信息",
+            Self::Network => "ui.network_details",
+            Self::History => "ui.history",
+            Self::Service => "ui.optional_process_collection_service",
+            Self::Skin => "ui.skins_and_layout",
+            Self::Appearance => "ui.taskbar_appearance",
+            Self::Login => "ui.startup_and_process_monitoring",
+            Self::Shortcuts => "ui.shortcuts",
+            Self::Language => "ui.interface_language",
+            Self::Notifications => "ui.notify",
+            Self::Ranking => "ui.top_5_processes_2",
+            Self::RankingOptions => "ui.ranking_settings",
+            Self::Details => "ui.live_process_details_2",
+            Self::Geo => "ui.ip_geolocation_database",
+            Self::HistoryImport => "ui.import_traffic_history",
+            Self::ProcessImport => "ui.import_process_history",
+            Self::HostImport => "ui.import_original_settings",
+            Self::Help => "ui.help_and_version",
+            Self::Diagnostics => "ui.diagnostics",
         })
     }
     pub fn command(command: u16) -> Option<Self> {
@@ -456,7 +456,7 @@ impl Component for DialogWindow {
                                 actions,
                                 Button::new()
                                     .grid_column(1)
-                                    .content(tr("关闭"))
+                                    .content(tr("ui.close"))
                                     .automation_id("feature-close")
                                     .on_click(context.message(Message::Close)),
                             )),

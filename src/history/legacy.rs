@@ -80,12 +80,9 @@ impl LegacyHistoryImport {
             .first_key_value()
             .zip(self.rows.last_key_value())
             .map_or_else(
-                || crate::localization::text("无日期记录").into(),
+                || crate::localization::text("ui.no_dated_records").into(),
                 |((start, _), (end, _))| {
-                    crate::localization::format(
-                        "{0} 至 {1}",
-                        &[&start.to_string(), &end.to_string()],
-                    )
+                    crate::localization::format("ui.to_2", &[&start.to_string(), &end.to_string()])
                 },
             );
         let future = self.rows.keys().any(|date| *date > LocalDate::now());
@@ -105,14 +102,14 @@ impl LegacyHistoryImport {
             .map(|row| u128::from(row.unknown_direction_bytes))
             .sum();
         crate::localization::format(
-            "来源：{0}\n{1} 条记录，{2} 个日期；{3}。原单位 KiB × 1024 → B。{4}\n上传 {5} B，下载 {6} B，方向未知 {7} B，合计 {8} B。\n仅保留一个原版快照；替换先前导入，新版累计保留，重叠日期相加；相同数据不重计。旧总量保留为方向未知。",
+            "ui.source_records_dates_original_kib_1024_b_upload_b_download_b_direction_unknown_b_total_b",
             &[
                 &self.source,
                 &self.record_count.to_string(),
                 &self.rows.len().to_string(),
                 &range,
                 if future {
-                    crate::localization::text("包含未来日期，按原日期保留。")
+                    crate::localization::text("ui.contains_future_dates_original_dates_retained")
                 } else {
                     ""
                 },

@@ -29,7 +29,7 @@ impl TraySettings {
     pub fn new(selected: u8, auto_adapt: bool, show: bool) -> io::Result<Self> {
         if selected > 5 {
             return Err(io::Error::other(crate::localization::text(
-                "无效的托盘图标序号（须为 0–5）",
+                "ui.invalid_tray_icon_index_must_be_0_5",
             )));
         }
         Ok(Self {
@@ -155,7 +155,7 @@ impl TrayStore {
             let value: serde_json::Value = serde_json::from_slice(&bytes)?;
             if value["version"] != 1 {
                 return Err(io::Error::other(crate::localization::text(
-                    "无效的托盘设置版本",
+                    "ui.invalid_tray_settings_version",
                 )));
             }
             let settings: TraySettings = serde_json::from_value(value["settings"].clone())?;

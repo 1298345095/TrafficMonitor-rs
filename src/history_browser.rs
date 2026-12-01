@@ -61,7 +61,7 @@ impl Unit {
     #[must_use]
     pub fn format(self, value: Option<u128>) -> String {
         let Some(value) = value else {
-            return crate::localization::text("未知").into();
+            return crate::localization::text("ui.unknown").into();
         };
         let (divisor, suffix) = match self {
             Self::Bytes => (1, "B"),
@@ -130,7 +130,7 @@ impl TrafficSummary {
     #[must_use]
     pub fn text(&self, unit: Unit) -> String {
         crate::localization::format(
-            "上传 {0}；下载 {1}；合计 {2}；{3} 个有记录日期",
+            "ui.upload_download_total_recorded_dates",
             &[
                 &unit.format(self.upload_bytes),
                 &unit.format(self.download_bytes),
@@ -218,7 +218,7 @@ impl HistoryBrowser {
         if query.start > query.end {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                crate::localization::text("起始日期晚于结束日期"),
+                crate::localization::text("ui.the_start_date_is_later_than_the_end_date_2"),
             ));
         }
         let mut groups = BTreeMap::<String, TrafficSummary>::new();
@@ -252,7 +252,7 @@ impl HistoryBrowser {
         let first = LocalDate::new(year, month, 1).ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::InvalidInput,
-                crate::localization::text("无效年月"),
+                crate::localization::text("ui.invalid_year_month"),
             )
         })?;
         let mut days = Vec::new();
@@ -344,7 +344,7 @@ impl BrowserSettings {
         let invalid = || {
             io::Error::new(
                 io::ErrorKind::InvalidData,
-                crate::localization::text("无效历史视图设置"),
+                crate::localization::text("ui.invalid_history_view_settings"),
             )
         };
         if value["version"] != 1 {

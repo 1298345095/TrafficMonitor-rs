@@ -162,7 +162,7 @@ impl Editor {
                     self.invalid.clear();
                     self.error = false;
                     self.status =
-                        tr("皮肤已读取；外观草稿按皮肤保留，点击应用并保存后生效。").into();
+                        tr("ui.skin_loaded_each_skin_retains_its_appearance_draft_choose_apply_and_save_to_use_it").into();
                 }
                 Err(error) => {
                     self.error = true;
@@ -206,7 +206,7 @@ impl Editor {
             Ok(_) => {
                 self.skin_loading = Some(receiver);
                 self.error = false;
-                self.status = tr("正在读取皮肤…").into();
+                self.status = tr("ui.loading_skin").into();
             }
             Err(error) => {
                 self.error = true;
@@ -524,7 +524,7 @@ impl Editor {
                 if self.invalid.is_empty() {
                     ""
                 } else {
-                    tr("请输入有效的整数。")
+                    tr("ui.enter_a_valid_integer")
                 },
                 true,
             ),
@@ -554,7 +554,7 @@ impl Editor {
         };
         if feature == Feature::Skin {
             rows.push(forms::section(
-                "皮肤与布局",
+                "ui.skins_and_layout",
                 vec![
                     windows_reactor::Grid::new()
                         .columns([
@@ -564,14 +564,14 @@ impl Editor {
                         .column_spacing(12.0)
                         .children((
                             text(
-                                "皮肤目录（留空使用默认外观）",
+                                "ui.skin_folder_leave_blank_for_the_default",
                                 Field::Directory,
                                 &self.directory,
                             ),
                             Button::new()
                                 .grid_column(1)
                                 .vertical_alignment(windows_reactor::VerticalAlignment::Bottom)
-                                .content(tr("读取皮肤"))
+                                .content(tr("ui.load_skin"))
                                 .automation_id("skin-read")
                                 .is_enabled(self.pending.is_none() && self.skin_loading.is_none())
                                 .on_click(
@@ -580,14 +580,14 @@ impl Editor {
                         ))
                         .into(),
                     ComboBox::new()
-                        .header(tr("切换皮肤"))
+                        .header(tr("ui.switch_skin"))
                         .automation_id("skin-saved")
                         .items_source(
                             self.saved_skins()
                                 .iter()
                                 .map(|directory| {
                                     directory.as_deref().map_or_else(
-                                        || tr("默认外观").to_owned(),
+                                        || tr("ui.default_appearance").to_owned(),
                                         |directory| display_path(Some(directory)),
                                     )
                                 })
@@ -604,31 +604,35 @@ impl Editor {
                         }))
                         .into(),
                     super::super::caption(tr(
-                        "输入目录后读取皮肤，再编辑该皮肤的外观；应用并保存前不会改动已保存设置。",
+                        "ui.enter_a_folder_and_load_the_skin_to_edit_its_appearance_saved_settings_change_only_after",
                     ))
                     .into(),
-                    check("显示更多信息（大布局）", Field::Large, self.skin.large),
-                    check("跟随系统深浅主题", Field::AutoTheme, self.theme.auto_adapt),
+                    check("ui.show_more_information_large_layout", Field::Large, self.skin.large),
+                    check("ui.follow_system_light_dark_theme", Field::AutoTheme, self.theme.auto_adapt),
                     text(
-                        "深色主题皮肤目录",
+                        "ui.dark_theme_skin_folder",
                         Field::DarkDirectory,
                         &display_path(self.theme.dark_directory.as_deref()),
                     ),
                     text(
-                        "浅色主题皮肤目录",
+                        "ui.light_theme_skin_folder",
                         Field::LightDirectory,
                         &display_path(self.theme.light_directory.as_deref()),
                     ),
                 ],
             ));
             let mut overrides = vec![check(
-                "覆盖字体",
+                "ui.override_font",
                 Field::FontOverride,
                 self.skin.font.is_some(),
             )];
             if let Some(font) = &self.skin.font {
-                overrides.push(text("字体", Field::Font, &font.name));
-                overrides.push(number("字号（pt）", Field::Points, f64::from(font.points)));
+                overrides.push(text("ui.font", Field::Font, &font.name));
+                overrides.push(number(
+                    "ui.font_size_pt",
+                    Field::Points,
+                    f64::from(font.points),
+                ));
                 overrides.extend(styles(context, font.style));
             }
             let labels = self.skin.has_label_overrides();
@@ -638,9 +642,9 @@ impl Editor {
                     .columns([windows_reactor::GridLength::STAR; 2])
                     .column_spacing(12.0)
                     .children((
-                        check("覆盖标签", Field::LabelsOverride, labels),
+                        check("ui.override_labels", Field::LabelsOverride, labels),
                         Border::new().grid_column(1).content(check(
-                            "覆盖颜色",
+                            "ui.override_colors",
                             Field::ColorsOverride,
                             colors,
                         )),
@@ -661,7 +665,7 @@ impl Editor {
                     let color = if colors {
                         self.color_button(
                             context,
-                            "颜色",
+                            "ui.color",
                             Field::Item(i, 0),
                             self.skin_color(*item),
                         )
@@ -688,7 +692,7 @@ impl Editor {
                     );
                 }
             }
-            rows.push(forms::section("自定义覆盖", overrides));
+            rows.push(forms::section("ui.custom_overrides", overrides));
         } else {
             let a = &self.appearance;
             let theme = traffic_monitor_rs::taskbar_appearance::ThemeState::read();
@@ -700,7 +704,7 @@ impl Editor {
                 theme,
             );
             rows.push(forms::section(
-                "外观预览",
+                "ui.appearance_preview",
                 vec![
                     Border::new()
                         .padding(Thickness::uniform(16.0))
@@ -747,26 +751,26 @@ impl Editor {
                 ],
             ));
             let mut font = vec![
-                text("字体", Field::Font, &a.font.face),
-                number("字号（pt）", Field::Points, f64::from(a.font.points)),
+                text("ui.font", Field::Font, &a.font.face),
+                number("ui.font_size_pt", Field::Points, f64::from(a.font.points)),
             ];
             font.extend(styles(context, a.font.style));
-            rows.push(forms::section("文字", font));
+            rows.push(forms::section("ui.text", font));
             rows.push(forms::section(
-                "格式",
+                "ui.formatting",
                 vec![
                     choose(
-                        "速度单位",
+                        "ui.speed_unit",
                         Field::Speed,
                         &[
-                            "跟随显示设置",
-                            "自动字节",
+                            "ui.use_display_settings",
+                            "ui.automatic_bytes",
                             "KiB/s",
                             "MiB/s",
-                            "自动比特（1024）",
+                            "ui.automatic_bits_1024",
                             "Kib/s",
                             "Mib/s",
-                            "自动比特（1000）",
+                            "ui.automatic_bits_1000",
                         ],
                         a.format
                             .speed
@@ -774,9 +778,14 @@ impl Editor {
                             .map_or(0, |i| i + 1),
                     ),
                     choose(
-                        "内存格式",
+                        "ui.memory_format",
                         Field::Memory,
-                        &["跟随显示设置", "百分比", "已用内存", "可用内存"],
+                        &[
+                            "ui.use_display_settings",
+                            "ui.percentage",
+                            "ui.used_memory",
+                            "ui.available_memory",
+                        ],
                         [
                             MemoryFormat::Inherit,
                             MemoryFormat::Percent,
@@ -787,37 +796,74 @@ impl Editor {
                         .position(|v| *v == a.format.memory)
                         .unwrap_or(0),
                     ),
-                    check("简短数值", Field::Short, a.format.short),
-                    check("隐藏固定速度单位", Field::HideUnit, a.format.hide_unit),
-                    check("隐藏百分号", Field::HidePercent, a.format.hide_percent),
-                    check("数值与单位间空格", Field::Space, a.format.space),
+                    check("ui.compact_values", Field::Short, a.format.short),
+                    check(
+                        "ui.hide_fixed_speed_units",
+                        Field::HideUnit,
+                        a.format.hide_unit,
+                    ),
+                    check(
+                        "ui.hide_percent_sign",
+                        Field::HidePercent,
+                        a.format.hide_percent,
+                    ),
+                    check("ui.space_before_units", Field::Space, a.format.space),
                 ],
             ));
             rows.push(forms::section(
-                "布局",
+                "ui.layout",
                 vec![
-                    check("水平排列", Field::Horizontal, a.layout.horizontal),
-                    check("右对齐", Field::RightAlign, a.layout.right_align),
-                    number("数值预留位数", Field::Digits, f64::from(a.layout.digits)),
-                    number("项目间距", Field::ItemSpace, f64::from(a.layout.item_space)),
+                    check(
+                        "ui.horizontal_arrange",
+                        Field::Horizontal,
+                        a.layout.horizontal,
+                    ),
+                    check("ui.align_right", Field::RightAlign, a.layout.right_align),
                     number(
-                        "垂直边距",
+                        "ui.reserved_digits",
+                        Field::Digits,
+                        f64::from(a.layout.digits),
+                    ),
+                    number(
+                        "ui.item_spacing",
+                        Field::ItemSpace,
+                        f64::from(a.layout.item_space),
+                    ),
+                    number(
+                        "ui.vertical_margin",
                         Field::Margin,
                         f64::from(a.layout.vertical_margin),
                     ),
-                    number("水平偏移", Field::Left, f64::from(a.layout.offset_left)),
-                    number("垂直偏移", Field::Top, f64::from(a.layout.offset_top)),
+                    number(
+                        "ui.horizontal_offset",
+                        Field::Left,
+                        f64::from(a.layout.offset_left),
+                    ),
+                    number(
+                        "ui.vertical_offset",
+                        Field::Top,
+                        f64::from(a.layout.offset_top),
+                    ),
                 ],
             ));
             let mut colors = vec![
                 check(
-                    "透明背景",
+                    "ui.taskbar_transparent_background",
                     Field::TransparentBackground,
                     a.colors.is_background_transparent(),
                 ),
-                check("各项目使用独立颜色", Field::PerItem, a.colors.per_item),
-                self.color_button(context, "背景色", Field::Background, a.colors.background),
-                self.color_button(context, "图表色", Field::GraphColor, a.colors.graph),
+                check(
+                    "ui.use_separate_colors_for_each_item",
+                    Field::PerItem,
+                    a.colors.per_item,
+                ),
+                self.color_button(
+                    context,
+                    "ui.background",
+                    Field::Background,
+                    a.colors.background,
+                ),
+                self.color_button(context, "ui.graph_color", Field::GraphColor, a.colors.graph),
             ];
             for (index, item) in MonitorItem::ALL.iter().enumerate() {
                 colors.push(
@@ -826,19 +872,19 @@ impl Editor {
                         .horizontal_alignment(HorizontalAlignment::Stretch)
                         .content(StackPanel::new().spacing(12.0).children((
                             text(
-                                "显示标签（留空使用默认标签）",
+                                "ui.display_label_leave_blank_for_the_default",
                                 Field::Label(index),
                                 a.items[index].label.as_deref().unwrap_or(""),
                             ),
                             self.color_button(
                                 context,
-                                "标签颜色",
+                                "ui.label_color",
                                 Field::Item(index, 0),
                                 a.colors.items[index][0],
                             ),
                             self.color_button(
                                 context,
-                                "数值颜色",
+                                "ui.value_color",
                                 Field::Item(index, 1),
                                 a.colors.items[index][1],
                             ),
@@ -846,12 +892,12 @@ impl Editor {
                         .into(),
                 );
             }
-            rows.push(forms::section("标签与颜色", colors));
+            rows.push(forms::section("ui.labels_and_colors", colors));
             rows.push(forms::section(
-                "颜色预设",
+                "ui.color_presets",
                 vec![
                     choose(
-                        "当前预设",
+                        "ui.current_preset",
                         Field::Preset,
                         &["1", "2", "3", "4"],
                         usize::from(a.selected_preset),
@@ -860,48 +906,64 @@ impl Editor {
                         .orientation(Orientation::Horizontal)
                         .spacing(8.0)
                         .children((
-                            Button::new().content(tr("载入预设")).on_click(
+                            Button::new().content(tr("ui.load_preset")).on_click(
                                 context.message(super::Message::Appearance(Message::ApplyPreset)),
                             ),
-                            Button::new().content(tr("保存至预设")).on_click(
+                            Button::new().content(tr("ui.save_to_preset")).on_click(
                                 context.message(super::Message::Appearance(Message::StorePreset)),
                             ),
                         ))
                         .into(),
                     check(
-                        "自动保存至当前主题预设",
+                        "ui.automatically_save_to_the_current_theme_preset",
                         Field::AutoSave,
                         a.auto_save_preset,
                     ),
-                    check("跟随系统深浅主题", Field::Follow, a.follow_system),
+                    check(
+                        "ui.follow_system_light_dark_theme",
+                        Field::Follow,
+                        a.follow_system,
+                    ),
                     choose(
-                        "深色主题预设",
+                        "ui.dark_theme_preset",
                         Field::DarkPreset,
                         &["1", "2", "3", "4"],
                         usize::from(a.dark_preset),
                     ),
                     choose(
-                        "浅色主题预设",
+                        "ui.light_theme_preset",
                         Field::LightPreset,
                         &["1", "2", "3", "4"],
                         usize::from(a.light_preset),
                     ),
-                    check("图表色跟随系统", Field::GraphFollow, a.graph_follow_system),
+                    check(
+                        "ui.use_the_system_graph_color",
+                        Field::GraphFollow,
+                        a.graph_follow_system,
+                    ),
                 ],
             ));
             rows.push(forms::section(
-                "图表",
+                "ui.figure",
                 vec![
-                    check("显示占用图表", Field::Utilization, a.graph.utilization),
-                    check("显示网速图表", Field::Network, a.graph.network),
-                    check("滚动图表", Field::Scrolling, a.graph.scrolling),
-                    check("虚线边框", Field::Dashed, a.graph.dashed_box),
+                    check(
+                        "ui.show_utilization_graphs",
+                        Field::Utilization,
+                        a.graph.utilization,
+                    ),
+                    check("ui.show_network_graphs", Field::Network, a.graph.network),
+                    check("ui.scrolling_graphs", Field::Scrolling, a.graph.scrolling),
+                    check("ui.dashed_border", Field::Dashed, a.graph.dashed_box),
                     number(
-                        "网速图表上限",
+                        "ui.network_graph_limit",
                         Field::NetworkMax,
                         f64::from(a.graph.network_max),
                     ),
-                    check("上限使用 MiB/s", Field::NetworkMib, a.graph.network_mib),
+                    check(
+                        "ui.use_mib_s_for_the_limit",
+                        Field::NetworkMib,
+                        a.graph.network_mib,
+                    ),
                 ],
             ));
         }
@@ -951,7 +1013,7 @@ impl Editor {
             .spacing(8.0)
             .children((
                 Button::new()
-                    .content(tr("应用并保存"))
+                    .content(tr("ui.apply_and_save"))
                     .style(ButtonStyle::Accent)
                     .automation_id("dialog-apply")
                     .is_enabled(
@@ -963,7 +1025,7 @@ impl Editor {
                     )
                     .on_click(context.message(super::Message::Appearance(Message::Save))),
                 Button::new()
-                    .content(tr("恢复默认草稿"))
+                    .content(tr("ui.reset_draft_to_defaults"))
                     .automation_id("appearance-reset")
                     .on_click(context.message(super::Message::Appearance(Message::Reset))),
             ))
@@ -1005,8 +1067,8 @@ fn toggle(
         .automation_id(format!("appearance-{field:?}"))
         .header(tr(title))
         .is_on(value)
-        .on_content(tr("开"))
-        .off_content(tr("关"))
+        .on_content(tr("ui.on"))
+        .off_content(tr("ui.off"))
         .on_toggled(
             context.callback(move |v| super::Message::Appearance(Message::Toggle(field, v))),
         )
@@ -1032,10 +1094,10 @@ fn number(
 }
 fn styles(context: &ViewContext<DialogWindow>, value: u8) -> Vec<View> {
     [
-        ("粗体", Field::Bold, 1),
-        ("斜体", Field::Italic, 2),
-        ("下划线", Field::Underline, 4),
-        ("删除线", Field::Strike, 8),
+        ("ui.bold", Field::Bold, 1),
+        ("ui.italic", Field::Italic, 2),
+        ("ui.underline", Field::Underline, 4),
+        ("ui.strikeout", Field::Strike, 8),
     ]
     .into_iter()
     .map(|(title, field, mask)| toggle(context, title, field, value & mask != 0))

@@ -239,13 +239,13 @@ fn english_appearance_text_uses_the_shared_catalog_and_keeps_user_labels_raw() {
     use traffic_monitor_rs::localization::Catalog;
     let english = Catalog::new("en-US");
     assert_eq!(
-        english.lookup("任务栏外观与图形").text,
+        english.lookup("ui.taskbar_appearance_and_graphs").text,
         "Taskbar appearance and graphs"
     );
-    assert_eq!(english.lookup("自动比特（1024）").fallback, None);
+    assert_eq!(english.lookup("ui.automatic_bits_1024").fallback, None);
     assert_eq!(
         english
-            .lookup("请检查字号、颜色、间距和量程范围。")
+            .lookup("ui.check_the_font_size_colors_spacing_and_graph_range")
             .fallback,
         None
     );

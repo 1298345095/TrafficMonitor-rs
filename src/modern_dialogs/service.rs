@@ -118,7 +118,9 @@ impl Service {
         let enabled = monitor.is_some() && self.pending.is_none();
         let state = monitor
             .as_ref()
-            .map_or(tr("采集服务未连接"), |view| view.text.as_str());
+            .map_or(tr("ui.collection_service_disconnected"), |view| {
+                view.text.as_str()
+            });
         let mut rows: Vec<View> = vec![
             info(
                 state,
@@ -135,7 +137,7 @@ impl Service {
                 .on_click(context.message(super::Message::Service(message)))
         };
         rows.push(forms::section(
-            "服务管理",
+            "ui.service_management",
             vec![
                 StackPanel::new()
                     .spacing(8.0)
@@ -144,18 +146,27 @@ impl Service {
                             .orientation(Orientation::Horizontal)
                             .spacing(8.0)
                             .children((
-                                button("安装（管理员）", Message::Manage(ServiceAction::Install)),
-                                button("启动服务", Message::Manage(ServiceAction::Start)),
-                                button("停止服务", Message::Manage(ServiceAction::Stop)),
+                                button(
+                                    "ui.install_administrator",
+                                    Message::Manage(ServiceAction::Install),
+                                ),
+                                button("ui.start_service", Message::Manage(ServiceAction::Start)),
+                                button("ui.stop_service", Message::Manage(ServiceAction::Stop)),
                             )),
                         StackPanel::new()
                             .orientation(Orientation::Horizontal)
                             .spacing(8.0)
                             .children((
-                                button("更新（管理员）", Message::Manage(ServiceAction::Update)),
-                                button("卸载（管理员）", Message::Manage(ServiceAction::Uninstall)),
-                                button("刷新状态", Message::Refresh),
-                                button("打开机器日志", Message::Logs),
+                                button(
+                                    "ui.update_administrator",
+                                    Message::Manage(ServiceAction::Update),
+                                ),
+                                button(
+                                    "ui.uninstall_administrator",
+                                    Message::Manage(ServiceAction::Uninstall),
+                                ),
+                                button("ui.refresh_status", Message::Refresh),
+                                button("ui.open_service_logs", Message::Logs),
                             )),
                     ))
                     .into(),
@@ -168,21 +179,21 @@ impl Service {
             ],
         ));
         rows.push(forms::section(
-            "进程采集",
+            "ui.process_collection",
             vec![
                 StackPanel::new()
                     .orientation(Orientation::Horizontal)
                     .spacing(8.0)
                     .children((
-                        button("请求采集", Message::Collect(true)),
-                        button("释放采集请求", Message::Collect(false)),
+                        button("ui.request_collection", Message::Collect(true)),
+                        button("ui.release_collection_request", Message::Collect(false)),
                         Button::new()
-                            .content(tr("实时进程详情"))
+                            .content(tr("ui.live_process_details_2"))
                             .on_click(context.message(super::Message::Open(Feature::Details))),
                     ))
                     .into(),
                 ComboBox::new()
-                    .header(tr("进程数据刷新"))
+                    .header(tr("ui.process_data_refresh"))
                     .items_source(
                         traffic_monitor_rs::process_refresh::CHOICES
                             .iter()
@@ -193,7 +204,7 @@ impl Service {
                         context.callback(|value| super::Message::Service(Message::Period(value))),
                     )
                     .into(),
-                button("保存进程数据刷新", Message::SavePeriod).into(),
+                button("ui.save_process_data_refresh", Message::SavePeriod).into(),
             ],
         ));
         if let Some(monitor) = monitor.as_ref() {

@@ -280,7 +280,7 @@ impl ProcessMonitorController {
         let (events, receiver) = mpsc::channel();
         let view = Arc::new(Mutex::new(Arc::new(ProcessMonitorView {
             revision: 0,
-            text: crate::localization::text("进程采集未启用。").into(),
+            text: crate::localization::text("ui.process_collection_is_disabled").into(),
             operation: "initial",
             windows_error: None,
             tcp: None,
@@ -433,7 +433,7 @@ impl Publisher {
         let mut text = update.text;
         if current.refresh.lost_intervals > 0 {
             text.push_str(&crate::localization::format(
-                " 交付丢失 {0} 个区间；累计仅包含已接纳数据。",
+                "ui.delivery_lost_intervals_totals_include_only_admitted_data_2",
                 &[&current.refresh.lost_intervals.to_string()],
             ));
         }
@@ -597,8 +597,12 @@ fn worker_with_service(
                 updates.requested(false);
                 updates.send(Update {
                     text: crate::localization::text(match reason {
-                        CollectionStopReason::UserExit => "应用主动退出，已释放采集请求。",
-                        CollectionStopReason::SessionEnding => "用户会话结束，已释放采集请求。",
+                        CollectionStopReason::UserExit => {
+                            "ui.application_exited_collection_request_released"
+                        }
+                        CollectionStopReason::SessionEnding => {
+                            "ui.user_session_ended_collection_request_released"
+                        }
                     })
                     .into(),
                     operation: match reason {
@@ -662,7 +666,10 @@ fn worker_with_service(
                     updates.requested(false);
                 }
                 updates.send(Update {
-                    text: crate::localization::text("正在处理服务操作…基础监控继续运行。").into(),
+                    text: crate::localization::text(
+                        "ui.processing_the_service_operation_basic_monitoring_continues",
+                    )
+                    .into(),
                     operation: "manage",
                     error: None,
                     tcp: None,
@@ -671,8 +678,10 @@ fn worker_with_service(
                 match result {
                     Ok(()) => {
                         updates.send(Update {
-                            text: crate::localization::text("操作完成，正在读取实际服务状态…")
-                                .into(),
+                            text: crate::localization::text(
+                                "ui.operation_completed_reading_the_actual_service_state",
+                            )
+                            .into(),
                             operation: "manage_ok",
                             error: None,
                             tcp: None,
@@ -680,11 +689,11 @@ fn worker_with_service(
                     }
                     Err(error) => {
                         let text = if error.raw_os_error() == Some(1223) {
-                            crate::localization::text("已取消管理员授权；基础监控继续运行。")
+                            crate::localization::text("ui.administrator_authorization_cancelled_basic_monitoring_continues")
                                 .to_owned()
                         } else {
                             crate::localization::format(
-                                "服务操作失败：{0}；实际服务状态：{1}；基础监控继续运行。",
+                                "ui.service_operation_failed_actual_service_state_basic_monitoring_continues",
                                 &[&error.to_string(), &format!("{:?}", query())],
                             )
                         };
@@ -723,7 +732,7 @@ fn worker_with_service(
         let text = match state {
             Ok(ServiceState::Missing) => {
                 client = None;
-                crate::localization::text("未安装。基础监控可正常使用；安装需管理员授权。").into()
+                crate::localization::text("ui.not_installed_basic_monitoring_remains_available_installation_requires_administrator_aut").into()
             }
             Ok(ServiceState::Stopped) => {
                 client = None;
@@ -732,12 +741,12 @@ fn worker_with_service(
                     let result = recover(ServiceAction::Start);
                     let delay = retry.failed(origin.elapsed());
                     updates.send(Update {
-                        text: crate::localization::format("服务尚未运行；自动启动尝试 {0}：{1}；下次检查 {2} 秒。基础监控继续运行。", &[&attempt.to_string(), &format!("{result:?}"), &delay.as_secs().to_string()]),
+                        text: crate::localization::format("ui.service_not_running_automatic_start_attempt_next_check_in_seconds_basic_monitoring_conti", &[&attempt.to_string(), &format!("{result:?}"), &delay.as_secs().to_string()]),
                         operation: "service_start", error: result.err().and_then(|error| error.raw_os_error()), tcp: None,
                     });
                     previous.clear();
                 }
-                crate::localization::text("服务已停止；进程数据不可用。").into()
+                crate::localization::text("ui.service_stopped_process_data_is_unavailable").into()
             }
             Ok(ServiceState::StoppedAfterFailure {
                 windows_error,
@@ -745,7 +754,7 @@ fn worker_with_service(
             }) => {
                 client = None;
                 let text = crate::localization::format(
-                    "服务异常停止（Windows {0}，服务错误 {1}）；等待 Windows 服务恢复策略，进程数据不可用。基础监控继续运行。",
+                    "ui.service_stopped_unexpectedly_windows_service_error_waiting_for_windows_service_recovery",
                     &[&windows_error.to_string(), &service_error.to_string()],
                 );
                 if previous != text {
@@ -759,10 +768,10 @@ fn worker_with_service(
                 }
                 continue;
             }
-            Ok(ServiceState::Starting) => crate::localization::text("服务启动中…").into(),
-            Ok(ServiceState::Stopping) => crate::localization::text("服务停止中…").into(),
+            Ok(ServiceState::Starting) => crate::localization::text("ui.service_starting").into(),
+            Ok(ServiceState::Stopping) => crate::localization::text("ui.service_stopping").into(),
             Ok(ServiceState::Other(value)) => {
-                crate::localization::format("服务状态：{0}", &[&value.to_string()])
+                crate::localization::format("ui.service_state", &[&value.to_string()])
             }
             Ok(ServiceState::Running { pid }) => {
                 if connected_pid.is_some_and(|previous_pid| previous_pid != pid) {
@@ -771,8 +780,10 @@ fn worker_with_service(
                     awaiting_snapshot = false;
                     latest_capture_state = None;
                     updates.send(Update {
-                        text: crate::localization::text("服务进程已更换，正在重新建立采集会话。")
-                            .into(),
+                        text: crate::localization::text(
+                            "ui.service_process_changed_establishing_a_new_collection_session",
+                        )
+                        .into(),
                         operation: "service_restarted",
                         error: None,
                         tcp: None,
@@ -804,7 +815,7 @@ fn worker_with_service(
                         Err(error) => {
                             let delay = retry.failed(origin.elapsed());
                             let text = crate::localization::format(
-                                "服务运行中，通信断开：{0}；{1} 秒后重试。",
+                                "ui.service_running_communication_disconnected_retrying_in_seconds",
                                 &[&error.to_string(), &delay.as_secs().to_string()],
                             );
                             if text != previous {
@@ -900,7 +911,7 @@ fn worker_with_service(
                                 {
                                     updates.send(Update {
                                         text: crate::localization::text(
-                                            "快照进度停滞；进程数据不可用，正在重新连接。",
+                                            "ui.snapshot_progress_stalled_process_data_is_unavailable_reconnecting",
                                         )
                                         .into(),
                                         operation: "snapshot_stalled",
@@ -936,7 +947,7 @@ fn worker_with_service(
                                     if valid {
                                         let available = snapshot.state == CaptureState::Available;
                                         let text = crate::localization::format(
-                                            "服务可用（应用请求数 {0}）。{1}",
+                                            "ui.service_available_application_requests",
                                             &[
                                                 &active_requests.to_string(),
                                                 &capture_text(&snapshot),
@@ -1005,7 +1016,7 @@ fn worker_with_service(
                                     {
                                         updates.send(Update {
                                             text: crate::localization::text(
-                                                "快照进度停滞；进程数据不可用，正在重新连接。",
+                                                "ui.snapshot_progress_stalled_process_data_is_unavailable_reconnecting",
                                             )
                                             .into(),
                                             operation: "snapshot_stalled",
@@ -1034,7 +1045,7 @@ fn worker_with_service(
                                         Err(error) => {
                                             updates.send(Update {
                                                 text: crate::localization::format(
-                                                    "进程快照连接失败：{0}",
+                                                    "ui.process_snapshot_connection_failed",
                                                     &[&error.to_string()],
                                                 ),
                                                 operation: "snapshot_failed",
@@ -1060,13 +1071,16 @@ fn worker_with_service(
                                 let (text, error) = match result {
                                     Err(error) => (
                                         crate::localization::format(
-                                            "进程快照连接失败：{0}",
+                                            "ui.process_snapshot_connection_failed",
                                             &[&error.to_string()],
                                         ),
                                         error.raw_os_error(),
                                     ),
                                     _ => (
-                                        crate::localization::text("进程快照响应超时").into(),
+                                        crate::localization::text(
+                                            "ui.process_snapshot_response_timed_out",
+                                        )
+                                        .into(),
                                         Some(1460),
                                     ),
                                 };
@@ -1130,13 +1144,13 @@ fn worker_with_service(
                                 previous.clone()
                             } else {
                                 crate::localization::format(
-                                    "服务可用：{0}（应用请求数 {1}）。进程网络采集准备中。",
+                                    "ui.service_available_application_requests_preparing_process_network_collection",
                                     &[
                                         crate::localization::text(
                                             if status.state == CollectionState::Idle {
-                                                "空闲"
+                                                "ui.idle"
                                             } else {
-                                                "已收到采集请求"
+                                                "ui.collection_request_received"
                                             },
                                         ),
                                         &status.requests.to_string(),
@@ -1150,7 +1164,10 @@ fn worker_with_service(
                             }) {
                                 client = None;
                                 retry.failed(origin.elapsed());
-                                crate::localization::text("服务响应超时，正在重新连接…").into()
+                                crate::localization::text(
+                                    "ui.service_response_timed_out_reconnecting",
+                                )
+                                .into()
                             } else {
                                 if waiting.is_none() {
                                     if value.request_status().is_err() {
@@ -1159,7 +1176,7 @@ fn worker_with_service(
                                     waiting = Some(Instant::now());
                                 }
                                 if previous.is_empty() {
-                                    crate::localization::text("连接中…").into()
+                                    crate::localization::text("ui.connecting").into()
                                 } else {
                                     previous.clone()
                                 }
@@ -1170,18 +1187,21 @@ fn worker_with_service(
                             retry.failed(origin.elapsed());
                             latest_capture_state = None;
                             crate::localization::format(
-                                "服务断开：{0}；基础监控继续运行。",
+                                "ui.service_disconnected_basic_monitoring_continues",
                                 &[&error.to_string()],
                             )
                         }
                     }
                 } else {
-                    crate::localization::text("连接中…").into()
+                    crate::localization::text("ui.connecting").into()
                 }
             }
             Err(error) => {
                 client = None;
-                crate::localization::format("无法读取服务状态：{0}", &[&error.to_string()])
+                crate::localization::format(
+                    "ui.could_not_read_the_service_state",
+                    &[&error.to_string()],
+                )
             }
         };
         if text != previous {
@@ -1203,11 +1223,11 @@ fn worker_with_service(
 
 fn capture_text(snapshot: &ProcessSnapshot) -> String {
     let state = crate::localization::text(match snapshot.state {
-        CaptureState::Idle => "空闲",
-        CaptureState::Starting => "采样准备中（尚无有效区间）",
-        CaptureState::Available => "可用",
-        CaptureState::Interrupted => "采样中断（速率不可用）",
-        CaptureState::Failed => "采集失败（速率不可用）",
+        CaptureState::Idle => "ui.idle",
+        CaptureState::Starting => "ui.preparing_samples_no_valid_interval_yet",
+        CaptureState::Available => "ui.available",
+        CaptureState::Interrupted => "ui.sampling_interrupted_rates_unavailable_2",
+        CaptureState::Failed => "ui.collection_failed_rates_unavailable_2",
     });
     let error = snapshot.error.as_ref().map_or_else(String::new, |error| {
         let code = error
@@ -1216,7 +1236,7 @@ fn capture_text(snapshot: &ProcessSnapshot) -> String {
         format!(" {}: {}{code}", error.operation, error.message)
     });
     let mut text = crate::localization::format(
-        "进程网络 {0}；会话 {1}，快照 {2}。{3}",
+        "ui.process_network_session_snapshot",
         &[
             state,
             &snapshot.session_id.to_string(),

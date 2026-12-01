@@ -24,9 +24,9 @@ fn ranking_options_value(settings: &ProcessRankingSettings) -> Value {
     json!({"transparent_area":settings.transparent_area,"taskbar_tooltip_enabled":settings.taskbar_tooltip_enabled,"floating_tooltip_enabled":settings.floating_tooltip_enabled})
 }
 fn ranking_options_description(settings: &ProcessRankingSettings) -> String {
-    let choice = |enabled| l10n::text(if enabled { "开" } else { "关" });
+    let choice = |enabled| l10n::text(if enabled { "ui.on" } else { "ui.off" });
     l10n::format(
-        "透明区域：{0}，任务栏原生提示：{1}，主悬浮窗原生提示：{2}",
+        "ui.transparent_area_native_taskbar_tooltip_native_floating_tooltip",
         &[
             choice(settings.transparent_area),
             choice(settings.taskbar_tooltip_enabled),
@@ -36,14 +36,14 @@ fn ranking_options_description(settings: &ProcessRankingSettings) -> String {
 }
 fn appearance_description(value: &Appearance) -> String {
     l10n::format(
-        "字体 {0}，{1} pt；{2}；{3} 个自定义标签",
+        "ui.font_pt_custom_labels",
         &[
             &value.font.face,
             &value.font.points.to_string(),
             l10n::text(if value.layout.horizontal {
-                "单行排列"
+                "ui.single_row"
             } else {
-                "双行排列"
+                "ui.two_rows"
             }),
             &value
                 .items
@@ -58,7 +58,7 @@ fn appearance_description(value: &Appearance) -> String {
 // Persist canonical import state unchanged. Only this presentation boundary resolves builtin text;
 // source section/key/value and arbitrary provider error payloads remain verbatim.
 fn status_text(status: &str) -> String {
-    let resolved = l10n::lookup(status);
+    let resolved = l10n::legacy_status(status);
     if l10n::is_chinese() || resolved.fallback.is_none() {
         return resolved.text.into_owned();
     }
@@ -66,7 +66,10 @@ fn status_text(status: &str) -> String {
         .strip_prefix("失败：悬浮窗偏好未能保存：")
         .and_then(|s| s.strip_suffix("；原值已保留"))
     {
-        return l10n::format("失败：悬浮窗偏好未能保存：{0}；原值已保留", &[error]);
+        return l10n::format(
+            "ui.failed_to_save_floating_window_preferences_legacy_value_retained",
+            &[error],
+        );
     }
     for (prefix, english) in [
         ("失败：", "Failed: "),
@@ -77,7 +80,7 @@ fn status_text(status: &str) -> String {
         ("部分应用：", "Partly applied: "),
     ] {
         if let Some(detail) = status.strip_prefix(prefix) {
-            return format!("{english}{}", l10n::lookup(detail).text);
+            return format!("{english}{}", l10n::legacy_status(detail).text);
         }
     }
     resolved.text.into_owned()
@@ -210,7 +213,7 @@ impl HostSettingsImport {
     #[must_use]
     pub fn summary(&self) -> String {
         l10n::format(
-            "来源：{0}\r\n编码：{1}；{2} 个设置。\r\n一次性导入；原版文件保持不变。历史流量使用独立的历史导入入口。",
+            "ui.source_encoding_settings_one_time_import_the_original_file_stays_unchanged_use_the_separ",
             &[
                 &self.source.display().to_string(),
                 &self.encoding,
@@ -1086,9 +1089,11 @@ impl HostSettingsStore {
         let Some(mut import) = self.retained()? else {
             return Ok(false);
         };
-        let mut receipt = self
-            .document()?
-            .ok_or_else(|| io::Error::other(l10n::text("保留的配置导入记录不存在")))?;
+        let mut receipt = self.document()?.ok_or_else(|| {
+            io::Error::other(l10n::text(
+                "ui.retained_settings_import_record_does_not_exist",
+            ))
+        })?;
         let data = UserData::open_at(&self.root)?;
         let display_store = SettingsStore::new(&data);
         let display = display_store.load().map_err(io::Error::other)?.settings;
@@ -1130,14 +1135,14 @@ impl HostSettingsStore {
             if let Err(rollback) = fs::remove_file(native.path()) {
                 return Err(at_context(
                     l10n::format(
-                        "保留的任务栏外观状态保存失败，且新建文件无法撤回：{0}",
+                        "ui.could_not_save_retained_taskbar_appearance_status_or_remove_the_newly_created_file",
                         &[&rollback.to_string()],
                     ),
                     error,
                 ));
             }
             return Err(at_context(
-                l10n::text("保留的任务栏外观状态未能保存；新建设置已撤回，可重试").into(),
+                l10n::text("ui.could_not_save_retained_taskbar_appearance_status_the_new_settings_were_removed_and_can").into(),
                 error,
             ));
         }
@@ -1200,14 +1205,14 @@ impl HostSettingsStore {
             if let Err(rollback) = restored {
                 return Err(at_context(
                     l10n::format(
-                        "显示激活记录未保存，且原显示设置无法恢复：{0}",
+                        "ui.display_activation_receipt_could_not_be_saved_and_the_previous_display_settings_could_no",
                         &[&rollback.to_string()],
                     ),
                     error,
                 ));
             }
             return Err(at_context(
-                l10n::text("显示激活记录未保存；原显示设置已恢复，可重试").into(),
+                l10n::text("ui.display_activation_receipt_could_not_be_saved_previous_display_settings_were_restored_re").into(),
                 error,
             ));
         }
@@ -1290,7 +1295,7 @@ impl HostSettingsStore {
                 if let Err(rollback) = restored {
                     return Err(at_context(
                         l10n::format(
-                            "外观激活记录未保存，且原外观设置无法恢复：{0}",
+                            "ui.appearance_activation_receipt_could_not_be_saved_and_the_previous_appearance_settings_co",
                             &[&rollback.to_string()],
                         ),
                         error,
@@ -1298,7 +1303,7 @@ impl HostSettingsStore {
                 }
             }
             return Err(at_context(
-                l10n::text("外观激活记录未保存；原外观设置已恢复，可重试").into(),
+                l10n::text("ui.appearance_activation_receipt_could_not_be_saved_previous_appearance_settings_were_resto").into(),
                 error,
             ));
         }
@@ -1450,7 +1455,7 @@ impl HostSettingsStore {
             .and_then(|raw| LanguageSettings::from_legacy(raw).ok());
         let groups = [
             (
-                "任务栏外观",
+                "ui.taskbar_appearance",
                 "appearance_baseline",
                 json!(appearance),
                 appearance_description(&appearance),
@@ -1458,7 +1463,7 @@ impl HostSettingsStore {
                 appearance_keys,
             ),
             (
-                "统一语言（下次启动生效）",
+                "ui.unified_language_next_start",
                 "language_baseline",
                 json!(language),
                 language.requested().to_owned(),
@@ -1472,7 +1477,7 @@ impl HostSettingsStore {
                     .map_or_else(Vec::new, |_| vec![("general", "language")]),
             ),
             (
-                "透明排行区域与原生提示",
+                "ui.transparent_ranking_area_and_native_tooltips",
                 "ranking_options_baseline",
                 ranking_options_value(&ranking),
                 ranking_options_description(&ranking),
@@ -1488,7 +1493,7 @@ impl HostSettingsStore {
                 skin_keys,
             ),
             (
-                "登录自启（当前用户；确认后应用注册）",
+                "ui.login_startup_current_user_register_after_confirmation",
                 "login_baseline",
                 json!(login.login_startup_enabled),
                 login.login_startup_enabled.to_string(),
@@ -1496,7 +1501,7 @@ impl HostSettingsStore {
                 auto_run.map_or_else(Vec::new, |_| vec![("general", "auto_run")]),
             ),
             (
-                "主悬浮窗",
+                "ui.main_floating_window",
                 "floating_baseline",
                 floating_value(&floating),
                 floating_description(&floating),
@@ -1504,7 +1509,7 @@ impl HostSettingsStore {
                 floating_keys,
             ),
             (
-                "显示设置",
+                "ui.display_settings",
                 "display_baseline",
                 display_value(&current),
                 display_description(&current),
@@ -1520,7 +1525,7 @@ impl HostSettingsStore {
                 notification_keys,
             ),
             (
-                "启动检查更新",
+                "ui.check_for_updates_at_startup_3",
                 "updates_baseline",
                 json!(updates.check_at_startup),
                 format!("{}", updates.check_at_startup),
@@ -1532,9 +1537,9 @@ impl HostSettingsStore {
         let mut lines = vec![
             import.summary(),
             if prior.is_some() {
-                l10n::text("再次导入：默认保留自上次导入后修改的设置组。").into()
+                l10n::text("ui.reimport_by_default_preserve_setting_groups_changed_since_the_previous_import").into()
             } else {
-                l10n::text("首次导入：确认后将替换下面列出的新版设置；未列出的设置保留。").into()
+                l10n::text("ui.first_import_confirmation_will_replace_the_native_settings_listed_below_other_settings_a").into()
             },
         ];
         for (name, key, current, before, after, keys) in groups {
@@ -1555,12 +1560,12 @@ impl HostSettingsStore {
                 && !baseline_matches(key, prior.as_ref().and_then(|v| v.get(key)), &current);
             lines.push(if preserve {
                 l10n::format(
-                    "{0}：保留新版修改；当前 {1}；来源建议 {2}",
+                    "ui.preserve_native_changes_current_source_suggests",
                     &[l10n::text(name), &before, &after],
                 )
             } else {
                 l10n::format(
-                    "{0}：当前 {1} → 确认后 {2}",
+                    "ui.current_after_confirmation",
                     &[l10n::text(name), &before, &after],
                 )
             });
@@ -1588,14 +1593,14 @@ impl HostSettingsStore {
                         .is_ok_and(|v| crate::floating::OPACITY_CHOICES.contains(&v)) =>
                 {
                     Some((
-                        "悬浮窗不透明度",
+                        "ui.floating_window_opacity",
                         floating.opacity.is_some(),
                         format!("{}%", floating.opacity.unwrap_or(100)),
                         format!("{}%", entry.value),
                     ))
                 }
                 "alow_out_of_border" if parse_bool(&entry.value).is_some() => Some((
-                    "允许悬浮窗越出屏幕边界",
+                    "ui.allow_floating_window_outside_screen_bounds",
                     floating.allow_outside.is_some(),
                     floating.allow_outside.unwrap_or(false).to_string(),
                     entry.value.clone(),
@@ -1605,9 +1610,9 @@ impl HostSettingsStore {
             if let Some((name, protected, before, after)) = preference {
                 lines.push(l10n::format(
                     if protected {
-                        "{0}：保留新版明确选择；当前 {1}；来源建议 {2}"
+                        "ui.keep_the_explicit_native_choice_current_source_suggests"
                     } else {
-                        "{0}：当前 {1} → 确认后 {2}"
+                        "ui.current_after_confirmation"
                     },
                     &[l10n::text(name), &before, &after],
                 ));
@@ -1651,7 +1656,7 @@ impl HostSettingsStore {
             }
         }
         if policy == ReimportPolicy::ReplaceChanges {
-            lines.push(l10n::text("已选择覆盖：再次导入将替换可覆盖的新版修改；悬浮窗不透明度与越界明确选择继续保留。").into());
+            lines.push(l10n::text("ui.replacement_selected_replace_eligible_native_changes_explicit_floating_window_opacity_an").into());
         }
         mark_protected_appearance_units(&mut entries, &appearance_protected);
         lines.extend(entries.iter().map(|entry| {
@@ -2154,7 +2159,10 @@ impl HostSettingsStore {
         value["entries"] = entries_value(&entries);
         self.write(&value).map_err(|error| {
             at_context(
-                l10n::text("任务栏外观保存已尝试，但导入状态未能保存").into(),
+                l10n::text(
+                    "ui.taskbar_appearance_save_attempted_but_import_status_could_not_be_saved",
+                )
+                .into(),
                 error,
             )
         })?;
@@ -2213,13 +2221,13 @@ impl HostSettingsStore {
             floating_applied,
             tray_applied,
             summary: l10n::format(
-                "{0}\r\n{1}\r\n{2}",
+                "ui.three_lines",
                 &[
                     l10n::text(match (prior.is_some(), has_failures) {
-                        (false, false) => "导入完成。",
-                        (false, true) => "导入完成（有失败项）。",
-                        (true, false) => "再次导入完成。",
-                        (true, true) => "再次导入完成（有失败项）。",
+                        (false, false) => "ui.import_completed",
+                        (false, true) => "ui.import_completed_some_items_failed",
+                        (true, false) => "ui.reimport_completed",
+                        (true, true) => "ui.reimport_completed_some_items_failed",
                     }),
                     &import.summary(),
                     &entries
@@ -2597,7 +2605,7 @@ fn floating_value(value: &FloatingSettings) -> Value {
 
 fn floating_description(value: &FloatingSettings) -> String {
     l10n::format(
-        "显示 {0}；置顶 {1}；锁定 {2}；鼠标穿透 {3}；全屏隐藏 {4}；任务栏 {5}；位置 {6}",
+        "ui.visible_topmost_locked_click_through_hide_fullscreen_taskbar_position",
         &[
             &value.visible.to_string(),
             &value.always_on_top.to_string(),
@@ -2613,7 +2621,7 @@ fn floating_description(value: &FloatingSettings) -> String {
 fn display_description(value: &DisplaySettings) -> String {
     use crate::taskbar_target::TaskbarTargetPreference as Target;
     let description = l10n::format(
-        "{0}；{1}；{2}；{3} 毫秒；GPU：{4}；磁盘：{5}",
+        "ui.ms_gpu_disk",
         &[
             &value
                 .items()
@@ -2626,25 +2634,29 @@ fn display_description(value: &DisplaySettings) -> String {
             &value.refresh_ms().to_string(),
             value
                 .gpu_device()
-                .unwrap_or_else(|| l10n::text("自动：全部硬件 GPU")),
+                .unwrap_or_else(|| l10n::text("ui.automatic_all_hardware_gpus")),
             value.disk_device().unwrap_or("_Total"),
         ],
     );
     let target = match value.taskbar_target() {
-        None | Some(Target::Primary) => l10n::text("主显示器").into(),
-        Some(Target::Device(_)) => l10n::text("已保存的显示器").into(),
+        None | Some(Target::Primary) => l10n::text("ui.primary_display").into(),
+        Some(Target::Device(_)) => l10n::text("ui.saved_display").into(),
         Some(Target::LegacySecondary(index)) => {
-            format!("{} {}", l10n::text("副显示器"), u64::from(*index) + 1)
+            format!(
+                "{} {}",
+                l10n::text("ui.secondary_display"),
+                u64::from(*index) + 1
+            )
         }
         Some(Target::LegacyUnavailable(_)) => {
-            l10n::text("所选显示器不可用；暂用主显示器（保留选择）").into()
+            l10n::text("ui.selected_display_unavailable_using_primary_selection_retained").into()
         }
     };
-    format!("{description}；{}：{target}", l10n::text("显示器"))
+    format!("{description}；{}：{target}", l10n::text("ui.display"))
 }
 fn notification_description(value: &NotificationSettings) -> String {
     l10n::format(
-        "流量提醒 {0} / {1} {2}；内存提醒 {3} / {4}%",
+        "ui.traffic_alert_memory_alert",
         &[
             &value.traffic_tip_enable.to_string(),
             &value.traffic_tip_value.to_string(),

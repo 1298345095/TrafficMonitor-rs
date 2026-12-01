@@ -135,14 +135,14 @@ impl ActionDialogs for NativeActionDialogs {
                 menu.0,
                 MF_STRING,
                 1,
-                PCWSTR(wide(l10n::text("定位文件")).as_ptr()),
+                PCWSTR(wide(l10n::text("ui.open_file_location")).as_ptr()),
             )
             .ok()?;
             AppendMenuW(
                 menu.0,
                 MF_STRING,
                 2,
-                PCWSTR(wide(l10n::text("文件属性")).as_ptr()),
+                PCWSTR(wide(l10n::text("ui.properties")).as_ptr()),
             )
             .ok()?;
             AppendMenuW(menu.0, MF_SEPARATOR, 0, PCWSTR::null()).ok()?;
@@ -173,7 +173,7 @@ impl ActionDialogs for NativeActionDialogs {
     }
     fn confirm_end(&self, hwnd: HWND, target: &ActionTarget) -> bool {
         let text = wide(&l10n::format(
-            "结束 {0} 的这一进程实例？\r\nPID {1}\r\n创建：{2}\r\n未保存的数据可能丢失。",
+            "ui.end_this_process_instance_of_pid_started_unsaved_data_may_be_lost",
             &[
                 &target.identity.name,
                 &target.identity.pid.to_string(),
@@ -185,7 +185,7 @@ impl ActionDialogs for NativeActionDialogs {
             MessageBoxW(
                 Some(hwnd),
                 PCWSTR(text.as_ptr()),
-                PCWSTR(wide(l10n::text("结束选中的进程")).as_ptr()),
+                PCWSTR(wide(l10n::text("ui.end_selected_process")).as_ptr()),
                 MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
             ) == IDYES
         }
@@ -414,12 +414,12 @@ impl ProcessDetailsWindow {
         let mut error = loaded
             .as_ref()
             .err()
-            .map(|e| l10n::format("设置读取失败：{0}", &[&e.to_string()]));
+            .map(|e| l10n::format("ui.could_not_read_settings", &[&e.to_string()]));
         let settings = loaded.unwrap_or_default();
         let theme_loaded = ProcessRankingSettings::load(&root);
         if let Err(failure) = &theme_loaded {
             let detail = l10n::format(
-                "进程主题读取失败：{0}；暂用跟随系统。",
+                "ui.could_not_read_the_process_theme_following_the_system_for_now",
                 &[&failure.to_string()],
             );
             error = Some(
@@ -432,7 +432,10 @@ impl ProcessDetailsWindow {
         let theme_error = theme_brushes.as_ref().err().map(ToString::to_string);
         let geo_loaded = GeoSettings::load(&root);
         if let Err(failure) = &geo_loaded {
-            let detail = l10n::format("归属地设置读取失败：{0}", &[&failure.to_string()]);
+            let detail = l10n::format(
+                "ui.could_not_read_location_settings",
+                &[&failure.to_string()],
+            );
             error = Some(
                 error.map_or_else(|| detail.clone(), |previous| format!("{previous} {detail}")),
             );
@@ -501,7 +504,7 @@ impl ProcessDetailsWindow {
             actions: RefCell::new(actions),
             action_dialogs,
             action_feedback: RefCell::new(
-                l10n::text("右键具体成员可定位文件、查看属性或结束该进程实例。").into(),
+                l10n::text("ui.right_click_a_specific_member_to_locate_its_file_view_properties_or_end_that_process_ins").into(),
             ),
             action_status: Cell::new(HWND::default()),
             action_dirty: Cell::new(true),
@@ -511,7 +514,7 @@ impl ProcessDetailsWindow {
             CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
                 class.lpszClassName,
-                PCWSTR(wide(l10n::text("TrafficMonitor Rust — 实时进程详情")).as_ptr()),
+                PCWSTR(wide(l10n::text("ui.trafficmonitor_rust_live_process_details")).as_ptr()),
                 WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
@@ -527,7 +530,7 @@ impl ProcessDetailsWindow {
         window.state.status.set(child(
             hwnd,
             "STATIC",
-            l10n::text("等待采样…"),
+            l10n::text("ui.waiting_for_a_sample"),
             STATUS,
             WS_CHILD | WS_VISIBLE,
         )?);
@@ -552,7 +555,14 @@ impl ProcessDetailsWindow {
         )?;
         // SAFETY: this owned combo copies each live UTF-16 label synchronously.
         unsafe {
-            for label in ["实时流量", "今日", "昨日", "近3天", "近7天", "近30天"] {
+            for label in [
+                "ui.real_time",
+                "ui.today_2",
+                "ui.yesterday_2",
+                "ui.3_days",
+                "ui.7_days",
+                "ui.30_days",
+            ] {
                 SendMessageW(
                     range,
                     CB_ADDSTRING,
@@ -565,21 +575,21 @@ impl ProcessDetailsWindow {
         child(
             hwnd,
             "BUTTON",
-            l10n::text("启用进程监控"),
+            l10n::text("ui.enable_monitoring"),
             i32::try_from(ENABLE).expect("control id"),
             WS_CHILD | WS_VISIBLE | WS_TABSTOP,
         )?;
         child(
             hwnd,
             "BUTTON",
-            l10n::text("停止进程监控"),
+            l10n::text("ui.stop_monitoring"),
             i32::try_from(DISABLE).expect("control id"),
             WS_CHILD | WS_VISIBLE | WS_TABSTOP,
         )?;
         child(
             hwnd,
             "BUTTON",
-            l10n::text("连接详情"),
+            l10n::text("ui.connections"),
             i32::try_from(CONNECTION_TOGGLE).expect("id"),
             WS_CHILD | WS_VISIBLE | WS_TABSTOP,
         )?;
@@ -597,7 +607,7 @@ impl ProcessDetailsWindow {
         let geo_toggle = child(
             hwnd,
             "BUTTON",
-            l10n::text("离线归属地"),
+            l10n::text("ui.offline_location"),
             i32::try_from(GEO_TOGGLE).expect("control id"),
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_AUTOCHECKBOX as u32),
         )?;
@@ -656,16 +666,16 @@ impl ProcessDetailsWindow {
                 )),
             );
             for (index, (label, width)) in [
-                ("进程（双击展开同名进程）", 250),
+                ("ui.process_double_click_to_expand_a_group", 250),
                 ("PID", 75),
-                ("启动时间", 205),
-                ("上传 B/s", 110),
-                ("下载 B/s", 110),
-                ("累计上传 B", 125),
-                ("累计下载 B", 125),
-                ("状态", 190),
-                ("连接数（所有网卡）", 150),
-                ("离线签名分类 / 发布者", 320),
+                ("ui.start_time", 205),
+                ("ui.upload_b_s", 110),
+                ("ui.download_b_s", 110),
+                ("ui.total_upload_b", 125),
+                ("ui.total_download_b", 125),
+                ("ui.status", 190),
+                ("ui.connections_all_adapters", 150),
+                ("ui.offline_signature_publisher", 320),
             ]
             .into_iter()
             .enumerate()
@@ -695,11 +705,11 @@ impl ProcessDetailsWindow {
                 )),
             );
             for (index, (label, width)) in [
-                ("协议", 65),
-                ("本地端点", 230),
-                ("远端端点", 230),
-                ("状态", 130),
-                ("离线归属地", 280),
+                ("ui.protocol", 65),
+                ("ui.local_endpoint", 230),
+                ("ui.remote_endpoint", 230),
+                ("ui.status", 130),
+                ("ui.offline_location", 280),
             ]
             .into_iter()
             .enumerate()
@@ -918,7 +928,7 @@ impl State {
         {
             return Err(windows::core::Error::new(
                 windows::Win32::Foundation::E_HANDLE,
-                l10n::text("进程详情主题目标窗口不可用。"),
+                l10n::text("ui.the_process_details_window_is_unavailable_for_theme_application"),
             ));
         }
         self.dark.set(mode.is_dark());
@@ -1067,32 +1077,35 @@ impl State {
         self.render_rows(rows, sorting);
         let snapshot = self.monitor.snapshot();
         let mut text = if historical.is_some() {
-            l10n::text("进程历史流量；按进程名合计。平均速度按所选自然日跨度计算，含无采样时段。")
+            l10n::text("ui.process_traffic_history_grouped_by_process_name_average_rates_use_the_selected_calendar")
                 .to_owned()
         } else {
             l10n::format(
-                "{0}\r\n有过流量的已确认身份保留于本次应用运行；身份不完整的条目只展示当前区间。",
+                "ui.confirmed_identities_with_traffic_remain_for_this_application_run_incomplete_identities",
                 &[&snapshot.text],
             )
         };
         if let Some(error) = history.as_ref().and_then(|view| view.error.as_ref()) {
-            text.push_str(&l10n::format(" 历史记录失败：{0}", &[error]));
+            text.push_str(&l10n::format("ui.history_recording_failed", &[error]));
         }
         if historical.is_some() && history.is_none() {
-            text.push_str(l10n::text(" 历史记录不可用。"));
+            text.push_str(l10n::text("ui.history_recording_is_unavailable"));
         }
         if historical.is_some() && snapshot.refresh.lost_intervals > 0 {
             text.push_str(&l10n::format(
-                " 交付丢失 {0} 个区间；累计仅包含已接纳数据。",
+                "ui.delivery_lost_intervals_totals_include_only_admitted_data_2",
                 &[&snapshot.refresh.lost_intervals.to_string()],
             ));
         }
         if let Some(error) = self.error.borrow().as_ref() {
-            text.push_str(l10n::text(" 设置："));
+            text.push_str(l10n::text("ui.settings_2"));
             text.push_str(error);
         }
         if let Some(error) = self.theme_error.borrow().as_ref() {
-            text.push_str(&l10n::format("进程主题未应用；暂用原生颜色：{0}", &[error]));
+            text.push_str(&l10n::format(
+                "ui.process_theme_not_applied_using_native_colors_for_now",
+                &[error],
+            ));
         }
         let status_changed = *self.status_text.borrow() != text;
         self.status_text.replace(text.clone());
@@ -1154,7 +1167,7 @@ impl State {
     fn row_text(&self, row: &ProcessDetailsRow, index: usize, column: i32) -> String {
         if self.history_range.get().is_some() && matches!(column, 2 | 7 | 8 | 9) {
             if column == 7 {
-                l10n::text("历史流量").into()
+                l10n::text("ui.history").into()
             } else {
                 "—".into()
             }
@@ -1163,14 +1176,14 @@ impl State {
                 .borrow()
                 .get(index)
                 .cloned()
-                .unwrap_or_else(|| l10n::text("待定").into())
+                .unwrap_or_else(|| l10n::text("ui.pending").into())
         } else if column == 7
             && row
                 .identity
                 .as_ref()
                 .is_some_and(|identity| self.model.borrow().is_exited(identity))
         {
-            l10n::text("已退出；累计流量记录保留").into()
+            l10n::text("ui.exited_cumulative_traffic_retained").into()
         } else {
             cell(
                 row,
@@ -1181,9 +1194,9 @@ impl State {
     }
     fn rate_headers(&self, historical: bool) {
         let labels = if historical {
-            ["平均上传 B/s", "平均下载 B/s"]
+            ["ui.average_upload_b_s", "ui.average_download_b_s"]
         } else {
-            ["上传 B/s", "下载 B/s"]
+            ["ui.upload_b_s", "ui.download_b_s"]
         };
         for (index, label) in labels.into_iter().enumerate() {
             let mut title = wide(l10n::text(label));
@@ -1257,7 +1270,7 @@ impl State {
     fn context_menu(&self, hwnd: HWND, index: i32, point: POINT) {
         if self.history_range.get().is_some() {
             self.action_feedback
-                .replace(l10n::text("历史流量按进程名汇总；进程操作和实时连接不可用。").into());
+                .replace(l10n::text("ui.history_is_grouped_by_process_name_process_actions_and_live_connections_are_unavailable").into());
             self.action_dirty.set(true);
             self.render(hwnd);
             return;
@@ -1409,7 +1422,7 @@ impl State {
     fn render_connections(&self) {
         let identity = self.connection_identity.borrow().clone();
         let mut text =
-            l10n::text("请展开同名进程，再双击具体成员或选择成员后打开连接详情。").to_owned();
+            l10n::text("ui.expand_a_process_group_then_double_click_a_specific_member_or_select_it_and_open_connect").to_owned();
         let mut rows = Vec::new();
         if let Some(identity) = identity.as_ref() {
             let model = self.model.borrow();
@@ -1421,12 +1434,12 @@ impl State {
             );
             if let Some(process) = model.connection_details(identity) {
                 rows.clone_from(&process.rows);
-                text.push_str(l10n::text("\r\n路径："));
+                text.push_str(l10n::text("ui.path_2"));
                 if let Some(path) = &process.path {
                     text.push_str(path);
                 } else if let Some(error) = &process.path_error {
                     text.push_str(&l10n::format(
-                        "不可用 — {0} ({1}) {2}",
+                        "ui.unavailable_2",
                         &[
                             &error.operation,
                             &format!("{:?}", error.windows_error),
@@ -1434,7 +1447,7 @@ impl State {
                         ],
                     ));
                 } else {
-                    text.push_str(l10n::text("不可用：未提供路径。"));
+                    text.push_str(l10n::text("ui.unavailable_no_path_provided"));
                 }
             }
         }
@@ -1482,10 +1495,9 @@ impl State {
                     let address = row.remote.expect("checked endpoint").ip();
                     cache.as_ref().map_or_else(
                         || GeoResult::Unavailable {
-                            error: self
-                                .geo_worker_error
-                                .clone()
-                                .unwrap_or_else(|| l10n::text("后台查询不可用").into()),
+                            error: self.geo_worker_error.clone().unwrap_or_else(|| {
+                                l10n::text("ui.background_lookup_unavailable").into()
+                            }),
                         },
                         |cache| cache.result(address),
                     )
@@ -1513,7 +1525,7 @@ impl State {
                 selected.as_ref().filter(|(_, row, _)| row.remote.is_some())
             {
                 text.push_str(&l10n::format(
-                    "\r\n远端：{0}\r\n归属地：{1}",
+                    "ui.remote_location",
                     &[&row.remote_text(), &results[*index].text(geo_language())],
                 ));
             }
@@ -1640,7 +1652,7 @@ impl State {
                     details: &error.to_string(),
                 });
                 self.error.replace(Some(l10n::format(
-                    "归属地设置保存失败：{0}",
+                    "ui.could_not_save_location_settings",
                     &[&error.to_string()],
                 )));
                 // SAFETY: restore the checkbox to the actual retained setting after persistence failed.
@@ -1719,7 +1731,7 @@ impl State {
         self.error
             .replace(self.settings.borrow().save(&self.root).err().map(|error| {
                 l10n::format(
-                    "保存 {0} 失败：{1}",
+                    "ui.could_not_save",
                     &[
                         &self.root.join("process-details.json").display().to_string(),
                         &error.to_string(),
@@ -1872,9 +1884,9 @@ impl State {
                 GetDlgItem(Some(hwnd), i32::try_from(CONNECTION_TOGGLE).expect("id"))
             {
                 let text = wide(l10n::text(if self.connection_open.get() {
-                    "收起连接详情"
+                    "ui.hide_connections"
                 } else {
-                    "连接详情"
+                    "ui.connections"
                 }));
                 let _ = SetWindowTextW(button, PCWSTR(text.as_ptr()));
             }
@@ -1940,33 +1952,36 @@ fn cell(row: &ProcessDetailsRow, column: i32, expanded: bool) -> String {
             .as_ref()
             .map_or_else(|| "—".into(), |identity| identity.pid.to_string()),
         2 => row.identity.as_ref().map_or_else(
-            || l10n::text("多个进程").into(),
+            || l10n::text("ui.multiple_processes").into(),
             |identity| format_process_start(identity.started_at_100ns),
         ),
-        3 => row
-            .upload_rate
-            .map_or_else(|| l10n::text("不可用").into(), |rate| format!("{rate:.0}")),
-        4 => row
-            .download_rate
-            .map_or_else(|| l10n::text("不可用").into(), |rate| format!("{rate:.0}")),
+        3 => row.upload_rate.map_or_else(
+            || l10n::text("ui.unavailable").into(),
+            |rate| format!("{rate:.0}"),
+        ),
+        4 => row.download_rate.map_or_else(
+            || l10n::text("ui.unavailable").into(),
+            |rate| format!("{rate:.0}"),
+        ),
         5 => row.upload_total.to_string(),
         6 => row.download_total.to_string(),
-        8 => row
-            .connection_count
-            .map_or_else(|| l10n::text("不可用").into(), |count| count.to_string()),
+        8 => row.connection_count.map_or_else(
+            || l10n::text("ui.unavailable").into(),
+            |count| count.to_string(),
+        ),
         _ => l10n::text(
             if row
                 .identity
                 .as_ref()
                 .is_some_and(|identity| identity.started_at_100ns.is_none())
             {
-                "身份不完整；仅本区间"
+                "ui.incomplete_identity_current_interval_only"
             } else if row.upload_rate.is_none() {
-                "采样不可用；保留记录"
+                "ui.sampling_unavailable_record_retained"
             } else if row.active {
-                "本区间有流量"
+                "ui.traffic_in_this_interval"
             } else {
-                "本区间无流量；保留记录"
+                "ui.no_traffic_this_interval_record_retained"
             },
         )
         .into(),
@@ -1993,7 +2008,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                 if let Err(error) = state.apply_color_mode(hwnd, state.color_mode.get()) {
                     if state.theme_error.borrow().is_none() {
                         state.error.replace(Some(l10n::format(
-                            "进程主题应用失败：{0}",
+                            "ui.could_not_apply_the_process_theme",
                             &[&error.to_string()],
                         )));
                     }
@@ -2114,9 +2129,9 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                     state.connection_identity.replace(None);
                     state.action_feedback.replace(
                         l10n::text(if state.history_range.get().is_some() {
-                            "历史流量按进程名汇总；进程操作和实时连接不可用。"
+                            "ui.history_is_grouped_by_process_name_process_actions_and_live_connections_are_unavailable"
                         } else {
-                            "右键具体成员可定位文件、查看属性或结束该进程实例。"
+                            "ui.right_click_a_specific_member_to_locate_its_file_view_properties_or_end_that_process_ins"
                         })
                         .into(),
                     );

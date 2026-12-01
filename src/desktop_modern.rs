@@ -18,13 +18,18 @@ impl WindowState {
     )]
     pub(super) fn modern_dialog_command(&self, hwnd: HWND, command: Command, reply: Reply) {
         if self.exit_after_import.get() {
-            let _ = reply.send(Err(localization::text("程序正在退出。").into()));
+            let _ = reply.send(Err(
+                localization::text("ui.the_application_is_exiting").into()
+            ));
             return;
         }
         let command = match command {
             Command::HistoryImport(import) => {
                 if self.modern_history_import.borrow().is_some() {
-                    let _ = reply.send(Err(localization::text("上一次导入尚未完成。").into()));
+                    let _ = reply.send(Err(localization::text(
+                        "ui.the_previous_import_is_still_in_progress",
+                    )
+                    .into()));
                 } else {
                     self.modern_history_import.replace(Some(reply));
                     self.monitor.import_history(import);
@@ -33,7 +38,10 @@ impl WindowState {
             }
             Command::ProcessImport(worker, prepared) => {
                 if self.modern_process_import.borrow().is_some() {
-                    let _ = reply.send(Err(localization::text("上一次导入尚未完成。").into()));
+                    let _ = reply.send(Err(localization::text(
+                        "ui.the_previous_import_is_still_in_progress",
+                    )
+                    .into()));
                     return;
                 }
                 if let Err(error) = worker.confirm(prepared) {
@@ -99,9 +107,9 @@ impl WindowState {
                 }
                 Command::Geo(settings, update) => {
                     let mut owner = self.geo_updates.borrow_mut();
-                    let manager = owner
-                        .as_mut()
-                        .ok_or_else(|| localization::text("数据库更新器不可用").to_string())?;
+                    let manager = owner.as_mut().ok_or_else(|| {
+                        localization::text("ui.the_database_updater_is_unavailable").to_string()
+                    })?;
                     manager.save_settings(settings).map_err(|e| e.to_string())?;
                     if update {
                         manager.request_update(std::time::SystemTime::now());
@@ -134,13 +142,14 @@ impl WindowState {
                     .map_err(|error| error.to_string())?,
                 Command::Service(action) => {
                     self.process_monitor.handle().manage(action);
-                    return Ok(
-                        localization::text("已提交服务操作；实际结果以服务状态为准。").into(),
-                    );
+                    return Ok(localization::text(
+                        "ui.service_operation_submitted_refer_to_the_service_status_for_the_result",
+                    )
+                    .into());
                 }
                 Command::RefreshService => {
                     self.process_monitor.handle().refresh();
-                    return Ok(localization::text("已请求刷新服务状态。").into());
+                    return Ok(localization::text("ui.service_status_refresh_requested").into());
                 }
                 Command::ProcessRefresh(ms) => self
                     .process_monitor
@@ -167,7 +176,7 @@ impl WindowState {
                         .map_err(|error| error.to_string())?;
                     return Ok(format!(
                         "{} {}",
-                        localization::text("已应用并保存。"),
+                        localization::text("ui.settings_applied_and_saved"),
                         actual.description()
                     ));
                 }
@@ -195,7 +204,7 @@ impl WindowState {
                     self.reconcile_taskbar(hwnd);
                 }
             }
-            Ok(localization::text("已应用并保存。").into())
+            Ok(localization::text("ui.settings_applied_and_saved").into())
         })();
         self.record_event(Event {
             level: if result.is_ok() {

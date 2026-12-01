@@ -25,7 +25,7 @@ fn main() {
         Ok(Outcome::Help) => println!(
             "{}",
             l10n::text(
-                "用法：native11-taskbar-probe --collect --output <外部绝对路径.json>；只读且不覆盖已有文件。"
+                "ui.usage_native11_taskbar_probe_collect_output_external_absolute_path_json_read_only_never"
             )
         ),
         Ok(Outcome::Observed) => {}
@@ -52,29 +52,33 @@ fn run(
             Some("--collect") if !collect => collect = true,
             Some("--output") if output.is_none() => {
                 output = Some(PathBuf::from(arguments.next().ok_or_else(|| {
-                    io::Error::other(l10n::text("必须显式给出采集许可和外部绝对输出路径。"))
+                    io::Error::other(l10n::text("ui.explicit_collection_consent_and_an_external_absolute_output_path_are_required"))
                 })?));
             }
             _ => {
                 return Err(io::Error::other(l10n::text(
-                    "必须显式给出采集许可和外部绝对输出路径。",
+                    "ui.explicit_collection_consent_and_an_external_absolute_output_path_are_required",
                 )));
             }
         }
     }
     let output = output
         .filter(|path| collect && path.is_absolute())
-        .ok_or_else(|| io::Error::other(l10n::text("必须显式给出采集许可和外部绝对输出路径。")))?;
+        .ok_or_else(|| {
+            io::Error::other(l10n::text(
+                "ui.explicit_collection_consent_and_an_external_absolute_output_path_are_required",
+            ))
+        })?;
     let directory = output
         .parent()
-        .ok_or_else(|| io::Error::other(l10n::text("输出目录不可用。")))?
+        .ok_or_else(|| io::Error::other(l10n::text("ui.the_output_directory_is_unavailable")))?
         .canonicalize()?;
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
         .canonicalize()
         .unwrap_or_else(|_| PathBuf::from(env!("CARGO_MANIFEST_DIR")));
     if directory.starts_with(workspace) {
         return Err(io::Error::other(l10n::text(
-            "观察结果必须写到源码工作区之外。",
+            "ui.the_observation_must_be_written_outside_the_source_workspace",
         )));
     }
     let mut file = OpenOptions::new()

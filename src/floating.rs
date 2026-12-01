@@ -68,7 +68,7 @@ impl FloatingSettings {
         if self.opacity.is_some_and(|v| !OPACITY_CHOICES.contains(&v)) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                crate::localization::text("悬浮窗不透明度须为 100、80、60 或 40%"),
+                crate::localization::text("ui.floating_window_opacity_must_be_100_80_60_or_40"),
             ));
         }
         Ok(())
@@ -101,7 +101,7 @@ impl FloatingSettingsStore {
         let invalid = || {
             io::Error::new(
                 io::ErrorKind::InvalidData,
-                crate::localization::text("无效的悬浮窗设置"),
+                crate::localization::text("ui.invalid_floating_window_settings"),
             )
         };
         if v["version"].as_u64() != Some(1) {

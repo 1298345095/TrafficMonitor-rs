@@ -54,7 +54,9 @@ impl NotificationSettings {
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                crate::localization::text("流量阈值须为 1–32767，内存阈值须为 1–100%"),
+                crate::localization::text(
+                    "ui.the_traffic_threshold_must_be_1_32767_and_the_memory_threshold_1_100",
+                ),
             ));
         }
         Ok(())
@@ -75,7 +77,7 @@ impl NotificationSettings {
         let invalid = || {
             io::Error::new(
                 io::ErrorKind::InvalidData,
-                crate::localization::text("提醒设置格式或版本无效"),
+                crate::localization::text("ui.the_reminder_settings_format_or_version_is_invalid"),
             )
         };
         if v["version"] != 1 {
@@ -249,7 +251,7 @@ impl NotificationEngine {
             if let Some(bytes) = today_bytes {
                 let exceeded = bytes >= self.settings.traffic_threshold_bytes();
                 if exceeded && !self.traffic_exceeded {
-                    messages.push(Notification { title: crate::localization::text("TrafficMonitor — 今日流量提醒").into(), message: crate::localization::format("今日流量已达 {0} 字节，达到设定的 {1} {2}（1 MB = 1024² 字节，1 GB = 1024³ 字节）。", &[&bytes.to_string(), &self.settings.traffic_tip_value.to_string(), self.settings.traffic_tip_unit.label()]) });
+                    messages.push(Notification { title: crate::localization::text("ui.trafficmonitor_today_s_traffic_reminder").into(), message: crate::localization::format("ui.today_s_traffic_reached_bytes_meeting_the_configured_threshold_1_mb_1024_bytes_1_gb_1024", &[&bytes.to_string(), &self.settings.traffic_tip_value.to_string(), self.settings.traffic_tip_unit.label()]) });
                 }
                 self.traffic_exceeded = exceeded;
             }
@@ -265,10 +267,12 @@ impl NotificationEngine {
                     let exceeded = percent >= u128::from(self.settings.memory_tip_value);
                     if exceeded && !self.memory_exceeded {
                         messages.push(Notification {
-                            title: crate::localization::text("TrafficMonitor — 内存用量提醒")
-                                .into(),
+                            title: crate::localization::text(
+                                "ui.trafficmonitor_memory_usage_reminder",
+                            )
+                            .into(),
                             message: crate::localization::format(
-                                "内存使用率已达 {0}%，达到设定的 {1}%。",
+                                "ui.memory_usage_reached_meeting_the_configured_threshold",
                                 &[
                                     &percent.to_string(),
                                     &self.settings.memory_tip_value.to_string(),

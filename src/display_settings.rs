@@ -44,17 +44,17 @@ impl MonitorItem {
     #[must_use]
     pub fn label(self) -> &'static str {
         text(match self {
-            Self::Upload => "上传",
-            Self::Download => "下载",
-            Self::Cpu => "CPU",
-            Self::Memory => "内存",
+            Self::Upload => "ui.upload",
+            Self::Download => "ui.download",
+            Self::Cpu => "ui.cpu",
+            Self::Memory => "ui.memory",
             Self::Gpu => "GPU",
-            Self::Disk => "磁盘",
-            Self::CpuFrequency => "CPU频率",
-            Self::ProcessUpload => "进程上传",
-            Self::ProcessDownload => "进程下载",
-            Self::TotalSpeed => "总网速",
-            Self::TodayTraffic => "今日流量",
+            Self::Disk => "ui.disk_2",
+            Self::CpuFrequency => "ui.cpu_freq",
+            Self::ProcessUpload => "ui.process_upload",
+            Self::ProcessDownload => "ui.process_download",
+            Self::TotalSpeed => "ui.total_speed",
+            Self::TodayTraffic => "ui.today_s_traffic",
         })
     }
     pub(crate) fn key(self) -> &'static str {
@@ -91,10 +91,10 @@ impl NetworkUnit {
     #[must_use]
     pub fn label(self) -> &'static str {
         text(match self {
-            Self::AutomaticBytes => "自动字节 (B/KiB/MiB/s)",
-            Self::Kibibytes => "KiB/s (1024 字节)",
-            Self::Mibibytes => "MiB/s (1024² 字节)",
-            Self::AutomaticBits => "自动比特 (bit/kbit/Mbit/s)",
+            Self::AutomaticBytes => "ui.automatic_bytes_b_kib_mib_s",
+            Self::Kibibytes => "ui.kib_s_1024_bytes",
+            Self::Mibibytes => "ui.mib_s_1024_bytes",
+            Self::AutomaticBits => "ui.automatic_bits_bit_kbit_mbit_s",
         })
     }
     fn key(self) -> &'static str {
@@ -118,9 +118,9 @@ impl MemoryUnit {
     #[must_use]
     pub fn label(self) -> &'static str {
         text(match self {
-            Self::Percent => "使用率 (%)",
-            Self::Mebibytes => "已用 / 总量 (MiB)",
-            Self::Gibibytes => "已用 / 总量 (GiB)",
+            Self::Percent => "ui.usage",
+            Self::Mebibytes => "ui.used_total_mib",
+            Self::Gibibytes => "ui.used_total_gib",
         })
     }
     fn key(self) -> &'static str {
@@ -167,7 +167,7 @@ impl DisplayContent {
     pub fn with_today_traffic(mut self, bytes: Option<u64>) -> Self {
         for (index, value) in self.items.iter_mut().enumerate() {
             if value.item == MonitorItem::TodayTraffic {
-                value.value = bytes.map_or_else(|| text("不可用").into(), today_value);
+                value.value = bytes.map_or_else(|| text("ui.unavailable").into(), today_value);
                 self.lines[index] = format!("{}{}", value.label, value.value);
             }
         }
@@ -261,18 +261,18 @@ impl DisplaySettings {
         refresh_ms: u32,
     ) -> Result<Self, String> {
         if items.is_empty() {
-            return Err(text("请至少选择一个监控项。").into());
+            return Err(text("ui.select_at_least_one_monitoring_item").into());
         }
         for (index, item) in items.iter().enumerate() {
             if items[..index].contains(item) {
                 return Err(crate::localization::format(
-                    "监控项“{0}”重复；每项只能显示一次。",
+                    "ui.monitoring_item_is_duplicated_each_item_can_appear_only_once",
                     &[item.label()],
                 ));
             }
         }
         if !(250..=3000).contains(&refresh_ms) {
-            return Err(text("刷新间隔必须为 250–3000 毫秒的整数。").into());
+            return Err(text("ui.the_interval_must_be_an_integer_from_250_to_3000_ms").into());
         }
         Ok(Self {
             items,
@@ -406,15 +406,15 @@ impl DisplaySettings {
         match item {
             MonitorItem::TotalSpeed => match snapshot.map(|s| &s.network) {
                 Some(Reading::Available(rate)) => rate.total_bytes_per_second().map_or_else(
-                    || text("不可用").into(),
+                    || text("ui.unavailable").into(),
                     |bytes| self.network_unit.format(bytes),
                 ),
-                Some(Reading::Unavailable(_)) => text("不可用").into(),
-                _ => text("采样中").into(),
+                Some(Reading::Unavailable(_)) => text("ui.unavailable").into(),
+                _ => text("ui.sampling").into(),
             },
             MonitorItem::TodayTraffic
             | MonitorItem::ProcessUpload
-            | MonitorItem::ProcessDownload => text("不可用").into(),
+            | MonitorItem::ProcessDownload => text("ui.unavailable").into(),
             MonitorItem::Upload | MonitorItem::Download => match snapshot.map(|s| &s.network) {
                 Some(Reading::Available(rate)) => {
                     self.network_unit.format(if item == MonitorItem::Upload {
@@ -423,35 +423,35 @@ impl DisplaySettings {
                         rate.download_bytes_per_second
                     })
                 }
-                Some(Reading::Unavailable(_)) => text("不可用").into(),
-                _ => text("采样中").into(),
+                Some(Reading::Unavailable(_)) => text("ui.unavailable").into(),
+                _ => text("ui.sampling").into(),
             },
             MonitorItem::Cpu => match snapshot.map(|s| &s.cpu_percent) {
                 Some(Reading::Available(value)) => format!("{value:.1}%"),
-                Some(Reading::Unavailable(_)) => text("不可用").into(),
-                _ => text("采样中").into(),
+                Some(Reading::Unavailable(_)) => text("ui.unavailable").into(),
+                _ => text("ui.sampling").into(),
             },
             MonitorItem::Gpu => match snapshot.map(|s| &s.gpu.percent) {
                 Some(Reading::Available(value)) => format!("{value:.1}%"),
-                Some(Reading::Unavailable(_)) => text("不可用").into(),
-                _ => text("采样中").into(),
+                Some(Reading::Unavailable(_)) => text("ui.unavailable").into(),
+                _ => text("ui.sampling").into(),
             },
             MonitorItem::Disk => match snapshot.map(|s| &s.disk.percent) {
                 Some(Reading::Available(value)) => format!("{value:.0}%"),
-                Some(Reading::Unavailable(_)) => text("不可用").into(),
-                _ => text("采样中").into(),
+                Some(Reading::Unavailable(_)) => text("ui.unavailable").into(),
+                _ => text("ui.sampling").into(),
             },
             MonitorItem::CpuFrequency => match snapshot.map(|s| &s.cpu_frequency_ghz) {
                 Some(Reading::Available(value)) => format!("{value:.2} GHz"),
-                Some(Reading::Unavailable(_)) => text("不可用").into(),
-                _ => text("采样中").into(),
+                Some(Reading::Unavailable(_)) => text("ui.unavailable").into(),
+                _ => text("ui.sampling").into(),
             },
             MonitorItem::Memory => match snapshot.map(|s| s.memory) {
                 Some(MemoryReading::Available {
                     used_bytes,
                     total_bytes,
                 }) if total_bytes > 0 => self.memory_unit.format(used_bytes, total_bytes),
-                _ => text("不可用").into(),
+                _ => text("ui.unavailable").into(),
             },
         }
     }
@@ -481,16 +481,16 @@ impl DisplaySettings {
                 CaptureState::Available => self
                     .network_unit
                     .format(top.first().map_or(0.0, |row| row.rate(direction))),
-                CaptureState::Interrupted => text("采样中断").into(),
-                CaptureState::Starting => text("采样中").into(),
-                CaptureState::Idle => text("未启用").into(),
-                CaptureState::Failed => text("不可用").into(),
+                CaptureState::Interrupted => text("ui.interrupted").into(),
+                CaptureState::Starting => text("ui.sampling").into(),
+                CaptureState::Idle => text("ui.disabled").into(),
+                CaptureState::Failed => text("ui.unavailable").into(),
             };
             content.lines[index] = format!("{label} {rate}");
             content.items[index].label = format!("{label} ");
             content.items[index].value.clone_from(&rate);
             content.width_hints[index] =
-                format!("{} {} 9999.9 Gbit/s", item.label(), text("进程名称进程名"));
+                format!("{} {} 9999.9 Gbit/s", item.label(), text("ui.process_name"));
             content.process_parts[index] = Some((label, rate));
         }
         content
@@ -593,40 +593,40 @@ impl SettingsStore {
     fn decode(bytes: &[u8]) -> Result<DisplaySettings, String> {
         let value: Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
         if value["version"].as_u64() != Some(1) {
-            return Err(text("不支持的显示设置版本。").into());
+            return Err(text("ui.unsupported_display_settings_version").into());
         }
         let items = value["items"]
             .as_array()
-            .ok_or(text("缺少监控项列表。"))?
+            .ok_or(text("ui.the_monitoring_item_list_is_missing"))?
             .iter()
             .map(|value| {
                 MonitorItem::ALL
                     .into_iter()
                     .find(|item| Some(item.key()) == value.as_str())
-                    .ok_or_else(|| text("无法识别监控项。").to_owned())
+                    .ok_or_else(|| text("ui.unrecognized_monitoring_item").to_owned())
             })
             .collect::<Result<Vec<_>, _>>()?;
         let network = NetworkUnit::ALL
             .into_iter()
             .find(|unit| Some(unit.key()) == value["network_unit"].as_str())
-            .ok_or(text("无法识别网速单位。"))?;
+            .ok_or(text("ui.unrecognized_network_speed_unit"))?;
         let memory = MemoryUnit::ALL
             .into_iter()
             .find(|unit| Some(unit.key()) == value["memory_unit"].as_str())
-            .ok_or(text("无法识别内存单位。"))?;
+            .ok_or(text("ui.unrecognized_memory_unit"))?;
         let refresh = value["refresh_ms"]
             .as_u64()
             .and_then(|value| u32::try_from(value).ok())
-            .ok_or(text("刷新间隔必须为整数。"))?;
+            .ok_or(text("ui.the_refresh_interval_must_be_an_integer"))?;
         let gpu_device = match &value["gpu_device"] {
             Value::Null => None,
             Value::String(id) if !id.is_empty() => Some(id.clone()),
-            _ => return Err(text("无法识别 GPU 设备选择。").into()),
+            _ => return Err(text("ui.unrecognized_gpu_device_selection").into()),
         };
         let disk_device = match &value["disk_device"] {
             Value::Null => None,
             Value::String(id) if !id.is_empty() => Some(id.clone()),
-            _ => return Err(text("无法识别磁盘设备选择。").into()),
+            _ => return Err(text("ui.unrecognized_disk_device_selection").into()),
         };
         let target: Option<crate::taskbar_target::TaskbarTargetPreference> =
             serde_json::from_value(value["taskbar_target"].clone()).map_err(|e| e.to_string())?;

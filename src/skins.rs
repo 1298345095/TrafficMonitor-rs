@@ -298,7 +298,7 @@ impl LegacySkin {
                             )
                     },
                     value: metric.map_or_else(
-                        || crate::localization::text("不可用").into(),
+                        || crate::localization::text("ui.unavailable").into(),
                         |v| v.value.clone(),
                     ),
                     color: p
@@ -450,10 +450,10 @@ fn invalid(message: impl Into<String>) -> io::Error {
 }
 fn default_label(key: &str) -> String {
     crate::localization::text(match key {
-        "up" => "上传: ",
-        "down" => "下载: ",
+        "up" => "ui.upload_3",
+        "down" => "ui.download_3",
         "cpu" => "CPU: ",
-        _ => "内存: ",
+        _ => "ui.memory_2",
     })
     .into()
 }

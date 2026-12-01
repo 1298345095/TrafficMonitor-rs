@@ -241,7 +241,7 @@ impl ProcessRankingWindow {
                 WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                 CLASS,
                 PCWSTR(
-                    l10n::text("TrafficMonitor Rust — 进程 Top 5")
+                    l10n::text("ui.trafficmonitor_rust_top_5_processes")
                         .encode_utf16()
                         .chain(Some(0))
                         .collect::<Vec<_>>()
@@ -261,7 +261,7 @@ impl ProcessRankingWindow {
         let mut window = Self { hwnd, state };
         window.state.names.set(child(
             hwnd,
-            l10n::text("任务栏显示进程名"),
+            l10n::text("ui.show_process_names_in_the_taskbar"),
             SHOW_NAMES,
             [18, 510, 260, 30],
             dpi,
@@ -270,7 +270,7 @@ impl ProcessRankingWindow {
         )?);
         child(
             hwnd,
-            l10n::text("选项"),
+            l10n::text("ui.options_3"),
             OPEN_RANKING_OPTIONS,
             [280, 510, 75, 30],
             dpi,
@@ -279,7 +279,7 @@ impl ProcessRankingWindow {
         )?;
         child(
             hwnd,
-            l10n::text("查看详细"),
+            l10n::text("ui.details_3"),
             DETAILS,
             [365, 510, 115, 30],
             dpi,
@@ -288,7 +288,7 @@ impl ProcessRankingWindow {
         )?;
         child(
             hwnd,
-            l10n::text("关闭"),
+            l10n::text("ui.close"),
             CLOSE,
             [495, 510, 115, 30],
             dpi,
@@ -385,9 +385,9 @@ impl ProcessRankingWindow {
     }
     pub fn show_direction(&self, direction: Direction) {
         let title = l10n::text(if direction == Direction::Upload {
-            "TrafficMonitor Rust — 进程上传 Top 5 / 下载 Top 5"
+            "ui.trafficmonitor_rust_top_5_process_uploads_downloads"
         } else {
-            "TrafficMonitor Rust — 进程下载 Top 5 / 上传 Top 5"
+            "ui.trafficmonitor_rust_top_5_process_downloads_uploads"
         })
         .encode_utf16()
         .chain(Some(0))
@@ -430,7 +430,7 @@ impl ProcessRankingWindow {
         if !unsafe { IsWindow(Some(self.hwnd)) }.as_bool() {
             return Err(windows::core::Error::new(
                 windows::Win32::Foundation::E_HANDLE,
-                l10n::text("进程排行主题目标窗口不可用。"),
+                l10n::text("ui.the_process_ranking_window_is_unavailable_for_theme_application"),
             ));
         }
         self.state.update_theme();
@@ -638,11 +638,11 @@ impl State {
             Ok(()) => {
                 self.preferences.replace(candidate);
                 self.preference_error
-                    .replace(l10n::text("设置已保存。").into());
+                    .replace(l10n::text("ui.settings_saved").into());
             }
             Err(error) => {
                 self.preference_error.replace(l10n::format(
-                    "无法保存进程排行设置：{0}",
+                    "ui.could_not_save_process_ranking_settings",
                     &[&error.to_string()],
                 ));
                 // SAFETY: restore visible state to the preference actually in effect.
@@ -673,11 +673,17 @@ impl State {
             SetTextColor(dc, COLORREF(self.theme_colors().1));
             let model = self.model.borrow();
             let state_text = match model.state() {
-                CaptureState::Available => "当前有效采样；近期空闲进程显示零速率",
-                CaptureState::Interrupted => "采样中断，当前速率不可用",
-                CaptureState::Starting => "正在启动进程采样…",
-                CaptureState::Idle => "进程监控未启用；请在采集服务中启用",
-                CaptureState::Failed => "采集服务不可用，当前速率不可用",
+                CaptureState::Available => {
+                    "ui.valid_current_sample_recently_idle_processes_show_zero_rates"
+                }
+                CaptureState::Interrupted => "ui.sampling_interrupted_current_rates_unavailable",
+                CaptureState::Starting => "ui.starting_process_sampling",
+                CaptureState::Idle => {
+                    "ui.process_monitoring_is_disabled_enable_it_in_the_collection_service"
+                }
+                CaptureState::Failed => {
+                    "ui.collection_service_unavailable_current_rates_unavailable"
+                }
             };
             text(
                 dc,
@@ -698,9 +704,9 @@ impl State {
                 text(
                     dc,
                     l10n::text(if direction == Direction::Upload {
-                        "↑ 上传 Top 5"
+                        "ui.top_5_uploads_2"
                     } else {
-                        "↓ 下载 Top 5"
+                        "ui.top_5_downloads_2"
                     }),
                     [18, y, 612, 28],
                     self.dpi.get(),
@@ -709,9 +715,12 @@ impl State {
                 let rows = model.top(direction);
                 if rows.is_empty() {
                     let empty = if model.state() == CaptureState::Available {
-                        l10n::format("暂无近期活跃进程 · {0}", &[&self.unit.get().format(0.0)])
+                        l10n::format(
+                            "ui.no_recently_active_processes",
+                            &[&self.unit.get().format(0.0)],
+                        )
                     } else {
-                        l10n::text("— 当前无有效速率 —").to_owned()
+                        l10n::text("ui.no_current_valid_rate").to_owned()
                     };
                     text(dc, &empty, [45, y + 34, 565, 28], self.dpi.get(), DT_LEFT);
                 }
@@ -779,7 +788,10 @@ impl State {
             if let Some(error) = &self.theme_error {
                 text(
                     dc,
-                    &l10n::format("进程主题未应用；暂用原生颜色：{0}", &[error]),
+                    &l10n::format(
+                        "ui.process_theme_not_applied_using_native_colors_for_now",
+                        &[error],
+                    ),
                     [18, 576, 595, 24],
                     self.dpi.get(),
                     DT_LEFT | DT_END_ELLIPSIS,
@@ -936,9 +948,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 match u16::try_from(wp.0 & 0xffff).unwrap_or(0) {
                     OPEN_RANKING_OPTIONS => {
                         if let Err(error) = state.show_options() {
-                            state
-                                .preference_error
-                                .replace(l10n::format("无法打开选项：{0}", &[&error.to_string()]));
+                            state.preference_error.replace(l10n::format(
+                                "ui.could_not_open_options",
+                                &[&error.to_string()],
+                            ));
                         }
                     }
                     SHOW_NAMES => {

@@ -74,8 +74,13 @@ impl NotificationWindow {
             ),
         };
         let status = event.error.as_ref().map_or_else(
-            || l10n::text("提醒设置已读取。").into(),
-            |e| l10n::format("读取失败，提醒已关闭，原文件保留：{0}", &[e]),
+            || l10n::text("ui.reminder_settings_loaded").into(),
+            |e| {
+                l10n::format(
+                    "ui.read_failed_reminders_are_off_and_the_original_file_is_retained",
+                    &[e],
+                )
+            },
         );
         let state = Box::new(State {
             root,
@@ -100,7 +105,12 @@ impl NotificationWindow {
             create_window(
                 WINDOW_EX_STYLE::default(),
                 class.lpszClassName,
-                PCWSTR(wide(l10n::text("TrafficMonitor Rust — 流量与内存提醒")).as_ptr()),
+                PCWSTR(
+                    wide(l10n::text(
+                        "ui.trafficmonitor_rust_traffic_and_memory_alerts",
+                    ))
+                    .as_ptr(),
+                ),
                 WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
@@ -131,7 +141,7 @@ impl NotificationWindow {
             controls[0] = control(
                 self.hwnd,
                 w!("BUTTON"),
-                l10n::text("今日流量达到阈值时提醒"),
+                l10n::text("ui.notify_when_today_s_traffic_reaches_the_threshold"),
                 checkbox,
                 (20, 20, 310, 28),
                 TRAFFIC_ENABLED,
@@ -171,7 +181,7 @@ impl NotificationWindow {
             controls[3] = control(
                 self.hwnd,
                 w!("BUTTON"),
-                l10n::text("内存使用率达到阈值时提醒"),
+                l10n::text("ui.notify_when_memory_usage_reaches_the_threshold"),
                 checkbox,
                 (20, 65, 310, 28),
                 MEMORY_ENABLED,
@@ -202,7 +212,7 @@ impl NotificationWindow {
                 self.hwnd,
                 w!("STATIC"),
                 l10n::text(
-                    "流量：1–32767；1 MB = 1024² 字节，1 GB = 1024³ 字节。\r\n内存：1–100%。持续超限仅提醒一次；真实恢复后可再次提醒。\r\n新日期重置流量提醒；重启或修改对应设置后重新判断。",
+                    "ui.traffic_1_32767_1_mb_1024_bytes_1_gb_1024_bytes_memory_1_100_one_reminder_per_crossing_r",
                 ),
                 WS_CHILD | WS_VISIBLE,
                 (20, 110, 580, 80),
@@ -211,7 +221,7 @@ impl NotificationWindow {
             control(
                 self.hwnd,
                 w!("BUTTON"),
-                l10n::text("保存并应用"),
+                l10n::text("ui.save_and_apply"),
                 WS_CHILD | WS_VISIBLE | WS_TABSTOP,
                 (20, 200, 150, 30),
                 SAVE,
@@ -251,7 +261,10 @@ impl NotificationWindow {
             for (control, text) in [
                 (controls[1], settings.traffic_tip_value.to_string()),
                 (controls[4], settings.memory_tip_value.to_string()),
-                (controls[5], l10n::text("已读取并应用导入设置。").into()),
+                (
+                    controls[5],
+                    l10n::text("ui.imported_settings_loaded_and_applied").into(),
+                ),
             ] {
                 let text = wide(&text);
                 SetWindowTextW(control, PCWSTR(text.as_ptr())).map_err(std::io::Error::other)?;
@@ -307,7 +320,7 @@ impl State {
             let invalid = || {
                 std::io::Error::new(
                     std::io::ErrorKind::InvalidInput,
-                    l10n::text("请输入有效阈值：流量 1–32767，内存 1–100%"),
+                    l10n::text("ui.enter_valid_thresholds_traffic_1_32767_memory_1_100"),
                 )
             };
             // SAFETY: messages access live controls on this UI thread and contain no borrowed buffers.
@@ -339,8 +352,10 @@ impl State {
             self.engine.borrow_mut().apply_settings(settings)
         })();
         let text = match &result {
-            Ok(()) => l10n::text("已保存并应用。关闭的提醒立即停止。").to_owned(),
-            Err(e) => l10n::format("保存失败：{0}", &[&e.to_string()]),
+            Ok(()) => {
+                l10n::text("ui.saved_and_applied_disabled_reminders_stop_immediately").to_owned()
+            }
+            Err(e) => l10n::format("ui.save_failed", &[&e.to_string()]),
         };
         let text = wide(&text);
         // SAFETY: live label and synchronous owned UTF-16 buffer.

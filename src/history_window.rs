@@ -180,7 +180,7 @@ impl HistoryWindow {
                         Some(BrowserDiagnostic {
                             windows_error: error.raw_os_error(),
                             message: l10n::format(
-                                "读取历史视图设置失败（{0}）：{1}",
+                                "ui.could_not_read_history_view_settings",
                                 &[
                                     &root.join("history-view.json").display().to_string(),
                                     &error.to_string(),
@@ -199,7 +199,7 @@ impl HistoryWindow {
             query_error: RefCell::new(None),
             rows: RefCell::new(Arc::new(Vec::new())),
             result: RefCell::new(None),
-            status: RefCell::new(l10n::text("历史加载中…").into()),
+            status: RefCell::new(l10n::text("ui.loading_history").into()),
             page: Cell::new(0),
             generation: Cell::new(0),
             sender,
@@ -210,7 +210,7 @@ impl HistoryWindow {
             create_window(
                 WINDOW_EX_STYLE::default(),
                 class.lpszClassName,
-                PCWSTR(wide(l10n::text("TrafficMonitor Rust — 历史流量")).as_ptr()),
+                PCWSTR(wide(l10n::text("ui.trafficmonitor_rust_traffic_history")).as_ptr()),
                 WS_OVERLAPPEDWINDOW,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
@@ -237,26 +237,34 @@ impl HistoryWindow {
         child(
             hwnd,
             "STATIC",
-            l10n::text("本地日期；有效采样归入区间结束日。旧记录缺少方向时显示“未知”。"),
+            l10n::text(
+                "ui.local_dates_valid_samples_belong_to_the_interval_s_ending_day_missing_directions_in_old",
+            ),
             1910,
             [16, 10, 900, 24],
             0,
         )?;
         for (id, items, bounds) in [
-            (VIEW, vec!["列表", "日历"], [16, 40, 140, 160]),
+            (VIEW, vec!["ui.list", "ui.calendar"], [16, 40, 140, 160]),
             (
                 GROUP,
-                vec!["按日", "按周", "按月", "按季", "按年"],
+                vec![
+                    "ui.daily",
+                    "ui.weekly",
+                    "ui.monthly",
+                    "ui.quarterly",
+                    "ui.yearly",
+                ],
                 [166, 40, 125, 200],
             ),
             (
                 UNIT,
-                vec!["字节 B", "KiB", "MiB", "GiB"],
+                vec!["ui.bytes_b", "KiB", "MiB", "GiB"],
                 [301, 40, 125, 180],
             ),
             (
                 WEEK_START,
-                vec!["周日为首日", "周一为首日"],
+                vec!["ui.sunday_first", "ui.monday_first"],
                 [436, 40, 160, 160],
             ),
         ] {
@@ -285,7 +293,14 @@ impl HistoryWindow {
         set_combo(hwnd, GROUP, settings.grouping as usize);
         set_combo(hwnd, UNIT, settings.unit as usize);
         set_combo(hwnd, WEEK_START, usize::from(!settings.sunday_first));
-        child(hwnd, "STATIC", l10n::text("从"), 1911, [16, 83, 40, 24], 0)?;
+        child(
+            hwnd,
+            "STATIC",
+            l10n::text("ui.from"),
+            1911,
+            [16, 83, 40, 24],
+            0,
+        )?;
         child(
             hwnd,
             "EDIT",
@@ -294,7 +309,14 @@ impl HistoryWindow {
             [62, 80, 132, 28],
             WS_BORDER.0 | ES_AUTOHSCROLL as u32,
         )?;
-        child(hwnd, "STATIC", l10n::text("至"), 1912, [204, 83, 24, 24], 0)?;
+        child(
+            hwnd,
+            "STATIC",
+            l10n::text("ui.to"),
+            1912,
+            [204, 83, 24, 24],
+            0,
+        )?;
         child(
             hwnd,
             "EDIT",
@@ -306,7 +328,7 @@ impl HistoryWindow {
         child(
             hwnd,
             "BUTTON",
-            l10n::text("查询范围"),
+            l10n::text("ui.query_range"),
             APPLY,
             [384, 80, 112, 28],
             0,
@@ -314,7 +336,7 @@ impl HistoryWindow {
         child(
             hwnd,
             "BUTTON",
-            l10n::text("全部日期"),
+            l10n::text("ui.all_dates"),
             ALL,
             [506, 80, 112, 28],
             0,
@@ -322,7 +344,9 @@ impl HistoryWindow {
         child(
             hwnd,
             "STATIC",
-            l10n::text("点击列标题排序；范围包含首尾。周按所选首日，在每年 1 月 1 日重新编号。"),
+            l10n::text(
+                "ui.click_a_column_to_sort_both_endpoints_are_included_weeks_use_the_selected_first_day_and",
+            ),
             1913,
             [16, 116, 900, 22],
             0,
@@ -356,10 +380,10 @@ impl HistoryWindow {
             );
         }
         for (index, (text, width)) in [
-            ("本地日期", 175),
-            ("上传", 210),
-            ("下载", 210),
-            ("合计", 235),
+            ("ui.local_date", 175),
+            ("ui.upload", 210),
+            ("ui.download", 210),
+            ("ui.total", 235),
         ]
         .iter()
         .enumerate()
@@ -388,7 +412,7 @@ impl HistoryWindow {
         child(
             hwnd,
             "BUTTON",
-            l10n::text("上一页"),
+            l10n::text("ui.previous_page"),
             PREVIOUS,
             [16, 476, 95, 28],
             0,
@@ -396,7 +420,7 @@ impl HistoryWindow {
         child(
             hwnd,
             "BUTTON",
-            l10n::text("下一页"),
+            l10n::text("ui.next_page"),
             NEXT,
             [121, 476, 95, 28],
             0,
@@ -406,7 +430,7 @@ impl HistoryWindow {
         child(
             hwnd,
             "EDIT",
-            l10n::text("历史加载中…"),
+            l10n::text("ui.loading_history"),
             STATUS,
             [16, 552, 900, 52],
             ES_READONLY as u32 | ES_MULTILINE as u32 | ES_AUTOVSCROLL as u32 | WS_VSCROLL.0,
@@ -477,14 +501,15 @@ impl State {
         };
         let Some((start, end)) = range else {
             self.query_error.replace(Some(
-                l10n::text("日期格式须为 YYYY-MM-DD，且必须是有效本地日期。").into(),
+                l10n::text("ui.enter_a_valid_local_date_in_yyyy_mm_dd_format").into(),
             ));
             self.render_status();
             return;
         };
         if !settings.calendar && start > end {
-            self.query_error
-                .replace(Some(l10n::text("起始日期晚于结束日期。").into()));
+            self.query_error.replace(Some(
+                l10n::text("ui.the_start_date_is_later_than_the_end_date").into(),
+            ));
             self.render_status();
             return;
         }
@@ -506,11 +531,11 @@ impl State {
             })
             .is_err()
         {
-            self.report(l10n::text("历史查询线程不可用").into());
+            self.report(l10n::text("ui.the_history_query_worker_is_unavailable").into());
         } else {
             set_text(
                 control(self.hwnd.get(), STATUS),
-                l10n::text("正在查询历史…监控继续运行。"),
+                l10n::text("ui.querying_history_monitoring_continues"),
             );
         }
     }
@@ -527,7 +552,7 @@ impl State {
                     self.render();
                     self.render_status();
                 }
-                Err(error) => self.report(l10n::format("历史查询失败：{0}", &[&error])),
+                Err(error) => self.report(l10n::format("ui.history_query_failed", &[&error])),
             }
         }
     }
@@ -616,7 +641,7 @@ impl State {
                 }
                 Err(error) => self.report_with_code(
                     l10n::format(
-                        "保存历史视图设置失败（{0}）：{1}",
+                        "ui.could_not_save_history_view_settings",
                         &[
                             &root.join("history-view.json").display().to_string(),
                             &error.to_string(),
@@ -673,17 +698,17 @@ impl State {
                 let cells = [
                     row.label.clone(),
                     if row.traffic.recorded_days == 0 {
-                        l10n::text("无记录").into()
+                        l10n::text("ui.no_records").into()
                     } else {
                         settings.unit.format(row.traffic.upload_bytes)
                     },
                     if row.traffic.recorded_days == 0 {
-                        l10n::text("无记录").into()
+                        l10n::text("ui.no_records").into()
                     } else {
                         settings.unit.format(row.traffic.download_bytes)
                     },
                     if row.traffic.recorded_days == 0 {
-                        l10n::text("无记录").into()
+                        l10n::text("ui.no_records").into()
                     } else {
                         settings.unit.format(Some(row.traffic.total_bytes))
                     },
@@ -716,7 +741,7 @@ impl State {
         set_text(
             control(hwnd, PAGE),
             &l10n::format(
-                "第 {0} / {1} 页；{2} 项；每页最多 {3} 项",
+                "ui.page_entries_up_to_per_page",
                 &[
                     &(self.page.get() + 1).to_string(),
                     &pages.to_string(),
@@ -730,9 +755,9 @@ impl State {
             &format!(
                 "{}：{}",
                 l10n::text(if settings.calendar {
-                    "本月"
+                    "ui.this_month"
                 } else {
-                    "所选范围"
+                    "ui.selected_range"
                 }),
                 result.summary.text(settings.unit)
             ),
@@ -749,12 +774,12 @@ impl State {
             &format!(
                 "{selected}\r\n{}",
                 row.map_or_else(
-                    || l10n::text("无记录").into(),
+                    || l10n::text("ui.no_records").into(),
                     |row| if row.traffic.recorded_days == 0 {
-                        l10n::text("无记录").into()
+                        l10n::text("ui.no_records").into()
                     } else {
                         l10n::format(
-                            "上传 {0}\r\n下载 {1}\r\n合计 {2}",
+                            "ui.upload_download_total",
                             &[
                                 &unit.format(row.traffic.upload_bytes),
                                 &unit.format(row.traffic.download_bytes),

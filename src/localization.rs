@@ -1,11 +1,11 @@
 //! One desktop language choice, applied on the next application start.
 mod native;
 pub use native::system_language;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::json;
 use std::{
     borrow::Cow,
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
@@ -142,12 +142,18 @@ impl LanguageStore {
     }
 }
 
+#[path = "localization/resources.rs"]
+#[allow(
+    dead_code,
+    reason = "the same resource validator also runs in build.rs and tests"
+)]
+mod resources;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FallbackReason {
     MissingLanguage,
     MissingTranslation,
     InvalidFormat,
-    InvalidResource,
 }
 
 pub struct LocalizedText<'a> {
@@ -155,156 +161,117 @@ pub struct LocalizedText<'a> {
     pub fallback: Option<FallbackReason>,
 }
 
+/// An immutable view of rust-i18n's embedded messages for one startup language.
+/// Owned templates preserve the existing borrowed-text API used by native window callbacks.
 pub struct Catalog {
     language: &'static str,
     missing_language: bool,
     translations: BTreeMap<String, String>,
-    diagnostic: Option<String>,
 }
 impl Catalog {
+    /// Builds a startup-language view of the embedded rust-i18n messages.
+    /// # Panics
+    /// Panics if the compiled backend has no Chinese base resource, a build invariant.
     #[must_use]
     pub fn new(language: &str) -> Self {
         let tag = language.to_ascii_lowercase();
         let english = tag == "en" || tag.starts_with("en-");
         let chinese = matches!(tag.as_str(), "zh" | "zh-cn" | "zh-hans");
-        let mut catalog = Self {
-            language: if english { "en-US" } else { "zh-CN" },
-            missing_language: !english && !chinese,
-            translations: BTreeMap::new(),
-            diagnostic: None,
-        };
-        if english {
-            match Self::from_json("en-US", include_str!("localization/english.json")) {
-                Ok(english) => return english,
-                Err(error) => catalog.diagnostic = Some(error.to_string()),
-            }
-        }
-        catalog
-    }
-    /// Parses one built-in-style resource without doing I/O or touching the active session.
-    /// # Errors
-    /// Reports malformed resources or a mismatched language/version; callers can keep Chinese.
-    pub fn from_json(language: &str, resource: &str) -> io::Result<Self> {
-        #[derive(Deserialize)]
-        struct Resource {
-            version: u32,
-            language: String,
-            entries: BTreeMap<String, String>,
-        }
-        let parsed: Resource = serde_json::from_str(resource)
-            .map_err(|error| io::Error::other(format!("语言资源格式无效：{error}")))?;
-        if parsed.version != 1 || parsed.language != language {
-            return Err(io::Error::other("语言资源版本或标记不匹配。"));
-        }
-        let language = match language {
-            "en-US" => "en-US",
-            "zh-CN" => "zh-CN",
-            _ => return Err(io::Error::other("尚未提供此语言资源。")),
-        };
-        Ok(Self {
+        let language = if english { "en-US" } else { "zh-CN" };
+        let translations = crate::_rust_i18n_backend()
+            .messages_for_locale("zh-CN")
+            .expect("compiled Chinese resource")
+            .into_iter()
+            .map(|(id, _)| {
+                let translated = rust_i18n::t!(id.as_ref(), locale = language).into_owned();
+                (id.into_owned(), translated)
+            })
+            .collect();
+        Self {
             language,
-            missing_language: false,
-            translations: parsed.entries,
-            diagnostic: None,
-        })
+            missing_language: !english && !chinese,
+            translations,
+        }
     }
     #[must_use]
     pub const fn language(&self) -> &str {
         self.language
     }
+
     #[must_use]
-    pub fn diagnostic(&self) -> Option<&str> {
-        self.diagnostic.as_deref()
-    }
-    #[must_use]
-    pub fn lookup<'a>(&'a self, source: &'a str) -> LocalizedText<'a> {
-        let (text, fallback) = self.resolve(source);
+    pub fn lookup<'a>(&'a self, id: &'a str) -> LocalizedText<'a> {
+        let (text, fallback) = self.resolve(id);
         LocalizedText {
             text: Cow::Borrowed(text),
             fallback,
         }
     }
-    fn resolve<'a>(&'a self, source: &'a str) -> (&'a str, Option<FallbackReason>) {
-        if source.is_empty() {
-            return ("缺少界面文字", Some(FallbackReason::MissingTranslation));
+    fn resolve<'a>(&'a self, id: &'a str) -> (&'a str, Option<FallbackReason>) {
+        if let Some(text) = self.translations.get(id) {
+            return (
+                text,
+                self.missing_language
+                    .then_some(FallbackReason::MissingLanguage),
+            );
         }
-        if self.missing_language {
-            return (source, Some(FallbackReason::MissingLanguage));
+        if id.is_empty() || id.starts_with("ui.") {
+            return (
+                &self.translations["ui.missing_interface_text"],
+                Some(FallbackReason::MissingTranslation),
+            );
         }
-        if self.diagnostic.is_some() {
-            return (source, Some(FallbackReason::InvalidResource));
-        }
-        if self.language == "zh-CN" || source.is_ascii() {
-            return (source, None);
-        }
-        self.translations
-            .get(source)
-            .filter(|text| !text.is_empty())
-            .map_or(
-                (source, Some(FallbackReason::MissingTranslation)),
-                |translated| (translated.as_str(), None),
-            )
+        // Neutral text (units, already localized labels) is never interpreted as a message ID.
+        (id, None)
     }
     #[must_use]
-    pub fn format<'a>(&self, source: &'a str, arguments: &[&str]) -> LocalizedText<'a> {
-        let Some((chinese, source_fields)) = expand(source, arguments) else {
-            return LocalizedText {
-                text: Cow::Borrowed("界面文字格式无效"),
-                fallback: Some(FallbackReason::InvalidFormat),
-            };
+    pub fn format<'a>(&'a self, id: &'a str, arguments: &[&str]) -> LocalizedText<'a> {
+        let resolved = self.lookup(id);
+        let Ok(fields) = resources::parameters(&resolved.text) else {
+            return self.invalid_arguments();
         };
-        let resolved = self.lookup(source);
-        if resolved.fallback.is_some() {
-            return LocalizedText {
-                text: Cow::Owned(chinese),
-                fallback: resolved.fallback,
-            };
+        if fields.iter().any(|index| *index >= arguments.len()) {
+            return self.invalid_arguments();
         }
-        match expand(&resolved.text, arguments) {
-            Some((text, fields)) if fields == source_fields => LocalizedText {
-                text: Cow::Owned(text),
-                fallback: None,
-            },
-            _ => LocalizedText {
-                text: Cow::Owned(chinese),
-                fallback: Some(FallbackReason::InvalidFormat),
+        let names: Vec<_> = (0..arguments.len())
+            .map(|index| format!("arg{index}"))
+            .collect();
+        let patterns: Vec<_> = names.iter().map(String::as_str).collect();
+        let values: Vec<_> = arguments.iter().map(|value| (*value).to_owned()).collect();
+        LocalizedText {
+            text: Cow::Owned(rust_i18n::replace_patterns(
+                &resolved.text,
+                &patterns,
+                &values,
+            )),
+            fallback: resolved.fallback,
+        }
+    }
+    fn invalid_arguments(&self) -> LocalizedText<'_> {
+        LocalizedText {
+            text: Cow::Borrowed(&self.translations["ui.invalid_message_arguments"]),
+            fallback: Some(FallbackReason::InvalidFormat),
+        }
+    }
+    /// Compatibility boundary for canonical Chinese statuses retained in old import receipts.
+    /// New UI messages use stable IDs; raw errors and user data are passed through unchanged.
+    #[must_use]
+    pub fn legacy_status<'a>(&'a self, source: &'a str) -> LocalizedText<'a> {
+        let translated = chinese_catalog()
+            .translations
+            .iter()
+            .find(|(_, chinese)| chinese.as_str() == source)
+            .and_then(|(id, _)| self.translations.get(id));
+        LocalizedText {
+            text: Cow::Borrowed(translated.map_or(source, String::as_str)),
+            fallback: if self.missing_language {
+                Some(FallbackReason::MissingLanguage)
+            } else if translated.is_none() {
+                Some(FallbackReason::MissingTranslation)
+            } else {
+                None
             },
         }
     }
-}
-
-fn expand(template: &str, arguments: &[&str]) -> Option<(String, BTreeSet<usize>)> {
-    let mut output = String::new();
-    let mut fields = BTreeSet::new();
-    let mut chars = template.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '{' if chars.peek() == Some(&'{') => {
-                chars.next();
-                output.push('{');
-            }
-            '}' if chars.peek() == Some(&'}') => {
-                chars.next();
-                output.push('}');
-            }
-            '{' => {
-                let mut digits = String::new();
-                loop {
-                    match chars.next()? {
-                        '}' => break,
-                        digit if digit.is_ascii_digit() => digits.push(digit),
-                        _ => return None,
-                    }
-                }
-                let field = digits.parse::<usize>().ok()?;
-                output.push_str(arguments.get(field)?);
-                fields.insert(field);
-            }
-            '}' => return None,
-            other => output.push(other),
-        }
-    }
-    Some((output, fields))
 }
 
 pub struct LanguageSession {
@@ -356,24 +323,32 @@ static DEFAULT: OnceLock<Catalog> = OnceLock::new();
 pub fn initialize(session: LanguageSession) -> io::Result<()> {
     ACTIVE
         .set(session)
-        .map_err(|_| io::Error::other("界面语言已经初始化；新选择将在下次启动生效。"))
+        .map_err(|_| io::Error::other("界面语言已经初始化；新选择将在下次启动生效。"))?;
+    rust_i18n::set_locale(active_catalog().language());
+    Ok(())
+}
+fn chinese_catalog() -> &'static Catalog {
+    DEFAULT.get_or_init(|| Catalog::new("zh-CN"))
 }
 fn active_catalog() -> &'static Catalog {
-    ACTIVE.get().map_or_else(
-        || DEFAULT.get_or_init(|| Catalog::new("zh-CN")),
-        |session| &session.catalog,
-    )
+    ACTIVE
+        .get()
+        .map_or_else(chinese_catalog, |session| &session.catalog)
 }
-/// Resolves only an application-owned built-in source phrase. Never pass user/skin data here.
+/// Resolves an application-owned stable message ID. Never pass user/skin data here.
 #[must_use]
 pub fn text(source: &'static str) -> &'static str {
     active_catalog().resolve(source).0
 }
+#[must_use]
+pub fn lookup(id: &str) -> LocalizedText<'_> {
+    active_catalog().lookup(id)
+}
 /// Resolves retained application-owned status phrases without interpreting braces in raw errors.
 /// User values, paths and labels must remain outside this translation boundary.
 #[must_use]
-pub fn lookup(source: &str) -> LocalizedText<'_> {
-    active_catalog().lookup(source)
+pub fn legacy_status(source: &str) -> LocalizedText<'_> {
+    active_catalog().legacy_status(source)
 }
 #[must_use]
 pub fn format(source: &str, arguments: &[&str]) -> String {

@@ -52,11 +52,11 @@ impl LanguageWindow {
         let (settings, status) = match store.load() {
             Ok(settings) => (
                 settings,
-                localization::text("修改后将在下次启动生效；当前界面语言保持不变。").to_owned(),
+                localization::text("ui.changes_apply_on_the_next_start_the_current_interface_language_stays_unchanged").to_owned(),
             ),
             Err(error) => (
                 LanguageSettings::default(),
-                localization::format("读取语言设置失败，原文件保留：{0}", &[&error.to_string()]),
+                localization::format("ui.could_not_read_language_settings_the_original_file_is_retained", &[&error.to_string()]),
             ),
         };
         let state = Box::new(State {
@@ -76,7 +76,7 @@ impl LanguageWindow {
         if unsafe { RegisterClassW(&raw const class) } == 0 {
             return Err(windows::core::Error::from_thread());
         }
-        let title = wide(localization::text("界面语言"));
+        let title = wide(localization::text("ui.interface_language"));
         // SAFETY: the stable boxed state outlives this owned modeless window; title is copied.
         let hwnd = unsafe {
             create_window(
@@ -98,7 +98,9 @@ impl LanguageWindow {
         child(
             hwnd,
             "STATIC",
-            localization::text("统一选择主程序、任务栏、主悬浮窗及进程监控的界面语言。"),
+            localization::text(
+                "ui.choose_one_interface_language_for_the_application_taskbar_floating_window_and_process_mo",
+            ),
             2903,
             [20, 20, 700, 44],
             0,
@@ -106,7 +108,7 @@ impl LanguageWindow {
         child(
             hwnd,
             "STATIC",
-            localization::text("下次启动使用"),
+            localization::text("ui.use_on_next_start"),
             2905,
             [20, 80, 170, 28],
             0,
@@ -123,7 +125,7 @@ impl LanguageWindow {
         child(
             hwnd,
             "BUTTON",
-            localization::text("保存并在下次启动应用"),
+            localization::text("ui.save_for_next_start"),
             SAVE,
             [20, 120, 250, 34],
             0,
@@ -187,10 +189,10 @@ impl State {
         let labels: Vec<_> = choices
             .iter()
             .map(|choice| match choice.requested() {
-                "system" => localization::text("跟随系统").to_owned(),
-                "zh-CN" => localization::text("简体中文").to_owned(),
+                "system" => localization::text("ui.follow_system").to_owned(),
+                "zh-CN" => localization::text("ui.simplified_chinese").to_owned(),
                 "en-US" => "English".to_owned(),
-                tag => localization::format("未提供翻译：{0}（中文回退）", &[tag]),
+                tag => localization::format("ui.translation_unavailable_chinese_fallback", &[tag]),
             })
             .collect();
         self.choices.replace(choices);
@@ -217,18 +219,23 @@ impl State {
                 set_text(self.info.get(), &Self::info_text(&settings));
                 set_text(
                     self.status.get(),
-                    localization::text("修改后将在下次启动生效；当前界面语言保持不变。"),
+                    localization::text(
+                        "ui.changes_apply_on_the_next_start_the_current_interface_language_stays_unchanged",
+                    ),
                 );
             }
             Err(error) => set_text(
                 self.status.get(),
-                &localization::format("读取语言设置失败，原文件保留：{0}", &[&error.to_string()]),
+                &localization::format(
+                    "ui.could_not_read_language_settings_the_original_file_is_retained",
+                    &[&error.to_string()],
+                ),
             ),
         }
     }
     fn info_text(pending: &LanguageSettings) -> String {
         localization::format(
-            "当前界面：{0}\r\n已保存选择：{1}\r\n提供简体中文与英文；其它语言或缺失译文使用中文回退。",
+            "ui.current_interface_saved_choice_simplified_chinese_and_english_are_provided_other_languag",
             &[localization::active_language(), pending.requested()],
         )
     }
@@ -243,12 +250,15 @@ impl State {
                 Ok(()) => {
                     let info = Self::info_text(&settings);
                     set_text(self.info.get(), &info);
-                    localization::text("已保存；语言将在下次启动生效，当前界面保持不变。")
+                    localization::text("ui.saved_the_language_will_apply_on_the_next_start_the_current_interface_stays_unchanged")
                         .to_owned()
                 }
-                Err(error) => localization::format("无法保存语言选择：{0}", &[&error.to_string()]),
+                Err(error) => localization::format(
+                    "ui.could_not_save_the_language_choice",
+                    &[&error.to_string()],
+                ),
             },
-            None => localization::text("请选择有效的界面语言。").to_owned(),
+            None => localization::text("ui.select_a_valid_interface_language").to_owned(),
         };
         set_text(self.status.get(), &message);
     }

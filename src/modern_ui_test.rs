@@ -155,32 +155,32 @@ pub(super) fn snapshot() -> Snapshot {
         process_theme: Default::default(),
         floating: FloatingSettings::default(),
         metrics: vec![
-            (tr("上传").into(), "12.4 KiB/s".into()),
-            (tr("下载").into(), "3.8 MiB/s".into()),
-            (tr("CPU").into(), "8.2%".into()),
-            (tr("内存").into(), "42%".into()),
+            (tr("ui.upload").into(), "12.4 KiB/s".into()),
+            (tr("ui.download").into(), "3.8 MiB/s".into()),
+            (tr("ui.cpu").into(), "8.2%".into()),
+            (tr("ui.memory").into(), "42%".into()),
         ],
         networks: vec![(
             NetworkSelection::Automatic,
-            tr("自动选择（优先 IPv4 外网路由）").into(),
+            tr("ui.automatic_prefer_the_ipv4_external_route").into(),
         )],
         network: NetworkSelection::Automatic,
         gpus: vec![DeviceChoice {
             key: None,
             session: None,
-            label: tr("自动：全部硬件 GPU").into(),
+            label: tr("ui.automatic_all_hardware_gpus").into(),
         }],
         disks: vec![DeviceChoice {
             key: None,
             session: None,
-            label: tr("全部物理磁盘").into(),
+            label: tr("ui.all_physical_disks").into(),
         }],
         collection: false,
         debug: false,
         gpu_session: None,
         taskbars: vec![(
             traffic_monitor_rs::taskbar_target::TaskbarTargetPreference::Primary,
-            tr("主显示器").into(),
+            tr("ui.primary_display").into(),
         )],
     }
 }
@@ -383,17 +383,35 @@ fn close_to_tray_reopen_and_shutdown() {
                 "feature must contain real controls: {feature:?}"
             );
             for i in 0..elements.Length().unwrap() {
-                let name = elements
-                    .GetElement(i)
-                    .unwrap()
-                    .CurrentName()
-                    .unwrap()
-                    .to_string();
+                let element = elements.GetElement(i).unwrap();
+                let name = element.CurrentName().unwrap().to_string();
                 assert!(!name.contains("正在迁移"), "placeholder in {feature:?}");
                 assert!(
                     !name.contains("缺少界面文字"),
                     "missing translation in {feature:?}: {name}"
                 );
+                assert!(
+                    !name.starts_with("ui."),
+                    "message ID leaked into {feature:?}: {name}"
+                );
+                let framework = element.CurrentFrameworkId().unwrap().to_string();
+                if !traffic_monitor_rs::localization::is_chinese()
+                    && name != "简体中文"
+                    && !framework.is_empty()
+                    && framework != "Win32"
+                {
+                    // Native WinUI parts (for example scrollbars) use the Windows UI language.
+                    // Check application-owned phrases; provider text and OS parts remain raw.
+                    let known = traffic_monitor_rs::localization::legacy_status(&name);
+                    assert!(
+                        !name.chars().any(|c| ('\u{3400}'..='\u{9fff}').contains(&c))
+                            || known.fallback.is_some()
+                            || known.text == name,
+                        "untranslated builtin in {feature:?}: {name}; id={}; framework={}",
+                        element.CurrentAutomationId().unwrap(),
+                        element.CurrentFrameworkId().unwrap()
+                    );
+                }
             }
             use windows::Win32::UI::Accessibility::{
                 IUIAutomationInvokePattern, IUIAutomationTogglePattern, IUIAutomationValuePattern,
@@ -607,7 +625,13 @@ fn close_to_tray_reopen_and_shutdown() {
                             .GetCurrentPatternAs(UIA_RangeValuePatternId)
                             .unwrap();
                     assert!((bar.CurrentValue().unwrap() - 0.001).abs() < 1e-6);
-                    select_combo(&ui, &automation, handle, "history-scale", tr("对数"));
+                    select_combo(
+                        &ui,
+                        &automation,
+                        handle,
+                        "history-scale",
+                        tr("ui.logarithmic"),
+                    );
                     let (command, reply) = next_dialog_command(&ui);
                     let dialogs::Command::HistoryView(settings) = command else {
                         panic!("wrong graph preference command")
@@ -660,7 +684,11 @@ fn close_to_tray_reopen_and_shutdown() {
                     });
                     let expected = format!("↑ {}", settings.unit.format(Some(1_048_576)));
                     assert!(window_text_contains(&automation, handle, &expected));
-                    assert!(window_text_contains(&automation, handle, tr("无记录")));
+                    assert!(window_text_contains(
+                        &automation,
+                        handle,
+                        tr("ui.no_records")
+                    ));
                     println!(
                         "WinUI linear/logarithmic graph values, saved preference and calendar passed"
                     );

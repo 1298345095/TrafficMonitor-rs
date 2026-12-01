@@ -53,7 +53,7 @@ pub(super) fn load(path: &Path) -> io::Result<Loaded> {
     };
     let (days, imported) = decode(&backup).map_err(|error| at_path(&backup_path, error))?;
     let mut notice = crate::localization::format(
-        "已从历史备份恢复：{0}。",
+        "ui.history_restored_from_backup",
         &[&backup_path.display().to_string()],
     );
     if let Some(bytes) = primary {
@@ -65,7 +65,7 @@ pub(super) fn load(path: &Path) -> io::Result<Loaded> {
         create_synced(&preserved, &bytes).map_err(|error| at_path(&preserved, error))?;
         notice.push('\n');
         notice.push_str(&crate::localization::format(
-            "损坏原件已保留：{0}。",
+            "ui.the_damaged_original_was_preserved",
             &[&preserved.display().to_string()],
         ));
     }

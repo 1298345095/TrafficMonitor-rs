@@ -80,12 +80,13 @@ impl Import {
             }
             Message::Cancel if self.pending.is_none() => {
                 self.cancel();
-                self.summary = tr("已取消；没有提交这个配置快照。").into();
+                self.summary =
+                    tr("ui.cancelled_this_configuration_snapshot_was_not_committed").into();
                 self.error = false;
             }
             Message::Preview if !self.preparing && self.pending.is_none() => {
                 self.cancel();
-                self.summary = tr("正在读取并准备预览…").into();
+                self.summary = tr("ui.reading_the_source_and_preparing_a_preview").into();
                 self.error = false;
                 let Some(root) = input.common.snapshot.lock().expect("snapshot").root.clone()
                 else {
@@ -99,7 +100,8 @@ impl Import {
                     let Some(dpi) = self.dpi else {
                         self.preparing = false;
                         self.error = true;
-                        self.summary = tr("窗口尚未就绪，请稍后重试。").into();
+                        self.summary =
+                            tr("ui.the_window_is_not_ready_yet_try_again_shortly").into();
                         return;
                     };
                     match ProcessImportWorker::start().and_then(|worker| {
@@ -170,7 +172,8 @@ impl Import {
                         }
                     };
                     self.pending = Some(request(input, command));
-                    self.summary.push_str(tr("\n正在提交已确认的快照…"));
+                    self.summary
+                        .push_str(tr("ui.committing_the_confirmed_snapshot"));
                 }
             }
             _ => {}
@@ -225,18 +228,20 @@ impl Import {
     }
     pub fn view(&self, feature: Feature, context: &ViewContext<DialogWindow>) -> View {
         let mut rows = vec![info(
-            tr("先预览，再确认导入。原版文件保持不变，结果保存在新版独立数据目录。"),
+            tr(
+                "ui.preview_then_confirm_the_import_original_files_are_preserved_imported_data_is_saved_in_t",
+            ),
             false,
         )];
         let title = if feature == Feature::ProcessImport {
-            "旧插件或备份目录"
+            "ui.legacy_plugin_or_backup_folder"
         } else if feature == Feature::HistoryImport {
-            "旧版历史文件"
+            "ui.legacy_history_file"
         } else {
-            "原版配置文件（INI）"
+            "ui.original_configuration_file_ini"
         };
         rows.push(forms::section(
-            "选择来源",
+            "ui.select_a_source",
             vec![
                 TextBox::new()
                     .header(tr(title))
@@ -252,7 +257,7 @@ impl Import {
         if feature != Feature::HistoryImport {
             rows.push(
                 CheckBox::new()
-                    .content(tr("明确覆盖已存在的新版设置"))
+                    .content(tr("ui.replace_existing_settings_in_the_new_app"))
                     .is_checked(self.replace)
                     .is_enabled(self.pending.is_none() && !self.preparing)
                     .on_is_checked_changed(
@@ -275,7 +280,7 @@ impl Import {
         rows.push(info(if self.error { &self.summary } else { "" }, true));
         if !self.error && !self.summary.is_empty() {
             rows.push(forms::section(
-                "预览与结果",
+                "ui.preview_and_results",
                 vec![
                     TextBlock::new()
                         .text(&self.summary)
@@ -293,19 +298,19 @@ impl Import {
             .spacing(8.0)
             .children((
                 Button::new()
-                    .content(tr("预览"))
+                    .content(tr("ui.preview"))
                     .automation_id("import-preview")
                     .is_enabled(
                         !self.source.trim().is_empty() && !self.preparing && self.pending.is_none(),
                     )
                     .on_click(context.message(super::Message::Import(Message::Preview))),
                 Button::new()
-                    .content(tr("确认导入此快照"))
+                    .content(tr("ui.confirm_snapshot_import"))
                     .automation_id("import-confirm")
                     .is_enabled(self.frozen.is_some() && !self.preparing && self.pending.is_none())
                     .on_click(context.message(super::Message::Import(Message::Confirm))),
                 Button::new()
-                    .content(tr("取消预览"))
+                    .content(tr("ui.cancel_preview"))
                     .automation_id("import-cancel")
                     .is_enabled(self.pending.is_none())
                     .on_click(context.message(super::Message::Import(Message::Cancel))),

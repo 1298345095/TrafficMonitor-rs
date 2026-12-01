@@ -53,7 +53,7 @@ impl LoginSettings {
                 let value: serde_json::Value = serde_json::from_slice(&bytes)?;
                 if value["version"].as_u64() != Some(1) {
                     return Err(io::Error::other(crate::localization::text(
-                        "不支持的登录设置版本；原文件保留。",
+                        "ui.unsupported_sign_in_settings_version_the_original_file_is_retained",
                     )));
                 }
                 serde_json::from_value(value).map_err(io::Error::other)
@@ -102,13 +102,13 @@ impl LoginRegistrationStatus {
     #[must_use]
     pub fn description(&self) -> &'static str {
         crate::localization::text(match self {
-            Self::Enabled => "实际登录启动项与当前程序匹配。",
-            Self::Disabled => "实际登录启动项已关闭。",
+            Self::Enabled => "ui.the_actual_sign_in_entry_matches_this_program",
+            Self::Disabled => "ui.the_actual_sign_in_entry_is_disabled",
             Self::PendingEnable => {
-                "已保存希望登录自启的选择，但实际启动项未匹配当前程序；请在登录设置按“应用并保存”完成注册。"
+                "ui.the_requested_sign_in_choice_was_saved_but_the_actual_entry_does_not_match_this_program"
             }
             Self::PendingDisable => {
-                "已保存关闭登录自启的选择，但实际启动项仍存在；请在登录设置按“应用并保存”移除。"
+                "ui.the_disabled_sign_in_choice_was_saved_but_an_actual_entry_remains_use_apply_and_save_in"
             }
         })
     }
@@ -161,11 +161,13 @@ impl LoginStartup {
     /// Reports invalid paths or generated Run commands longer than 260 UTF-16 code units.
     pub fn executable_command(executable: &Path) -> io::Result<String> {
         let text = executable.to_str().ok_or_else(|| {
-            io::Error::other(crate::localization::text("启动路径不是有效 Unicode。"))
+            io::Error::other(crate::localization::text(
+                "ui.the_startup_path_is_not_valid_unicode",
+            ))
         })?;
         if !executable.is_absolute() || text.contains(['\0', '"']) {
             return Err(io::Error::other(crate::localization::text(
-                "登录启动要求不含引号的完整程序路径。",
+                "ui.sign_in_startup_requires_a_full_executable_path_without_quotes",
             )));
         }
         let command = format!("\"{text}\" --login-startup");
@@ -173,7 +175,7 @@ impl LoginStartup {
         // The terminating NUL is added only by set_command when writing the registry value.
         if command.encode_utf16().count() > 260 {
             return Err(io::Error::other(crate::localization::text(
-                "登录启动命令超过 Windows Run 的 260 个 UTF-16 代码单元限制；请将程序移至更短的路径。",
+                "ui.the_sign_in_command_exceeds_the_windows_run_limit_of_260_utf_16_code_units_move_the_prog",
             )));
         }
         Ok(command)
@@ -237,7 +239,7 @@ impl LoginStartup {
         registry_result(status)?;
         if kind != REG_SZ || bytes % 2 != 0 {
             return Err(io::Error::other(crate::localization::text(
-                "登录启动项不是 REG_SZ。",
+                "ui.the_sign_in_entry_is_not_reg_sz",
             )));
         }
         buffer.truncate(usize::try_from(bytes / 2).map_err(io::Error::other)?);
@@ -254,7 +256,7 @@ impl LoginStartup {
     pub fn set_command(&self, command: Option<&str>) -> io::Result<()> {
         if command.is_some_and(|value| value.contains('\0')) {
             return Err(io::Error::other(crate::localization::text(
-                "启动命令包含 NUL。",
+                "ui.the_startup_command_contains_nul",
             )));
         }
         let Some(key) = self.open(true)? else {

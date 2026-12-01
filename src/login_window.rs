@@ -58,7 +58,7 @@ impl LoginWindow {
             create_window(
                 WINDOW_EX_STYLE::default(),
                 class.lpszClassName,
-                PCWSTR(wide(l10n::text("登录与进程采集设置")).as_ptr()),
+                PCWSTR(wide(l10n::text("ui.login_and_process_collection_settings")).as_ptr()),
                 WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
@@ -74,7 +74,7 @@ impl LoginWindow {
         let checkbox = WS_TABSTOP | WINDOW_STYLE(BS_AUTOCHECKBOX as u32);
         let login = owner.control(
             w!("BUTTON"),
-            l10n::text("希望登录 Windows 后自动启动（当前用户；实际状态见下方）"),
+            l10n::text("ui.start_at_windows_sign_in_current_user_actual_status_below"),
             3200,
             20,
             20,
@@ -84,7 +84,7 @@ impl LoginWindow {
         )?;
         let collection = owner.control(
             w!("BUTTON"),
-            l10n::text("应用运行期间启用进程监控，并在下次启动时恢复此选择"),
+            l10n::text("ui.enable_process_monitoring_while_this_application_runs_keep_this_choice_for_the_next_star"),
             3201,
             20,
             60,
@@ -94,7 +94,7 @@ impl LoginWindow {
         )?;
         owner.control(
             w!("BUTTON"),
-            l10n::text("应用并保存"),
+            l10n::text("ui.apply_and_save"),
             APPLY_LOGIN_SETTINGS,
             20,
             105,

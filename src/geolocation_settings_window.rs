@@ -117,7 +117,7 @@ impl GeoDatabaseWindow {
             ..Default::default()
         };
         // SAFETY: class/callback are static; the box remains stable until after HWND destruction.
-        let title = wide(tr("TrafficMonitor Rust — 归属地数据库管理"));
+        let title = wide(tr("ui.trafficmonitor_rust_geolocation_databases"));
         let hwnd = unsafe {
             RegisterClassW(&raw const class);
             CreateWindowExW(
@@ -140,10 +140,10 @@ impl GeoDatabaseWindow {
             (
                 ENABLED,
                 "BUTTON",
-                "启用归属地及数据库更新",
+                tr("ui.enable_geolocation_and_database_updates"),
                 BS_AUTOCHECKBOX as u32 | WS_TABSTOP.0,
             ),
-            (DAYS_LABEL, "STATIC", "自动更新间隔（1–365 天）：", 0),
+            (DAYS_LABEL, "STATIC", tr("ui.update_interval_1_365_days"), 0),
             (
                 DAYS,
                 "EDIT",
@@ -153,7 +153,7 @@ impl GeoDatabaseWindow {
             (
                 PROXY_LABEL,
                 "STATIC",
-                "下载代理地址（留空直连；支持 http://、socks5://、socks5h://）：",
+                tr("ui.download_proxy_leave_blank_for_a_direct_connection_http_socks5_socks5h"),
                 0,
             ),
             (
@@ -165,19 +165,21 @@ impl GeoDatabaseWindow {
             (
                 i32::try_from(SAVE).expect("control id"),
                 "BUTTON",
-                "保存设置",
+                tr("ui.save_settings"),
                 WS_TABSTOP.0,
             ),
             (
                 i32::try_from(UPDATE).expect("control id"),
                 "BUTTON",
-                "保存并立即更新",
+                tr("ui.save_and_update_now"),
                 WS_TABSTOP.0,
             ),
             (
                 HELP,
                 "STATIC",
-                "默认每 7 天更新；无可用数据库时首次获取。下载期间继续使用当前可读数据库。\r\nSOCKS5 在本地解析目标；socks5h 由代理解析。省略代理端口时使用 1080。\r\nHTTP 和 SOCKS5 凭据按用户名/密码分别解析，支持百分号编码。",
+                tr(
+                    "ui.updates_every_7_days_by_default_downloads_missing_databases_on_first_use_existing_readab",
+                ),
                 0,
             ),
             (
@@ -258,9 +260,10 @@ impl GeoDatabaseWindow {
         let settings = match loaded {
             Ok(settings) => settings,
             Err(error) => {
-                self.state
-                    .feedback
-                    .replace(localized("读取数据库设置失败：{0}", &[&error.to_string()]));
+                self.state.feedback.replace(localized(
+                    "ui.cannot_read_database_settings",
+                    &[&error.to_string()],
+                ));
                 GeoUpdateSettings {
                     enabled: GeoSettings::load(&self.state.root).is_ok_and(|value| value.enabled),
                     ..GeoUpdateSettings::default()
@@ -450,7 +453,10 @@ impl State {
     fn apply(&self, hwnd: HWND, update: bool) {
         let result = (|| -> io::Result<String> {
             let days = read_child(hwnd, DAYS)?.parse::<u16>().map_err(|_| {
-                io::Error::new(io::ErrorKind::InvalidInput, tr("更新间隔必须为 1–365 天"))
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    tr("ui.the_update_interval_must_be_1_365_days"),
+                )
             })?;
             // SAFETY: synchronous scalar read of this window's checkbox.
             let enabled = unsafe {
@@ -472,7 +478,7 @@ impl State {
                         GeoUpdateManager::start(self.root.clone(), settings.clone()).map_err(
                             |error| {
                                 io::Error::other(localized(
-                                    "设置已保存，但更新线程无法启动：{0}",
+                                    "ui.settings_were_saved_but_the_update_worker_could_not_start",
                                     &[&error.to_string()],
                                 ))
                             },
@@ -494,13 +500,13 @@ impl State {
                 ),
             );
             Ok(tr(if update && !enabled {
-                "设置已保存；归属地已关闭，不会启动下载。"
+                "ui.settings_saved_geolocation_is_disabled_no_downloads_will_start"
             } else if queued {
-                "设置已保存，正在更新数据库…"
+                "ui.settings_saved_updating_databases"
             } else if update {
-                "设置已保存；当前更新正在运行或收尾，请稍后重试。"
+                "ui.settings_saved_an_update_is_running_or_finishing_try_again_shortly"
             } else {
-                "数据库设置已保存。"
+                "ui.database_settings_saved"
             })
             .into())
         })();
@@ -508,7 +514,7 @@ impl State {
             Ok(message) => message,
             Err(error) => {
                 self.record("failed", error.raw_os_error(), &error.to_string());
-                localized("保存或更新失败：{0}", &[&error.to_string()])
+                localized("ui.save_or_update_failed", &[&error.to_string()])
             }
         };
         self.feedback.replace(feedback);
@@ -545,15 +551,15 @@ impl State {
             }
             if !settings.enabled {
                 text.push_str(tr(if cancelling {
-                    "\r\n归属地已关闭；正在停止当前传输，不会启动后续下载。"
+                    "ui.geolocation_is_disabled_the_current_transfer_is_stopping_no_further_downloads_will_start"
                 } else {
-                    "\r\n归属地已关闭；不会启动下载或显示归属地。"
+                    "ui.geolocation_is_disabled_downloads_and_geolocation_display_are_disabled"
                 }));
             }
             text.push_str(&status_text(&status));
         } else {
             text.push_str(tr(
-                "\r\n更新器不可用；请检查设置并保存后重试。已有可读本地数据库仍可用于离线查询。",
+                "ui.the_updater_is_unavailable_check_and_save_settings_then_try_again_existing_readable_loca",
             ));
         }
         let changed = *self.rendered.borrow() != text;
@@ -567,32 +573,32 @@ pub(crate) fn status_text(status: &GeoUpdateStatus) -> String {
     let mut text = String::new();
     for family in [&status.ipv4, &status.ipv6] {
         let availability = if family.available {
-            "当前数据库可用"
+            tr("ui.current_database_is_available")
         } else if family.database_error.is_none()
             && matches!(
                 family.phase,
                 UpdatePhase::Idle | UpdatePhase::Checking | UpdatePhase::Disabled
             )
         {
-            "数据库尚未检查"
+            tr("ui.database_has_not_been_checked")
         } else {
-            "无可用数据库"
+            tr("ui.no_usable_database")
         };
         let phase = match family.phase {
-            UpdatePhase::Idle => "等待检查",
-            UpdatePhase::Checking => "检查中",
-            UpdatePhase::Downloading => "下载中",
-            UpdatePhase::Current => "尚未到更新周期",
-            UpdatePhase::Updated => "更新成功",
-            UpdatePhase::Failed => "更新失败",
-            UpdatePhase::Disabled => "已关闭",
+            UpdatePhase::Idle => tr("ui.waiting_to_check"),
+            UpdatePhase::Checking => tr("ui.checking"),
+            UpdatePhase::Downloading => tr("ui.downloading_2"),
+            UpdatePhase::Current => tr("ui.not_due_for_an_update"),
+            UpdatePhase::Updated => tr("ui.update_succeeded"),
+            UpdatePhase::Failed => tr("ui.update_failed"),
+            UpdatePhase::Disabled => tr("ui.disabled_3"),
         };
         text.push_str(&localized(
-            "\r\n{0}：{1}；{2}",
+            "ui.message_5",
             &[family.family.name(), tr(availability), tr(phase)],
         ));
         if let Some(source) = &family.source {
-            text.push_str(&localized("\r\n来源：{0}", &[source]));
+            text.push_str(&localized("ui.source", &[source]));
         }
         append_failure(&mut text, family);
     }
@@ -600,10 +606,10 @@ pub(crate) fn status_text(status: &GeoUpdateStatus) -> String {
 }
 fn append_failure(text: &mut String, family: &FamilyUpdate) {
     if let Some(error) = &family.update_error {
-        text.push_str(&localized("\r\n更新原因：{0}", &[&error.to_string()]));
+        text.push_str(&localized("ui.update_detail", &[&error.to_string()]));
     }
     if let Some(error) = &family.database_error {
-        text.push_str(&localized("\r\n本地数据库：{0}", &[&error.to_string()]));
+        text.push_str(&localized("ui.local_database", &[&error.to_string()]));
     }
 }
 fn wide(value: &str) -> Vec<u16> {

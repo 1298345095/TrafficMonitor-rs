@@ -137,11 +137,14 @@ impl CaptureSource {
     pub fn description(&self) -> String {
         use crate::localization as l10n;
         let mode = l10n::text(match self.mode {
-            CaptureMode::Owned => "自有 ETW 会话",
-            CaptureMode::AttachedReadOnly => "只读附加 ETW 会话",
+            CaptureMode::Owned => "ui.owned_etw_session",
+            CaptureMode::AttachedReadOnly => "ui.read_only_attached_etw_session",
             CaptureMode::TcpEStats => {
                 return self.tcp.as_ref().map_or_else(
-                    || l10n::text("传统 TCP（EStats）；统计状态尚未验证。").into(),
+                    || {
+                        l10n::text("ui.traditional_tcp_estats_counter_state_is_not_verified_yet")
+                            .into()
+                    },
                     TcpCoverage::description,
                 );
             }
@@ -149,30 +152,38 @@ impl CaptureSource {
         let owner = self
             .owner
             .as_deref()
-            .unwrap_or_else(|| l10n::text("占用者未知"));
+            .unwrap_or_else(|| l10n::text("ui.owner_unknown"));
         let capability = l10n::text(if self.configured_network {
-            "配置支持 TCP/UDP IPv4/IPv6 与进程事件"
+            "ui.configuration_supports_tcp_udp_ipv4_ipv6_and_process_events"
         } else {
-            "所需实时网络配置不可用"
+            "ui.required_real_time_network_configuration_unavailable"
         });
         let health = l10n::text(match self.unavailable {
-            Some(AttachmentReason::NotRealTime) => "外部会话不是实时会话",
+            Some(AttachmentReason::NotRealTime) => "ui.the_external_session_is_not_real_time",
             Some(AttachmentReason::MissingSystemNetworkOrProcessEvents) => {
-                "外部会话缺少所需网络或进程事件配置"
+                "ui.the_external_session_lacks_required_network_or_process_event_configuration"
             }
-            Some(AttachmentReason::HeartbeatUnverified) => "未验证同路径心跳；进程流量不可用",
-            Some(AttachmentReason::EstablishingBaseline) => "正在建立新的实时采样基线",
-            Some(AttachmentReason::SessionChanged) => "外部会话已更换；正在重新检查",
-            Some(AttachmentReason::SessionUnavailable) => "外部会话或消费者不可用；能力未知",
+            Some(AttachmentReason::HeartbeatUnverified) => {
+                "ui.same_consumer_heartbeat_unverified_process_traffic_unavailable"
+            }
+            Some(AttachmentReason::EstablishingBaseline) => {
+                "ui.establishing_a_new_real_time_sampling_baseline"
+            }
+            Some(AttachmentReason::SessionChanged) => {
+                "ui.the_external_session_changed_checking_again"
+            }
+            Some(AttachmentReason::SessionUnavailable) => {
+                "ui.external_session_or_consumer_unavailable_capabilities_unknown"
+            }
             Some(AttachmentReason::ConsumerProgressUnconfirmed) => {
-                "附加进度无法确认；正在重建本消费者"
+                "ui.attached_consumer_progress_unconfirmed_reopening_this_consumer"
             }
-            None if self.heartbeat_verified => "同路径心跳已验证",
-            None => "正在验证同路径心跳",
+            None if self.heartbeat_verified => "ui.same_consumer_heartbeat_verified",
+            None => "ui.verifying_same_consumer_heartbeat",
         });
         if self.mode == CaptureMode::Owned {
             return l10n::format(
-                "{0}：{1}；{2}；{3}；{4}。",
+                "ui.message",
                 &[
                     mode,
                     self.session_name.as_deref().unwrap_or("-"),
@@ -183,12 +194,12 @@ impl CaptureSource {
             );
         }
         let observed = if self.network_schemas.is_empty() {
-            l10n::text("尚未观察到网络记录").to_owned()
+            l10n::text("ui.no_network_records_observed_yet").to_owned()
         } else {
             self.network_schemas.join(", ")
         };
         l10n::format(
-            "{0}：{1}；{2}；{3}；{4}；已观察：{5}。",
+            "ui.observed",
             &[
                 mode,
                 self.session_name.as_deref().unwrap_or("-"),

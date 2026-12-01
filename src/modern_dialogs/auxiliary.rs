@@ -90,7 +90,7 @@ impl Auxiliary {
                     ));
                 } else if matches!(message, Message::Update) && self.check.is_none() {
                     self.check = Some(UpdateCheck::start(self.update.source.clone()));
-                    self.status = tr("正在检查版本…").into();
+                    self.status = tr("ui.checking_for_updates").into();
                     self.error = false;
                 } else if matches!(message, Message::Save) {
                     self.pending = Some(request(input, Command::Update(self.update.clone())));
@@ -128,29 +128,29 @@ impl Auxiliary {
         context: &ViewContext<DialogWindow>,
     ) -> View {
         if input.feature == Feature::Diagnostics {
-            return forms::section("诊断信息",vec![
+            return forms::section("ui.diagnostics",vec![
                 TextBlock::new().text(&snapshot.diagnostics).is_text_selection_enabled(true).text_wrapping(TextWrapping::Wrap).into(),
-                TextBlock::new().text(tr("最多保留 16 次事件及对应转储。每个 event.txt 记录转储路径和结果，以最后一条 dump_status 为准。")).text_wrapping(TextWrapping::Wrap).into(),
-                Button::new().content(tr("打开日志目录")).on_click(context.message(super::Message::Controller(super::super::super::LOGS_CONTROL))).into(),
+                TextBlock::new().text(tr("ui.up_to_16_events_and_their_dumps_are_retained_each_event_txt_records_the_dump_path_and_re")).text_wrapping(TextWrapping::Wrap).into(),
+                Button::new().content(tr("ui.open_log_folder")).on_click(context.message(super::Message::Controller(super::super::super::LOGS_CONTROL))).into(),
             ]);
         }
         let send = |m| super::Message::Auxiliary(m);
         let mut rows = vec![info(&self.status, self.error)];
         if input.feature == Feature::Geo {
             rows.push(forms::section(
-                "数据库设置",
+                "ui.database_settings",
                 vec![
                     ToggleSwitch::new()
-                        .header(tr("启用 IP 地理位置查询"))
+                        .header(tr("ui.enable_ip_geolocation"))
                         .is_on(self.geo.enabled)
-                        .on_content(tr("开"))
-                        .off_content(tr("关"))
+                        .on_content(tr("ui.on"))
+                        .off_content(tr("ui.off"))
                         .on_toggled(
                             context.callback(|v| super::Message::Auxiliary(Message::Enabled(v))),
                         )
                         .into(),
                     NumberBox::new()
-                        .header(tr("更新周期（天）"))
+                        .header(tr("ui.update_interval_days"))
                         .value(f64::from(self.geo.update_days))
                         .minimum(1.0)
                         .maximum(365.0)
@@ -159,7 +159,7 @@ impl Auxiliary {
                         )
                         .into(),
                     TextBox::new()
-                        .header(tr("代理 URI（留空使用系统配置）"))
+                        .header(tr("ui.proxy_uri_leave_blank_for_system_settings"))
                         .text(&self.geo.proxy)
                         .on_text_changed(context.callback(|v: std::rc::Rc<str>| {
                             super::Message::Auxiliary(Message::Proxy(v.to_string()))
@@ -167,12 +167,12 @@ impl Auxiliary {
                         .into(),
                     TextBlock::new()
                         .text(tr(
-                            "数据库只在本机查询，更新由后台处理。关闭查询后不会发起新的自动更新。",
+                            "ui.lookups_use_local_databases_updates_run_in_the_background_disabling_lookups_stops_new_au",
                         ))
                         .text_wrapping(TextWrapping::Wrap)
                         .into(),
                     Button::new()
-                        .content(tr("保存并立即更新"))
+                        .content(tr("ui.save_and_update_now"))
                         .is_enabled(
                             self.loaded
                                 && self.valid_days
@@ -217,10 +217,10 @@ impl Auxiliary {
                         .spacing(8.0)
                         .children((
                             Button::new()
-                                .content(tr("使用帮助"))
+                                .content(tr("ui.help_2"))
                                 .on_click(context.message(send(Message::Project(false)))),
                             Button::new()
-                                .content(tr("本项目说明"))
+                                .content(tr("ui.about_this_project"))
                                 .on_click(context.message(send(Message::Project(true)))),
                         ))
                         .into(),
@@ -232,26 +232,26 @@ impl Auxiliary {
                 ],
             ));
             rows.push(forms::section(
-                "版本检查",
+                "ui.update_checks",
                 vec![
                     ToggleSwitch::new()
-                        .header(tr("启动时检查版本"))
+                        .header(tr("ui.check_for_updates_at_startup"))
                         .is_on(self.update.check_at_startup)
-                        .on_content(tr("开"))
-                        .off_content(tr("关"))
+                        .on_content(tr("ui.on"))
+                        .off_content(tr("ui.off"))
                         .on_toggled(
                             context.callback(|v| super::Message::Auxiliary(Message::Startup(v))),
                         )
                         .into(),
                     TextBox::new()
-                        .header(tr("Rust 发布清单地址"))
+                        .header(tr("ui.rust_release_manifest_url"))
                         .text(&self.update.source)
                         .on_text_changed(context.callback(|v: std::rc::Rc<str>| {
                             super::Message::Auxiliary(Message::Source(v.to_string()))
                         }))
                         .into(),
                     Button::new()
-                        .content(tr("立即检查"))
+                        .content(tr("ui.check_now_2"))
                         .is_enabled(self.check.is_none() && snapshot.root.is_some())
                         .on_click(context.message(send(Message::Update)))
                         .into(),
@@ -262,7 +262,7 @@ impl Auxiliary {
     }
     pub fn actions(&self, context: &ViewContext<DialogWindow>) -> View {
         Button::new()
-            .content(tr("应用并保存"))
+            .content(tr("ui.apply_and_save"))
             .is_enabled(self.loaded && self.valid_days && self.pending.is_none())
             .on_click(context.message(super::Message::Auxiliary(Message::Save)))
             .into()

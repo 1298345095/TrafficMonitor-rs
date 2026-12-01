@@ -51,7 +51,7 @@ impl ShortcutWindow {
             let hwnd = create_window(
                 WINDOW_EX_STYLE::default(),
                 class.lpszClassName,
-                PCWSTR(wide(l10n::text("宿主双击动作")).as_ptr()),
+                PCWSTR(wide(l10n::text("ui.host_double_click_actions")).as_ptr()),
                 WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
@@ -62,7 +62,13 @@ impl ShortcutWindow {
                 None,
                 None,
             )?;
-            for (index, title) in ["主悬浮窗", "任务栏监控区"].into_iter().enumerate() {
+            for (index, title) in [
+                l10n::text("ui.main_floating_window"),
+                l10n::text("ui.taskbar_monitor_area"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
                 let y = 20 + i32::try_from(index).expect("two hosts") * 125;
                 control(
                     hwnd,
@@ -91,7 +97,7 @@ impl ShortcutWindow {
                 control(
                     hwnd,
                     w!("BUTTON"),
-                    l10n::text("应用并保存"),
+                    l10n::text("ui.apply_and_save"),
                     i32::from([APPLY_FLOATING, APPLY_TASKBAR][index]),
                     (510, y, 170, 28),
                     WS_TABSTOP,
@@ -99,7 +105,7 @@ impl ShortcutWindow {
                 control(
                     hwnd,
                     w!("STATIC"),
-                    l10n::text("指定程序完整 .exe 路径（无参数）"),
+                    l10n::text("ui.full_path_to_the_selected_exe_no_arguments"),
                     0,
                     (16, y + 36, 480, 24),
                     WINDOW_STYLE::default(),
@@ -124,7 +130,7 @@ impl ShortcutWindow {
             control(
                 hwnd,
                 w!("BUTTON"),
-                l10n::text("取消未应用更改 / 关闭"),
+                l10n::text("ui.discard_unapplied_edits_close"),
                 i32::from(CANCEL),
                 (410, 338, 270, 30),
                 WS_TABSTOP,
@@ -157,7 +163,9 @@ impl ShortcutWindow {
                 )?;
             }
         }
-        self.result(l10n::text("分别应用两套选择；保存或打开设置不会执行程序。"));
+        self.result(l10n::text(
+            "ui.apply_each_host_separately_saving_or_opening_settings_does_not_launch_a_program",
+        ));
         // SAFETY: this wrapper owns the modeless window on its GUI thread.
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_RESTORE);
@@ -180,7 +188,12 @@ impl ShortcutWindow {
                 .ok()
                 .and_then(|index| host.choices().get(index))
                 .copied()
-                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "请选择有效双击动作"))?;
+                .ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        l10n::text("ui.select_a_valid_double_click_action"),
+                    )
+                })?;
             let edit = GetDlgItem(Some(self.hwnd), PROGRAM[index])?;
             let mut text = vec![0; usize::try_from(GetWindowTextLengthW(edit)).unwrap_or(0) + 1];
             let length = GetWindowTextW(edit, &mut text);

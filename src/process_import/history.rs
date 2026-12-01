@@ -116,17 +116,17 @@ impl ProcessHistoryImport {
         use crate::localization as l10n;
         let dates = if self.version < 3 {
             l10n::format(
-                "ESTIMATED 日期：uptime 时间戳缺少 epoch；预览固定参考 wall={0}ms，uptime={1}ms（未来 uptime 取参考 wall）",
+                "ui.estimated_dates_uptime_timestamps_lack_an_epoch_fixed_preview_anchor_wall_ms_uptime_ms_f",
                 &[
                     &self.clock.wall_unix_ms.to_string(),
                     &self.clock.uptime_ms.to_string(),
                 ],
             )
         } else {
-            l10n::text("UTC 时间戳按当前本地日历转换").into()
+            l10n::text("ui.utc_timestamps_converted_using_current_local_calendar").into()
         };
         l10n::format(
-            "{0}：v{1}，{2} 个本地日期，字节；{3}",
+            "ui.v_local_dates_bytes",
             &[
                 &self.source.display().to_string(),
                 &self.version.to_string(),

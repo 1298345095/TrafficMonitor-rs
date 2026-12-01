@@ -155,14 +155,14 @@ pub(crate) fn create_tray_menu(parent: HMENU) -> windows::core::Result<HMENU> {
     // Win32 rejects an invalid parent before transferring any submenu ownership.
     unsafe {
         for (command, label) in [
-            (TRAY_ICON_FIRST, "默认托盘图标（白色）"),
-            (TRAY_ICON_FIRST + 1, "托盘图标 1（白色）"),
-            (TRAY_ICON_FIRST + 2, "托盘图标 2（蓝色）"),
-            (TRAY_ICON_FIRST + 3, "托盘图标 3（应用图标）"),
-            (TRAY_ICON_FIRST + 4, "托盘图标 4（黑色）"),
-            (TRAY_ICON_FIRST + 5, "托盘图标 5（黑色）"),
-            (TRAY_AUTO, "托盘图标自动适配系统主题"),
-            (TRAY_SHOW, "显示托盘图标"),
+            (TRAY_ICON_FIRST, "ui.default_tray_icon_white"),
+            (TRAY_ICON_FIRST + 1, "ui.tray_icon_1_white"),
+            (TRAY_ICON_FIRST + 2, "ui.tray_icon_2_blue"),
+            (TRAY_ICON_FIRST + 3, "ui.tray_icon_3_application_icon"),
+            (TRAY_ICON_FIRST + 4, "ui.tray_icon_4_black"),
+            (TRAY_ICON_FIRST + 5, "ui.tray_icon_5_black"),
+            (TRAY_AUTO, "ui.adapt_tray_icon_to_system_theme"),
+            (TRAY_SHOW, "ui.show_tray_icon"),
         ] {
             let label = wide(localization::text(label));
             AppendMenuW(
@@ -176,7 +176,7 @@ pub(crate) fn create_tray_menu(parent: HMENU) -> windows::core::Result<HMENU> {
             parent,
             MF_POPUP,
             tray_menu.0 as usize,
-            PCWSTR(wide(localization::text("托盘图标设置")).as_ptr()),
+            PCWSTR(wide(localization::text("ui.tray_icon_settings")).as_ptr()),
         )?;
     }
     // Successful attachment transfers submenu destruction to the parent. Until then every `?`
@@ -220,17 +220,20 @@ pub(crate) fn create_desktop_menu() -> windows::core::Result<(PopupMenu, HMENU)>
     append_menu_items(
         menu.0,
         &[
-            (OPEN_NETWORK_DETAILS, "连接详情…"),
-            (OPEN_HISTORY, "历史流量…"),
+            (OPEN_NETWORK_DETAILS, "ui.connection_details"),
+            (OPEN_HISTORY, "ui.traffic_history"),
         ],
     )?;
     append_menu_group(
         menu.0,
-        "进程监控",
+        "ui.process_monitoring",
         &[
-            (OPEN_PROCESS_DETAILS, "实时进程详情…"),
-            (OPEN_PROCESS_RANKING, "进程 Top 5 排行…"),
-            (OPEN_RANKING_OPTIONS, "排行与透明区域选项…"),
+            (OPEN_PROCESS_DETAILS, "ui.live_process_details"),
+            (OPEN_PROCESS_RANKING, "ui.top_5_processes"),
+            (
+                OPEN_RANKING_OPTIONS,
+                "ui.ranking_and_transparent_area_options",
+            ),
             (crate::service_panel::OPEN, "可选采集服务…"),
         ],
     )?;
@@ -246,23 +249,23 @@ pub(crate) fn create_desktop_menu() -> windows::core::Result<(PopupMenu, HMENU)>
     append_menu_items(
         menu.0,
         &[
-            (SHOW_FLOATING, "显示主窗口"),
-            (SHOW_TASKBAR, "显示任务栏窗口"),
+            (SHOW_FLOATING, "ui.show_main_window"),
+            (SHOW_TASKBAR, "ui.show_taskbar_window"),
         ],
     )?;
     let floating = append_menu_group(
         menu.0,
-        "主窗口",
+        "ui.floating_window",
         &[
-            (TOPMOST_FLOATING, "置顶"),
-            (MOUSE_THROUGH_FLOATING, "鼠标穿透"),
-            (LOCK_FLOATING, "锁定位置"),
-            (FULLSCREEN_FLOATING, "全屏时隐藏"),
+            (TOPMOST_FLOATING, "ui.always_on_top"),
+            (MOUSE_THROUGH_FLOATING, "ui.mouse_penetrate"),
+            (LOCK_FLOATING, "ui.lock_position"),
+            (FULLSCREEN_FLOATING, "ui.hide_in_full_screen"),
         ],
     )?;
     append_menu_group(
         floating,
-        "不透明度",
+        "ui.opacity",
         &[
             (OPACITY_FLOATING, "100%"),
             (OPACITY_FLOATING + 1, "80%"),
@@ -273,35 +276,35 @@ pub(crate) fn create_desktop_menu() -> windows::core::Result<(PopupMenu, HMENU)>
     append_menu_items(
         floating,
         &[
-            (ALLOW_OUTSIDE_FLOATING, "允许越出屏幕边界"),
-            (RECOVER_FLOATING, "恢复位置与鼠标操作"),
+            (ALLOW_OUTSIDE_FLOATING, "ui.allow_outside_screen_bounds"),
+            (RECOVER_FLOATING, "ui.restore_position_and_mouse_access"),
         ],
     )?;
     let other = append_menu_group(
         menu.0,
-        "其他功能",
+        "ui.other_functions",
         &[
-            (CHOOSE_SKIN, "更换皮肤…"),
+            (CHOOSE_SKIN, "ui.change_skin"),
             (LARGE_SKIN, "切换皮肤大小布局"),
-            (OPEN_NOTIFICATIONS, "流量与内存提醒…"),
+            (OPEN_NOTIFICATIONS, "ui.traffic_and_memory_reminders"),
         ],
     )?;
     let tray = create_tray_menu(other)?;
-    append_menu_items(menu.0, &[(OPEN_COMMAND, "选项设置…")])?;
+    append_menu_items(menu.0, &[(OPEN_COMMAND, "ui.options")])?;
     append_menu_group(
         menu.0,
-        "工具",
+        "ui.tools",
         &[
-            (OPEN_TASK_MANAGER, "任务管理器"),
+            (OPEN_TASK_MANAGER, "ui.task_manager"),
             (OPEN_HOST_SETTINGS_IMPORT, "导入原版配置…"),
             (OPEN_HISTORY_IMPORT, "导入原版历史流量…"),
             (OPEN_PROCESS_IMPORT, "导入进程监控设置与历史…"),
-            (OPEN_GEO_DATABASE, "归属地数据库管理…"),
-            (LOGS_CONTROL, "打开日志目录"),
-            (CRASHES_CONTROL, "运行与崩溃材料…"),
+            (OPEN_GEO_DATABASE, "ui.geolocation_databases"),
+            (LOGS_CONTROL, "ui.open_log_folder"),
+            (CRASHES_CONTROL, "ui.run_and_crash_records"),
         ],
     )?;
-    append_menu_items(menu.0, &[(OPEN_HELP, "帮助与版本…")])?;
+    append_menu_items(menu.0, &[(OPEN_HELP, "ui.help_and_version_2")])?;
     // SAFETY: the parent owns all attached submenus and the final separator.
     unsafe {
         AppendMenuW(
@@ -428,12 +431,12 @@ impl WindowState {
         let mut gpus = vec![DeviceChoice {
             key: None,
             session: None,
-            label: localization::text("自动：全部硬件 GPU").into(),
+            label: localization::text("ui.automatic_all_hardware_gpus").into(),
         }];
         let mut disks = vec![DeviceChoice {
             key: None,
             session: None,
-            label: localization::text("全部物理磁盘").into(),
+            label: localization::text("ui.all_physical_disks").into(),
         }];
         if let Some(snapshot) = snapshot.as_ref() {
             gpus.extend(snapshot.gpu.devices.iter().map(|device| {
@@ -478,13 +481,13 @@ impl WindowState {
 {}: {}
 {}: {}
 {}: {}",
-                    localization::text("本次运行"),
+                    localization::text("ui.current_run"),
                     log.run_id(),
-                    localization::text("构建"),
+                    localization::text("ui.build_label"),
                     BUILD_ID,
-                    localization::text("本次日志"),
+                    localization::text("ui.current_log"),
                     log.path().display(),
-                    localization::text("异常材料"),
+                    localization::text("ui.crash_evidence"),
                     log.path()
                         .parent()
                         .expect("logs directory")
@@ -640,7 +643,7 @@ impl WindowState {
                     unsafe {
                         let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
                     }
-                    show_error(&localization::format("WinUI 界面无法启动：{0}", &[&error]));
+                    show_error(&localization::format("ui.winui_start_failed", &[&error]));
                 }
             }
         }
@@ -690,7 +693,7 @@ impl WindowState {
         if let Some(window) = details.as_ref() {
             if let Err(error) = window.apply_color_mode(mode) {
                 errors.push(localization::format(
-                    "详情主题应用失败：{0}",
+                    "ui.could_not_apply_the_details_theme",
                     &[&error.to_string()],
                 ));
             }
@@ -698,7 +701,7 @@ impl WindowState {
         if let Some(window) = ranking.as_ref() {
             if let Err(error) = window.apply_theme() {
                 errors.push(localization::format(
-                    "排行主题应用失败：{0}",
+                    "ui.could_not_apply_the_ranking_theme",
                     &[&error.to_string()],
                 ));
             }
@@ -728,7 +731,7 @@ impl WindowState {
         if let Some(window) = self.shortcut_window.borrow().as_ref() {
             if let Err(error) = window.show() {
                 show_error(&localization::format(
-                    "无法读取双击动作；原文件保留：{0}",
+                    "ui.cannot_read_double_click_actions_the_original_file_is_preserved",
                     &[&error.to_string()],
                 ));
             }
@@ -756,10 +759,10 @@ impl WindowState {
             });
             match result {
                 Ok(()) => window.result(localization::text(
-                    "已应用并保存；下一次双击执行。另一窗口的选择保持不变。",
+                    "ui.applied_and_saved_for_the_next_double_click_the_other_host_s_choice_is_unchanged",
                 )),
                 Err(error) => window.result(&localization::format(
-                    "保存失败，原选择保持，未执行动作：{0}",
+                    "ui.save_failed_the_previous_choice_remains_and_no_action_ran",
                     &[&error.to_string()],
                 )),
             }
@@ -791,7 +794,7 @@ impl WindowState {
                     details: &error.to_string(),
                 });
                 show_error(&localization::format(
-                    "无法启动所选程序 {0}；没有执行其他目标：{1}",
+                    "ui.cannot_start_the_selected_program_no_other_target_was_run",
                     &[&program.display().to_string(), &error.to_string()],
                 ));
             }
@@ -801,7 +804,7 @@ impl WindowState {
         match host_shortcuts::task_manager_path() {
             Ok(path) => self.launch_shortcut_program(&path),
             Err(error) => show_error(&localization::format(
-                "无法定位任务管理器：{0}",
+                "ui.cannot_locate_task_manager",
                 &[&error.to_string()],
             )),
         }
@@ -812,7 +815,7 @@ impl WindowState {
             Err(error) => {
                 self.failure("load_host_shortcut", &error);
                 show_error(&localization::format(
-                    "无法执行双击动作；请在宿主双击设置中修复：{0}",
+                    "ui.cannot_execute_the_double_click_action_repair_it_in_host_shortcut_settings",
                     &[&error.to_string()],
                 ));
                 return;
@@ -825,7 +828,7 @@ impl WindowState {
         ) {
             self.failure("dispatch_host_shortcut", &error);
             show_error(&localization::format(
-                "双击动作未执行：{0}",
+                "ui.double_click_action_was_not_executed",
                 &[&error.to_string()],
             ));
         }
@@ -847,7 +850,10 @@ impl WindowState {
                 self.refresh_memory(hwnd);
                 self.reconcile_taskbar(hwnd);
             }
-            Err(error) => show_error(&localization::format("更多信息显示未更改：{0}", &[&error])),
+            Err(error) => show_error(&localization::format(
+                "ui.more_info_visibility_was_not_changed",
+                &[&error],
+            )),
         }
     }
     fn today_bytes(&self, date: LocalDate) -> Option<u64> {
@@ -940,20 +946,27 @@ impl WindowState {
         // Validate preferences before replacing live native resources.
         if let Some(font) = &settings.font {
             if !(1..=200).contains(&font.points) || font.style > 15 || font.name.is_empty() {
-                return Err(
-                    localization::text("字体大小须为 1–200，样式为 0–15，名称不能为空").into(),
-                );
+                return Err(localization::text(
+                    "ui.font_size_must_be_1_200_style_0_15_and_the_name_must_not_be_empty",
+                )
+                .into());
             }
         }
         if let Some(view) = self.floating.borrow().as_ref() {
             view.set_skin(model, effective).map_err(|e| {
-                localization::format("无法载入背景或应用皮肤：{0}", &[&e.to_string()])
+                localization::format(
+                    "ui.could_not_load_the_background_or_apply_the_skin",
+                    &[&e.to_string()],
+                )
             })?;
         }
         self.skin_settings.replace(settings.clone());
         if save {
             self.skin_store.save(&settings).map_err(|e| {
-                localization::format("外观已应用，但未能保存：{0}", &[&e.to_string()])
+                localization::format(
+                    "ui.appearance_applied_but_could_not_be_saved",
+                    &[&e.to_string()],
+                )
             })?;
         }
         if let Some(view) = self.floating.borrow().as_ref() {
@@ -963,9 +976,9 @@ impl WindowState {
         if let Some(window) = self.skin_window.borrow().as_ref() {
             window.result(&localization::format(
                 if save {
-                    "已应用并保存。{0}"
+                    "ui.applied_and_saved_with_details"
                 } else {
-                    "已应用。{0}"
+                    "ui.applied_with_details"
                 },
                 &[&warnings],
             ));
@@ -982,7 +995,7 @@ impl WindowState {
         }
         let candidate = match command {
             APPLY_SKIN => self.skin_window.borrow().as_ref().map_or_else(
-                || Err(localization::text("皮肤设置窗口不可用").into()),
+                || Err(localization::text("ui.the_skin_settings_window_is_unavailable").into()),
                 SkinWindow::candidate,
             ),
             LARGE_SKIN => {
@@ -1016,7 +1029,7 @@ impl WindowState {
                 self.failure("skin_theme_save", error.to_string());
                 if let Some(window) = self.skin_window.borrow().as_ref() {
                     window.result(&localization::format(
-                        "主题皮肤选择未保存、未应用：{0}",
+                        "ui.theme_skin_choices_were_not_saved_or_applied",
                         &[&error.to_string()],
                     ));
                 }
@@ -1028,7 +1041,7 @@ impl WindowState {
             self.failure("skin_apply", &error);
             if let Some(window) = self.skin_window.borrow().as_ref() {
                 window.result(&localization::format(
-                    "皮肤操作未完成：{0}\r\n仍可修改路径或恢复默认外观。",
+                    "ui.the_skin_operation_did_not_complete_you_can_edit_the_path_or_restore_the_default_appeara",
                     &[&error],
                 ));
             }
@@ -1043,7 +1056,7 @@ impl WindowState {
             self.failure("skin_theme_apply", &error);
             if let Some(window) = self.skin_window.borrow().as_ref() {
                 window.result(&localization::format(
-                    "主题目标未能载入，保留当前外观：{0}。可修改目录或关闭自动适配。",
+                    "ui.the_theme_target_could_not_be_loaded_the_current_appearance_is_retained_edit_the_folder",
                     &[&error],
                 ));
             }
@@ -1116,17 +1129,17 @@ impl WindowState {
                     .map_or_else(
                         |error| {
                             localization::format(
-                                "无法确认实际登录注册状态：{0}",
+                                "ui.could_not_confirm_the_actual_sign_in_registration_status",
                                 &[&error.to_string()],
                             )
                         },
                         |status| status.description().to_owned(),
                     );
-                window.status(&localization::format("已保存。{0} 进程监控服务状态和失败原因可在服务面板查看；未安装时需显式安装。关闭详情窗口仍继续采集；退出或注销后停止。", &[&actual]));
+                window.status(&localization::format("ui.saved_see_the_service_panel_for_process_monitoring_service_status_and_failures_installat", &[&actual]));
             }
             Err(ref error) => {
                 window.status(&localization::format(
-                    "保存失败，原文件保留，未更改采集选择：{0}",
+                    "ui.save_failed_the_original_file_is_retained_and_the_collection_choice_was_not_changed",
                     &[&error.to_string()],
                 ));
             }
@@ -1170,7 +1183,7 @@ impl WindowState {
             if let Some(window) = self.login_window.borrow().as_ref() {
                 window.set_settings(candidate);
                 window.status(localization::text(
-                    "已保存进程监控选择。登录自启注册保持上次明确设置的结果。",
+                    "ui.process_monitoring_choice_saved_sign_in_registration_keeps_its_last_explicitly_applied_s",
                 ));
             }
         } else if let Err(ref error) = result {
@@ -1179,19 +1192,19 @@ impl WindowState {
                 if let Some(window) = self.login_window.borrow().as_ref() {
                     window.set_settings(candidate);
                     window.status(&localization::format(
-                        "当前采集已停止，但未能保存关闭选择；下次启动仍可能使用原选择：{0}",
+                        "ui.collection_stopped_but_the_disabled_choice_could_not_be_saved_the_original_choice_may_ap",
                         &[&error.to_string()],
                     ));
                 }
             }
             show_error(&if enabled {
                 localization::format(
-                    "无法保存进程监控选择，未启用当前采集：{0}",
+                    "ui.could_not_save_the_process_monitoring_choice_collection_was_not_enabled",
                     &[&error.to_string()],
                 )
             } else {
                 localization::format(
-                    "当前采集已停止，但未能保存关闭选择；下次启动仍可能使用原选择：{0}",
+                    "ui.collection_stopped_but_the_disabled_choice_could_not_be_saved_the_original_choice_may_ap",
                     &[&error.to_string()],
                 )
             });
@@ -1233,7 +1246,7 @@ impl WindowState {
             self.complete_modern_process_import(&result);
             if let Some(window) = self.process_import.borrow().as_ref() {
                 let summary = result.as_ref().map_or_else(
-                    |error| localization::format("历史导入失败：{0}", &[error]),
+                    |error| localization::format("ui.history_import_failed", &[error]),
                     Clone::clone,
                 );
                 window.append_result(&summary);
@@ -1399,7 +1412,7 @@ impl WindowState {
                         if let Some(details) = self.process_details.borrow().as_ref() {
                             if let Err(error) = details.apply_settings(&settings) {
                                 summary.push_str(&localization::format(
-                                    "\n详情运行时应用失败：{0}",
+                                    "ui.details_runtime_apply_failed",
                                     &[&error.to_string()],
                                 ));
                             }
@@ -1411,13 +1424,13 @@ impl WindowState {
                         Ok(history) => {
                             self.process_monitor.handle().import_history(history);
                             summary.push_str(localization::text(
-                                "\n历史：已排队独立持久化，完成后报告结果。",
+                                "ui.history_queued_for_independent_persistence_result_follows",
                             ));
                         }
                         Err(error) => {
                             window.finish_operation();
                             summary.push_str(&localization::format(
-                                "\n历史未导入：{0}",
+                                "ui.history_not_imported",
                                 &[&error.to_string()],
                             ));
                         }
@@ -1489,7 +1502,7 @@ impl WindowState {
             .and_then(|()| {
                 self.floating_store.save(&view.settings()).map_err(|e| {
                     localization::format(
-                        "当前悬浮窗已生效，但未能保存到 {0}：{1}",
+                        "ui.applied_to_the_current_floating_window_but_could_not_save_to",
                         &[
                             &self.floating_store.path().display().to_string(),
                             &e.to_string(),
@@ -1501,7 +1514,7 @@ impl WindowState {
         if let Err(error) = result {
             self.failure("floating_settings", &error);
             show_error(&localization::format(
-                "悬浮窗设置未能保存或应用：{0}",
+                "ui.could_not_save_or_apply_floating_window_settings",
                 &[&error],
             ));
         } else {
@@ -1688,7 +1701,7 @@ impl WindowState {
             && candidate.effective_visible(self.recovery_access())
         {
             show_error(localization::text(
-                "托盘保持显示：任务栏入口不可用，且悬浮窗已隐藏或鼠标穿透。请先恢复一个可操作入口。",
+                "ui.the_tray_stays_visible_because_the_taskbar_entry_is_unavailable_and_the_floating_window",
             ));
             return;
         }
@@ -1705,7 +1718,7 @@ impl WindowState {
                         details: &error.to_string(),
                     });
                     show_error(&localization::format(
-                        "托盘选择已应用，但未能保存：{0}",
+                        "ui.tray_choice_applied_but_could_not_be_saved",
                         &[&error.to_string()],
                     ));
                 } else {
@@ -1722,7 +1735,7 @@ impl WindowState {
             Err(error) => {
                 self.record_tray_error(&error);
                 show_error(&localization::format(
-                    "托盘请求未完成；保留实际状态：{0}",
+                    "ui.tray_request_incomplete_actual_state_retained",
                     &[&error],
                 ));
             }
@@ -1748,7 +1761,7 @@ impl WindowState {
         let selected = settings.effective_icon(traffic_monitor_rs::tray::native::system_light());
         let visible = settings.effective_visible(self.recovery_access());
         if visible && self.tray_icons.is_none() {
-            return Err(localization::text("托盘图标资源不可用；基础监控和设置仍可使用。").into());
+            return Err(localization::text("ui.tray_icon_resources_are_unavailable_basic_monitoring_and_settings_remain_available").into());
         }
         let revision = self.shell_revision.get();
         let mut registration = self.tray.get();
@@ -2005,7 +2018,7 @@ impl WindowState {
                 windows_error: error.windows_error,
                 details: &error.to_string(),
             });
-            localization::format("未应用、未保存。\r\n{0}", &[&error.to_string()])
+            localization::format("ui.not_applied_or_saved", &[&error.to_string()])
         })?;
         self.monitor
             .set_refresh_interval(candidate.refresh_interval())
@@ -2018,7 +2031,10 @@ impl WindowState {
                     windows_error: None,
                     details: &error,
                 });
-                localization::format("设置已保存，但采样间隔未生效：{0}", &[&error])
+                localization::format(
+                    "ui.settings_saved_but_the_sampling_interval_was_not_applied",
+                    &[&error],
+                )
             })?;
         self.monitor
             .select_gpu_current(candidate.gpu_device().map(str::to_owned), gpu_session);
@@ -2039,7 +2055,7 @@ impl WindowState {
         self.refresh_memory(hwnd);
         self.reconcile_taskbar(hwnd);
         Ok(localization::format(
-            "已应用并保存。\r\n{0}",
+            "ui.applied_and_saved",
             &[&self.settings_store.path().display().to_string()],
         ))
     }
@@ -2079,10 +2095,12 @@ impl WindowState {
                     details: &imported.summary,
                 });
             }
-            Ok(None) => window.set_result(localization::text("已取消；没有提交这个配置快照。")),
+            Ok(None) => window.set_result(localization::text(
+                "ui.cancelled_this_configuration_snapshot_was_not_committed",
+            )),
             Err(error) => {
                 let message = localization::format(
-                    "配置导入失败；原版文件保持不变。{0}",
+                    "ui.configuration_import_failed_the_original_files_stay_unchanged",
                     &[&error.to_string()],
                 );
                 window.set_result(&message);
@@ -2121,7 +2139,7 @@ impl WindowState {
                 imported.has_failures = true;
                 self.record_tray_error(&error);
                 imported.summary.push_str(&localization::format(
-                    "\r\n托盘选择已保存，但当前 Shell 应用未完成：{0}",
+                    "ui.tray_choice_saved_but_the_current_shell_request_is_incomplete",
                     &[&error],
                 ));
             }
@@ -2130,7 +2148,7 @@ impl WindowState {
             self.skin_theme.replace(self.skin_theme_store.load()?);
             self.skin_theme_changed();
             imported.summary.push_str(localization::text(
-                "\r\n主题皮肤选择已独立保存；载入结果见皮肤设置。",
+                "ui.theme_skin_choices_were_saved_independently_see_skin_settings_for_the_loading_result",
             ));
         }
         if imported.appearance_applied {
@@ -2155,12 +2173,15 @@ impl WindowState {
                     .status(settings, &executable)
                     .map_or_else(
                         |error| {
-                            localization::format("实际注册状态读取失败：{0}", &[&error.to_string()])
+                            localization::format(
+                                "ui.could_not_read_actual_registration_status",
+                                &[&error.to_string()],
+                            )
                         },
                         |status| status.description().to_owned(),
                     );
                 window.status(&localization::format(
-                    "已应用导入的登录选择。{0}",
+                    "ui.imported_sign_in_choice_applied",
                     &[&actual],
                 ));
             }
@@ -2176,7 +2197,7 @@ impl WindowState {
                 Err(error) => {
                     imported.has_failures = true;
                     imported.summary.push_str(&localization::format(
-                        "\r\n皮肤设置已保存，资源尚未应用：{0}。可从皮肤设置选择现有资源目录。",
+                        "ui.skin_settings_saved_resources_not_applied_choose_an_existing_resource_directory_in_skin",
                         &[&error],
                     ));
                 }
@@ -2191,7 +2212,7 @@ impl WindowState {
                             imported.windows_error =
                                 imported.windows_error.or(Some(error.code().0));
                             imported.summary.push_str(&localization::format(
-                                "\r\n悬浮窗设置已保存，但当前窗口应用失败：{0}",
+                                "ui.floating_settings_saved_but_could_not_apply_them_to_the_current_window",
                                 &[&error.to_string()],
                             ));
                         } else {
@@ -2201,7 +2222,7 @@ impl WindowState {
                     if let Err(error) = self.apply_floating_taskbar_visibility(hwnd) {
                         imported.has_failures = true;
                         imported.summary.push_str(&localization::format(
-                            "\r\n悬浮窗设置已保存，但任务栏显示状态未能完全应用：{0}",
+                            "ui.floating_settings_saved_but_taskbar_visibility_was_not_fully_applied",
                             &[&error],
                         ));
                     }
@@ -2211,7 +2232,7 @@ impl WindowState {
                     imported.windows_error =
                         imported.windows_error.or_else(|| error.raw_os_error());
                     imported.summary.push_str(&localization::format(
-                        "\r\n悬浮窗设置已保存，但当前读取失败：{0}",
+                        "ui.floating_settings_saved_but_could_not_read_them_now",
                         &[&error.to_string()],
                     ));
                 }
@@ -2224,7 +2245,7 @@ impl WindowState {
             {
                 imported.has_failures = true;
                 imported.summary.push_str(&localization::format(
-                    "\r\n显示设置已保存，但采样间隔未生效：{0}",
+                    "ui.display_settings_saved_but_the_sampling_interval_was_not_applied",
                     &[&error],
                 ));
             }
@@ -2233,7 +2254,9 @@ impl WindowState {
             self.display_settings.replace(settings.clone());
             if let Some(controls) = self.settings_controls.borrow().as_ref() {
                 controls.set_settings(&settings);
-                controls.status(localization::text("已应用导入的显示设置并保存。"));
+                controls.status(localization::text(
+                    "ui.imported_display_settings_applied_and_saved",
+                ));
             }
             self.refresh_memory(hwnd);
             self.reconcile_taskbar(hwnd);
@@ -2245,7 +2268,7 @@ impl WindowState {
                     imported.windows_error =
                         imported.windows_error.or_else(|| error.raw_os_error());
                     imported.summary.push_str(&localization::format(
-                        "\r\n提醒设置已保存，但本次读取失败：{0}",
+                        "ui.alert_settings_saved_but_could_not_read_them_now",
                         &[&error.to_string()],
                     ));
                 }
@@ -2258,7 +2281,7 @@ impl WindowState {
                     imported.windows_error =
                         imported.windows_error.or_else(|| error.raw_os_error());
                     imported.summary.push_str(&localization::format(
-                        "\r\n更新设置已保存，但本次读取失败：{0}",
+                        "ui.update_settings_saved_but_could_not_read_them_now",
                         &[&error.to_string()],
                     ));
                 }
@@ -2279,7 +2302,7 @@ impl WindowState {
             if let Some(window) = self.history_import.borrow().as_ref() {
                 window.set_result(&result.map_or_else(
                     |error| {
-                        localization::format("导入失败；此前导入与新版累计已保留。{0}", &[&error])
+                        localization::format("ui.import_failed_the_previous_import_and_this_application_s_totals_are_retained", &[&error])
                     },
                     |result| result.summary,
                 ));
@@ -2508,8 +2531,18 @@ impl WindowState {
             return;
         }
         let (level, result, windows_error, details) = match current {
-            Reading::Sampling => (Level::Info, "sampling", None, "建立新的计数器基线"),
-            Reading::Available(_) => (Level::Info, "available", None, "有效区间采样已建立"),
+            Reading::Sampling => (
+                Level::Info,
+                "sampling",
+                None,
+                localization::text("ui.establishing_a_new_counter_baseline"),
+            ),
+            Reading::Available(_) => (
+                Level::Info,
+                "available",
+                None,
+                localization::text("ui.a_valid_interval_sample_is_established"),
+            ),
             Reading::Unavailable(error) => (
                 Level::Warning,
                 "unavailable",
@@ -2616,7 +2649,7 @@ impl WindowState {
                 )
             };
             let message = wide(&localization::format(
-                "无法保存详细调试设置：{0}",
+                "ui.could_not_save_detailed_debugging_settings",
                 &[&error.to_string()],
             ));
             // SAFETY: no state borrow crosses the modal message box.
@@ -2667,7 +2700,7 @@ impl WindowState {
         });
         if failed {
             show_error(localization::text(
-                "无法打开日志目录。可以复制“本次日志”路径定位文件。",
+                "ui.could_not_open_the_log_folder_copy_the_current_log_path_to_locate_it",
             ));
         }
     }
@@ -2680,7 +2713,7 @@ impl WindowState {
             .expect("log has a directory")
             .join("crashes");
         let message = wide(&localization::format(
-            "本次运行：{0}\r\n构建：{1}\r\n本次日志：{2}\r\n异常材料：{3}\r\n\r\n最多保留 16 次事件及对应转储。每个 event.txt 记录转储路径和结果，以最后一条 dump_status 为准。\r\nwritten：已写入；failed：失败；incomplete：未完成。\r\nRust panic 包含来源；原生异常包含故障线程上下文。强制终止、fail-fast、严重损坏不保证捕获。",
+            "ui.current_run_build_current_log_crash_artifacts_up_to_16_events_and_matching_dumps_are_ret",
             &[
                 log.run_id(),
                 BUILD_ID,
@@ -2743,12 +2776,12 @@ impl WindowState {
             snapshot.cpu_text(),
             snapshot.selection_text(),
             localization::format(
-                "采样目标：{0} 毫秒；本次间隔：{1}；1 KiB = 1024 字节",
+                "ui.target_interval_ms_current_interval_1_kib_1024_bytes",
                 &[
                     &self.display_settings.borrow().refresh_ms().to_string(),
                     &snapshot.interval.map_or_else(
-                        || localization::text("等待下一次采样").into(),
-                        |d| localization::format("{0} 秒", &[&format!("{:.2}", d.as_secs_f64())]),
+                        || localization::text("ui.waiting_for_the_next_sample").into(),
+                        |d| localization::format("ui.s", &[&format!("{:.2}", d.as_secs_f64())]),
                     ),
                 ],
             ),
@@ -2759,11 +2792,12 @@ impl WindowState {
         let mut items = vec![
             (
                 NetworkSelection::Automatic,
-                localization::text("自动选择（优先 IPv4 外网路由）").into(),
+                localization::text("ui.automatic_prefer_the_ipv4_external_route").into(),
             ),
             (
                 NetworkSelection::All,
-                localization::text("全部连接（不含回环，可含虚拟网卡）").into(),
+                localization::text("ui.all_interfaces_no_loopback_may_include_virtual_adapters")
+                    .into(),
             ),
         ];
         items.extend(snapshot.interfaces.iter().map(|i| {
@@ -2775,7 +2809,7 @@ impl WindowState {
                     if i.connected {
                         ""
                     } else {
-                        localization::text("（未连接）")
+                        localization::text("ui.disconnected_2")
                     }
                 ),
             )
@@ -2787,7 +2821,7 @@ impl WindowState {
             {
                 items.push((
                     snapshot.selection,
-                    localization::format("已移除连接 ({0})", &[&id.to_string()]),
+                    localization::format("ui.removed_interface", &[&id.to_string()]),
                 ));
             }
         }
@@ -2903,11 +2937,11 @@ impl WindowState {
         let tip = wide(&format!(
             "TrafficMonitor Rust\n{}\n{}\n{}",
             self.snapshot.borrow().as_ref().map_or_else(
-                || localization::text("网速：采样中…").into(),
+                || localization::text("ui.network_sampling").into(),
                 BaseSnapshot::network_text
             ),
             self.snapshot.borrow().as_ref().map_or_else(
-                || localization::text("CPU：采样中…").into(),
+                || localization::text("ui.cpu_sampling").into(),
                 BaseSnapshot::cpu_text
             ),
             self.memory_reading.get().display_text(),
@@ -3047,7 +3081,9 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     localization::initialize(session)?;
     let process_promotion = HostSettingsStore::new(data).promote_retained_process_display();
     let process_promotion_status = match process_promotion {
-        Ok(true) => localization::text("已应用先前导入保留的进程任务栏选择。").to_owned(),
+        Ok(true) => {
+            localization::text("ui.previously_retained_process_taskbar_choices_applied").to_owned()
+        }
         Ok(false) => String::new(),
         Err(error) => {
             let _ = run_log.borrow_mut().record(Event {
@@ -3058,7 +3094,10 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
                 windows_error: error.raw_os_error(),
                 details: &error.to_string(),
             });
-            localization::format("保留的进程任务栏选择未能应用：{0}", &[&error.to_string()])
+            localization::format(
+                "ui.could_not_apply_retained_process_taskbar_choices",
+                &[&error.to_string()],
+            )
         }
     };
     // Resolve the older process-selection receipt before annotating its shared plugin-ID entry.
@@ -3097,13 +3136,18 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         })?;
     }
     let (login_settings,mut login_status) = match LoginSettings::load(data.root()) {
-        Ok(settings)=>(settings,localization::text("设置已读取。仅按“应用并保存”更改当前用户登录启动项；移动程序后请重新保存。进程监控服务未安装时基础监控仍可使用。").to_owned()),
-        Err(error)=>{run_log.borrow_mut().record(Event {level:Level::Error,module:"login",operation:"load_settings",result:"failed",windows_error:error.raw_os_error(),details:&error.to_string()})?;(LoginSettings::default(),localization::format("读取失败，进程监控保持关闭，原文件保留：{0}", &[&error.to_string()]))}
+        Ok(settings)=>(settings,localization::text("ui.settings_loaded_only_apply_and_save_changes_the_current_user_s_sign_in_entry_save_again").to_owned()),
+        Err(error)=>{run_log.borrow_mut().record(Event {level:Level::Error,module:"login",operation:"load_settings",result:"failed",windows_error:error.raw_os_error(),details:&error.to_string()})?;(LoginSettings::default(),localization::format("ui.read_failed_process_monitoring_stays_off_and_the_original_file_is_retained", &[&error.to_string()]))}
     };
     let registration = std::env::current_exe()
         .and_then(|executable| LoginStartup::default().status(login_settings, &executable));
     let actual = registration.as_ref().map_or_else(
-        |error| localization::format("实际登录注册状态不可用：{0}", &[&error.to_string()]),
+        |error| {
+            localization::format(
+                "ui.the_actual_sign_in_registration_status_is_unavailable",
+                &[&error.to_string()],
+            )
+        },
         |status| status.description().to_owned(),
     );
     if let Err(ref error) = registration {
@@ -3138,7 +3182,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             .err()
             .and_then(traffic_monitor_rs::host_settings::windows_error),
         details: &promotion.as_ref().err().map_or_else(
-            || localization::text("仅应用保留值；新版修改按导入凭据保护").into(),
+            || localization::text("ui.only_retained_values_are_applied_newer_changes_are_protected_by_the_import_receipt").into(),
             ToString::to_string,
         ),
     })?;
@@ -3220,21 +3264,23 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         Err(error) => (
             SkinThemeSettings::default(),
             Some(localization::format(
-                "主题皮肤设置无法读取或激活：{0}",
+                "ui.theme_skin_settings_could_not_be_read_or_activated",
                 &[&error.to_string()],
             )),
         ),
     };
-    let skin_initial_error = host_settings_store
-        .promote_retained_skins()
-        .err()
-        .map(|e| localization::format("保留的皮肤配置未能激活：{0}", &[&e.to_string()]));
+    let skin_initial_error = host_settings_store.promote_retained_skins().err().map(|e| {
+        localization::format(
+            "ui.could_not_activate_the_retained_skin_settings",
+            &[&e.to_string()],
+        )
+    });
     let (skin_settings, skin_initial_error) = match skin_store.load() {
         Ok(settings) => (settings, skin_initial_error),
         Err(e) => (
             SkinSettings::default(),
             Some(localization::format(
-                "皮肤设置无法读取：{0}",
+                "ui.could_not_read_skin_settings",
                 &[&e.to_string()],
             )),
         ),
@@ -3296,9 +3342,9 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             (
                 loaded.settings,
                 if loaded.used_defaults {
-                    localization::text("首次运行：使用默认设置。").into()
+                    localization::text("ui.first_run_using_default_settings").into()
                 } else {
-                    localization::text("已恢复保存的显示设置。").into()
+                    localization::text("ui.saved_display_settings_restored").into()
                 },
             )
         }
@@ -3314,7 +3360,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             (
                 DisplaySettings::default(),
                 localization::format(
-                    "读取失败，当前使用默认值；原文件保留。\r\n{0}",
+                    "ui.read_failed_using_defaults_and_retaining_the_original_file",
                     &[&error.to_string()],
                 ),
             )
@@ -3402,7 +3448,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
                 details: &error.to_string(),
             })?;
             settings_status.push_str(&localization::format(
-                "\r\n托盘设置读取失败；使用默认值，原文件保留：{0}",
+                "ui.tray_settings_could_not_be_read_using_defaults_and_preserving_the_original_file",
                 &[&error.to_string()],
             ));
             TraySettings::default()
@@ -3420,7 +3466,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
                 details: &error,
             });
             settings_status.push_str(&localization::format(
-                "\r\n托盘图标资源读取失败：{0}",
+                "ui.tray_icon_resources_could_not_be_loaded",
                 &[&error],
             ));
             None
@@ -3428,7 +3474,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     };
     if let Err(error) = host_settings_store.promote_retained_shortcuts() {
         show_error(&localization::format(
-            "已保留的双击动作未能应用：{0}",
+            "ui.retained_double_click_actions_could_not_be_applied",
             &[&error.to_string()],
         ));
     }
@@ -3530,7 +3576,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         create_window(
             WINDOW_EX_STYLE::default(),
             CLASS_NAME,
-            PCWSTR(wide(localization::text("TrafficMonitor — 选项设置")).as_ptr()),
+            PCWSTR(wide(localization::text("ui.trafficmonitor_options")).as_ptr()),
             WS_OVERLAPPEDWINDOW,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
@@ -3570,7 +3616,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         if let Some(view) = state.skin_window.borrow().as_ref() {
             view.set_theme(&state.skin_theme.borrow());
             view.result(&localization::format(
-                "{0}\r\n使用默认外观继续运行；可重新选择皮肤目录。",
+                "ui.continuing_with_the_default_appearance_select_the_skin_folder_again_if_needed",
                 &[&error],
             ));
         }
@@ -3585,7 +3631,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             .selected_taskbar_root(None)
             .and_then(|root| TaskbarDisplay::attach_to(window.0, state.display_content(), root))
     } else {
-        Err(localization::text("用户已隐藏任务栏监控").into())
+        Err(localization::text("ui.taskbar_monitoring_was_hidden_by_the_user").into())
     } {
         Ok(taskbar) => {
             state
@@ -3596,7 +3642,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         Err(error) => {
             state
                 .taskbar_result
-                .replace(localization::format("未附着：{0}", &[&error]));
+                .replace(localization::format("ui.not_attached", &[&error]));
         }
     }
     state.record_event(Event {
@@ -3641,7 +3687,10 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     )?;
     geo_window.set_log(Rc::clone(&state.run_log));
     if let Some((error, code)) = geo_update_error {
-        geo_window.result(&localization::format("更新器初始化失败：{0}", &[&error]));
+        geo_window.result(&localization::format(
+            "ui.could_not_initialize_the_updater",
+            &[&error],
+        ));
         state.record_event(Event {
             level: Level::Warning,
             module: "geolocation-updates",
@@ -3690,12 +3739,12 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     if let Some(import_window) = state.host_settings_import.borrow().as_ref() {
         match state.host_settings_store.retained() {
             Ok(Some(snapshot)) => import_window.set_result(&localization::format(
-                "上次导入记录（独立快照，不会自动同步）：\r\n{0}",
+                "ui.previous_import_receipt_independent_snapshot_no_automatic_synchronization",
                 &[&snapshot.report()],
             )),
             Ok(None) => {}
             Err(error) => import_window.set_result(&localization::format(
-                "无法读取上次配置导入记录：{0}",
+                "ui.could_not_read_the_previous_configuration_import_receipt",
                 &[&error.to_string()],
             )),
         }
@@ -3745,19 +3794,19 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         return Err(windows::core::Error::from_thread().into());
     }
     let details = wide(&localization::format(
-        "诊断设置（详细调试默认关闭）\r\n数据目录：{0}\r\n本次日志：{1}\r\n每个日志最多 1 MiB，共保留 8 个文件。\r\n{2}\r\n任务栏：{3}",
+        "ui.diagnostics_detailed_debugging_is_off_by_default_data_folder_current_log_each_log_is_lim",
         &[
             &data.root().display().to_string(),
             &run_log.borrow().path().display().to_string(),
             &run_log.borrow().previous_unfinished_run().map_or_else(
                 || {
-                    localization::text("关闭窗口后仍在运行；从任务栏或托盘可打开或退出。")
+                    localization::text("ui.closing_this_window_keeps_the_application_running_open_or_exit_it_from_the_taskbar_or_no")
                         .to_owned()
                 },
-                |run| localization::format("上次未记录正常退出（运行 {0}）；原因未确定。", &[run]),
+                |run| localization::format("ui.the_previous_run_did_not_record_a_normal_exit_its_cause_is_unknown", &[run]),
             ),
             &if state.taskbar.borrow().is_some() {
-                localization::text("已附着").to_owned()
+                localization::text("ui.attached").to_owned()
             } else {
                 state.taskbar_result.borrow().clone()
             },
@@ -3782,7 +3831,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         let checkbox = create_window(
             WINDOW_EX_STYLE::default(),
             w!("BUTTON"),
-            PCWSTR(wide(localization::text("详细调试日志")).as_ptr()),
+            PCWSTR(wide(localization::text("ui.detailed_debug_log")).as_ptr()),
             WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_AUTOCHECKBOX as u32),
             20,
             390,
@@ -3803,7 +3852,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         create_window(
             WINDOW_EX_STYLE::default(),
             w!("BUTTON"),
-            PCWSTR(wide(localization::text("打开日志目录")).as_ptr()),
+            PCWSTR(wide(localization::text("ui.open_log_folder")).as_ptr()),
             WS_CHILD | WS_VISIBLE,
             240,
             390,
@@ -3817,7 +3866,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         create_window(
             WINDOW_EX_STYLE::default(),
             w!("BUTTON"),
-            PCWSTR(wide(localization::text("运行与崩溃材料")).as_ptr()),
+            PCWSTR(wide(localization::text("ui.run_and_crash_evidence")).as_ptr()),
             WS_CHILD | WS_VISIBLE,
             440,
             390,
@@ -3828,11 +3877,11 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             Some(instance),
             None,
         )?;
-        let build = wide(&localization::format("构建：{0}", &[BUILD_ID]));
+        let build = wide(&localization::format("ui.build", &[BUILD_ID]));
         create_window(
             WINDOW_EX_STYLE::default(),
             w!("BUTTON"),
-            PCWSTR(wide(localization::text("宿主双击动作…")).as_ptr()),
+            PCWSTR(wide(localization::text("ui.host_double_click_actions_2")).as_ptr()),
             WS_CHILD | WS_VISIBLE | WS_TABSTOP,
             20,
             490,
@@ -4033,7 +4082,7 @@ fn create_metric_controls(hwnd: HWND, state: &WindowState) -> windows::core::Res
             *label = create_window(
                 WINDOW_EX_STYLE::default(),
                 if index == 2 { w!("EDIT") } else { w!("STATIC") },
-                PCWSTR(wide(localization::text("采样中…")).as_ptr()),
+                PCWSTR(wide(localization::text("ui.sampling_2")).as_ptr()),
                 WS_CHILD
                     | WS_VISIBLE
                     | if index == 2 {
@@ -4056,7 +4105,7 @@ fn create_metric_controls(hwnd: HWND, state: &WindowState) -> windows::core::Res
         create_window(
             WINDOW_EX_STYLE::default(),
             w!("BUTTON"),
-            PCWSTR(wide(localization::text("托盘图标设置")).as_ptr()),
+            PCWSTR(wide(localization::text("ui.tray_icon_settings")).as_ptr()),
             WS_CHILD | WS_VISIBLE | WS_TABSTOP,
             20,
             485,
@@ -4189,7 +4238,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     create_window(
                         WINDOW_EX_STYLE::default(),
                         w!("STATIC"),
-                        PCWSTR(wide(localization::text("内存：采样中…")).as_ptr()),
+                        PCWSTR(wide(localization::text("ui.memory_sampling")).as_ptr()),
                         WS_CHILD | WS_VISIBLE,
                         20,
                         20,
@@ -4591,15 +4640,17 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                                 Ok(Some(import)) => {
                                     state.monitor.import_history(import);
                                     window.set_result(localization::text(
-                                        "正在导入；完成后显示持久化结果。后台原生采样继续。",
+                                        "ui.importing_durable_results_will_appear_when_complete_background_sampling_continues",
                                     ));
                                 }
                                 Ok(None) => {
-                                    window.set_result(localization::text("已取消；尚未提交导入。"));
+                                    window.set_result(localization::text(
+                                        "ui.cancelled_the_import_has_not_been_committed",
+                                    ));
                                 }
                                 Err(error) => {
                                     window.set_result(&localization::format(
-                                        "读取来源失败；没有提交导入。{0}",
+                                        "ui.could_not_read_the_source_no_import_was_committed",
                                         &[&error.to_string()],
                                     ));
                                     state.record_event(Event {
@@ -4621,7 +4672,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                             crate::service_panel::show(hwnd, state.process_monitor.handle())
                         {
                             show_error(&localization::format(
-                                "无法打开服务设置：{0}",
+                                "ui.could_not_open_service_settings",
                                 &[&error.to_string()],
                             ));
                         }
