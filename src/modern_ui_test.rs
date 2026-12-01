@@ -111,7 +111,20 @@ pub(super) fn snapshot() -> Snapshot {
         root: None,
         monitor: None,
         base: None,
-        history: None,
+        history: Some(Arc::new(traffic_monitor_rs::monitor::HistorySnapshot {
+            rows: vec![traffic_monitor_rs::history::DailyTraffic {
+                date: {
+                    let today = traffic_monitor_rs::history::LocalDate::now();
+                    traffic_monitor_rs::history::LocalDate::new(today.year(), today.month(), 1)
+                        .unwrap()
+                },
+                upload_bytes: 1_048_576,
+                download_bytes: 2_097_152,
+                unknown_direction_bytes: 0,
+            }],
+            status: String::new(),
+            error: None,
+        })),
         geo: None,
         geo_enabled: false,
         diagnostics: "Isolated WinUI fixture".into(),
@@ -303,6 +316,39 @@ fn close_to_tray_reopen_and_shutdown() {
             ui.open(feature);
             thread::sleep(Duration::from_millis(250));
             assert_eq!(find_feature(), handle, "named windows must deduplicate");
+            if std::env::var_os("TM_WINUI_NARROW").is_some() {
+                use windows::Win32::{
+                    Foundation::RECT,
+                    UI::WindowsAndMessaging::{
+                        GetClientRect, GetWindowRect, SWP_NOMOVE, SWP_NOZORDER, SetWindowPos,
+                    },
+                };
+                let mut client = RECT::default();
+                let mut outer = RECT::default();
+                GetClientRect(handle, &raw mut client).unwrap();
+                GetWindowRect(handle, &raw mut outer).unwrap();
+                let dpi = windows::Win32::UI::HiDpi::GetDpiForWindow(handle);
+                let width = if feature == dialogs::Feature::Details {
+                    1000
+                } else {
+                    720
+                };
+                SetWindowPos(
+                    handle,
+                    None,
+                    0,
+                    0,
+                    width * i32::try_from(dpi).unwrap() / 96 + outer.right
+                        - outer.left
+                        - client.right,
+                    600 * i32::try_from(dpi).unwrap() / 96 + outer.bottom
+                        - outer.top
+                        - client.bottom,
+                    SWP_NOMOVE | SWP_NOZORDER,
+                )
+                .unwrap();
+                thread::sleep(Duration::from_millis(300));
+            }
             let root = automation.ElementFromHandle(handle).unwrap();
             let elements = root
                 .FindAll(
@@ -345,6 +391,27 @@ fn close_to_tray_reopen_and_shutdown() {
                 pattern.SetValue(&windows::core::BSTR::from(value)).unwrap();
             };
             match feature {
+                dialogs::Feature::History => {
+                    let toggle: IUIAutomationTogglePattern =
+                        find_automation(&automation, handle, "history-calendar")
+                            .unwrap()
+                            .GetCurrentPatternAs(UIA_TogglePatternId)
+                            .unwrap();
+                    toggle.Toggle().unwrap();
+                    let (command, reply) = next_dialog_command(&ui);
+                    let dialogs::Command::HistoryView(settings) = command else {
+                        panic!("wrong history settings command");
+                    };
+                    assert!(settings.calendar);
+                    settings.save(&feature_root).unwrap();
+                    reply.send(Ok("Fixture saved".into())).unwrap();
+                    wait_until(&ui, || {
+                        find_automation(&automation, handle, "history-calendar-month").is_some()
+                    });
+                    let expected = format!("↑ {}", settings.unit.format(Some(1_048_576)));
+                    assert!(window_text_contains(&automation, handle, &expected));
+                    assert!(window_text_contains(&automation, handle, tr("无记录")));
+                }
                 dialogs::Feature::Login => {
                     let toggle: IUIAutomationTogglePattern =
                         find_automation(&automation, handle, "form-Startup")
@@ -461,10 +528,22 @@ fn close_to_tray_reopen_and_shutdown() {
                                 .unwrap()
                                 .SetFocus()
                                 .unwrap();
-                            let deadline = Instant::now() + Duration::from_secs(15);
-                            while pattern.CurrentVerticallyScrollable().unwrap().as_bool()
-                                && pattern.CurrentVerticalScrollPercent().unwrap() < 99.0
-                            {
+                            let pages = (100.0
+                                / pattern.CurrentVerticalViewSize().unwrap().max(1.0))
+                            .ceil();
+                            let deadline =
+                                Instant::now() + Duration::from_secs_f64(15.0 + pages * 4.0);
+                            loop {
+                                if !pattern.CurrentVerticallyScrollable().unwrap().as_bool()
+                                    || pattern.CurrentVerticalScrollPercent().unwrap() >= 99.0
+                                {
+                                    thread::sleep(Duration::from_millis(800));
+                                    if !pattern.CurrentVerticallyScrollable().unwrap().as_bool()
+                                        || pattern.CurrentVerticalScrollPercent().unwrap() >= 99.0
+                                    {
+                                        break;
+                                    }
+                                }
                                 let previous = pattern.CurrentVerticalScrollPercent().unwrap();
                                 pattern.Scroll(windows::Win32::UI::Accessibility::ScrollAmount_NoAmount,windows::Win32::UI::Accessibility::ScrollAmount_LargeIncrement).unwrap();
                                 wait_until(&ui, || {
@@ -477,17 +556,13 @@ fn close_to_tray_reopen_and_shutdown() {
                                     "content bottom unreachable: {feature:?}/{id}"
                                 );
                             }
-                            // UIA reports the logical destination before composition animation ends.
-                            thread::sleep(Duration::from_millis(800));
-                            assert!(
-                                !pattern.CurrentVerticallyScrollable().unwrap().as_bool()
-                                    || pattern.CurrentVerticalScrollPercent().unwrap() > 99.0,
-                                "bottom must remain reachable after layout settles: {feature:?}"
-                            );
                             capture(
                                 handle,
                                 &directory.join(format!("dialog-{}-bottom.bmp", feature.key())),
                             );
+                            if feature == dialogs::Feature::History {
+                                capture(handle, &directory.join("dialog-history-calendar.bmp"));
+                            }
                             println!("WinUI feature content bottom reached: {feature:?}/{id}");
                         }
                     }

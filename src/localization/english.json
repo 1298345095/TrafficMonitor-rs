@@ -7,6 +7,13 @@
     "ProcessNetMonitor": "45e192bad3ee275c5986f3a3194b2a8230a226a8"
   },
   "entries": {
+    "周日": "Sun",
+    "周一": "Mon",
+    "周二": "Tue",
+    "周三": "Wed",
+    "周四": "Thu",
+    "周五": "Fri",
+    "周六": "Sat",
     "程序正在退出。": "The application is exiting.",
     "上一次导入尚未完成。": "The previous import is still in progress.",
     "数据库更新器不可用": "The database updater is unavailable",

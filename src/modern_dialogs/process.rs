@@ -548,6 +548,7 @@ impl Process {
                             TextBlock::new()
                                 .text(tr(s))
                                 .font_weight(FontWeight::SEMI_BOLD)
+                                .text_wrapping(TextWrapping::Wrap)
                                 .grid_column(i32::try_from(i).expect("fixed table columns"))
                                 .into()
                         })

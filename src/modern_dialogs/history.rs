@@ -8,10 +8,17 @@ use std::sync::Arc;
 use traffic_monitor_rs::{
     history::{DailyTraffic, LocalDate},
     history_browser::{
-        BrowserQuery, BrowserResult, BrowserSettings, Grouping, HistoryBrowser, SortColumn, Unit,
+        BrowserQuery, BrowserResult, BrowserSettings, CalendarMonth, Grouping, HistoryBrowser,
+        SortColumn, Unit,
     },
 };
+use windows_reactor::{Border, CornerRadius, FontWeight, TextAlignment, ThemeBrush};
 const PAGE_SIZE: usize = 366;
+#[derive(Clone)]
+pub struct QueryResult {
+    table: BrowserResult,
+    calendar: Option<CalendarMonth>,
+}
 #[derive(Clone)]
 pub enum Message {
     Start(String),
@@ -25,7 +32,7 @@ pub enum Message {
     All,
     Sort(usize),
     Page(bool),
-    Result(u64, Result<BrowserResult, String>),
+    Result(u64, Result<Box<QueryResult>, String>),
 }
 pub struct History {
     settings: BrowserSettings,
@@ -34,6 +41,7 @@ pub struct History {
     end: String,
     rows: Vec<DailyTraffic>,
     result: Option<Arc<BrowserResult>>,
+    calendar_month: Option<Arc<CalendarMonth>>,
     generation: u64,
     revision: u64,
     dirty: bool,
@@ -72,6 +80,7 @@ impl History {
             end,
             rows,
             result: None,
+            calendar_month: None,
             generation: 0,
             revision: 0,
             dirty: true,
@@ -183,7 +192,8 @@ impl History {
                 if generation == self.generation {
                     match result {
                         Ok(result) => {
-                            self.result = Some(Arc::new(result));
+                            self.calendar_month = result.calendar.map(Arc::new);
+                            self.result = Some(Arc::new(result.table));
                             if self.loaded {
                                 self.error.clear();
                             }
@@ -256,13 +266,19 @@ impl History {
             let result = if calendar {
                 browser
                     .calendar(start.year(), start.month(), query.sunday_first)
-                    .map(|calendar| calendar.into_result(&query))
+                    .map(|calendar| QueryResult {
+                        table: calendar.clone().into_result(&query),
+                        calendar: Some(calendar),
+                    })
             } else {
-                browser.query(&query)
+                browser.query(&query).map(|table| QueryResult {
+                    table,
+                    calendar: None,
+                })
             };
             super::Message::History(Message::Result(
                 generation,
-                result.map_err(|error| error.to_string()),
+                result.map(Box::new).map_err(|error| error.to_string()),
             ))
         });
     }
@@ -295,6 +311,7 @@ impl History {
                                 })),
                             TextBox::new()
                                 .header(tr("结束日期"))
+                                .is_enabled(!self.settings.calendar)
                                 .text(&self.end)
                                 .grid_column(1)
                                 .on_text_changed(context.callback(|value: std::rc::Rc<str>| {
@@ -307,6 +324,7 @@ impl History {
                                 .on_click(context.message(message(Message::Apply))),
                             Button::new()
                                 .content(tr("全部日期"))
+                                .is_enabled(!self.settings.calendar)
                                 .grid_column(3)
                                 .vertical_alignment(VerticalAlignment::Bottom)
                                 .on_click(context.message(message(Message::All))),
@@ -317,6 +335,7 @@ impl History {
                         .children((
                             ComboBox::new()
                                 .header(tr("分组"))
+                                .is_enabled(!self.settings.calendar)
                                 .items_source([tr("日"), tr("周"), tr("月"), tr("季度"), tr("年")])
                                 .selected_index(
                                     [
@@ -345,6 +364,7 @@ impl History {
                                 })),
                             CheckBox::new()
                                 .content(tr("日历视图"))
+                                .automation_id("history-calendar")
                                 .is_checked(self.settings.calendar)
                                 .on_is_checked_changed(context.callback(|value| {
                                     super::Message::History(Message::Calendar(value))
@@ -364,6 +384,7 @@ impl History {
             rows.push(
                 CalendarDatePicker::new()
                     .header(tr("选择日期"))
+                    .placeholder_text(tr("选择日期"))
                     .on_date_changed(
                         context.callback(|dates| super::Message::History(Message::Date(dates))),
                     )
@@ -380,6 +401,12 @@ impl History {
                 )
                 .into(),
             );
+            if self.settings.calendar {
+                if let Some(calendar) = &self.calendar_month {
+                    rows.push(calendar_view(calendar, self.settings.sunday_first, unit));
+                }
+                return StackPanel::new().spacing(16.0).children(rows).into();
+            }
             rows.push(
                 Grid::new()
                     .columns([GridLength::STAR; 4])
@@ -460,4 +487,98 @@ impl History {
             ))
             .into()
     }
+}
+
+fn calendar_view(month: &CalendarMonth, sunday_first: bool, unit: Unit) -> View {
+    const DAYS_PER_WEEK: usize = 7;
+    let mut headers = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+    if !sunday_first {
+        headers.rotate_left(1);
+    }
+    let mut cells: Vec<View> = headers
+        .into_iter()
+        .enumerate()
+        .map(|(column, title)| {
+            TextBlock::new()
+                .text(tr(title))
+                .text_alignment(TextAlignment::Center)
+                .text_wrapping(TextWrapping::Wrap)
+                .grid_column(i32::try_from(column).expect("weekday column"))
+                .into()
+        })
+        .collect();
+    for (index, day) in month.days.iter().enumerate() {
+        let slot = usize::from(month.first_weekday) + index;
+        let mut content = vec![
+            TextBlock::new()
+                .text(day.date.day().to_string())
+                .font_weight(FontWeight::SEMI_BOLD)
+                .into(),
+        ];
+        if let Some(traffic) = &day.traffic {
+            content.push(
+                TextBlock::new()
+                    .text(format!("↑ {}", unit.format(traffic.upload_bytes)))
+                    .font_size(12.0)
+                    .text_wrapping(TextWrapping::Wrap)
+                    .into(),
+            );
+            content.push(
+                TextBlock::new()
+                    .text(format!("↓ {}", unit.format(traffic.download_bytes)))
+                    .font_size(12.0)
+                    .text_wrapping(TextWrapping::Wrap)
+                    .into(),
+            );
+            if traffic.upload_bytes.is_none() || traffic.download_bytes.is_none() {
+                content.push(
+                    TextBlock::new()
+                        .text(format!("Σ {}", unit.format(Some(traffic.total_bytes))))
+                        .font_size(12.0)
+                        .text_wrapping(TextWrapping::Wrap)
+                        .into(),
+                );
+            }
+        } else {
+            content.push(
+                TextBlock::new()
+                    .text(tr("无记录"))
+                    .font_size(12.0)
+                    .opacity(0.6)
+                    .text_wrapping(TextWrapping::Wrap)
+                    .into(),
+            );
+        }
+        cells.push(
+            Border::new()
+                .grid_row(i32::try_from(slot / DAYS_PER_WEEK + 1).expect("calendar row"))
+                .grid_column(i32::try_from(slot % DAYS_PER_WEEK).expect("calendar column"))
+                .padding(Thickness::uniform(6.0))
+                .min_height(90.0)
+                .background(ThemeBrush::CardBackground)
+                .border_brush(ThemeBrush::CardStroke)
+                .border_thickness(Thickness::uniform(1.0))
+                .corner_radius(CornerRadius::uniform(6.0))
+                .content(StackPanel::new().spacing(4.0).children(content))
+                .into(),
+        );
+    }
+    let week_rows = (usize::from(month.first_weekday) + month.days.len()).div_ceil(DAYS_PER_WEEK);
+    StackPanel::new()
+        .spacing(12.0)
+        .children((
+            TextBlock::new()
+                .automation_id("history-calendar-month")
+                .text(month.days.first().map_or_else(String::new, |day| {
+                    format!("{}-{:02}", day.date.year(), day.date.month())
+                }))
+                .font_size(20.0),
+            Grid::new()
+                .columns([GridLength::STAR; DAYS_PER_WEEK])
+                .rows(vec![GridLength::Auto; week_rows + 1])
+                .row_spacing(6.0)
+                .column_spacing(6.0)
+                .children(cells),
+        ))
+        .into()
 }
