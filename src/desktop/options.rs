@@ -1,14 +1,21 @@
-//! Original-style options pages. Controls retain their existing command IDs and save owners.
 #![allow(
     unsafe_code,
     reason = "UI-thread native options tabs and owned child controls"
 )]
-
 use super::{
-    APPLY_DISPLAY_SETTINGS, CHOOSE_SKIN, CONNECTION_CHOICE, CRASHES_CONTROL, DEBUG_CONTROL,
-    LOGS_CONTROL, MEMORY_LABEL, OPEN_GEO_DATABASE, OPEN_LANGUAGE, OPEN_LOGIN_SETTINGS,
-    OPEN_NOTIFICATIONS, OPEN_PROCESS_DETAILS, OPEN_PROCESS_IMPORT, OPEN_PROCESS_RANKING,
-    OPEN_RANKING_OPTIONS, OPEN_SHORTCUTS, SettingsControls, TRAY_SETTINGS, wide,
+    CONNECTION_CHOICE, CRASHES_CONTROL, DEBUG_CONTROL, LOGS_CONTROL, MEMORY_LABEL, TRAY_SETTINGS,
+    native::wide,
+};
+use crate::{
+    geolocation_settings_window::OPEN_GEO_DATABASE,
+    language_window::OPEN_LANGUAGE,
+    login_window::OPEN_LOGIN_SETTINGS,
+    notification_window::OPEN_NOTIFICATIONS,
+    process_details_window::OPEN_PROCESS_DETAILS,
+    process_import_window::OPEN_PROCESS_IMPORT,
+    process_ranking_window::{OPEN_PROCESS_RANKING, OPEN_RANKING_OPTIONS},
+    settings_controls::{APPLY_DISPLAY_SETTINGS, SettingsControls},
+    shortcut_window::OPEN_SHORTCUTS,
 };
 use std::mem::size_of;
 use traffic_monitor_rs::{
@@ -18,8 +25,8 @@ use traffic_monitor_rs::{
     },
     localization,
     native_ui_dpi::create_window,
+    skins::CHOOSE_SKIN,
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, WPARAM},
@@ -29,6 +36,7 @@ use windows::{
                 InitCommonControlsEx, NMHDR, TCIF_TEXT, TCITEMW, TCM_GETCURSEL, TCM_INSERTITEMW,
                 TCM_SETCURSEL, TCN_SELCHANGE,
             },
+            Input::KeyboardAndMouse::{GetFocus, SetFocus},
             WindowsAndMessaging::{
                 BS_AUTOCHECKBOX, BS_GROUPBOX, BS_TYPEMASK, CB_ADDSTRING, CB_GETCURSEL,
                 CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST, GetClientRect, GetDlgCtrlID,
@@ -40,6 +48,8 @@ use windows::{
     },
     core::{PCWSTR, w},
 };
+
+// Original-style options pages. Controls retain their existing command IDs and save owners.
 
 pub const TABS: i32 = 45500;
 pub const CLOSE: u16 = 45501;

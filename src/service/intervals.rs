@@ -1,5 +1,6 @@
 //! Bounded transient delivery for an authenticated collection lease, never durable history.
-use super::{MAX_MESSAGE, ProcessSnapshot};
+use super::protocol::MAX_MESSAGE;
+use crate::process_monitor::ProcessSnapshot;
 use serde::{Deserialize, Serialize};
 use std::{collections::VecDeque, io};
 

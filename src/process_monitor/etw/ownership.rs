@@ -1,5 +1,5 @@
 //! Durable ownership proof for the one application logger, retained across service crashes.
-use super::Properties;
+use super::session::Properties;
 use crate::diagnostics::{Event, Level, RunLog};
 use crate::service::{Handle, win};
 use serde::{Deserialize, Serialize};

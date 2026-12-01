@@ -1,5 +1,5 @@
 //! Ordinary feature windows share Reactor's application lifetime and typed controller boundary.
-use super::{Input, ShellMessage};
+use super::{DesktopCommand, Input, ShellMessage};
 use std::{sync::mpsc, time::Duration};
 use traffic_monitor_rs::{
     host_shortcuts::{Host, ShortcutChoice},
@@ -19,151 +19,7 @@ use windows_reactor::{
     VirtualSource, WindowConstraints, WindowTheme, WindowVisuals,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Feature {
-    Hover,
-    Network,
-    History,
-    Service,
-    Skin,
-    Appearance,
-    Login,
-    Shortcuts,
-    Notifications,
-    Ranking,
-    RankingOptions,
-    Details,
-    Geo,
-    HistoryImport,
-    ProcessImport,
-    HostImport,
-    Help,
-    Diagnostics,
-}
-
-impl Feature {
-    pub const ALL: [Self; 17] = [
-        Self::Network,
-        Self::History,
-        Self::Service,
-        Self::Skin,
-        Self::Appearance,
-        Self::Login,
-        Self::Shortcuts,
-        Self::Notifications,
-        Self::Ranking,
-        Self::RankingOptions,
-        Self::Details,
-        Self::Geo,
-        Self::HistoryImport,
-        Self::ProcessImport,
-        Self::HostImport,
-        Self::Help,
-        Self::Diagnostics,
-    ];
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::Hover => "hover",
-            Self::Network => "network",
-            Self::History => "history",
-            Self::Service => "service",
-            Self::Skin => "skin",
-            Self::Appearance => "appearance",
-            Self::Login => "login",
-            Self::Shortcuts => "shortcuts",
-            Self::Notifications => "notifications",
-            Self::Ranking => "ranking",
-            Self::RankingOptions => "ranking-options",
-            Self::Details => "details",
-            Self::Geo => "geo",
-            Self::HistoryImport => "history-import",
-            Self::ProcessImport => "process-import",
-            Self::HostImport => "host-import",
-            Self::Help => "help",
-            Self::Diagnostics => "diagnostics",
-        }
-    }
-    pub fn title(self) -> &'static str {
-        tr(match self {
-            Self::Network => "ui.network_details",
-            Self::History => "ui.history",
-            Self::Service => "ui.optional_process_collection_service",
-            Self::Skin => "ui.skins_and_layout",
-            Self::Appearance => "ui.taskbar_appearance",
-            Self::Login => "ui.startup_and_process_monitoring",
-            Self::Shortcuts => "ui.shortcuts",
-            Self::Notifications => "ui.notify",
-            Self::Hover | Self::Ranking => "ui.top_5_processes_2",
-            Self::RankingOptions => "ui.ranking_settings",
-            Self::Details => "ui.live_process_details_2",
-            Self::Geo => "ui.ip_geolocation_database",
-            Self::HistoryImport => "ui.import_traffic_history",
-            Self::ProcessImport => "ui.import_process_history",
-            Self::HostImport => "ui.import_original_settings",
-            Self::Help => "ui.help_and_version",
-            Self::Diagnostics => "ui.diagnostics",
-        })
-    }
-    pub fn command(command: u16) -> Option<Self> {
-        Some(match command {
-            super::super::OPEN_NETWORK_DETAILS => Self::Network,
-            super::super::OPEN_HISTORY => Self::History,
-            crate::service_panel::OPEN => Self::Service,
-            super::super::CHOOSE_SKIN => Self::Skin,
-            super::super::OPEN_APPEARANCE => Self::Appearance,
-            super::super::OPEN_LOGIN_SETTINGS => Self::Login,
-            super::super::OPEN_SHORTCUTS => Self::Shortcuts,
-            super::super::OPEN_NOTIFICATIONS => Self::Notifications,
-            super::super::OPEN_PROCESS_RANKING => Self::Ranking,
-            super::super::OPEN_RANKING_OPTIONS => Self::RankingOptions,
-            super::super::OPEN_PROCESS_DETAILS => Self::Details,
-            super::super::OPEN_GEO_DATABASE => Self::Geo,
-            super::super::OPEN_HISTORY_IMPORT => Self::HistoryImport,
-            super::super::OPEN_PROCESS_IMPORT => Self::ProcessImport,
-            super::super::OPEN_HOST_SETTINGS_IMPORT => Self::HostImport,
-            super::super::OPEN_HELP => Self::Help,
-            super::super::CRASHES_CONTROL => Self::Diagnostics,
-            _ => return None,
-        })
-    }
-}
-
-pub(crate) enum Command {
-    Service(ServiceAction),
-    RefreshService,
-    ProcessRefresh(u32),
-    Login(LoginSettings),
-    Shortcut(Host, ShortcutChoice),
-    Notifications(NotificationSettings),
-    Ranking(ProcessRankingSettings),
-    HoverEnabled(
-        traffic_monitor_rs::ranking_interactions::RankingTarget,
-        bool,
-    ),
-    HistoryView(traffic_monitor_rs::history_browser::BrowserSettings),
-    Geo(
-        traffic_monitor_rs::geolocation::update::GeoUpdateSettings,
-        bool,
-    ),
-    Update(traffic_monitor_rs::updates::UpdateSettings),
-    ServiceLogs,
-    Skin(
-        traffic_monitor_rs::skins::SkinSettings,
-        traffic_monitor_rs::skins::SkinThemeSettings,
-    ),
-    Appearance(Box<traffic_monitor_rs::taskbar_appearance::Appearance>),
-    DetailsSettings(traffic_monitor_rs::process_details::ProcessDetailsSettings),
-    HistoryImport(traffic_monitor_rs::history::LegacyHistoryImport),
-    HostImport(
-        Box<traffic_monitor_rs::host_settings::HostSettingsImport>,
-        traffic_monitor_rs::host_settings::ReimportPolicy,
-    ),
-    ProcessImport(
-        traffic_monitor_rs::process_import::ProcessImportWorker,
-        traffic_monitor_rs::process_import::PreparedImport,
-    ),
-}
-pub(crate) type Reply = mpsc::Sender<Result<String, String>>;
+pub(crate) use super::super::ui_protocol::{Command, Feature};
 
 #[derive(Clone, PartialEq)]
 pub(super) struct DialogInput {
@@ -177,7 +33,7 @@ pub(super) enum Message {
     Poll,
     Close,
     Open(Feature),
-    Controller(u16),
+    Controller(DesktopCommand),
     Form(forms::Message),
     Service(service::Message),
     Network(network::Message),

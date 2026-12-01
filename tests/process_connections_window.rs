@@ -279,29 +279,47 @@ fn native_member_expansion_switches_live_connections_and_keeps_unavailable_feedb
             SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
         )
         .unwrap();
-        let mut client = windows::Win32::Foundation::RECT::default();
-        GetClientRect(hwnd, &raw mut client).unwrap();
-        let mut origin = windows::Win32::Foundation::POINT::default();
-        windows::Win32::Graphics::Gdi::ClientToScreen(hwnd, &raw mut origin)
-            .ok()
-            .unwrap();
-        let mut previous_bottom = origin.y;
-        for child in [
-            GetDlgItem(Some(hwnd), 2800).unwrap(),
-            information,
-            connections,
-        ] {
-            let mut rect = windows::Win32::Foundation::RECT::default();
-            GetWindowRect(child, &raw mut rect).unwrap();
-            assert!(rect.left >= origin.x && rect.right <= origin.x + client.right);
-            assert!(rect.top >= previous_bottom && rect.bottom <= origin.y + client.bottom);
-            assert!(
-                rect.bottom - rect.top >= 60,
-                "minimum connection pane remains scrollable/readable"
-            );
-            assert_ne!(SendMessageW(child, WM_GETFONT, None, None).0, 0);
-            previous_bottom = rect.bottom;
-        }
+        assert_connection_layout(hwnd, "minimum tracking size");
+
+        // Opening the pane from the smaller, supported closed view must also make room;
+        // this path does not let a caller choose the larger advertised tracking size first.
+        SendMessageW(hwnd, WM_COMMAND, Some(WPARAM(2804)), None);
+        assert!(!IsWindowVisible(connections).as_bool());
+        let dpi = i32::try_from(windows::Win32::UI::HiDpi::GetDpiForWindow(hwnd)).unwrap();
+        let scale = |value| value * dpi / 96;
+        let mut closed = MINMAXINFO::default();
+        SendMessageW(
+            hwnd,
+            WM_GETMINMAXINFO,
+            None,
+            Some(LPARAM((&raw mut closed) as isize)),
+        );
+        assert_eq!(
+            (closed.ptMinTrackSize.x, closed.ptMinTrackSize.y),
+            (scale(640), scale(360))
+        );
+        SetWindowPos(
+            hwnd,
+            None,
+            0,
+            0,
+            scale(640),
+            scale(360),
+            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+        )
+        .unwrap();
+        SendMessageW(hwnd, WM_COMMAND, Some(WPARAM(2804)), None);
+        assert!(IsWindowVisible(connections).as_bool());
+        assert_connection_layout(hwnd, "open from closed minimum");
+
+        // A changed collector/status explanation can require another line budget after
+        // the pane is already open. Exercise the production WM_SIZE measurement directly.
+        let status = GetDlgItem(Some(hwnd), 2801).unwrap();
+        let long_status: Vec<_> = "Collection is interrupted; rates are unavailable while verified process identities retain cumulative traffic. Waiting for the collector heartbeat. "
+            .repeat(8).encode_utf16().chain(Some(0)).collect();
+        SetWindowTextW(status, PCWSTR(long_status.as_ptr())).unwrap();
+        SendMessageW(hwnd, WM_SIZE, None, None);
+        assert_connection_layout(hwnd, "wrapped status while connections are open");
         windows::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(previous);
         SendMessageW(hwnd, WM_COMMAND, Some(WPARAM(2804)), None);
         assert!(!IsWindowVisible(connections).as_bool());
@@ -322,4 +340,77 @@ fn native_member_expansion_switches_live_connections_and_keeps_unavailable_feedb
         DestroyWindow(owner).unwrap();
     }
     std::fs::remove_dir_all(root).unwrap();
+}
+
+unsafe fn assert_connection_layout(hwnd: HWND, stage: &str) {
+    use windows::Win32::{
+        Foundation::{POINT, RECT},
+        Graphics::Gdi::{ClientToScreen, GetObjectW, HFONT, LOGFONTW},
+        UI::HiDpi::GetDpiForWindow,
+    };
+    // SAFETY: the fixture owns these HWNDs and has selected PMv2 physical coordinates.
+    // All native queries finish before assertions, so diagnostics include every pane.
+    unsafe {
+        let dpi = i32::try_from(GetDpiForWindow(hwnd)).unwrap();
+        let mut outer = RECT::default();
+        let mut client = RECT::default();
+        GetWindowRect(hwnd, &raw mut outer).unwrap();
+        GetClientRect(hwnd, &raw mut client).unwrap();
+        let mut origin = POINT::default();
+        ClientToScreen(hwnd, &raw mut origin).ok().unwrap();
+        let mut layout = Vec::new();
+        for id in [2800, 2805, 2806, 2801] {
+            let child = GetDlgItem(Some(hwnd), id).unwrap();
+            let mut rect = RECT::default();
+            GetWindowRect(child, &raw mut rect).unwrap();
+            rect.left -= origin.x;
+            rect.right -= origin.x;
+            rect.top -= origin.y;
+            rect.bottom -= origin.y;
+            let font = HFONT(SendMessageW(child, WM_GETFONT, None, None).0 as *mut _);
+            let mut description = LOGFONTW::default();
+            let font_result = GetObjectW(
+                font.into(),
+                i32::try_from(std::mem::size_of::<LOGFONTW>()).unwrap(),
+                Some((&raw mut description).cast()),
+            );
+            let name_length = description
+                .lfFaceName
+                .iter()
+                .position(|unit| *unit == 0)
+                .unwrap_or(description.lfFaceName.len());
+            layout.push((
+                id,
+                rect,
+                font_result,
+                description.lfHeight,
+                String::from_utf16_lossy(&description.lfFaceName[..name_length]),
+            ));
+        }
+        let required = 60 * dpi / 96;
+        let diagnostic = format!(
+            "{stage}: dpi={dpi}; minimum pane={required}px; outer={outer:?}; client={client:?}; children(id,rect,font result,height,face)={layout:?}"
+        );
+        eprintln!("{diagnostic}");
+        let mut previous_bottom = 0;
+        for (id, rect, font_result, _, _) in layout.iter().take(3) {
+            assert!(
+                rect.left >= 0 && rect.right <= client.right,
+                "child {id} extends outside client width; {diagnostic}"
+            );
+            assert!(
+                rect.top >= previous_bottom && rect.bottom <= client.bottom,
+                "child {id} overlaps or extends below client; {diagnostic}"
+            );
+            assert!(
+                rect.bottom - rect.top >= required,
+                "minimum connection pane remains scrollable/readable: child {id}; {diagnostic}"
+            );
+            assert_ne!(
+                *font_result, 0,
+                "child {id} has no readable font; {diagnostic}"
+            );
+            previous_bottom = rect.bottom;
+        }
+    }
 }

@@ -1,4 +1,4 @@
-use super::{Descriptor, Handle, wide, win};
+use super::native::{Descriptor, Handle, wide, win};
 use std::{
     io,
     path::{Path, PathBuf},

@@ -23,10 +23,7 @@ use windows::{
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        display_settings::{DisplaySettings, MonitorItem},
-        skins::SkinFont,
-    };
+    use crate::{display_settings::MonitorItem, skins::SkinFont};
     use windows::Win32::Graphics::Gdi::{
         CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET, DEFAULT_QUALITY, FF_SWISS, GetPixel,
         OUT_DEFAULT_PRECIS, SetBkMode, TRANSPARENT,
@@ -87,11 +84,8 @@ mod tests {
             ..Default::default()
         };
         let mut skin = NativeSkin::load(model, settings).unwrap();
-        let mut precise =
-            DisplaySettings::default().content_for_items(None, &[MonitorItem::Download]);
-        precise.items[0].value = "104.1 KiB/s".into();
-        let mut integer = precise.clone();
-        integer.items[0].value = "104 KiB/s".into();
+        let precise = DisplayContent::for_render_test(MonitorItem::Download, "104.1 KiB/s");
+        let integer = DisplayContent::for_render_test(MonitorItem::Download, "104 KiB/s");
         for dpi in [96, 144, 192] {
             for align in 0..=3 {
                 skin.model.small.items[0].align = align;
@@ -107,7 +101,7 @@ mod tests {
                 );
             }
         }
-        assert_eq!(precise.items[0].value, "104.1 KiB/s");
+        assert_eq!(precise.items()[0].value, "104.1 KiB/s");
     }
 }
 

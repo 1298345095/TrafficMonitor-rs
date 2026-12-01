@@ -1,7 +1,19 @@
 //! Opt-in lifecycle fixture. All windows belong to a private desktop and use in-memory settings.
 #![allow(unsafe_code, reason = "isolated WinUI lifecycle fixture")]
-use super::*;
-use std::time::Instant;
+use super::super::ui_protocol::Reply;
+use super::{Action, DeviceChoice, HoverAction, ModernUi, Snapshot, dialogs, native};
+use std::{
+    sync::Arc,
+    thread,
+    time::{Duration, Instant},
+};
+use traffic_monitor_rs::{
+    display_settings::DisplaySettings,
+    floating::FloatingSettings,
+    localization::{LanguageStore, text as tr},
+    monitor::{CpuUsageMethod, NetworkSelection},
+    ranking_interactions::RankingTarget,
+};
 use windows::{
     Win32::{
         Foundation::HWND,
@@ -1026,7 +1038,7 @@ fn close_to_tray_reopen_and_shutdown() {
             for page in [
                 "overview", "floating", "taskbar", "general", "process", "about",
             ] {
-                ui.events.send(Event::Page(page.into())).unwrap();
+                assert!(ui.select_page(page));
                 thread::sleep(Duration::from_millis(500));
                 wait_until(&ui, || IsWindowVisible(window).as_bool());
                 capture(window, &directory.join(format!("{page}.bmp")));
@@ -1067,7 +1079,7 @@ fn close_to_tray_reopen_and_shutdown() {
                     | windows::Win32::UI::WindowsAndMessaging::SWP_NOZORDER,
             )
             .unwrap();
-            ui.events.send(Event::Page("general".into())).unwrap();
+            assert!(ui.select_page("general"));
             thread::sleep(Duration::from_millis(500));
             capture(window, &directory.join("general-narrow.bmp"));
         }
@@ -1077,7 +1089,7 @@ fn close_to_tray_reopen_and_shutdown() {
             IUIAutomationRangeValuePattern, UIA_ExpandCollapsePatternId, UIA_InvokePatternId,
             UIA_RangeValuePatternId,
         };
-        ui.events.send(Event::Page("taskbar".into())).unwrap();
+        assert!(ui.select_page("taskbar"));
         wait_until(&ui, || {
             find_automation(&automation, window, "display-order").is_some()
         });
@@ -1127,7 +1139,7 @@ fn close_to_tray_reopen_and_shutdown() {
             find_automation(&automation, window, "apply-settings")
                 .is_some_and(|button| button.CurrentIsEnabled().unwrap().as_bool())
         });
-        ui.events.send(Event::Page("general".into())).unwrap();
+        assert!(ui.select_page("general"));
         wait_until(&ui, || {
             find_automation(&automation, window, "refresh-interval").is_some()
         });
@@ -1152,7 +1164,7 @@ fn close_to_tray_reopen_and_shutdown() {
         let language_store = LanguageStore::new(&feature_root);
         let language_baseline = language_store.load().unwrap();
         select_combo(&ui, &automation, window, "interface-language", "English");
-        ui.events.send(Event::Page("about".into())).unwrap();
+        assert!(ui.select_page("about"));
         wait_until(&ui, || {
             find_automation(&automation, window, "interface-language").is_none()
         });
@@ -1318,7 +1330,7 @@ fn close_to_tray_reopen_and_shutdown() {
     }
 }
 
-fn next_dialog_command(ui: &ModernUi) -> (dialogs::Command, dialogs::Reply) {
+fn next_dialog_command(ui: &ModernUi) -> (dialogs::Command, Reply) {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         for action in ui.actions() {
@@ -1438,7 +1450,7 @@ unsafe fn verify_monitor_check_alignment(
     use traffic_monitor_rs::display_settings::MonitorItem;
     // SAFETY: this test navigates only its private settings window.
     unsafe {
-        ui.events.send(Event::Page("taskbar".into())).unwrap();
+        assert!(ui.select_page("taskbar"));
         wait_until(ui, || {
             (0..MonitorItem::ALL.len()).all(|index| {
                 find_automation(automation, window, &format!("monitor-item-{index}"))
@@ -1485,7 +1497,7 @@ unsafe fn verify_hover_switches(
             ),
             ("taskbar", "taskbar-hover-top-five", RankingTarget::Taskbar),
         ] {
-            ui.events.send(Event::Page(page.into())).unwrap();
+            assert!(ui.select_page(page));
             wait_until(ui, || find_automation(automation, window, id).is_some());
             for enabled in [false, true] {
                 let toggle: IUIAutomationTogglePattern = find_automation(automation, window, id)
@@ -1513,7 +1525,7 @@ unsafe fn verify_hover_switches(
                                     }
                                 }
                                 settings.save(root).unwrap();
-                                let mut next = ui.snapshot.lock().unwrap().clone();
+                                let mut next = ui.snapshot();
                                 next.ranking_settings = ProcessRankingSettings::load(root).unwrap();
                                 ui.publish(next);
                                 reply
@@ -1647,12 +1659,12 @@ unsafe fn verify_setting_control_alignment(
             );
         }
         scroll.SetScrollPercent(-1.0, 50.0).unwrap();
-        for command in [
-            super::super::OPEN_LOGIN_SETTINGS,
-            super::super::OPEN_NOTIFICATIONS,
-            super::super::OPEN_SHORTCUTS,
+        for feature in [
+            dialogs::Feature::Login,
+            dialogs::Feature::Notifications,
+            dialogs::Feature::Shortcuts,
         ] {
-            let id = format!("settings-action-{command}");
+            let id = format!("settings-action-{}", feature.key());
             let bounds = find_automation(automation, window, &id)
                 .unwrap()
                 .CurrentBoundingRectangle()
@@ -1913,11 +1925,11 @@ unsafe fn verify_hover_card(
         wait_until(ui, || {
             window_text_contains(automation, card, tr("ui.unpin_hover_card"))
         });
-        let mut updated = ui.snapshot.lock().unwrap().clone();
+        let mut updated = ui.snapshot();
         updated.metrics[0].1 = "13.4 KiB/s".into();
         ui.publish(updated);
         wait_until(ui, || window_text_contains(automation, card, "13.4 KiB/s"));
-        let original = ui.snapshot.lock().unwrap().clone();
+        let original = ui.snapshot();
         let mut partial = original.clone();
         let view = partial.process.as_ref().unwrap();
         let mut sample = (**view.tcp.as_ref().unwrap()).clone();
@@ -1949,7 +1961,7 @@ unsafe fn verify_hover_card(
             let directory = std::path::PathBuf::from(directory);
             std::fs::create_dir_all(&directory).unwrap();
             capture(card, &directory.join("hover-card.bmp"));
-            let original = ui.snapshot.lock().unwrap().clone();
+            let original = ui.snapshot();
             for (mode, name) in [
                 (
                     traffic_monitor_rs::process_ranking::RankingColorMode::Light,

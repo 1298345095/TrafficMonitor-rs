@@ -1,8 +1,11 @@
 //! Maps only supported appearance values from the user's confirmed host snapshot.
-use super::{Appearance, Colors, MemoryFormat, SpeedUnit, item_index};
-use crate::{display_settings::MonitorItem, host_settings::HostSettingsImport};
+use super::super::HostSettingsImport;
+use crate::{
+    display_settings::MonitorItem,
+    taskbar_appearance::{Appearance, Colors, MemoryFormat, SpeedUnit, item_index},
+};
 
-pub(crate) fn import_candidate(
+pub(in crate::host_settings) fn import_candidate(
     import: &HostSettingsImport,
     current: &Appearance,
 ) -> (Appearance, Vec<(String, String)>) {

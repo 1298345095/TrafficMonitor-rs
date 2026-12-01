@@ -75,14 +75,9 @@ impl Service {
             Message::Period(Some(index)) => self.period = index,
             Message::Period(None) => {}
             Message::Collect(enabled) => {
-                input
-                    .common
-                    .controller
-                    .send(super::super::Action::Command(if enabled {
-                        super::super::super::ENABLE_COLLECTION
-                    } else {
-                        super::super::super::DISABLE_COLLECTION
-                    }));
+                input.common.controller.send(super::super::Action::Command(
+                    super::DesktopCommand::Collection(enabled),
+                ));
             }
             other => {
                 if self.pending.is_none() {

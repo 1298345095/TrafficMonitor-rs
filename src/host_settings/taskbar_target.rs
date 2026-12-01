@@ -1,5 +1,9 @@
 //! Promote only a confirmed snapshot and bind its old ordinal once, without legacy file I/O.
-use super::{HostSettingsImport, HostSettingsStore, display_value, entries_value, parse_bool};
+use super::{
+    HostSettingsImport, HostSettingsStore,
+    candidates::parse_bool,
+    receipt::{display_value, entries_value},
+};
 use crate::{
     display_settings::{DisplaySettings, SettingsStore},
     taskbar_target::{TaskbarTarget, TaskbarTargetPreference as Choice},

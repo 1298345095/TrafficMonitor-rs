@@ -1,0 +1,62 @@
+name: Windows validation
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check-and-test:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      CARGO_INCREMENTAL: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the runner's temporary build cache
+        shell: pwsh
+        run: '"CARGO_TARGET_DIR=$env:RUNNER_TEMP/trafficmonitor-target" >> $env:GITHUB_ENV'
+      - name: Install the project toolchain
+        run: rustup toolchain install 1.95.0 --profile minimal
+      - name: Check all application, service, test and example targets
+        run: cargo +1.95.0 check --all-targets --locked
+      - name: Run library and boundary regressions
+        run: >-
+          cargo +1.95.0 test --locked --lib
+          --test settings_draft
+          --test host_settings_import
+          --test legacy_skins
+          --test taskbar_appearance_import
+          --test theme_skins
+          --test total_today_import
+          --test floating_import
+          --test taskbar_target_import
+          --test service
+          --test network_protocols
+          --test process_connections_pipe
+          --test display_settings
+          --test display_projection
+          --test taskbar_appearance
+          --test total_today_display
+          --test process_ranking
+          --test process_details_projection
+          --test host_history
+          --test host_history_import
+          --test history_recovery
+          -- --test-threads=1
+      - name: Exercise process details on isolated desktops
+        run: >-
+          cargo +1.95.0 test --locked --no-fail-fast
+          --test process_details_window
+          --test process_details_refresh
+          --test process_details_dpi
+          --test process_details_status
+          --test process_connections_window
+          --test process_actions_window
+          -- --test-threads=1

@@ -2,7 +2,6 @@
 //! Native observations stay separate from confirmed legacy contributions.
 #![allow(unsafe_code, reason = "audited local calendar query")]
 
-use crate::monitor::BaseSnapshot;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -11,9 +10,13 @@ use std::{
 };
 use windows::Win32::System::SystemInformation::GetLocalTime;
 
+mod interval;
 mod legacy;
+pub(crate) mod owner;
 mod recovery;
+pub use interval::MeasuredTraffic;
 pub use legacy::{LegacyHistoryImport, LegacyImportResult};
+pub use owner::{HistoryEvent, HistorySnapshot};
 
 pub const HISTORY_FILE: &str = "host-traffic.json";
 pub const HISTORY_BACKUP_FILE: &str = "host-traffic.json.bak";
@@ -143,10 +146,15 @@ impl HistoryRecorder {
     /// Records each validated interval once. Reads and view visibility cannot add traffic.
     /// Intervals crossing midnight belong to the local date at the interval's end;
     /// no unobserved within-interval transfer timing is inferred.
+    /// `None` retries pending writes without adding another interval or calendar day.
     /// # Errors
     /// A failed save keeps pending bytes in memory for retry and preserves the prior file.
-    pub fn observe(&mut self, snapshot: &BaseSnapshot, date: LocalDate) -> io::Result<()> {
-        if let Some(interval) = snapshot.measured_traffic {
+    pub fn observe(
+        &mut self,
+        interval: impl Into<Option<MeasuredTraffic>>,
+        date: LocalDate,
+    ) -> io::Result<()> {
+        if let Some(interval) = interval.into() {
             if interval.sequence > self.last_sequence {
                 let previous = self.days.get(&date);
                 let upload_bytes = previous
@@ -358,7 +366,7 @@ fn merged_days(
 impl HistoryRecorder {
     /// Replaces the single legacy snapshot, retaining all native intervals. Identical
     /// dated contributions (including copies at other paths) are already imported.
-    /// The sampling worker owns this recorder and serializes imports with observations.
+    /// The history owner serializes imports with observations through this recorder.
     /// # Errors
     /// Validation or persistence failure leaves both the previous contribution and receipt intact.
     pub fn import_legacy(
