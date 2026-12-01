@@ -57,7 +57,7 @@ pub enum Field {
     Margin,
     Left,
     Top,
-    Preset,
+    PresetDestination,
     DarkPreset,
     LightPreset,
     Follow,
@@ -72,7 +72,7 @@ pub enum Message {
     Select(Field, Option<usize>),
     Color(Field, Color),
     Pick(Field),
-    ApplyPreset,
+    ApplyPreset(usize),
     StorePreset,
     Reset,
     Save,
@@ -91,6 +91,7 @@ pub struct Editor {
     skin_loading: Option<mpsc::Receiver<Result<LoadedSkin, String>>>,
     theme: SkinThemeSettings,
     appearance: Appearance,
+    preset_destination: usize,
     loaded: bool,
     invalid: BTreeSet<Field>,
     pending: Option<mpsc::Receiver<Result<String, String>>>,
@@ -113,6 +114,7 @@ impl Editor {
             skin_loading: None,
             theme: SkinThemeSettings::default(),
             appearance: Appearance::default(),
+            preset_destination: 3,
             loaded: true,
             invalid: BTreeSet::new(),
             pending: None,
@@ -140,6 +142,7 @@ impl Editor {
             }
         }
         value.directory = display_path(value.skin.directory.as_deref());
+        value.preset_destination = usize::from(value.appearance.selected_preset);
         if feature == Feature::Skin && value.loaded && value.skin.directory.is_some() {
             value.read_skin();
         }
@@ -219,6 +222,28 @@ impl Editor {
                 self.status = error.to_string();
             }
         }
+    }
+
+    fn load_preset(&mut self, index: usize) {
+        match self.appearance.apply_preset(index) {
+            Ok(()) => {
+                self.preset_destination = index;
+                self.selected_color = None;
+                self.error = false;
+                self.status = traffic_monitor_rs::localization::format(
+                    "ui.preset_loaded",
+                    &[&(index + 1).to_string()],
+                );
+            }
+            Err(error) => {
+                self.status = error.to_string();
+                self.error = true;
+            }
+        }
+    }
+
+    fn store_preset(&mut self) {
+        self.appearance.presets[self.preset_destination] = self.appearance.colors.clone();
     }
 
     fn saved_skins(&self) -> Vec<Option<PathBuf>> {
@@ -424,9 +449,8 @@ impl Editor {
                         MemoryFormat::Available,
                     ][index.min(3)];
                 }
-                Field::Preset => {
-                    self.appearance.selected_preset =
-                        u8::try_from(index.min(3)).expect("preset index");
+                Field::PresetDestination => {
+                    self.preset_destination = index.min(3);
                 }
                 Field::DarkPreset => {
                     self.appearance.dark_preset = u8::try_from(index.min(3)).expect("preset index");
@@ -462,19 +486,8 @@ impl Editor {
                     Some(field)
                 }
             }
-            Message::ApplyPreset => {
-                if let Err(error) = self
-                    .appearance
-                    .apply_preset(usize::from(self.appearance.selected_preset))
-                {
-                    self.status = error.to_string();
-                    self.error = true;
-                }
-            }
-            Message::StorePreset => {
-                self.appearance.presets[usize::from(self.appearance.selected_preset)] =
-                    self.appearance.colors.clone();
-            }
+            Message::ApplyPreset(index) => self.load_preset(index),
+            Message::StorePreset => self.store_preset(),
             Message::Reset => {
                 if let Err(error) = self.skin.select_directory(None) {
                     self.error = true;
@@ -491,6 +504,7 @@ impl Editor {
                 self.skin_loading = None;
                 self.theme = SkinThemeSettings::default();
                 self.appearance = Appearance::default();
+                self.preset_destination = usize::from(self.appearance.selected_preset);
                 self.invalid.clear();
                 self.selected_color = None;
             }
@@ -550,6 +564,7 @@ impl Editor {
         let number = |title, field, value| number(context, title, field, value);
         let choose = |title, field, values: &[&'static str], index| {
             ComboBox::new()
+                .automation_id(format!("appearance-{field:?}"))
                 .header(tr(title))
                 .items_source(values.iter().map(|s| tr(s)))
                 .selected_index(index)
@@ -716,6 +731,48 @@ impl Editor {
                 0,
                 theme,
             );
+            rows.push(forms::section(
+                "ui.color_presets",
+                vec![
+                    windows_reactor::Grid::new()
+                        .columns([windows_reactor::GridLength::STAR; 2])
+                        .rows([windows_reactor::GridLength::Auto; 2])
+                        .column_spacing(8.0)
+                        .row_spacing(8.0)
+                        .children(
+                            [
+                                "ui.preset_1_dark",
+                                "ui.preset_2_dark_colors",
+                                "ui.preset_3_light_colors",
+                                "ui.preset_4_light",
+                            ]
+                            .into_iter()
+                            .enumerate()
+                            .map(|(index, label)| {
+                                let button = Button::new()
+                                    .automation_id(format!("appearance-load-preset-{index}"))
+                                    .content(tr(label))
+                                    .horizontal_alignment(HorizontalAlignment::Stretch)
+                                    .is_enabled(self.pending.is_none())
+                                    .grid_row(i32::try_from(index / 2).expect("two preset rows"))
+                                    .grid_column(
+                                        i32::try_from(index % 2).expect("two preset columns"),
+                                    )
+                                    .on_click(context.message(super::Message::Appearance(
+                                        Message::ApplyPreset(index),
+                                    )));
+                                if usize::from(a.selected_preset) == index {
+                                    button.style(ButtonStyle::Accent).into()
+                                } else {
+                                    button.into()
+                                }
+                            })
+                            .collect::<Vec<View>>(),
+                        )
+                        .into(),
+                    super::super::caption(tr("ui.preset_loaded_apply_to_use")).into(),
+                ],
+            ));
             rows.push(forms::section(
                 "ui.appearance_preview",
                 vec![
@@ -907,25 +964,20 @@ impl Editor {
             }
             rows.push(forms::section("ui.labels_and_colors", colors));
             rows.push(forms::section(
-                "ui.color_presets",
+                "ui.preset_storage_and_theme",
                 vec![
                     choose(
-                        "ui.current_preset",
-                        Field::Preset,
+                        "ui.save_preset_destination",
+                        Field::PresetDestination,
                         &["1", "2", "3", "4"],
-                        usize::from(a.selected_preset),
+                        self.preset_destination,
                     ),
                     StackPanel::new()
                         .orientation(Orientation::Horizontal)
                         .spacing(8.0)
-                        .children((
-                            Button::new().content(tr("ui.load_preset")).on_click(
-                                context.message(super::Message::Appearance(Message::ApplyPreset)),
-                            ),
-                            Button::new().content(tr("ui.save_to_preset")).on_click(
-                                context.message(super::Message::Appearance(Message::StorePreset)),
-                            ),
-                        ))
+                        .children((Button::new().content(tr("ui.save_to_preset")).on_click(
+                            context.message(super::Message::Appearance(Message::StorePreset)),
+                        ),))
                         .into(),
                     check(
                         "ui.automatically_save_to_the_current_theme_preset",
@@ -1115,4 +1167,35 @@ fn styles(context: &ViewContext<DialogWindow>, value: u8) -> Vec<View> {
     .into_iter()
     .map(|(title, field, mask)| toggle(context, title, field, value & mask != 0))
     .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn direct_preset_load_clears_color_editing_and_storage_target_does_not_load_colors() {
+        let snapshot = super::super::super::native_tests::snapshot();
+        let mut editor = Editor::new(&snapshot, Feature::Appearance);
+        editor.appearance.font.face = "Consolas".into();
+        for index in [0, 1, 2, 3, 2, 1, 0, 3] {
+            editor.preset_destination = (index + 1) % 4;
+            editor.selected_color = Some(Field::Background);
+            editor.load_preset(index);
+            assert_eq!(
+                editor.appearance.colors,
+                Appearance::default().presets[index]
+            );
+            assert_eq!(usize::from(editor.appearance.selected_preset), index);
+            assert_eq!(editor.preset_destination, index);
+            assert_eq!(editor.selected_color, None);
+            assert_eq!(editor.appearance.font.face, "Consolas");
+        }
+        let current = editor.appearance.colors.clone();
+        editor.preset_destination = 0;
+        editor.store_preset();
+        assert_eq!(editor.appearance.presets[0], current);
+        assert_eq!(editor.appearance.colors, current);
+        assert_eq!(editor.appearance.selected_preset, 3);
+    }
 }

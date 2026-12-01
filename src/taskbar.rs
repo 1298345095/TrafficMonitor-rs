@@ -86,7 +86,7 @@ use windows::{
     Win32::{
         Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::Gdi::{
-            BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET,
+            ANTIALIASED_QUALITY, BeginPaint, CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET,
             DeleteObject, EndPaint, FillRect, GetDC, GetStockObject, HBRUSH, HDC, HFONT,
             InvalidateRect, OUT_DEFAULT_PRECIS, PAINTSTRUCT, ReleaseDC, ScreenToClient,
             SelectObject,
@@ -967,7 +967,8 @@ fn create_font(dpi: u32, description: &TaskbarFont) -> Result<Font, String> {
             DEFAULT_CHARSET,
             OUT_DEFAULT_PRECIS,
             CLIP_DEFAULT_PRECIS,
-            CLEARTYPE_QUALITY,
+            // Grayscale smoothing avoids RGB subpixel fringes in the color-keyed layer.
+            ANTIALIASED_QUALITY,
             0,
             PCWSTR(face.as_ptr()),
         )

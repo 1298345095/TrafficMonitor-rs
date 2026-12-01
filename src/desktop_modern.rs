@@ -101,6 +101,17 @@ impl WindowState {
                     AppearanceStore::new(&self.data_root)
                         .save(&appearance)
                         .map_err(|e| e.to_string())?;
+                    self.record_event(Event {
+                        level: Level::Info,
+                        module: "taskbar_appearance",
+                        operation: "apply",
+                        result: "saved",
+                        windows_error: None,
+                        details: &format!("preset={} follow_system={} background=0x{:06X} transparent={} first_label=0x{:06X} first_value=0x{:06X}",
+                            appearance.selected_preset + 1, appearance.follow_system,
+                            appearance.colors.background, appearance.colors.is_background_transparent(),
+                            appearance.colors.items[0][0], appearance.colors.items[0][1]),
+                    });
                     self.taskbar_appearance.replace(*appearance);
                     self.refresh_memory(hwnd);
                     self.reconcile_taskbar(hwnd);

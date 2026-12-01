@@ -91,6 +91,66 @@ fn colored_pixels_at_dpi(
 }
 
 #[test]
+fn transparent_monochrome_text_does_not_produce_colored_subpixel_edges() {
+    // SAFETY: all drawing stays in the fixture's owned memory bitmap and DC.
+    unsafe {
+        let dc = CreateCompatibleDC(None);
+        let bitmap = CreateBitmap(320, 64, 1, 32, None);
+        assert!(!dc.is_invalid() && !bitmap.is_invalid());
+        let old = SelectObject(dc, bitmap.into());
+        let mut colored_edges = 0;
+        let mut smoothed_edges = 0;
+        for (background, foreground) in [(0, 0xff_ff_ff), (0xff_ff_ff, 0)] {
+            let mut appearance = Appearance::default();
+            appearance.colors.background = background;
+            appearance.colors.transparent = background;
+            appearance.colors.items = [[foreground; 2]; MonitorItem::ALL.len()];
+            let content = appearance.content(
+                DisplaySettings::default().content(None),
+                None,
+                1,
+                ThemeState::default(),
+            );
+            draw_preview(
+                dc,
+                RECT {
+                    left: 0,
+                    top: 0,
+                    right: 320,
+                    bottom: 64,
+                },
+                96,
+                &content,
+                &GraphHistory::default(),
+            )
+            .unwrap();
+            for y in 0..64 {
+                for x in 0..320 {
+                    let pixel = GetPixel(dc, x, y).0;
+                    let red = pixel & 255;
+                    let green = (pixel >> 8) & 255;
+                    let blue = (pixel >> 16) & 255;
+                    colored_edges += usize::from(red != green || green != blue);
+                    smoothed_edges +=
+                        usize::from(red == green && green == blue && red > 0 && red < 255);
+                }
+            }
+        }
+        SelectObject(dc, old);
+        assert!(DeleteObject(bitmap.into()).as_bool());
+        assert!(DeleteDC(dc).as_bool());
+        assert_eq!(
+            colored_edges, 0,
+            "color-keyed monochrome taskbar glyphs acquired colored fringes"
+        );
+        assert!(
+            smoothed_edges > 0,
+            "glyphs must retain grayscale antialiasing"
+        );
+    }
+}
+
+#[test]
 fn transparent_palettes_paint_the_color_key_and_keep_foreground_text() {
     let mut appearance = Appearance::default();
     for preset in [None, Some(0), Some(3)] {

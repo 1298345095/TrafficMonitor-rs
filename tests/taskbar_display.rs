@@ -1921,6 +1921,62 @@ fn default_taskbar_background_is_the_live_windows_transparency_key_on_both_hosts
 }
 
 #[test]
+fn repeated_presets_repaint_the_live_palette_on_both_taskbar_hosts() {
+    use traffic_monitor_rs::taskbar_appearance::{Appearance, ThemeState};
+    let rgb = |color: u32| ((color & 255) << 16) | (color & 0xff00) | ((color >> 16) & 255);
+    on_host(|host| {
+        for native in [false, true] {
+            if native {
+                host.native_bridge();
+            }
+            let mut appearance = Appearance::default();
+            let content = |appearance: &Appearance| {
+                appearance.content(
+                    memory_content(MemoryReading::Available {
+                        used_bytes: 40,
+                        total_bytes: 100,
+                    }),
+                    None,
+                    1,
+                    ThemeState::default(),
+                )
+            };
+            let mut display = TaskbarDisplay::attach(host.root, content(&appearance)).unwrap();
+            for index in [0, 1, 2, 3, 2, 1, 0, 3] {
+                appearance.apply_preset(index).unwrap();
+                display.update(content(&appearance)).unwrap();
+                display.reconcile().unwrap();
+                let window = display.status().unwrap().window;
+                // SAFETY: finish painting only our private fixture's owned child.
+                unsafe {
+                    windows::Win32::Graphics::Gdi::UpdateWindow(window)
+                        .ok()
+                        .unwrap();
+                }
+                let pixels = retained_taskbar_pixels(window);
+                let background = rgb(appearance.colors.background);
+                let foreground = rgb(appearance.colors.for_item(MonitorItem::Memory)[1]);
+                assert!(
+                    pixels
+                        .iter()
+                        .filter(|pixel| (**pixel & 0xff_ff_ff) == background)
+                        .count()
+                        > pixels.len() / 2,
+                    "preset={index} native={native}: old background retained"
+                );
+                assert!(
+                    pixels
+                        .iter()
+                        .any(|pixel| (*pixel & 0xff_ff_ff) == foreground),
+                    "preset={index} native={native}: expected value color was not painted"
+                );
+            }
+            display.detach().unwrap();
+        }
+    });
+}
+
+#[test]
 fn transparent_entry_reserves_configured_width_and_remains_clickable_without_process_rows() {
     on_host(|host| {
         let content = DisplaySettings::default().content(None);

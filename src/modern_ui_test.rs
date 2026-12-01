@@ -185,6 +185,7 @@ pub(super) fn snapshot() -> Snapshot {
     }
 }
 
+#[track_caller]
 fn wait_until(ui: &ModernUi, condition: impl Fn() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
@@ -792,6 +793,44 @@ fn close_to_tray_reopen_and_shutdown() {
                     store.save(&settings).unwrap();
                     assert_eq!(store.load().unwrap(), *settings);
                     reply.send(Ok("Fixture saved".into())).unwrap();
+                    use traffic_monitor_rs::taskbar_appearance::Appearance;
+                    use windows::Win32::UI::Accessibility::{
+                        IUIAutomationScrollItemPattern, UIA_ScrollItemPatternId,
+                    };
+                    for index in [0, 1, 2, 3, 2, 1, 0, 3] {
+                        wait_until(&ui, || {
+                            find_automation(&automation, handle, "dialog-apply")
+                                .is_some_and(|button| button.CurrentIsEnabled().unwrap().as_bool())
+                        });
+                        let preset = find_automation(
+                            &automation,
+                            handle,
+                            &format!("appearance-load-preset-{index}"),
+                        )
+                        .unwrap();
+                        let scroll: IUIAutomationScrollItemPattern =
+                            preset.GetCurrentPatternAs(UIA_ScrollItemPatternId).unwrap();
+                        scroll.ScrollIntoView().unwrap();
+                        invoke(&format!("appearance-load-preset-{index}"));
+                        invoke("dialog-apply");
+                        let (command, reply) = next_dialog_command(&ui);
+                        let dialogs::Command::Appearance(settings) = command else {
+                            panic!("wrong preset command");
+                        };
+                        assert_eq!(
+                            usize::from(settings.selected_preset),
+                            index,
+                            "preset selection reverted; direct button"
+                        );
+                        assert_eq!(
+                            settings.colors,
+                            Appearance::default().presets[index],
+                            "loaded preset colors reverted; preset={index}; direct button"
+                        );
+                        store.save(&settings).unwrap();
+                        assert_eq!(store.load().unwrap(), *settings);
+                        reply.send(Ok("Fixture saved".into())).unwrap();
+                    }
                 }
                 dialogs::Feature::Details => {
                     wait_until(&ui, || {
