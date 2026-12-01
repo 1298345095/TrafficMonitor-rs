@@ -20,7 +20,15 @@
 - 英文截图由图片子代理复核：`parity-batch-captures-20261201/en-US-history-final/` 的两天条形、数值及可见月历对齐正常；月初记录由 UIA 覆盖，不把月底截图当成完整月初数值图。`en-US-skin/` 的顶部入口与末尾扩展项编辑行、固定底栏完整；中间项另由 UIA 检查存在和实际编辑。
 - `parity-ui-all-zh-20261201.log`：中文最小宽度全窗口 UIA 通过（228.57 秒），包含 18 窗口打开/去重/关闭重开/统一退出，图形及日历、九项皮肤编辑、两皮肤切换、默认草稿重置后仍可取回原皮肤、保存读回和既有主设置验证。
 - 中文 720 DIP 新增区域截图经图片子代理复核通过：两天条形/数值、可见月历、皮肤顶部读取切换及底部扩展项行、固定按钮均没有截断或重叠；同样不把月底网格截图当作月初记录的完整数值视觉验收。
-- 最终生产 bin Clippy、`cargo fmt --check`、差异空白检查通过。Clippy 沿用旧代码既有四项样式豁免，没有新增 lint 配置或 Cargo profile。发布包收据随后补充。
+- 最终生产 bin Clippy、`cargo fmt --check`、差异空白检查通过。Clippy 沿用旧代码既有四项样式豁免，没有新增 lint 配置或 Cargo profile。
 - 本批所有 UI 测试均使用私有桌面与独立临时数据；没有在用户数据根下启动正式产品、安装服务、触发 UAC 或改变系统网络。
 
 日志和图片均在 `E:/RIIR/TrafficMonitor-rs-notes/`；继续串行复用 `build-ticket49-target`，使用 Cargo 默认增量配置。
+
+## 最终交付
+
+- 源码提交：`897ced8f616bba6a5398b03c803262bb82f3204e`，以干净源码生成发布包。
+- [下载精简 ZIP](E:/RIIR/TrafficMonitor-rs-notes/parity-batch-1-package-20261201/TrafficMonitor-rs-0.1.0-897ced8f616b-1796131077455-windows-x64.zip)。内容仍是两个 EXE、README 和 PACKAGE.json，没有附带 DLL/MUI/PDB，使用已安装的 x64 Windows App Runtime 2（最低 2.6.4）。
+- SHA256：`32458D78D4317C5B4CDFFE76C309693E77630A453EA2F19B473E95CE741D56B6`。清洁解压四文件和包外符号清单/GUID/哈希匹配核验通过，见 [打包收据](E:/RIIR/TrafficMonitor-rs-notes/parity-batch-1-package-20261201/receipt.json)。
+- [独立运行收据](E:/RIIR/TrafficMonitor-rs-notes/parity-batch-1-package-20261201/isolated-verification.json)：最终源码的冻结测试 EXE 单独放到新目录，使用源码夹具 PNG 构造独立临时数据，英文默认尺寸 18 窗口生命周期、图形、九项编辑/多皮肤保存/重置及设置读回通过（115.20 秒）。实际 XAML 从系统 Windows App Runtime 2.7 路径加载。单独复制打包的服务 EXE 后无参数运行按预期返回用法和 exit 1，未进入 SCM 维护操作。
+- 构建及核验日志：`parity-batch-package-20261201.log`、`parity-batch-frozen-test-build-20261201.jsonl`、`parity-batch-isolated-20261201.log`；同目录 `verify-isolated.py` 保留核验脚本。本机运行时验证不外推为其他 Windows/运行时版本的实机验收。
