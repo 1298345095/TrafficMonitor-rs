@@ -1,7 +1,7 @@
 # 历史流量自动选择显示单位
 
 Status: ready-for-human
-Progress: verified-source
+Progress: packaged
 
 用户报告历史流量全部以 B 显示，数值过长。原视图只有 B／KiB／MiB／GiB 固定单位，默认选择 B；本票增加自动格式化并覆盖已有 B 设置。
 
@@ -20,9 +20,16 @@ Progress: verified-source
 - 库／桌面／历史测试 Clippy 通过，沿用既有四项 lint 排除。
 - 显式启用的非输入私有桌面 WinUI 夹具通过：默认列表中显示 `1000.00 MiB` 与 `1.95 GiB`；切换固定 B 与自动后真实数值更新、偏好保存并读回；同一历史窗口的线性／对数图表和日历回归通过，日历按自动单位显示。选择 History 功能收窄运行，同时保留既有图标、悬停和设置保存检查。
 - 格式与差异空白检查通过。测试构建保留既有 `disable_process_lookups_for_test` 未使用警告，产品 Clippy 无新增警告。
-- 正式 ZIP 收据完成后补记，未在用户真实桌面启动产品。
+- 未在用户真实桌面启动产品。
 
 ## Comments
 
 - 日志：`E:/RIIR/TrafficMonitor-rs-notes/history-auto-units-{tests,clippy,winui}-20261201.log`。
 - 不操作真实用户的历史文件、设置、服务、网络或 Explorer；界面验证只使用临时数据与非输入私有桌面。
+
+## 交付
+
+- 源码：`7b0daf259300fd7e728887c4632c777d31546984`。
+- ZIP：`E:/RIIR/TrafficMonitor-rs-notes/history-auto-units-package-20261201/TrafficMonitor-rs-0.1.0-7b0daf259300-1796154617815-windows-x64.zip`，6,102,468 字节。
+- SHA256：`790440AE166A9803D27875037DF7F62885BCC95133A02A16B50182EE14657686`。
+- 52 个文件干净解压及逐文件哈希核验通过；沿用 framework-dependent 精简分发，无外置 ICO／DLL／MUI，核验未启动真实桌面产品或服务。
