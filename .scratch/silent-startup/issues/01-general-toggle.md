@@ -1,7 +1,7 @@
 # 在常规设置中提供静默启动开关
 
 Status: ready-for-human
-Progress: verified-source
+Progress: packaged
 
 用户指出设置中找不到静默启动开关。之前只有 `--login-startup` 启动参数，本票补齐可保存的普通启动偏好。
 
@@ -20,9 +20,16 @@ Progress: verified-source
 - 登录生命周期 15 项测试通过，覆盖旧格式默认值、静默偏好读回与保留其他选择、原有命令和不可用入口行为、损坏／新版文件保留，以及既有导入／注册／回滚逻辑。
 - 显式启用的真实私有桌面 WinUI 夹具通过：保存偏好开启时启动设置窗口保持隐藏，主动入口可重新打开；单独切换静默开关会改变 Apply 按钮状态，恢复草稿后按钮回到禁用，配置未写入；后续编辑、应用、保存并重新读回关闭选择成功，当前设置窗口仍显示，新的保存回执正确清除未保存状态。使用 `TM_WINUI_FEATURE=ranking` 收窄功能窗口核验，同时保留图标、悬停卡片及排行基本回归。
 - 格式、差异空白检查、库／桌面／登录测试 Clippy 通过，沿用既有四项 lint 排除。UI 快照中的独立布尔偏好按结构原意采用局部 `struct_excessive_bools` 说明，不为了消除 lint 引入虚假的互斥状态。测试构建保留既有 `disable_process_lookups_for_test` 未使用警告。
-- 新版包收据完成后补记。本轮未在用户真实桌面执行冷启动或更改真实偏好。
+- 本轮未在用户真实桌面执行冷启动或更改真实偏好。
 
 ## Comments
 
 - 日志：`E:/RIIR/TrafficMonitor-rs-notes/silent-startup-{check,login,clippy,winui}-20261201.log`。
 - 测试只使用临时数据目录、非启动注册表测试键和非输入私有桌面；不修改真实用户的启动项、设置、服务、网络或 Explorer。
+
+## 交付
+
+- 源码：`d1c708755ab6978266e71cb296b7ecd650ade456`。
+- ZIP：`E:/RIIR/TrafficMonitor-rs-notes/silent-startup-package-20261201/TrafficMonitor-rs-0.1.0-d1c708755ab6-1796153913284-windows-x64.zip`，6,098,419 字节。
+- SHA256：`564C11143473C471870A5119F6007BDC05621B1F422B85D7771834BBF23D3192`。
+- 52 个文件干净解压及逐文件哈希核验通过；沿用精简 framework-dependent 包。两份 EXE 的九幅原版图标资源及 Shell 大小图标提取核验通过，核验未启动真实桌面产品或服务。
