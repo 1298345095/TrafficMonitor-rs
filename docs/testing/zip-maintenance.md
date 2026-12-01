@@ -20,6 +20,14 @@ Run `TrafficMonitor-rs.exe` from the extracted directory. The two EXEs must stay
 
 Maintenance results are recorded in separate `maintenance-*.log` files and a `last-maintenance-run` marker under the machine diagnostic directory. They preserve the running collector's `last-service-run` marker and its independent missing-exit observation.
 
+## Bundled original skins
+
+Keep the `skins` folder beside `TrafficMonitor-rs.exe`. The 15 original TrafficMonitor
+skins appear in **Main window → Skins and layout → Switch skin**. Select a skin and
+choose **Apply and save** to use it; custom skin folders and per-skin appearance
+settings remain available. Original resource files, attribution and license texts
+are included under `skins/` and covered by the package inventory and hash check.
+
 ## Coordinated real Windows validation
 
 This sequence changes the machine service and requires the task owner's coordination of the desktop/taskbar slot. Isolated tests and successful packaging do not establish these results. Record the package receipt, displayed service status, exact Windows error, SCM configuration, installed file hashes and desktop/service logs. Snapshot the configuration and existing history records/contributions before maintenance and verify that they remain represented afterward. An actively monitoring desktop legitimately accumulates new traffic, so live history need not be byte-identical; use an isolated fixture if an exact byte comparison is needed. Original legacy files must remain byte-identical.

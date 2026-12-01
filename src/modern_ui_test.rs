@@ -577,6 +577,45 @@ fn close_to_tray_reopen_and_shutdown() {
                     println!(
                         "WinUI nine-item skin overrides, multi-skin drafts and save/readback passed"
                     );
+                    let bundled = traffic_monitor_rs::skins::bundled_skins().unwrap();
+                    assert_eq!(bundled.len(), 15);
+                    for name in ["0默认皮肤", "皮肤10（竖排）"] {
+                        wait_until(&ui, || {
+                            find_automation(&automation, handle, "skin-saved")
+                                .unwrap()
+                                .CurrentIsEnabled()
+                                .unwrap()
+                                .as_bool()
+                        });
+                        let previous = std::fs::read(store.path()).unwrap();
+                        select_combo(&ui, &automation, handle, "skin-saved", name);
+                        let directory = bundled
+                            .iter()
+                            .find(|directory| directory.file_name().unwrap() == name)
+                            .unwrap();
+                        let expected = directory.to_string_lossy();
+                        let expected = expected.strip_prefix(r"\\?\").unwrap_or(&expected);
+                        wait_until(&ui, || {
+                            value("appearance-Directory") == expected
+                                && find_automation(&automation, handle, "dialog-apply")
+                                    .unwrap()
+                                    .CurrentIsEnabled()
+                                    .unwrap()
+                                    .as_bool()
+                        });
+                        assert_eq!(
+                            std::fs::read(store.path()).unwrap(),
+                            previous,
+                            "selecting a bundled skin must only change the draft"
+                        );
+                        invoke("dialog-apply");
+                        let saved = commit_fixture_skin(&ui, &feature_root);
+                        assert_eq!(saved.directory.as_ref(), Some(directory));
+                        assert_eq!(store.load().unwrap(), saved);
+                    }
+                    println!(
+                        "WinUI bundled PNG/BMP skin selection, explicit apply and readback passed"
+                    );
                 }
                 dialogs::Feature::Ranking => {
                     wait_until(&ui, || {

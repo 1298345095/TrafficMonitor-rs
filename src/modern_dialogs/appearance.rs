@@ -84,6 +84,7 @@ struct LoadedSkin {
 }
 pub struct Editor {
     skin: SkinSettings,
+    bundled_skins: Vec<PathBuf>,
     directory: String,
     skin_model: Option<Box<LegacySkin>>,
     skin_items: Vec<MonitorItem>,
@@ -101,6 +102,11 @@ impl Editor {
     pub fn new(snapshot: &super::super::Snapshot, feature: Feature) -> Self {
         let mut value = Self {
             skin: SkinSettings::default(),
+            bundled_skins: if feature == Feature::Skin {
+                traffic_monitor_rs::skins::bundled_skins().unwrap_or_default()
+            } else {
+                Vec::new()
+            },
             directory: String::new(),
             skin_model: None,
             skin_items: SKIN_ITEMS.to_vec(),
@@ -223,6 +229,7 @@ impl Editor {
             .map(|profile| profile.directory.clone())
             .collect();
         directories.push(None);
+        directories.extend(self.bundled_skins.iter().cloned().map(Some));
         directories.push(self.skin.directory.clone());
         directories.sort();
         directories.dedup();
@@ -588,7 +595,13 @@ impl Editor {
                                 .map(|directory| {
                                     directory.as_deref().map_or_else(
                                         || tr("ui.default_appearance").to_owned(),
-                                        |directory| display_path(Some(directory)),
+                                        |directory| {
+                                            if self.bundled_skins.iter().any(|skin| skin == directory) {
+                                                directory.file_name().unwrap_or_default().to_string_lossy().into_owned()
+                                            } else {
+                                                display_path(Some(directory))
+                                            }
+                                        },
                                     )
                                 })
                                 .collect::<Vec<_>>(),

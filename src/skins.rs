@@ -1,4 +1,6 @@
 //! Read-only compatibility with `CSkinFile` at Lite baseline 930f1753.
+mod catalog;
+pub use catalog::bundled_skins;
 pub(crate) mod image;
 mod preferences;
 mod render;

@@ -65,6 +65,7 @@ try {
         }
         Copy-Item -LiteralPath (Join-Path $sourceRoot 'tools/reactor-runtime-files.txt') -Destination (Join-Path $package 'RUNTIME.txt')
     }
+    Copy-Item -LiteralPath (Join-Path $sourceRoot 'skins') -Destination (Join-Path $package 'skins') -Recurse
     Copy-Item -LiteralPath (Join-Path $sourceRoot 'docs/testing/zip-maintenance.md') -Destination (Join-Path $package 'README.md')
     $inventory = @(Get-ChildItem -LiteralPath $package -File -Recurse | Sort-Object FullName | ForEach-Object {
         [ordered]@{ name = [IO.Path]::GetRelativePath($package, $_.FullName).Replace('\', '/'); bytes = $_.Length; sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash }

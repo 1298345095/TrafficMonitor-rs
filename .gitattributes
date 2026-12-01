@@ -1,0 +1,2 @@
+# Keep upstream skin resources and license texts byte-identical on every checkout.
+skins/** -text
