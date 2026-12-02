@@ -39,8 +39,8 @@ pub(super) fn agent(proxy: &str, connect: Duration, global: Duration) -> io::Res
     })
 }
 
-// Fixed ureq3.1.3 joins its untimed SOCKS thread after recv_timeout. This private
-// connector bounds TCP plus the complete greeting/auth/connect exchange on the worker itself.
+// TCP setup and the complete SOCKS greeting/auth/connect exchange share one deadline.
+// Every blocking operation on this worker receives the remaining budget.
 struct BoundedSocks {
     credentials: Option<(String, String)>,
 }
@@ -59,13 +59,13 @@ type SocksTcp = <TcpConnector as Connector>::Out;
 struct Handshake {
     stream: TransportAdapter<SocksTcp>,
     deadline: Instant,
-    reason: ureq::Timeout,
+    timeout: NextTimeout,
 }
 impl Read for Handshake {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         self.stream.set_timeout(NextTimeout {
             after: remaining(self.deadline)?.into(),
-            reason: self.reason,
+            ..self.timeout
         });
         self.stream.read(buffer)
     }
@@ -74,7 +74,7 @@ impl Write for Handshake {
     fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
         self.stream.set_timeout(NextTimeout {
             after: remaining(self.deadline)?.into(),
-            reason: self.reason,
+            ..self.timeout
         });
         self.stream.write(buffer)
     }
@@ -100,14 +100,14 @@ fn target(address: SocketAddr) -> Vec<u8> {
 fn handshake(
     stream: SocksTcp,
     deadline: Instant,
-    reason: ureq::Timeout,
+    details: &ConnectionDetails,
     target: &[u8],
     credentials: Option<&(String, String)>,
 ) -> io::Result<SocksTcp> {
     let mut socket = Handshake {
-        stream: TransportAdapter::new(stream),
+        stream: TransportAdapter::new(stream, details.current_time.clone()),
         deadline,
-        reason,
+        timeout: details.timeout,
     };
     socket.write_all(if credentials.is_some() {
         &[5, 2, 2, 0]
@@ -230,16 +230,18 @@ impl Connector for BoundedSocks {
                         after: remaining(deadline)
                             .map_err(|error| transport_error(error, details.timeout.reason))?
                             .into(),
-                        reason: details.timeout.reason,
+                        ..details.timeout
                     },
+                    current_time: details.current_time.clone(),
                     run_connector: details.run_connector.clone(),
+                    register_shutdown: details.register_shutdown.clone(),
                 };
                 match TcpConnector::default().connect(&proxy_details, None) {
                     Ok(Some(stream)) => {
                         return handshake(
                             stream,
                             deadline,
-                            details.timeout.reason,
+                            details,
                             target,
                             self.credentials.as_ref(),
                         )

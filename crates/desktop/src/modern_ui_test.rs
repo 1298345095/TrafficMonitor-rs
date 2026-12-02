@@ -458,7 +458,7 @@ fn close_to_tray_reopen_and_shutdown() {
             );
             for i in 0..elements.Length().unwrap() {
                 let element = elements.GetElement(i).unwrap();
-                let name = element.CurrentName().unwrap().to_string();
+                let name = element.CurrentName().unwrap().display().to_string();
                 assert!(!name.contains("正在迁移"), "placeholder in {feature:?}");
                 assert!(
                     !name.contains("缺少界面文字"),
@@ -468,7 +468,7 @@ fn close_to_tray_reopen_and_shutdown() {
                     !name.starts_with("ui."),
                     "message ID leaked into {feature:?}: {name}"
                 );
-                let framework = element.CurrentFrameworkId().unwrap().to_string();
+                let framework = element.CurrentFrameworkId().unwrap().display().to_string();
                 if !traffic_monitor_rs::localization::is_chinese()
                     && name != "简体中文"
                     && !framework.is_empty()
@@ -482,8 +482,8 @@ fn close_to_tray_reopen_and_shutdown() {
                             || known.fallback.is_some()
                             || known.text == name,
                         "untranslated builtin in {feature:?}: {name}; id={}; framework={}",
-                        element.CurrentAutomationId().unwrap(),
-                        element.CurrentFrameworkId().unwrap()
+                        element.CurrentAutomationId().unwrap().display(),
+                        element.CurrentFrameworkId().unwrap().display()
                     );
                 }
             }
@@ -543,7 +543,7 @@ fn close_to_tray_reopen_and_shutdown() {
                                 .unwrap()
                                 .GetCurrentPatternAs(UIA_ValuePatternId)
                                 .unwrap();
-                        pattern.CurrentValue().unwrap().to_string()
+                        pattern.CurrentValue().unwrap().display().to_string()
                     };
                     let store = SkinSettingsStore::new(&feature_root);
                     read(&skin_a);
@@ -1054,7 +1054,7 @@ fn close_to_tray_reopen_and_shutdown() {
                     .find(|element| {
                         element
                             .CurrentAutomationId()
-                            .is_ok_and(|id| id.to_string() == "settings-scroller")
+                            .is_ok_and(|id| id == "settings-scroller")
                     })
                     .expect("settings scroll viewer is accessible");
                 let pattern: IUIAutomationScrollPattern =
@@ -1114,6 +1114,7 @@ fn close_to_tray_reopen_and_shutdown() {
                 .unwrap()
                 .CurrentName()
                 .unwrap()
+                .display()
                 .to_string();
             assert!(
                 !label.contains("缺少界面文字"),
@@ -2032,7 +2033,7 @@ unsafe fn select_combo(
             (0..elements.Length().unwrap())
                 .filter_map(|i| elements.GetElement(i).ok())
                 .find_map(|item| {
-                    (item.CurrentName().ok()?.to_string() == name)
+                    (item.CurrentName().ok()? == name)
                         .then(|| {
                             item.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(
                                 UIA_SelectionItemPatternId,
@@ -2067,6 +2068,7 @@ unsafe fn window_text_contains(
                 .unwrap()
                 .CurrentName()
                 .unwrap()
+                .display()
                 .to_string()
                 .contains(text)
         })
@@ -2089,11 +2091,7 @@ unsafe fn find_automation(
             .ok()?;
         (0..elements.Length().ok()?)
             .filter_map(|index| elements.GetElement(index).ok())
-            .find(|element| {
-                element
-                    .CurrentAutomationId()
-                    .is_ok_and(|value| value.to_string() == id)
-            })
+            .find(|element| element.CurrentAutomationId().is_ok_and(|value| value == id))
     }
 }
 

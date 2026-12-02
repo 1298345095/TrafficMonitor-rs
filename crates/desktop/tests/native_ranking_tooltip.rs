@@ -205,6 +205,7 @@ fn production_tracking_tooltip_fits_the_anchor_work_area_at_recorded_pointer() {
                 accessible
                     .get_accName(&child)
                     .unwrap()
+                    .display()
                     .to_string()
                     .starts_with("TrafficMonitor Rust")
             );

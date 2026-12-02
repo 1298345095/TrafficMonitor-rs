@@ -528,10 +528,10 @@ fn draw_graph(
             let to = point(bounds.right - 1, bounds.bottom - 1);
             target.DrawRectangle(
                 &D2D_RECT_F {
-                    left: from.X,
-                    top: from.Y,
-                    right: to.X,
-                    bottom: to.Y,
+                    left: from.x,
+                    top: from.y,
+                    right: to.x,
+                    bottom: to.y,
                 },
                 &brush,
                 1.0 / ratio,
