@@ -5,7 +5,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 use crate::{
     display_settings::DisplayContent,
-    skins::{LegacySkin, PngRenderer, RenderedSkin, SkinSettings, Surface},
+    skins::{LegacySkin, PngRenderer, RenderedSkin, SkinSettings, SkinTextCache, Surface},
     graphics::{self, Frame, Rect},
 };
 use windows::{
@@ -108,9 +108,8 @@ mod tests {
 pub(super) struct NativeSkin {
     pub model: LegacySkin,
     pub settings: SkinSettings,
-    large: Option<Bitmap>,
-    small: Option<Bitmap>,
     png: Option<PngRenderer>,
+    text: SkinTextCache,
     mask_large: Option<Bitmap>,
     mask_small: Option<Bitmap>,
 }
@@ -167,17 +166,13 @@ impl Drop for Bitmap {
 }
 impl NativeSkin {
     pub fn load(model: LegacySkin, settings: SkinSettings) -> windows::core::Result<Self> {
+        if !model.png {
+            // Validate both legacy BMP variants before replacing a live skin.
+            let _ = Bitmap::load(&model.background_large)?;
+            let _ = Bitmap::load(&model.background_small)?;
+        }
         Ok(Self {
-            large: if model.png {
-                None
-            } else {
-                Some(Bitmap::load(&model.background_large)?)
-            },
-            small: if model.png {
-                None
-            } else {
-                Some(Bitmap::load(&model.background_small)?)
-            },
+            text: SkinTextCache::default(),
             png: if model.png {
                 Some(PngRenderer::new(&model)?)
             } else {
@@ -330,7 +325,7 @@ impl NativeSkin {
             },
             1.0,
         )?;
-        crate::skins::draw_text(&self.model, &self.settings, content, frame)
+        self.text.draw(&self.model, &self.settings, content, frame)
     }
 
     pub fn render(
@@ -365,46 +360,5 @@ impl NativeSkin {
         }
     }
 
-    pub fn update_layer(
-        &self,
-        hwnd: windows::Win32::Foundation::HWND,
-        content: &DisplayContent,
-        dpi: u32,
-        alpha: u8,
-    ) -> windows::core::Result<()> {
-        use windows::Win32::{
-            Foundation::{POINT, SIZE},
-            Graphics::Gdi::{AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION},
-            UI::WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow},
-        };
-        let frame = self.render(content, dpi)?;
-        let mut surface = Surface::new(frame.width, frame.height)?;
-        surface.copy(&frame.pixels);
-        let size = SIZE {
-            cx: frame.width,
-            cy: frame.height,
-        };
-        let origin = POINT::default();
-        let blend = BLENDFUNCTION {
-            BlendOp: u8::try_from(AC_SRC_OVER).expect("constant fits"),
-            BlendFlags: 0,
-            SourceConstantAlpha: alpha,
-            AlphaFormat: u8::try_from(AC_SRC_ALPHA).expect("constant fits"),
-        };
-        // SAFETY: the owned surface/DC and value pointers remain live until Windows copies the frame.
-        unsafe {
-            UpdateLayeredWindow(
-                hwnd,
-                None,
-                None,
-                Some(&raw const size),
-                Some(surface.dc),
-                Some(&raw const origin),
-                windows::Win32::Foundation::COLORREF(0),
-                Some(&raw const blend),
-                ULW_ALPHA,
-            )
-        }
-    }
 }
 use std::os::windows::ffi::OsStrExt;

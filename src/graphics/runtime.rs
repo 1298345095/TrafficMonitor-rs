@@ -7,17 +7,23 @@ use std::{
     rc::{Rc, Weak},
 };
 
-use windows_canvas::{Bitmap, Brush, DashStyle, GpuDevice, StrokeStyle, StrokeStyleBuilder};
+use windows_canvas::{
+    Bitmap, Brush, DashStyle, GpuDevice, StrokeStyle, StrokeStyleBuilder, is_device_lost,
+};
 use windows_composition::{CompositionGraphicsDevice, Compositor};
 use windows_graphics::{
     Foundation::AsyncStatus,
     System::{DispatcherQueue, DispatcherQueueController},
     Win32::{
-        Foundation::{HWND, LPARAM, WPARAM},
-        System::WinRT::{
-            CreateDispatcherQueueController, DQTAT_COM_NONE, DQTYPE_THREAD_CURRENT,
-            DispatcherQueueOptions, RO_INIT_MULTITHREADED, RO_INIT_SINGLETHREADED, RoInitialize,
-            RoUninitialize,
+        Foundation::{CloseHandle, HANDLE, HWND, LPARAM, WAIT_OBJECT_0, WAIT_TIMEOUT, WPARAM},
+        Graphics::Direct3D11::ID3D11Device4,
+        System::{
+            Threading::{CreateEventW, WaitForSingleObject},
+            WinRT::{
+                CreateDispatcherQueueController, DQTAT_COM_NONE, DQTYPE_THREAD_CURRENT,
+                DispatcherQueueOptions, RO_INIT_MULTITHREADED, RO_INIT_SINGLETHREADED,
+                RoInitialize, RoUninitialize,
+            },
         },
         UI::WindowsAndMessaging::{
             DispatchMessageW, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE,
@@ -25,7 +31,7 @@ use windows_graphics::{
             WM_QUIT,
         },
     },
-    core::HRESULT,
+    core::{Error, HRESULT, Interface, PCWSTR},
 };
 
 use super::describe_error;
@@ -64,6 +70,14 @@ pub(super) fn invalidate_bitmap_cache() {
     }
 }
 
+pub(super) fn poll_device_loss() -> Result<(), String> {
+    let shared = SHARED.with(|slot| slot.borrow().upgrade());
+    if let Some(shared) = shared {
+        shared.poll_device_loss()?;
+    }
+    Ok(())
+}
+
 pub(super) struct DeviceResources {
     // Device-owned objects are released before their device.
     pub bitmaps: HashMap<PathBuf, Bitmap>,
@@ -89,6 +103,7 @@ impl DeviceResources {
 pub(super) struct Shared {
     // Rust drops fields in declaration order. Targets hold an Rc<Shared>, so
     // surfaces/targets are gone before these device and compositor owners.
+    removal: RefCell<Option<DeviceRemoval>>,
     pub resources: RefCell<DeviceResources>,
     composition: RefCell<Option<CompositionRuntime>>,
     windows: RefCell<Vec<usize>>,
@@ -101,6 +116,7 @@ impl Shared {
         let apartment = Apartment::new()?;
         let device = create_device(force_warp).map_err(describe_error)?;
         Ok(Self {
+            removal: RefCell::new(None),
             resources: RefCell::new(DeviceResources::new(device).map_err(describe_error)?),
             composition: RefCell::new(None),
             windows: RefCell::new(Vec::new()),
@@ -119,22 +135,35 @@ impl Shared {
         }
         let queue = QueueOwner::new()?;
         let compositor = Compositor::new().map_err(describe_error)?;
-        let device = self.resources.borrow().device.clone();
-        let graphics = device
-            .create_graphics_device(&compositor)
-            .map_err(describe_error)?;
+        let mut device = self.resources.borrow().device.clone();
+        let graphics = match device.create_graphics_device(&compositor) {
+            Ok(graphics) => graphics,
+            Err(error) if is_device_lost(error.code()) => {
+                self.recover_device()?;
+                device = self.resources.borrow().device.clone();
+                device.create_graphics_device(&compositor).map_err(describe_error)?
+            }
+            Err(error) => return Err(describe_error(error)),
+        };
+        let removal = DeviceRemoval::new(&device).map_err(describe_error)?;
         let result = (compositor.clone(), graphics.clone());
         *self.composition.borrow_mut() = Some(CompositionRuntime {
             graphics,
             compositor,
             _queue: queue,
         });
+        *self.removal.borrow_mut() = Some(removal);
         Ok(result)
     }
 
     pub(super) fn recover_device(&self) -> Result<(), String> {
         let device = create_device(self.force_warp).map_err(describe_error)?;
         let replacement = DeviceResources::new(device).map_err(describe_error)?;
+        let removal = if self.removal.borrow().is_some() {
+            Some(DeviceRemoval::new(&replacement.device).map_err(describe_error)?)
+        } else {
+            None
+        };
         let graphics = self
             .composition
             .borrow()
@@ -146,6 +175,8 @@ impl Shared {
                 .replace_graphics_device(&graphics)
                 .map_err(describe_error)?;
         }
+        // Stop observing the removed device before releasing its cached objects.
+        *self.removal.borrow_mut() = removal;
         *self.resources.borrow_mut() = replacement;
 
         // Rebinding invalidates every surface, including currently unchanged
@@ -166,6 +197,28 @@ impl Shared {
         Ok(())
     }
 
+    pub(super) fn poll_device_loss(&self) -> Result<(), String> {
+        let signaled = self.removal.borrow().as_ref()
+            .map_or(Ok(false), DeviceRemoval::is_signaled)
+            .map_err(describe_error)?;
+        if signaled {
+            self.recover_device()?;
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub(super) fn signal_device_loss_for_test(&self) -> Result<(), String> {
+        let device = self.resources.borrow().device.clone();
+        let removal = DeviceRemoval::new(&device).map_err(describe_error)?;
+        // SAFETY: this test owns an initialized event, and exercises the same
+        // notification path that D3D signals when a driver removes the device.
+        unsafe { windows_graphics::Win32::System::Threading::SetEvent(removal.event) }
+            .map_err(describe_error)?;
+        *self.removal.borrow_mut() = Some(removal);
+        Ok(())
+    }
+
     pub(super) fn register(&self, hwnd: usize) {
         self.windows.borrow_mut().push(hwnd);
     }
@@ -174,6 +227,55 @@ impl Shared {
         let mut windows = self.windows.borrow_mut();
         if let Some(index) = windows.iter().position(|registered| *registered == hwnd) {
             windows.swap_remove(index);
+        }
+    }
+}
+
+/// The D3D registration keeps no Rust callback and crosses no thread boundary.
+/// The UI thread observes the OS event from its existing message/timer pump.
+struct DeviceRemoval {
+    device: ID3D11Device4,
+    event: HANDLE,
+    cookie: u32,
+}
+
+impl DeviceRemoval {
+    fn new(device: &GpuDevice) -> windows_graphics::core::Result<Self> {
+        // The wrapper and generated bindings share windows-core 0.101. Query
+        // through the public Interface trait rather than reinterpreting a wrapper.
+        let device: ID3D11Device4 = device.d3d_device().cast()?;
+        // SAFETY: creates a private manual-reset event; this guard owns its
+        // registration and closes the handle only after unregistering it.
+        let event = unsafe { CreateEventW(None, true, false, PCWSTR::null())? };
+        // SAFETY: `event` is a live kernel event for this registration's lifetime.
+        let cookie = match unsafe { device.RegisterDeviceRemovedEvent(event) } {
+            Ok(cookie) => cookie,
+            Err(error) => {
+                // SAFETY: registration failed, so no device can retain the event.
+                unsafe { let _ = CloseHandle(event); }
+                return Err(error);
+            }
+        };
+        Ok(Self { device, event, cookie })
+    }
+
+    fn is_signaled(&self) -> windows_graphics::core::Result<bool> {
+        // SAFETY: this guard owns a live event; zero timeout never blocks the UI.
+        match unsafe { WaitForSingleObject(self.event, 0) } {
+            WAIT_OBJECT_0 => Ok(true),
+            WAIT_TIMEOUT => Ok(false),
+            _ => Err(Error::from_thread()),
+        }
+    }
+}
+
+impl Drop for DeviceRemoval {
+    fn drop(&mut self) {
+        // SAFETY: unregister first so D3D cannot signal a handle after it closes.
+        // The original registering device remains alive throughout both calls.
+        unsafe {
+            self.device.UnregisterDeviceRemoved(self.cookie);
+            let _ = CloseHandle(self.event);
         }
     }
 }

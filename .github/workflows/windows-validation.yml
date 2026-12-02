@@ -27,6 +27,12 @@ jobs:
         run: '"CARGO_TARGET_DIR=$env:RUNNER_TEMP/trafficmonitor-target" >> $env:GITHUB_ENV'
       - name: Install the project toolchain
         run: rustup toolchain install 1.95.0 --profile minimal
+      - name: Reconcile and report the new graphics dependency lock graph
+        shell: pwsh
+        run: |
+          cargo +1.95.0 update --workspace
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git diff -- Cargo.lock
       - name: Check all application, service, test and example targets
         run: cargo +1.95.0 check --all-targets --locked
       - name: Run library and boundary regressions

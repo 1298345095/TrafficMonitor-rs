@@ -240,6 +240,13 @@ pub fn invalidate_bitmap_cache() {
     runtime::invalidate_bitmap_cache();
 }
 
+/// Checks the registered D3D device-removal event without waiting. The desktop
+/// calls this after message dispatch, including its existing timer ticks, so an
+/// unchanged visible frame is also redrawn after a device reset.
+pub fn poll_device_loss() -> Result<(), String> {
+    runtime::poll_device_loss()
+}
+
 fn render_offscreen_using(
     shared: &Shared,
     width_px: i32,

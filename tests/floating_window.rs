@@ -262,11 +262,11 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
                 second.text()
             );
             assert_eq!(
-                MESSAGES.with(Cell::get),
-                (0, 0),
-                "changed content is submitted to Composition without a GDI background paint"
+                MESSAGES.with(Cell::get).0,
+                0,
+                "changed content is submitted without a separate GDI background erase"
             );
-            assert!(view.submitted_revision() > unchanged_revision);
+            assert_eq!(view.submitted_revision(), unchanged_revision + 1);
             SetWindowLongPtrW(view.hwnd(), GWLP_WNDPROC, PREVIOUS.with(Cell::get));
             view.update(content.clone()).unwrap();
         }

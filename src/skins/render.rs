@@ -4,7 +4,8 @@
     reason = "the compatibility DIB owns its memory DC and bitmap until the pixel copy completes"
 )]
 #![deny(unsafe_op_in_unsafe_fn)]
-use super::{LegacySkin, SkinSettings, image::Image};
+use super::{LegacySkin, SkinFont, SkinSettings, image::Image};
+use std::cell::RefCell;
 use crate::{
     display_settings::DisplayContent,
     graphics::{self, Font, Frame, Rect, TextAlign},
@@ -30,6 +31,8 @@ pub struct RenderedSkin {
 pub(crate) struct PngRenderer {
     large: Image,
     small: Image,
+    text: SkinTextCache,
+    _graphics: graphics::Runtime,
 }
 
 impl LegacySkin {
@@ -58,6 +61,8 @@ impl PngRenderer {
         Ok(Self {
             large: Image::load(&model.background_large)?,
             small: Image::load(&model.background_small)?,
+            text: SkinTextCache::default(),
+            _graphics: graphics::Runtime::new().map_err(native_error)?,
         })
     }
 
@@ -103,7 +108,7 @@ impl PngRenderer {
             },
             1.0,
         )?;
-        draw_text(model, settings, content, frame)
+        self.text.draw(model, settings, content, frame)
     }
 
     pub fn render(
@@ -127,15 +132,42 @@ impl PngRenderer {
     }
 }
 
+/// Keeps each skin's font and its bounded text-layout cache across monitoring updates.
+#[derive(Default)]
+pub(crate) struct SkinTextCache(RefCell<Option<(SkinFont, Font)>>);
+
+impl SkinTextCache {
+    pub fn draw(
+        &self,
+        model: &LegacySkin,
+        settings: &SkinSettings,
+        content: &DisplayContent,
+        frame: &mut Frame<'_, '_>,
+    ) -> Result<(), String> {
+        let spec = settings.font.as_ref().unwrap_or(&model.font);
+        let font = self.0.borrow().as_ref()
+            .filter(|(cached, _)| cached == spec)
+            .map(|(_, font)| font.clone());
+        let font = match font {
+            Some(font) => font,
+            None => {
+                let font = Font::new(&spec.name, spec.points as f32 * 96.0 / 72.0, spec.style)?;
+                self.0.replace(Some((spec.clone(), font.clone())));
+                font
+            }
+        };
+        draw_text(model, settings, content, &font, frame)
+    }
+}
+
 /// Uses the same DirectWrite layout policy for PNG, BMP, preview and live content.
-pub(crate) fn draw_text(
+fn draw_text(
     model: &LegacySkin,
     settings: &SkinSettings,
     content: &DisplayContent,
+    font: &Font,
     frame: &mut Frame<'_, '_>,
 ) -> Result<(), String> {
-    let spec = settings.font.as_ref().unwrap_or(&model.font);
-    let font = Font::new(&spec.name, spec.points as f32 * 96.0 / 72.0, spec.style as u8)?;
     for mut item in model.text(content, settings) {
         let p = &item.placement;
         let bounds = Rect {
@@ -152,15 +184,15 @@ pub(crate) fn draw_text(
             width = font.measure(&text)?.0;
         }
         if p.align == 3 && width < bounds.width {
-            frame.text(&font, &item.label, bounds, TextAlign::Left, false, item.color)?;
-            frame.text(&font, &item.value, bounds, TextAlign::Right, false, item.color)?;
+            frame.text(font, &item.label, bounds, TextAlign::Left, false, item.color)?;
+            frame.text(font, &item.value, bounds, TextAlign::Right, false, item.color)?;
         } else {
             let align = match p.align {
                 1 => TextAlign::Right,
                 2 => TextAlign::Center,
                 _ => TextAlign::Left,
             };
-            frame.text(&font, &text, bounds, align, false, item.color)?;
+            frame.text(font, &text, bounds, align, false, item.color)?;
         }
     }
     Ok(())

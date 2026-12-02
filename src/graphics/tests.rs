@@ -254,6 +254,24 @@ fn device_recreation_retains_device_independent_text_layouts() {
 }
 
 #[test]
+fn signaled_device_notification_replaces_the_device_once() {
+    use windows_graphics::core::Interface;
+
+    let shared = runtime::Shared::new(true).expect("create WARP graphics");
+    // Retain the old COM reference so its identity cannot be recycled while
+    // checking that recovery installed a genuinely different device instance.
+    let before = shared.resources.borrow().device.d3d_device().clone();
+    shared.signal_device_loss_for_test().expect("signal the registered OS event");
+    shared.poll_device_loss().expect("recover from the signaled notification");
+    let replacement = shared.resources.borrow().device.d3d_device().clone();
+    assert_ne!(before.as_raw(), replacement.as_raw());
+
+    shared.poll_device_loss().expect("poll the replacement event");
+    let after_idle_poll = shared.resources.borrow().device.d3d_device().clone();
+    assert_eq!(replacement.as_raw(), after_idle_poll.as_raw());
+}
+
+#[test]
 fn invalid_offscreen_dimensions_and_dpi_fail_before_drawing() {
     let shared = runtime::Shared::new(true).expect("create WARP graphics");
     for (width, height, dpi) in [(-1, 4, 96), (4, 0, 96), (4, 4, 0), (i32::MAX, 2, 96)] {

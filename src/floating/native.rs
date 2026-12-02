@@ -818,9 +818,14 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 s.request_render(hwnd);
                 return LRESULT(0);
             }
-            WM_NCDESTROY => unsafe {
-                SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
-            },
+            WM_NCDESTROY => {
+                s.renderer.borrow_mut().take();
+                s.layered_surface.borrow_mut().take();
+                s.dirty.set(false);
+                s.render_queued.set(false);
+                // SAFETY: remove the callback pointer after releasing this HWND's presentation target.
+                unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0); }
+            }
             _ => {}
         }
     }

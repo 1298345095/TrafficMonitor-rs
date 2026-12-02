@@ -100,6 +100,21 @@ TrafficMonitor-rs 由普通权限桌面进程和可选采集服务组成。桌�
 
 图表对同一个 observation 的重绘更新当前桶，量程变化清空旧桶，缺失读数保留空隙。`DisplaySettings::content`、`Appearance::content` 和旧类型导入路径继续可用，其实现分别归投影模块和兼容导出门面。
 
+## 原生监控显示渲染
+
+| 路径 | 负责内容 |
+| --- | --- |
+| `graphics/runtime.rs` | UI 线程共享 D3D11/D2D、system compositor、DispatcherQueue 和设备恢复 |
+| `graphics/text.rs` | fallible DirectWrite 格式、度量、布局及有界缓存 |
+| `graphics.rs` | 每 HWND 的 front/back surface、DPI 入口、WIC 图片缓存与离屏输出 |
+| `taskbar/layout.rs`、`paint.rs` | 稳定占位、点击几何与 Direct2D 任务栏绘制 |
+| `floating/native.rs` | 浮窗布局、输入策略、Composition/layered 呈现及首帧 |
+| `skins/render.rs` | 皮肤与预览共用的图片裁剪、DirectWrite 文字与精度回退 |
+
+任务栏和普通/BMP 悬浮窗通过系统 `Windows.UI.Composition` 呈现。PNG 皮肤与鼠标穿透模式使用 Direct2D 离屏帧和 layered 呈现，保留逐像素及跨进程输入行为。共享设备由 desktop Runtime 持有；窗口目标和状态在各 HWND 所有者内。任务栏最近成功提交的完整帧同时提供文字、历史、布局和点击项目，pending 内容通过消息分发后的 `render_pending` 提交。
+
+坐标以 DIP 布局、物理像素承载，通过单一绘制入口缩放。字体和图形 API 采用同代 graphics bindings；现有 Win32 边界仅传原始 HWND 和值数据。具体生命周期、兼容路径与验证见 [ADR 0011](adr/0011-modern-native-rendering.md) 和 [现代渲染验证](testing/modern-rendering.md)。
+
 ## 进程详情原生窗口
 
 `process_details_window.rs` 保留窗口的公开操作及生命周期入口。`state.rs` 按表格、连接与地理信息、签名、操作反馈、显示状态和原生资源分组；`table.rs` 负责历史与实时选择策略及单元格投影；`connection_projection.rs` 负责连接文字与端点选择；`controls.rs` 共用列定义进行创建与 DPI 更新；`refresh.rs` 将一次投影提交给 owner-data 控件。

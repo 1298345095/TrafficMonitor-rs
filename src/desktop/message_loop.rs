@@ -112,6 +112,16 @@ pub(super) fn run(state: &WindowState, hwnd: HWND) -> windows::core::Result<()> 
             }
         }
         state.poll_updates();
+        if let Err(error) = traffic_monitor_rs::graphics::poll_device_loss() {
+            state.record_event(traffic_monitor_rs::diagnostics::Event {
+                level: traffic_monitor_rs::diagnostics::Level::Error,
+                module: "graphics",
+                operation: "device_recovery",
+                result: "failed",
+                windows_error: None,
+                details: &error,
+            });
+        }
         state.finish_deferred_import_exit(hwnd);
         // Geometry callbacks only mark pending work. Submit complete frames after dispatch,
         // once synchronous SetWindowPos/WM_PAINT reentry has returned.
