@@ -10,12 +10,13 @@ use windows::Win32::{
         HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi},
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
         WindowsAndMessaging::{
-            DestroyIcon, HICON, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, LoadIconW,
-            LoadImageW, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SendMessageW,
-            WM_DPICHANGED, WM_NCDESTROY, WM_SETICON,
+            HICON, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, LoadIconW, LoadImageW,
+            SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SendMessageW, WM_DPICHANGED,
+            WM_NCDESTROY, WM_SETICON,
         },
     },
 };
+use windows_core::Owned;
 use windows_result::{Error, Result};
 use windows_strings::PCWSTR;
 
@@ -23,10 +24,10 @@ use windows_strings::PCWSTR;
 pub const RESOURCE_ID: u16 = 1;
 const ICON_POLICY: usize = 1;
 
-struct WindowIcons([HICON; 2]);
+struct WindowIcons([Owned<HICON>; 2]);
 impl WindowIcons {
     fn load(dpi: u32) -> Result<Self> {
-        let mut icons = Self([HICON::default(); 2]);
+        let mut icons = Self(std::array::from_fn(|_| Owned::default()));
         // SAFETY: all identifiers are module-owned resources. Without LR_SHARED, each
         // requested DPI/size receives its own icon rather than the first cached size.
         unsafe {
@@ -36,7 +37,7 @@ impl WindowIcons {
                 .iter_mut()
                 .zip([(SM_CXICON, SM_CYICON), (SM_CXSMICON, SM_CYSMICON)])
             {
-                *icon = HICON(
+                *icon = Owned::new(HICON(
                     LoadImageW(
                         Some(module),
                         PCWSTR(usize::from(RESOURCE_ID) as *const u16),
@@ -46,10 +47,13 @@ impl WindowIcons {
                         LR_DEFAULTCOLOR,
                     )?
                     .0,
-                );
+                ));
             }
         }
         Ok(icons)
+    }
+    fn handles(&self) -> [HICON; 2] {
+        self.0.each_ref().map(|icon| **icon)
     }
     unsafe fn assign(window: HWND, icons: [HICON; 2]) {
         // SAFETY: caller owns the live window and retains these icons while it uses them.
@@ -61,16 +65,6 @@ impl WindowIcons {
                     Some(WPARAM(kind as usize)),
                     Some(LPARAM(icon.0 as isize)),
                 );
-            }
-        }
-    }
-}
-impl Drop for WindowIcons {
-    fn drop(&mut self) {
-        for icon in self.0 {
-            if !icon.is_invalid() {
-                // SAFETY: LoadImageW returned this non-shared icon; this is its sole owner.
-                let _ = unsafe { DestroyIcon(icon) };
             }
         }
     }
@@ -111,7 +105,8 @@ pub unsafe fn install(window: HWND) -> Result<()> {
             return Err(Error::from_thread());
         }
         let icons = Box::into_raw(icons);
-        WindowIcons::assign(window, (*icons).0);
+        let handles = (*icons).handles();
+        WindowIcons::assign(window, handles);
     }
     Ok(())
 }
@@ -138,7 +133,8 @@ unsafe extern "system" fn icon_policy(
             match WindowIcons::load(dpi) {
                 Ok(icons) => {
                     let old = std::mem::replace(&mut *(data as *mut WindowIcons), icons);
-                    WindowIcons::assign(window, (*(data as *mut WindowIcons)).0);
+                    let handles = (*(data as *mut WindowIcons)).handles();
+                    WindowIcons::assign(window, handles);
                     drop(old);
                 }
                 Err(error) => {

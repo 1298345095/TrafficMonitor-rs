@@ -4,14 +4,15 @@ use traffic_monitor_rs::process_ranking::RankingColorMode;
 use windows::Win32::{
     Foundation::COLORREF,
     Graphics::Gdi::{
-        COLOR_WINDOW, COLOR_WINDOWTEXT, CreateSolidBrush, DeleteObject, GetSysColor,
-        GetSysColorBrush, HBRUSH, HFONT,
+        COLOR_WINDOW, COLOR_WINDOWTEXT, CreateSolidBrush, GetSysColor, GetSysColorBrush, HBRUSH,
+        HFONT,
     },
     UI::HiDpi::{
         DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
         SetThreadDpiAwarenessContext,
     },
 };
+use windows_core::Owned;
 
 pub(super) struct DpiContext(DPI_AWARENESS_CONTEXT);
 impl DpiContext {
@@ -52,7 +53,7 @@ pub fn with_theme_brush_failure_for_test<T>(operation: impl FnOnce() -> T) -> T 
     let _reset = Reset(FAIL_THEME_BRUSH.replace(true));
     operation()
 }
-pub(super) struct ThemeBrush(pub(super) HBRUSH);
+pub(super) struct ThemeBrush(pub(super) Owned<HBRUSH>);
 impl ThemeBrush {
     fn new(color: u32) -> windows_result::Result<Self> {
         #[cfg(test)]
@@ -67,24 +68,19 @@ impl ThemeBrush {
         if brush.is_invalid() {
             Err(windows_result::Error::from_thread())
         } else {
-            Ok(Self(brush))
+            // SAFETY: successful creation returned a unique brush, never a shared system brush.
+            Ok(Self(unsafe { Owned::new(brush) }))
         }
-    }
-}
-impl Drop for ThemeBrush {
-    fn drop(&mut self) {
-        // SAFETY: synchronous brush uses never retain a DC selection; fallback or final teardown
-        // drops this owned brush only after those calls return.
-        let _ = unsafe { DeleteObject(self.0.into()) };
     }
 }
 
 pub(super) struct ThemeResources {
+    // State is released after child destruction; retain the original font-before-brush drop order.
+    pub font: RefCell<Owned<HFONT>>,
     pub color_mode: Cell<RankingColorMode>,
     pub dark: Cell<bool>,
     pub brushes: Option<[ThemeBrush; 2]>,
     pub error: RefCell<Option<String>>,
-    pub font: Cell<HFONT>,
 }
 impl ThemeResources {
     pub fn new(color_mode: RankingColorMode) -> Self {
@@ -96,7 +92,7 @@ impl ThemeResources {
             dark: Cell::new(color_mode.is_dark()),
             brushes: brushes.ok(),
             error: RefCell::new(error),
-            font: Cell::new(HFONT::default()),
+            font: RefCell::new(Owned::default()),
         }
     }
     pub fn colors(&self) -> (u32, u32) {
@@ -113,17 +109,7 @@ impl ThemeResources {
         self.brushes.as_ref().map_or_else(
             // SAFETY: borrowed system brush is never owned or deleted by this window.
             || unsafe { GetSysColorBrush(COLOR_WINDOW) },
-            |brushes| brushes[usize::from(self.dark.get())].0,
+            |brushes| *brushes[usize::from(self.dark.get())].0,
         )
-    }
-}
-impl Drop for ThemeResources {
-    fn drop(&mut self) {
-        // SAFETY: ProcessDetailsWindow destroys all child controls before releasing boxed State.
-        unsafe {
-            if !self.font.get().is_invalid() {
-                let _ = DeleteObject(self.font.get().into());
-            }
-        }
     }
 }

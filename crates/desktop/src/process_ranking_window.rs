@@ -21,10 +21,10 @@ use windows::Win32::{
     Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM},
     Graphics::Gdi::{
         BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, COLOR_WINDOW, COLOR_WINDOWTEXT,
-        CreateFontW, CreateSolidBrush, DEFAULT_CHARSET, DeleteObject, EndPaint, GetMonitorInfoW,
-        GetSysColor, GetSysColorBrush, HBRUSH, HDC, HFONT, InvalidateRect,
-        MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect, MonitorFromWindow,
-        OUT_DEFAULT_PRECIS, PAINTSTRUCT, SetBkColor, SetTextColor,
+        CreateFontW, CreateSolidBrush, DEFAULT_CHARSET, EndPaint, GetMonitorInfoW, GetSysColor,
+        GetSysColorBrush, HBRUSH, HDC, HFONT, InvalidateRect, MONITOR_DEFAULTTONEAREST,
+        MONITORINFO, MonitorFromRect, MonitorFromWindow, OUT_DEFAULT_PRECIS, PAINTSTRUCT,
+        SetBkColor, SetTextColor,
     },
     UI::{
         HiDpi::{
@@ -45,6 +45,7 @@ use windows::Win32::{
         },
     },
 };
+use windows_core::Owned;
 use windows_strings::{PCWSTR, w};
 #[path = "process_ranking_window/interactions.rs"]
 mod interactions;
@@ -59,7 +60,7 @@ const CLOSE: u16 = 41802;
 const DETAILS: u16 = 41803;
 const CLASS: PCWSTR = w!("TrafficMonitorRs.ProcessRanking.v1");
 
-struct Font(HFONT);
+type Font = Owned<HFONT>;
 #[cfg(test)]
 thread_local! { static FAIL_THEME_BRUSH: Cell<bool> = const { Cell::new(false) }; }
 /// Private native fixture seam: fail only this view's new theme-brush allocations.
@@ -78,7 +79,7 @@ pub fn with_theme_brush_failure_for_test<T>(operation: impl FnOnce() -> T) -> T 
     let _reset = Reset(FAIL_THEME_BRUSH.replace(true));
     operation()
 }
-struct Brush(HBRUSH);
+struct Brush(Owned<HBRUSH>);
 impl Brush {
     fn new(color: u32) -> windows_result::Result<Self> {
         #[cfg(test)]
@@ -93,15 +94,9 @@ impl Brush {
         if brush.is_invalid() {
             Err(windows_result::Error::from_thread())
         } else {
-            Ok(Self(brush))
+            // SAFETY: successful creation returned a unique brush, never a shared system brush.
+            Ok(Self(unsafe { Owned::new(brush) }))
         }
-    }
-}
-impl Drop for Brush {
-    fn drop(&mut self) {
-        // SAFETY: synchronous brush uses never retain a DC selection; fallback or final teardown
-        // drops this owned brush only after those calls return.
-        let _ = unsafe { DeleteObject(self.0.into()) };
     }
 }
 struct DpiContext(DPI_AWARENESS_CONTEXT);
@@ -123,12 +118,6 @@ impl Drop for DpiContext {
         unsafe {
             SetThreadDpiAwarenessContext(self.0);
         }
-    }
-}
-impl Drop for Font {
-    fn drop(&mut self) {
-        // SAFETY: owned font is no longer selected in a DC or used by a live control.
-        let _ = unsafe { DeleteObject(self.0.into()) };
     }
 }
 struct State {
@@ -177,8 +166,8 @@ impl ProcessRankingWindow {
         let _dpi_context = DpiContext::enter()?;
         // SAFETY: reads this UI thread's owned parent; font and shared system resources are distinct.
         let dpi = unsafe { GetDpiForWindow(parent) }.max(96);
-        let font = Font(unsafe {
-            CreateFontW(
+        let font = unsafe {
+            Owned::new(CreateFontW(
                 -scale(13, dpi),
                 0,
                 0,
@@ -193,9 +182,9 @@ impl ProcessRankingWindow {
                 CLEARTYPE_QUALITY,
                 0,
                 w!("Segoe UI"),
-            )
-        });
-        if font.0.is_invalid() {
+            ))
+        };
+        if font.is_invalid() {
             return Err(windows_result::Error::from_thread());
         }
         let theme_brushes =
@@ -272,7 +261,7 @@ impl ProcessRankingWindow {
             [18, 510, 260, 30],
             dpi,
             WINDOW_STYLE(BS_AUTOCHECKBOX as u32),
-            window.state.font.borrow().0,
+            **window.state.font.borrow(),
         )?);
         child(
             hwnd,
@@ -281,7 +270,7 @@ impl ProcessRankingWindow {
             [280, 510, 75, 30],
             dpi,
             WINDOW_STYLE::default(),
-            window.state.font.borrow().0,
+            **window.state.font.borrow(),
         )?;
         child(
             hwnd,
@@ -290,7 +279,7 @@ impl ProcessRankingWindow {
             [365, 510, 115, 30],
             dpi,
             WINDOW_STYLE::default(),
-            window.state.font.borrow().0,
+            **window.state.font.borrow(),
         )?;
         child(
             hwnd,
@@ -299,7 +288,7 @@ impl ProcessRankingWindow {
             [495, 510, 115, 30],
             dpi,
             WINDOW_STYLE::default(),
-            window.state.font.borrow().0,
+            **window.state.font.borrow(),
         )?;
         // SAFETY: control belongs to this view; checked state is scalar.
         unsafe {
@@ -570,8 +559,8 @@ impl State {
         }
         let dpi = popup_layout_dpi(monitor.rcWork, monitor_dpi);
         // Complete fallible layout before publishing a font to any live control.
-        let font = Font(unsafe {
-            CreateFontW(
+        let font = unsafe {
+            Owned::new(CreateFontW(
                 -scale(13, dpi),
                 0,
                 0,
@@ -586,9 +575,9 @@ impl State {
                 CLEARTYPE_QUALITY,
                 0,
                 w!("Segoe UI"),
-            )
-        });
-        if font.0.is_invalid() {
+            ))
+        };
+        if font.is_invalid() {
             return Err(windows_result::Error::from_thread());
         }
         let mut controls = Vec::new();
@@ -624,7 +613,7 @@ impl State {
                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
             )?;
         }
-        let handle = font.0;
+        let handle = *font;
         let previous = self.font.replace(font);
         // SAFETY: the replacement is owned before publication; no fallible operation
         // can drop it while controls use it. The prior font lives until all switch.
@@ -662,7 +651,7 @@ impl State {
         self.theme_brushes.as_ref().map_or_else(
             // SAFETY: Windows owns this borrowed brush; it is never deleted by the view.
             || unsafe { GetSysColorBrush(COLOR_WINDOW) },
-            |brushes| brushes[usize::from(self.dark.get())].0,
+            |brushes| *brushes[usize::from(self.dark.get())].0,
         )
     }
     fn update_icons(&self) {

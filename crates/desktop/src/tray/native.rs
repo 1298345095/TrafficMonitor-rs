@@ -1,10 +1,9 @@
 //! Owned embedded icons. Loading these resources does not register any Shell icon.
 #![allow(unsafe_code, reason = "owned Win32 HICON resources")]
-use windows::Win32::UI::WindowsAndMessaging::{
-    CreateIconFromResourceEx, DestroyIcon, HICON, LR_DEFAULTCOLOR,
-};
+use windows::Win32::UI::WindowsAndMessaging::{CreateIconFromResourceEx, HICON, LR_DEFAULTCOLOR};
+use windows_core::Owned;
 
-pub struct TrayIcons([HICON; 6]);
+pub struct TrayIcons([Owned<HICON>; 6]);
 impl TrayIcons {
     /// # Errors
     /// Reports corrupt ICO directories or native icon allocation failures.
@@ -17,31 +16,23 @@ impl TrayIcons {
             include_bytes!("../../../../assets/tray/4.ico"),
             include_bytes!("../../../../assets/tray/5.ico"),
         ];
-        let mut icons = Self([HICON::default(); 6]);
+        let mut icons = Self(std::array::from_fn(|_| Owned::default()));
         for (slot, bytes) in icons.0.iter_mut().zip(bytes) {
             let image = icon_image(bytes)?;
             // SAFETY: validated ICO image bytes live through the synchronous decoder; the returned
             // handle is owned here (no LR_SHARED) and destroyed once after Shell teardown.
             *slot = unsafe {
-                CreateIconFromResourceEx(image, true, 0x0003_0000, 16, 16, LR_DEFAULTCOLOR)
-            }
-            .map_err(|e| e.to_string())?;
+                Owned::new(
+                    CreateIconFromResourceEx(image, true, 0x0003_0000, 16, 16, LR_DEFAULTCOLOR)
+                        .map_err(|e| e.to_string())?,
+                )
+            };
         }
         Ok(icons)
     }
     #[must_use]
     pub fn get(&self, index: u8) -> Option<HICON> {
-        self.0.get(usize::from(index)).copied()
-    }
-}
-impl Drop for TrayIcons {
-    fn drop(&mut self) {
-        for icon in self.0 {
-            if !icon.is_invalid() {
-                // SAFETY: each non-shared handle was created above and is released exactly once.
-                let _ = unsafe { DestroyIcon(icon) };
-            }
-        }
+        self.0.get(usize::from(index)).map(|icon| **icon)
     }
 }
 

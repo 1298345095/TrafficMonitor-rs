@@ -7,7 +7,7 @@
 
 use windows::Win32::{
     Foundation::{HANDLE, HWND, LPARAM, LRESULT, WPARAM},
-    Graphics::Gdi::{CreateFontIndirectW, DeleteObject, HFONT},
+    Graphics::Gdi::{CreateFontIndirectW, HFONT},
     UI::{
         HiDpi::{GetDpiForWindow, SystemParametersInfoForDpi},
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
@@ -17,6 +17,7 @@ use windows::Win32::{
         },
     },
 };
+use windows_core::Owned;
 use windows_result::BOOL;
 use windows_strings::w;
 
@@ -70,37 +71,26 @@ pub fn apply_at_dpi(window: HWND, dpi: u32) -> windows_result::Result<()> {
             (*state).dpi = dpi;
             Some(std::mem::replace(&mut (*state).font, font))
         };
-        let font = (*state).font;
+        let font = *(*state).font;
         SendMessageW(window, WM_SETFONT, Some(WPARAM(font.0 as usize)), None);
         let _ = EnumChildWindows(Some(window), Some(assign), LPARAM(font.0 as isize));
-        if let Some(old) = old {
-            let _ = DeleteObject(old.into());
-        }
+        drop(old);
     }
     crate::native_metric_label::install_children(window)
 }
 
 struct Font {
-    font: HFONT,
+    font: Owned<HFONT>,
     dpi: u32,
 }
 
-impl Drop for Font {
-    fn drop(&mut self) {
-        // SAFETY: the parent has destroyed its children before releasing this uniquely owned font.
-        unsafe {
-            let _ = DeleteObject(self.font.into());
-        }
-    }
-}
-
 /// Create the same DPI-specific system message font used by standard dialogs.
-/// The caller owns the returned GDI font and releases it after controls stop using it.
+/// The returned owner must outlive every control or DC using its borrowed font handle.
 /// # Errors
 /// Returns a native metrics-query or font-allocation failure.
 /// # Panics
 /// Panics if the fixed native metrics size does not fit its 32-bit size field.
-pub fn create_message_font(dpi: u32) -> windows_result::Result<HFONT> {
+pub fn create_message_font(dpi: u32) -> windows_result::Result<Owned<HFONT>> {
     let size = u32::try_from(std::mem::size_of::<NONCLIENTMETRICSW>())
         .expect("native metrics size fits u32");
     let mut metrics = NONCLIENTMETRICSW {
@@ -120,7 +110,7 @@ pub fn create_message_font(dpi: u32) -> windows_result::Result<HFONT> {
         if font.is_invalid() {
             Err(windows_result::Error::from_thread())
         } else {
-            Ok(font)
+            Ok(Owned::new(font))
         }
     }
 }
@@ -146,7 +136,8 @@ unsafe extern "system" fn lifetime(
     // destruction; removal prevents another release, and the native procedure finishes first.
     unsafe {
         if message == WM_GETFONT {
-            return LRESULT((*(data as *const Font)).font.0 as isize);
+            let font = *(*(data as *const Font)).font;
+            return LRESULT(font.0 as isize);
         }
         if message == WM_NCDESTROY {
             let _ = RemoveWindowSubclass(window, Some(lifetime), id);

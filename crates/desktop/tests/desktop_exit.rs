@@ -470,10 +470,10 @@ unsafe fn probe_options(controller: HWND, data_root: &std::path::Path) {
             "window action did not synchronize its checkbox"
         );
         let (menu, tray) = desktop::create_desktop_menu().unwrap();
-        let count = GetMenuItemCount(Some(menu.0));
+        let count = GetMenuItemCount(Some(*menu));
         assert!(count <= 14, "daily menu remained a flat list: {count}");
         let mut commands = Vec::new();
-        collect_menu_commands(menu.0, &mut commands);
+        collect_menu_commands(*menu, &mut commands);
         for required in [
             40001,
             40002,
@@ -498,14 +498,11 @@ unsafe fn probe_options(controller: HWND, data_root: &std::path::Path) {
         }
         let command = u32::from(traffic_monitor_rs::floating::TOPMOST_FLOATING);
         assert_ne!(
-            CheckMenuItem(menu.0, command, (MF_BYCOMMAND | MF_CHECKED).0),
+            CheckMenuItem(*menu, command, (MF_BYCOMMAND | MF_CHECKED).0),
             u32::MAX
         );
-        assert_ne!(
-            GetMenuState(menu.0, command, MF_BYCOMMAND) & MF_CHECKED.0,
-            0
-        );
-        let root = menu.0;
+        assert_ne!(GetMenuState(*menu, command, MF_BYCOMMAND) & MF_CHECKED.0, 0);
+        let root = *menu;
         drop(menu);
         assert!(
             !IsMenu(root).as_bool() && !IsMenu(tray).as_bool(),

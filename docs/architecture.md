@@ -26,6 +26,8 @@ core 的构建脚本经 build_support/provenance.rs 生成全局 Build ID，并�
 
 进程身份与归属查询、同步消息管道、服务安装、桌面进程操作及磁盘查询中的句柄使用 `windows-core::Owned` 释放。创建和访问仍经过各领域的薄适配，保留原有最小权限、PID/创建时间校验、管道对端验证和安装目录在操作完成前禁止删除共享的规则。借用的句柄与伪句柄不交给 Owned；需要跨线程传递的图标和崩溃处理器的事件仍保留专用所有权边界。
 
+窗口/托盘的独占图标、原生控件字体、主题画刷、弹出菜单和命中区域也由 Owned 释放。系统字体创建直接返回 `Owned<HFONT>`，旧字体和旧窗口图标仍在所有控件切换之后释放；窗口/子类状态继续存活到原有销毁回调结束。系统共享画刷与共享图标保持借用。子菜单附加和 SetWindowRgn 成功时才用 `Owned::into_raw` 将所有权交给 Windows，失败时由当前 owner 清理。
+
 下列行为仍使用窄范围的原生互操作：
 
 - 当前 `windows-text` 的格式创建、布局和测量在原生失败时 panic，没有对应的 fallible 构造入口。已有渲染器继续通过 Result 返回字体与布局错误，并保留 LOGFONT 的 cell/em 换算、原生 STATIC 的 whole-word 换行和既有 UTF-16 装饰范围；Canvas 通过共享适配绘制这些 DirectWrite layout。

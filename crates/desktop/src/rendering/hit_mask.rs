@@ -19,12 +19,12 @@ use windows::Win32::{
             IDWriteTextLayout, IDWriteTextRenderer, IDWriteTextRenderer_Impl,
         },
         Gdi::{
-            CreateRectRgn, DeleteObject, ExtCreateRegion, HRGN, RDH_RECTANGLES, RGNDATA,
-            RGNDATAHEADER, SetWindowRgn,
+            CreateRectRgn, ExtCreateRegion, HRGN, RDH_RECTANGLES, RGNDATA, RGNDATAHEADER,
+            SetWindowRgn,
         },
     },
 };
-use windows_core::{ComObjectInner, IUnknown, Ref, implement};
+use windows_core::{ComObjectInner, IUnknown, Owned, Ref, implement};
 use windows_result::{BOOL, Error, Result};
 
 // Direct2D's hinted atlas glyphs and DirectWrite analysis can differ at the outermost
@@ -119,30 +119,23 @@ impl Mask {
         }
     }
 }
-pub(crate) struct Region(pub HRGN);
+pub(crate) struct Region(pub Owned<HRGN>);
 impl Region {
     pub fn new(handle: HRGN) -> Result<Self> {
         if handle.is_invalid() {
             Err(Error::from_thread())
         } else {
-            Ok(Self(handle))
+            // SAFETY: successful region creation transfers a unique GDI region to this owner.
+            Ok(Self(unsafe { Owned::new(handle) }))
         }
     }
     pub fn install(self, hwnd: HWND) -> Result<()> {
         // SAFETY: region is owned until SetWindowRgn successfully takes ownership.
-        if unsafe { SetWindowRgn(hwnd, Some(self.0), true) } == 0 {
+        if unsafe { SetWindowRgn(hwnd, Some(*self.0), true) } == 0 {
             return Err(Error::from_thread());
         }
-        std::mem::forget(self);
+        let _ = Owned::into_raw(self.0);
         Ok(())
-    }
-}
-impl Drop for Region {
-    fn drop(&mut self) {
-        // SAFETY: only handles not transferred to Windows are released here.
-        unsafe {
-            let _ = DeleteObject(self.0.into());
-        }
     }
 }
 

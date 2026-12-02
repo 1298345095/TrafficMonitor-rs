@@ -15,11 +15,11 @@ use traffic_monitor_rs::{
 use windows::Win32::{
     Foundation::{HWND, POINT},
     UI::WindowsAndMessaging::{
-        AppendMenuW, CreatePopupMenu, DestroyMenu, HMENU, IDYES, MB_DEFBUTTON2, MB_ICONWARNING,
-        MB_YESNO, MF_GRAYED, MF_SEPARATOR, MF_STRING, MessageBoxW, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-        TrackPopupMenu,
+        AppendMenuW, CreatePopupMenu, IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_YESNO, MF_GRAYED,
+        MF_SEPARATOR, MF_STRING, MessageBoxW, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
     },
 };
+use windows_core::Owned;
 use windows_strings::PCWSTR;
 
 /// Native menu and confirmation are external UI boundaries, replaced only by controlled fixtures.
@@ -28,48 +28,41 @@ pub trait ActionDialogs {
     fn confirm_end(&self, hwnd: HWND, target: &ActionTarget) -> bool;
 }
 pub(super) struct NativeActionDialogs;
-struct OwnedMenu(HMENU);
-impl Drop for OwnedMenu {
-    fn drop(&mut self) {
-        // SAFETY: this object uniquely owns its popup menu and destroys it after tracking ends.
-        let _ = unsafe { DestroyMenu(self.0) };
-    }
-}
 impl ActionDialogs for NativeActionDialogs {
     fn choose(&self, hwnd: HWND, target: &ActionTarget, point: POINT) -> Option<Action> {
         // SAFETY: UI thread owns parent/menu; owned target and UTF-16 strings survive modal dispatch.
         unsafe {
-            let menu = OwnedMenu(CreatePopupMenu().ok()?);
+            let menu = Owned::new(CreatePopupMenu().ok()?);
             let title = wide(&format!(
                 "{} — PID {}",
                 target.identity.name, target.identity.pid
             ));
-            AppendMenuW(menu.0, MF_STRING | MF_GRAYED, 0, PCWSTR(title.as_ptr())).ok()?;
-            AppendMenuW(menu.0, MF_SEPARATOR, 0, PCWSTR::null()).ok()?;
+            AppendMenuW(*menu, MF_STRING | MF_GRAYED, 0, PCWSTR(title.as_ptr())).ok()?;
+            AppendMenuW(*menu, MF_SEPARATOR, 0, PCWSTR::null()).ok()?;
             AppendMenuW(
-                menu.0,
+                *menu,
                 MF_STRING,
                 1,
                 PCWSTR(wide(l10n::text("ui.open_file_location")).as_ptr()),
             )
             .ok()?;
             AppendMenuW(
-                menu.0,
+                *menu,
                 MF_STRING,
                 2,
                 PCWSTR(wide(l10n::text("ui.properties")).as_ptr()),
             )
             .ok()?;
-            AppendMenuW(menu.0, MF_SEPARATOR, 0, PCWSTR::null()).ok()?;
+            AppendMenuW(*menu, MF_SEPARATOR, 0, PCWSTR::null()).ok()?;
             let (flags, label) = if target.identity.started_at_100ns.is_some() {
                 (MF_STRING, "结束此进程实例…")
             } else {
                 (MF_STRING | MF_GRAYED, "结束进程（创建身份不可用）")
             };
             let label = wide(l10n::text(label));
-            AppendMenuW(menu.0, flags, 3, PCWSTR(label.as_ptr())).ok()?;
+            AppendMenuW(*menu, flags, 3, PCWSTR(label.as_ptr())).ok()?;
             match TrackPopupMenu(
-                menu.0,
+                *menu,
                 TPM_RETURNCMD | TPM_RIGHTBUTTON,
                 point.x,
                 point.y,

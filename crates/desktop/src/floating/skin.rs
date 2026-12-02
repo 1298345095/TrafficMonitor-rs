@@ -108,7 +108,7 @@ impl NativeSkin {
         let region = mask.region()?;
         if let Some(clip) = self.clip.borrow().as_ref() {
             // SAFETY: both regions are owned on this UI thread; only destination is modified.
-            if unsafe { CombineRgn(Some(region.0), Some(region.0), Some(clip.0), RGN_AND) }
+            if unsafe { CombineRgn(Some(*region.0), Some(*region.0), Some(*clip.0), RGN_AND) }
                 == RGN_ERROR
             {
                 return Err(windows_result::Error::from_thread());

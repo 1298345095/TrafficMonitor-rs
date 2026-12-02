@@ -21,7 +21,7 @@ use traffic_monitor_rs::{
 };
 use windows::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
-    Graphics::Gdi::{COLOR_WINDOW, DeleteObject, HBRUSH, HFONT},
+    Graphics::Gdi::{COLOR_WINDOW, HBRUSH, HFONT},
     UI::{
         HiDpi::{
             DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
@@ -108,7 +108,7 @@ struct State {
     selected: Cell<usize>,
     updating: Cell<bool>,
     controls: RefCell<Vec<(HWND, RECT)>>,
-    font: Cell<HFONT>,
+    font: RefCell<windows_core::Owned<HFONT>>,
     basis: RefCell<DisplayContent>,
     snapshot: RefCell<Option<BaseSnapshot>>,
     observation: Cell<u64>,
@@ -143,7 +143,7 @@ impl AppearanceWindow {
             selected: Cell::new(0),
             updating: Cell::new(false),
             controls: RefCell::new(Vec::new()),
-            font: Cell::new(HFONT::default()),
+            font: RefCell::new(windows_core::Owned::default()),
             basis: RefCell::new(DisplaySettings::default().content(None)),
             snapshot: RefCell::new(None),
             observation: Cell::new(0),
@@ -417,16 +417,6 @@ impl Drop for AppearanceWindow {
         unsafe {
             if IsWindow(Some(self.hwnd)).as_bool() {
                 let _ = DestroyWindow(self.hwnd);
-            }
-        }
-    }
-}
-impl Drop for State {
-    fn drop(&mut self) {
-        if !self.font.get().is_invalid() {
-            // SAFETY: wrapper destruction has removed all child controls using this owned font.
-            unsafe {
-                let _ = DeleteObject(self.font.get().into());
             }
         }
     }
@@ -966,7 +956,7 @@ impl State {
                     SendMessageW(
                         control,
                         WM_SETFONT,
-                        Some(WPARAM(font.0 as usize)),
+                        Some(WPARAM((*font).0 as usize)),
                         Some(LPARAM(1)),
                     );
                 }
@@ -989,12 +979,8 @@ impl State {
         }
         if !font.is_invalid() {
             let old = self.font.replace(font);
-            if !old.is_invalid() {
-                // SAFETY: every owned child now uses the replacement font, or the original stock font.
-                unsafe {
-                    let _ = DeleteObject(old.into());
-                }
-            }
+            // Every owned child now uses the replacement font, or the original stock font.
+            drop(old);
         }
     }
 }

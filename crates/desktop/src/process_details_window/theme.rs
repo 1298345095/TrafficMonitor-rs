@@ -8,7 +8,7 @@ use super::{
 use traffic_monitor_rs::{localization as l10n, process_ranking::RankingColorMode};
 use windows::Win32::{
     Foundation::{HWND, LPARAM, RECT, WPARAM},
-    Graphics::Gdi::{DeleteObject, InvalidateRect},
+    Graphics::Gdi::InvalidateRect,
     UI::{
         Controls::{LVM_SETBKCOLOR, LVM_SETCOLUMNWIDTH, LVM_SETTEXTBKCOLOR, LVM_SETTEXTCOLOR},
         HiDpi::GetDpiForWindow,
@@ -149,15 +149,13 @@ impl State {
                         SendMessageW(
                             child,
                             WM_SETFONT,
-                            Some(WPARAM(font.0 as usize)),
+                            Some(WPARAM((*font).0 as usize)),
                             Some(LPARAM(1)),
                         );
                     }
                 }
                 let old = self.theme.font.replace(font);
-                if !old.is_invalid() {
-                    let _ = DeleteObject(old.into());
-                }
+                drop(old);
             }
             for (index, (_, width)) in PROCESS_COLUMNS.into_iter().enumerate() {
                 SendMessageW(

@@ -25,22 +25,17 @@ use traffic_monitor_rs::{
     skins::{CHOOSE_SKIN, LARGE_SKIN},
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, DestroyMenu, HMENU, MF_POPUP, MF_STRING,
+    AppendMenuW, CreatePopupMenu, HMENU, MF_POPUP, MF_STRING,
 };
+use windows_core::Owned;
 use windows_strings::PCWSTR;
 
-pub(crate) struct PopupMenu(pub(crate) HMENU);
-impl Drop for PopupMenu {
-    fn drop(&mut self) {
-        // SAFETY: this menu is owned by the UI thread and is no longer displayed.
-        let _ = unsafe { DestroyMenu(self.0) };
-    }
-}
+pub(crate) type PopupMenu = Owned<HMENU>;
 
 pub(crate) fn create_tray_menu(parent: HMENU) -> windows_result::Result<HMENU> {
     // SAFETY: the fixed submenu is created on the calling UI thread, with strings copied by Win32.
-    let tray_owner = PopupMenu(unsafe { CreatePopupMenu()? });
-    let tray_menu = tray_owner.0;
+    let tray_owner = unsafe { Owned::new(CreatePopupMenu()?) };
+    let tray_menu = *tray_owner;
     // SAFETY: the temporary menu is owned here and each string survives its synchronous copy;
     // Win32 rejects an invalid parent before transferring any submenu ownership.
     unsafe {
@@ -71,8 +66,7 @@ pub(crate) fn create_tray_menu(parent: HMENU) -> windows_result::Result<HMENU> {
     }
     // Successful attachment transfers submenu destruction to the parent. Until then every `?`
     // retains this guard, including a failed item insertion or failed parent attachment.
-    std::mem::forget(tray_owner);
-    Ok(tray_menu)
+    Ok(Owned::into_raw(tray_owner))
 }
 
 fn append_menu_items(menu: HMENU, items: &[(u16, &'static str)]) -> windows_result::Result<()> {
@@ -92,30 +86,28 @@ fn append_menu_group(
     items: &[(u16, &'static str)],
 ) -> windows_result::Result<HMENU> {
     // SAFETY: the menu and all children are owned by the current UI thread.
-    let group = PopupMenu(unsafe { CreatePopupMenu()? });
-    append_menu_items(group.0, items)?;
+    let group = unsafe { Owned::new(CreatePopupMenu()?) };
+    append_menu_items(*group, items)?;
     let text = wide(localization::text(text));
     // SAFETY: attachment transfers the child menu to parent only on success.
     unsafe {
-        AppendMenuW(parent, MF_POPUP, group.0.0 as usize, PCWSTR(text.as_ptr()))?;
+        AppendMenuW(parent, MF_POPUP, (*group).0 as usize, PCWSTR(text.as_ptr()))?;
     }
-    let handle = group.0;
-    std::mem::forget(group);
-    Ok(handle)
+    Ok(Owned::into_raw(group))
 }
 
 pub(crate) fn create_desktop_menu() -> windows_result::Result<(PopupMenu, HMENU)> {
     // SAFETY: construction and ownership transfer stay on the UI thread.
-    let menu = PopupMenu(unsafe { CreatePopupMenu()? });
+    let menu = unsafe { Owned::new(CreatePopupMenu()?) };
     append_menu_items(
-        menu.0,
+        *menu,
         &[
             (OPEN_NETWORK_DETAILS, "ui.connection_details"),
             (OPEN_HISTORY, "ui.traffic_history"),
         ],
     )?;
     append_menu_group(
-        menu.0,
+        *menu,
         "ui.process_monitoring",
         &[
             (OPEN_PROCESS_DETAILS, "ui.live_process_details"),
@@ -130,21 +122,21 @@ pub(crate) fn create_desktop_menu() -> windows_result::Result<(PopupMenu, HMENU)
     // SAFETY: separators carry no command or borrowed data.
     unsafe {
         AppendMenuW(
-            menu.0,
+            *menu,
             windows::Win32::UI::WindowsAndMessaging::MF_SEPARATOR,
             0,
             None,
         )?;
     }
     append_menu_items(
-        menu.0,
+        *menu,
         &[
             (SHOW_FLOATING, "ui.show_main_window"),
             (SHOW_TASKBAR, "ui.show_taskbar_window"),
         ],
     )?;
     let floating = append_menu_group(
-        menu.0,
+        *menu,
         "ui.floating_window",
         &[
             (TOPMOST_FLOATING, "ui.always_on_top"),
@@ -171,7 +163,7 @@ pub(crate) fn create_desktop_menu() -> windows_result::Result<(PopupMenu, HMENU)
         ],
     )?;
     let other = append_menu_group(
-        menu.0,
+        *menu,
         "ui.other_functions",
         &[
             (CHOOSE_SKIN, "ui.change_skin"),
@@ -180,9 +172,9 @@ pub(crate) fn create_desktop_menu() -> windows_result::Result<(PopupMenu, HMENU)
         ],
     )?;
     let tray = create_tray_menu(other)?;
-    append_menu_items(menu.0, &[(OPEN_COMMAND, "ui.options")])?;
+    append_menu_items(*menu, &[(OPEN_COMMAND, "ui.options")])?;
     append_menu_group(
-        menu.0,
+        *menu,
         "ui.tools",
         &[
             (OPEN_TASK_MANAGER, "ui.task_manager"),
@@ -194,16 +186,16 @@ pub(crate) fn create_desktop_menu() -> windows_result::Result<(PopupMenu, HMENU)
             (CRASHES_CONTROL, "ui.run_and_crash_records"),
         ],
     )?;
-    append_menu_items(menu.0, &[(OPEN_HELP, "ui.help_and_version_2")])?;
+    append_menu_items(*menu, &[(OPEN_HELP, "ui.help_and_version_2")])?;
     // SAFETY: the parent owns all attached submenus and the final separator.
     unsafe {
         AppendMenuW(
-            menu.0,
+            *menu,
             windows::Win32::UI::WindowsAndMessaging::MF_SEPARATOR,
             0,
             None,
         )?;
     }
-    append_menu_items(menu.0, &[(EXIT_COMMAND, "退出")])?;
+    append_menu_items(*menu, &[(EXIT_COMMAND, "退出")])?;
     Ok((menu, tray))
 }

@@ -93,13 +93,13 @@ fn installed_regions_keep_layout_selection_empty_fallback_and_dpi() {
                 let (width, height) = skin.pixel_size(dpi).unwrap();
                 // SAFETY: these read-only region queries use a live hidden fixture and owned HRGN.
                 unsafe {
-                    assert!(GetWindowRgn(window.0, region.0).0 > 0);
+                    assert!(GetWindowRgn(window.0, *region.0).0 > 0);
                     assert_eq!(
-                        PtInRegion(region.0, 0, height / 2).as_bool(),
+                        PtInRegion(*region.0, 0, height / 2).as_bool(),
                         large || kind != "split"
                     );
-                    assert!(PtInRegion(region.0, width - 1, height / 2).as_bool());
-                    assert!(!PtInRegion(region.0, width, height / 2).as_bool());
+                    assert!(PtInRegion(*region.0, width - 1, height / 2).as_bool());
+                    assert!(!PtInRegion(*region.0, width, height / 2).as_bool());
                 }
             }
         }

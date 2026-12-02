@@ -8,11 +8,12 @@ use super::{
 };
 use windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT;
 use windows::Win32::{
-    Foundation::{CloseHandle, FILETIME},
+    Foundation::FILETIME,
     Graphics::Gdi::ClientToScreen,
     System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
     UI::WindowsAndMessaging::GetClassNameW,
 };
+use windows_core::Owned;
 
 const BRIDGE: PCWSTR = w!("Windows.UI.Composition.DesktopWindowContentBridge");
 
@@ -490,20 +491,21 @@ impl TaskbarDisplay {
 fn birth(process_id: u32) -> Result<u64, String> {
     // SAFETY: query-only handle belongs to this call; initialized output scalars are writable.
     unsafe {
-        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process_id)
-            .map_err(|e| failure("native taskbar process identity", e))?;
+        let process = Owned::new(
+            OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process_id)
+                .map_err(|e| failure("native taskbar process identity", e))?,
+        );
         let mut created = FILETIME::default();
         let mut exit = FILETIME::default();
         let mut kernel = FILETIME::default();
         let mut user = FILETIME::default();
         let result = GetProcessTimes(
-            process,
+            *process,
             &raw mut created,
             &raw mut exit,
             &raw mut kernel,
             &raw mut user,
         );
-        let _ = CloseHandle(process);
         result.map_err(|e| failure("native taskbar process birth", e))?;
         Ok((u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
     }

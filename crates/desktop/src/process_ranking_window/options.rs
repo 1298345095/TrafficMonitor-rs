@@ -255,7 +255,7 @@ impl OptionsState {
                 SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOMOVE,
             )?;
         }
-        let handle = font.0;
+        let handle = *font;
         let previous = self.font.replace(font);
         // SAFETY: both fonts remain owned during every synchronous control update.
         // No fallible operation remains after publishing the replacement.
@@ -369,7 +369,7 @@ impl OptionsState {
     }
 }
 fn make_font(dpi: u32) -> windows_result::Result<Font> {
-    traffic_monitor_rs::native_ui_font::create_message_font(dpi).map(Font)
+    traffic_monitor_rs::native_ui_font::create_message_font(dpi)
 }
 unsafe extern "system" fn options_proc(
     hwnd: HWND,

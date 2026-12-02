@@ -583,7 +583,7 @@ pub(super) fn prepare(
         run_log: Rc::clone(run_log),
         shell_revision: Cell::new(0),
         failure: RefCell::new(None),
-        popup: popup.0,
+        popup: *popup,
         icon,
         taskbar_created,
     });
