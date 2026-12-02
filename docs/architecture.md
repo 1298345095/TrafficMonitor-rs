@@ -173,6 +173,15 @@ WM_CTLCOLORSTATIC 获取原生文字色和实心/空心背景刷，保存/恢复
 DirectComposition Surface 绘制背景、两组 Top 5、WIC 图标与 DirectWrite 文字。
 图标纹理按进程身份、源句柄和 Surface generation 复用，仅保留当前榜单条目。
 
+原生回退悬停文字提示由 `native_tooltip::NativeTip` 拥有，使用独立、无重定向且
+不激活的 popup HWND。DirectWrite 同时负责换行测量与字形；系统提示字体、颜色、
+anchor DPI 和工作区尺寸冻结后，经相同 Surface 绘制背景、边框及文字。稳定观察
+复用已提交画面；文字、主题、DPI、工作区或设备改变时重新提交。标准 HWND 的
+辅助功能对象通过系统 `IAccPropServices` 注解为 tooltip，名称保存在窗口原文中。
+稳定 Box 状态始终活过 HWND 回调，WM_NCDESTROY 在释放该状态前解绑合成并清除
+注解；owner 先销毁和 tip 先销毁均受覆盖。排行避让同时识别自有 GPU 提示与其他
+系统控件创建的标准 tooltip。
+
 共享 Surface 显式区分子窗口上下两种合成层。排行使用下层，并保留宿主的系统
 重定向表面供原生 GDI 子控件绘制；浮窗和任务栏的后端与窗口样式不变。排行显示前
 先提交首帧，在 WM_NCDESTROY 中解绑合成资源。模型、图标缓存和偏好借用不跨越

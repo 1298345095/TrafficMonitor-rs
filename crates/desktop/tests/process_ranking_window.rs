@@ -82,51 +82,57 @@ fn top_five_window_keeps_width_closes_and_saves_its_name_preference() {
                 root.clone(),
             )
             .unwrap();
-            // Production companion tables also create native tooltips. A class-only
-            // "last HWND" lookup can select a hidden sibling instead of this tool.
+            // Companion tables still own standard tooltips. The ranking tip must
+            // retain its separate HWND and owner rather than selecting one of those siblings.
             let list = CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
                 windows::Win32::UI::Controls::WC_LISTVIEWW,
                 w!(""),
                 WS_CHILD,
-                0, 0, 100, 100,
-                Some(parent), None, None, None,
-            ).unwrap();
-            let mut tips = Vec::new();
-            let mut after_tip = None;
-            while let Ok(tip) = FindWindowExW(None, after_tip, windows::Win32::UI::Controls::TOOLTIPS_CLASS, None) {
-                tips.push(tip);
-                after_tip = Some(tip);
-            }
-            assert!(tips.len() >= 2, "the real list-view class creates a sibling tooltip");
-            let tooltip_text: Vec<u16> = "tracking tool diagnostic".encode_utf16().chain(Some(0)).collect();
-            let mut tracking = None;
-            for tip in &tips {
-                let mut tool = windows::Win32::UI::Controls::TTTOOLINFOW {
-                    cbSize: u32::try_from(std::mem::offset_of!(windows::Win32::UI::Controls::TTTOOLINFOW, lpReserved)).unwrap(),
-                    ..Default::default()
-                };
-                if SendMessageW(*tip, windows::Win32::UI::Controls::TTM_ENUMTOOLSW, Some(WPARAM(0)), Some(LPARAM((&raw mut tool) as isize))).0 != 0 && tool.hwnd == parent && tool.uId == 1 {
-                    tracking = Some(*tip);
-                    assert_eq!(GetWindow(*tip, GW_OWNER).unwrap(), parent);
-                    tool.lpszText = windows::core::PWSTR(tooltip_text.as_ptr().cast_mut());
-                    SendMessageW(*tip, windows::Win32::UI::Controls::TTM_UPDATETIPTEXTW, None, Some(LPARAM((&raw const tool) as isize)));
-                    SendMessageW(*tip, windows::Win32::UI::Controls::TTM_TRACKPOSITION, None, Some(LPARAM((0x0064 << 16) | 0x0064)));
-                    SendMessageW(*tip, windows::Win32::UI::Controls::TTM_TRACKACTIVATE, Some(WPARAM(1)), Some(LPARAM((&raw const tool) as isize)));
-                    assert!(IsWindowVisible(*tip).as_bool(), "tracking activation is immediate without an automatic initial-delay wait");
-                    assert_ne!(tips.last(), Some(tip), "last class match is the unrelated hidden tooltip");
-                    assert!(!IsWindowVisible(*tips.last().unwrap()).as_bool());
-                    assert_ne!(GetWindow(*tips.last().unwrap(), GW_OWNER).ok(), Some(parent));
-                    println!("native tracking tooltip is visible immediately; last of {} class matches is hidden", tips.len());
-                    SendMessageW(*tip, windows::Win32::UI::Controls::TTM_TRACKACTIVATE, Some(WPARAM(0)), Some(LPARAM((&raw const tool) as isize)));
-                }
-            }
-            assert!(tracking.is_some());
+                0,
+                0,
+                100,
+                100,
+                Some(parent),
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+            let system_tip = FindWindowExW(
+                None,
+                None,
+                windows::Win32::UI::Controls::TOOLTIPS_CLASS,
+                None,
+            )
+            .unwrap();
+            let ranking_tip = FindWindowExW(
+                None,
+                None,
+                traffic_monitor_rs::native_tooltip::CLASS_NAME,
+                None,
+            )
+            .unwrap();
+            assert_ne!(
+                system_tip, ranking_tip,
+                "ranking tip is independent of the list-view tooltip"
+            );
+            assert_eq!(GetWindow(ranking_tip, GW_OWNER).unwrap(), parent);
+            assert_ne!(GetWindow(system_tip, GW_OWNER).ok(), Some(parent));
+            assert!(!IsWindowVisible(system_tip).as_bool());
+            assert!(!IsWindowVisible(ranking_tip).as_bool());
             DestroyWindow(list).unwrap();
             window.show();
             let hwnd = FindWindowW(w!("TrafficMonitorRs.ProcessRanking.v1"), None).unwrap();
-            assert_eq!(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & isize::try_from(WS_EX_NOREDIRECTIONBITMAP.0).unwrap(), 0);
-            assert!(window.rendered_palette_for_test().is_some(), "the first GPU frame is committed before show returns");
+            assert_eq!(
+                GetWindowLongPtrW(hwnd, GWL_EXSTYLE)
+                    & isize::try_from(WS_EX_NOREDIRECTIONBITMAP.0).unwrap(),
+                0
+            );
+            assert!(
+                window.rendered_palette_for_test().is_some(),
+                "the first GPU frame is committed before show returns"
+            );
             let mut before = RECT::default();
             GetWindowRect(hwnd, &raw mut before).unwrap();
             let mut snapshot = ProcessSnapshot::idle();
@@ -229,12 +235,18 @@ fn top_five_window_keeps_width_closes_and_saves_its_name_preference() {
                 traffic_monitor_rs::process_ranking::RankingColorMode::Dark;
             window.refresh(NetworkUnit::Kibibytes, "深色");
             let _ = windows::Win32::Graphics::Gdi::UpdateWindow(hwnd);
-            assert_eq!(window.rendered_palette_for_test(), Some((0x0020_2020, 0x00f0_f0f0)));
+            assert_eq!(
+                window.rendered_palette_for_test(),
+                Some((0x0020_2020, 0x00f0_f0f0))
+            );
             preferences.borrow_mut().color_mode =
                 traffic_monitor_rs::process_ranking::RankingColorMode::Light;
             window.refresh(NetworkUnit::Kibibytes, "浅色");
             let _ = windows::Win32::Graphics::Gdi::UpdateWindow(hwnd);
-            assert_eq!(window.rendered_palette_for_test(), Some((0x00f9_f9f9, 0x001e_1e1e)));
+            assert_eq!(
+                window.rendered_palette_for_test(),
+                Some((0x00f9_f9f9, 0x001e_1e1e))
+            );
             SendMessageW(
                 hwnd,
                 WM_DPICHANGED,
@@ -289,15 +301,21 @@ fn top_five_window_keeps_width_closes_and_saves_its_name_preference() {
             window.show_anchored(parent).unwrap();
             window.refresh(NetworkUnit::Kibibytes, "modern hover");
             assert!(bridge.presentation().visible);
-            assert!(!IsWindowVisible(hwnd).as_bool(), "modern presentation must not also show the legacy popup");
-            assert!(!IsWindowVisible(tracking.unwrap()).as_bool());
+            assert!(
+                !IsWindowVisible(hwnd).as_bool(),
+                "modern presentation must not also show the legacy popup"
+            );
+            assert!(!IsWindowVisible(ranking_tip).as_bool());
             window.set_pinned(false);
             assert!(!bridge.presentation().pinned);
             window.dismiss();
             assert!(!bridge.presentation().visible);
             window.set_hover_card(None);
             window.show_anchored(parent).unwrap();
-            assert!(IsWindowVisible(hwnd).as_bool(), "native fallback must remain available");
+            assert!(
+                IsWindowVisible(hwnd).as_bool(),
+                "native fallback must remain available"
+            );
             // A missing late control must not leave earlier controls using a deleted font.
             for (owner, first_id, late_id) in [(hwnd, 41801, 41802), (options, 3500, 42402)] {
                 let first = GetDlgItem(Some(owner), first_id).unwrap();

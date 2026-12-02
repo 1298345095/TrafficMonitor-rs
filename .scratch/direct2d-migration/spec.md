@@ -59,6 +59,15 @@ Z 序减去上层原生控件的矩形，分组框不遮挡内部标签，同组
 
 ## 正式后端（用户已确认）
 
+[issue 17](issues/17-hover-tip.md) 将原生回退排行的悬停文字提示迁入共享 GPU
+后端。独立非激活 HWND 使用 DirectWrite 测量并冻结文字、系统提示字体、颜色、
+DPI 和工作区预算，再通过 IDCompositionSurface 提交背景、边框与字形；不再
+创建系统 tracking tooltip 或使用其 GDI 字形布局。保持 500ms 延迟和切换 anchor
+重置、499 UTF-16 单元上限、字面前缀、长文字换行、工作区避让和 owner 生命周期。
+标准 HWND 辅助功能对象由系统注解服务设置为 tooltip 角色，名称继续通过
+WM_GETTEXT 提供；销毁时清除注解并在 HWND 结束前解除合成绑定。排行的避让
+同时识别 GPU 提示和其他控件保留的系统 tooltip。WinUI 提示卡保持现有实现。
+
 使用 D3D11 + DXGI + DirectComposition，配合 Direct2D DeviceContext 与 DirectWrite。针对小面积、低频更新窗口，实时绘制目标采用 `IDCompositionSurface`，不使用交换链或 `HwndRenderTarget`。更新内容时调用 Surface `BeginDraw`，取得临时 `ID2D1DeviceContext`，处理返回的像素偏移、DPI 和更新区域裁剪，再 Surface `EndDraw`、设备 `Commit`。
 
 创建 DirectComposition 设备时传入 `ID2D1Device`；该上下文已经开始绘制，不能再调用它自己的 `BeginDraw` / `EndDraw`，也不能跨更新保存它。首版更新整个小窗口，暂不引入局部更新规划。图像和缓存资源的 GPU 版本按设备 generation 区分。

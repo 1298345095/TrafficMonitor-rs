@@ -3,10 +3,8 @@ use super::{
     Direction, DpiContext, GetWindowRect, HWND, ProcessRankingWindow, RECT, SW_HIDE, ShowWindow,
     scale,
 };
-#[path = "native_tip.rs"]
-mod native_tip;
-pub(super) use native_tip::NativeTip;
 use std::fmt::Write as _;
+pub(super) use traffic_monitor_rs::native_tooltip::NativeTip;
 use traffic_monitor_rs::ranking_interactions::{
     PointerRegion, PopupAvoidance, RankingAction, RankingTarget,
 };
@@ -34,17 +32,22 @@ pub(super) struct Anchor {
 
 pub(super) fn native_tooltips() -> Vec<RECT> {
     let mut tips = Vec::new();
-    let mut after = None;
     // SAFETY: only own-process visible native tooltip metadata is read; no foreign pointers.
     unsafe {
-        while let Ok(window) = FindWindowExW(None, after, TOOLTIPS_CLASS, None) {
-            after = Some(window);
-            let mut pid = 0;
-            GetWindowThreadProcessId(window, Some(&raw mut pid));
-            if pid == GetCurrentProcessId() && IsWindowVisible(window).as_bool() {
-                let mut bounds = RECT::default();
-                if GetWindowRect(window, &raw mut bounds).is_ok() {
-                    tips.push(bounds);
+        for class in [
+            TOOLTIPS_CLASS,
+            traffic_monitor_rs::native_tooltip::CLASS_NAME,
+        ] {
+            let mut after = None;
+            while let Ok(window) = FindWindowExW(None, after, class, None) {
+                after = Some(window);
+                let mut pid = 0;
+                GetWindowThreadProcessId(window, Some(&raw mut pid));
+                if pid == GetCurrentProcessId() && IsWindowVisible(window).as_bool() {
+                    let mut bounds = RECT::default();
+                    if GetWindowRect(window, &raw mut bounds).is_ok() {
+                        tips.push(bounds);
+                    }
                 }
             }
         }

@@ -35,7 +35,7 @@ Weak，原有 HWND 所有权仍归其父窗口；typed 画布提前释放时恢�
 冻结场景扣除上层同级原生控件的矩形；标准分组框不作为整块遮挡。同组 GPU 标签
 按真实 Z 序从低到高合成，空心背景刷保持透明。其他像素全部透明。单元测试直接
 读回 GPU 纹理，验证覆盖原生编辑框的位置没有 GPU 像素，调整同级窗口 Z 序后
-正确露出标签；未声称已通过真实桌面人工观察。
+正确露出标签；实际桌面人工观察后由用户另行确认。
 
 SDK 的四层 HWND 合成顺序和每层目标唯一性见
 [CreateTargetForHwnd](https://learn.microsoft.com/en-us/windows/win32/api/dcomp/nf-dcomp-idcompositiondesktopdevice-createtargetforhwnd)。
@@ -75,6 +75,7 @@ ZIP SHA256：90BC739C35BCBD968E0AA74196DA3A9BD5151A7641E31731E4C90D2F5A32D542。
 计数和源码审计为 `source-audit.json`，复核脚本为 `verify_package.py`，均位于上述
 notes 目录。
 
-没有启动真实产品做人工观察，未修改日常用户数据、系统服务或网络。
+2026-12-02 用户反馈“观察正常，继续”，本阶段真实桌面界面观察通过。
+实施与自动验证未修改日常用户数据、系统服务或网络。
 原生编辑框、特殊 STATIC/刷型、列表/按钮和字体/背景/输入区域兼容 API 仍保留。
 收尾提交仅更新记录，不改变冻结包中的产品代码。

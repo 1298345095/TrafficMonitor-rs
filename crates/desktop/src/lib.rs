@@ -20,6 +20,7 @@ pub mod native_image;
 pub mod native_metric_label;
 pub mod native_ranking;
 pub mod native_status;
+pub mod native_tooltip;
 pub mod native_ui_dpi;
 pub mod native_ui_font;
 pub mod network_details;
