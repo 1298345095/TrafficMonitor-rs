@@ -1,12 +1,12 @@
-//! The color-keyed visual has holes in USER hit testing. A sibling input surface covers only
-//! the owned monitor rectangle; nesting it inside the keyed visual would also make it pass through.
+//! A separate input surface keeps every point of the transparent taskbar monitor clickable.
+//! It shares the visual's reserved rectangle and dispatches through the committed item geometry.
 use super::{
     BeginPaint, COLORREF, CreateWindowExW, DestroyWindow, DpiContext, EndPaint, FillRect,
     GWLP_USERDATA, GetParent, GetStockObject, GetWindow, GetWindowLongPtrW, HBRUSH, HINSTANCE,
-    HWND, IsWindow, IsWindowVisible, LPARAM, LRESULT, LWA_ALPHA, LWA_COLORKEY, PAINTSTRUCT,
+    HWND, IsWindow, IsWindowVisible, LPARAM, LRESULT, LWA_ALPHA, PAINTSTRUCT,
     RegisterClassW, SWP_NOACTIVATE, SWP_NOZORDER, SetLayeredWindowAttributes, SetWindowPos,
     ShowWindow, TaskbarDisplay, ViewState, WM_PAINT, WNDCLASSW, WPARAM, WS_CHILD, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, client_origin, failure, opacity, rect, view_proc, w,
+    WS_EX_NOACTIVATE, client_origin, failure, rect, transparent_background, view_proc, w,
 };
 use windows::Win32::{
     Graphics::Gdi::BLACK_BRUSH,
@@ -17,8 +17,8 @@ use windows::Win32::{
     },
 };
 
-// Alpha zero and color-keyed pixels pass input to the shell. One alpha step retains input while
-// leaving the existing GDI visual untouched; the same policy is used by the optional ranking area.
+// A separate minimally opaque input surface keeps the complete transparent monitor clickable.
+// The DirectComposition visual and the optional ranking area retain their independent geometry.
 const INPUT_ALPHA: u8 = 1;
 
 impl TaskbarDisplay {
@@ -46,9 +46,7 @@ impl TaskbarDisplay {
             }
             return Ok(false);
         }
-        let transparent = opacity(&self.state.content.borrow())
-            .1
-            .contains(LWA_COLORKEY);
+        let transparent = transparent_background(&self.state.content.borrow());
         if !transparent {
             let changed = self.input_window().is_some();
             self.destroy_input()?;

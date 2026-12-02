@@ -1,6 +1,6 @@
 #![allow(
     unsafe_code,
-    reason = "GDI rendering fixture uses only its own memory bitmap"
+    reason = "native preview fixture copies Direct2D output into its own memory bitmap"
 )]
 use traffic_monitor_rs::{
     display_settings::{DisplayContent, DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit},
@@ -91,7 +91,7 @@ fn colored_pixels_at_dpi(
 }
 
 #[test]
-fn transparent_monochrome_text_does_not_produce_colored_subpixel_edges() {
+fn monochrome_text_retains_grayscale_antialiasing_without_colored_edges() {
     // SAFETY: all drawing stays in the fixture's owned memory bitmap and DC.
     unsafe {
         let dc = CreateCompatibleDC(None);
@@ -141,7 +141,7 @@ fn transparent_monochrome_text_does_not_produce_colored_subpixel_edges() {
         assert!(DeleteDC(dc).as_bool());
         assert_eq!(
             colored_edges, 0,
-            "color-keyed monochrome taskbar glyphs acquired colored fringes"
+            "monochrome DirectWrite taskbar glyphs acquired colored fringes"
         );
         assert!(
             smoothed_edges > 0,
@@ -151,7 +151,7 @@ fn transparent_monochrome_text_does_not_produce_colored_subpixel_edges() {
 }
 
 #[test]
-fn transparent_palettes_paint_the_color_key_and_keep_foreground_text() {
+fn transparent_palette_previews_show_the_background_swatch_and_foreground_text() {
     let mut appearance = Appearance::default();
     for preset in [None, Some(0), Some(3)] {
         if let Some(preset) = preset {

@@ -113,6 +113,25 @@ pub(super) fn run(state: &WindowState, hwnd: HWND) -> windows::core::Result<()> 
         }
         state.poll_updates();
         state.finish_deferred_import_exit(hwnd);
+        // Geometry callbacks only mark pending work. Submit complete frames after dispatch,
+        // once synchronous SetWindowPos/WM_PAINT reentry has returned.
+        if let Some(display) = state.taskbar.display.borrow().as_ref() {
+            if let Err(error) = display.render_pending() {
+                state.record_event(traffic_monitor_rs::diagnostics::Event {
+                    level: traffic_monitor_rs::diagnostics::Level::Error,
+                    module: "graphics",
+                    operation: "taskbar_render",
+                    result: "failed",
+                    windows_error: None,
+                    details: &error,
+                });
+            }
+        }
+        if let Some(view) = state.floating.window.borrow().as_ref() {
+            if let Err(error) = view.render_pending() {
+                state.windows_failure("floating_render", &error);
+            }
+        }
         if let Some(ui) = state.modern.ui.borrow().as_ref() {
             ui.publish(state.modern_snapshot());
         }

@@ -1,54 +1,41 @@
-//! The native PNG frame is shared by the floating view and read-only skin previews.
+//! Direct2D skin drawing shared by live views and read-only previews.
 #![allow(
     unsafe_code,
-    reason = "GDI/GDI+ surfaces and objects remain owned for each synchronous render"
+    reason = "the compatibility DIB owns its memory DC and bitmap until the pixel copy completes"
 )]
 #![deny(unsafe_op_in_unsafe_fn)]
-use super::{
-    LegacySkin, SkinSettings,
-    image::{Image, check},
+use super::{LegacySkin, SkinSettings, image::Image};
+use crate::{
+    display_settings::DisplayContent,
+    graphics::{self, Font, Frame, Rect, TextAlign},
 };
-use crate::display_settings::DisplayContent;
 use windows::{
     Win32::{
-        Foundation::E_INVALIDARG,
-        Graphics::{
-            Gdi::{
-                BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CLIP_DEFAULT_PRECIS, CreateCompatibleDC,
-                CreateDIBSection, CreateFontW, DEFAULT_CHARSET, DEFAULT_QUALITY, DIB_RGB_COLORS,
-                DeleteDC, DeleteObject, FF_SWISS, HBITMAP, HDC, HGDIOBJ, OUT_DEFAULT_PRECIS,
-                SelectObject,
-            },
-            GdiPlus::{
-                FlushIntentionSync, GdipCreateFontFromDC, GdipCreateFromHDC, GdipCreateSolidFill,
-                GdipCreateStringFormat, GdipDeleteBrush, GdipDeleteFont, GdipDeleteGraphics,
-                GdipDeleteStringFormat, GdipDrawImageRectI, GdipDrawString, GdipFlush,
-                GdipMeasureString, GdipSetInterpolationMode, GdipSetStringFormatAlign,
-                GdipSetStringFormatFlags, GdipSetStringFormatLineAlign,
-                GdipSetStringFormatTrimming, GpFont, GpGraphics, GpSolidFill, GpStringFormat,
-                InterpolationModeHighQuality, RectF, StringAlignment, StringAlignmentCenter,
-                StringAlignmentFar, StringAlignmentNear, StringFormatFlagsNoFitBlackBox,
-                StringFormatFlagsNoWrap, StringTrimmingNone,
-            },
+        Foundation::{E_FAIL, E_INVALIDARG},
+        Graphics::Gdi::{
+            BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection,
+            DIB_RGB_COLORS, DeleteDC, DeleteObject, HBITMAP, HDC, HGDIOBJ, SelectObject,
         },
     },
-    core::{Error, PCWSTR},
+    core::Error,
 };
 
-/// A top-down premultiplied BGRA frame suitable for `UpdateLayeredWindow`.
+/// A top-down premultiplied BGRA frame for previews and layered-window presentation.
 pub struct RenderedSkin {
     pub width: i32,
     pub height: i32,
     pub pixels: Vec<u8>,
 }
+
 pub(crate) struct PngRenderer {
     large: Image,
     small: Image,
 }
+
 impl LegacySkin {
     /// Renders the selected PNG layout without changing resources or creating a window.
     /// # Errors
-    /// Returns a missing image, unsupported background, invalid DPI or native rendering error.
+    /// Returns a missing image, unsupported background, invalid DPI or rendering error.
     pub fn render_png(
         &self,
         content: &DisplayContent,
@@ -58,22 +45,67 @@ impl LegacySkin {
         PngRenderer::new(self)?.render(self, settings, content, dpi)
     }
 }
+
+pub(crate) fn native_error(message: String) -> Error {
+    Error::new(E_FAIL, message)
+}
+
 impl PngRenderer {
     pub fn new(model: &LegacySkin) -> windows::core::Result<Self> {
         if !model.png {
             return Err(Error::new(E_INVALIDARG, "皮肤未使用 PNG 背景"));
         }
-        std::result::Result::Ok(Self {
+        Ok(Self {
             large: Image::load(&model.background_large)?,
             small: Image::load(&model.background_small)?,
         })
     }
-    #[allow(
-        clippy::too_many_lines,
-        clippy::cast_precision_loss,
-        clippy::cast_possible_truncation,
-        reason = "one native frame uses GDI+ REAL rectangles with bounded pixel coordinates and original rounded text width"
-    )]
+
+    pub fn draw(
+        &self,
+        model: &LegacySkin,
+        settings: &SkinSettings,
+        content: &DisplayContent,
+        dpi: u32,
+        frame: &mut Frame<'_, '_>,
+    ) -> Result<(), String> {
+        let image = if settings.large { &self.large } else { &self.small };
+        let path = if settings.large {
+            &model.background_large
+        } else {
+            &model.background_small
+        };
+        let layout = model.layout(settings.large);
+        let scale = dpi as f32 / 96.0;
+        let width = layout.width * dpi as i32 / 96;
+        let height = layout.height * dpi as i32 / 96;
+        let (mut x, mut y, mut image_width, mut image_height) = (0, 0, width, height);
+        // Preserve the legacy integer-pixel, aspect-preserving centered FILL calculation.
+        if i64::from(image.width) * i64::from(image_height)
+            > i64::from(image.height) * i64::from(image_width)
+        {
+            image_width = (i64::from(image.width) * i64::from(image_height)
+                / i64::from(image.height)) as i32;
+            x -= (image_width - width) / 2;
+        } else {
+            image_height = (i64::from(image.height) * i64::from(image_width)
+                / i64::from(image.width)) as i32;
+            y -= (image_height - height) / 2;
+        }
+        frame.clear(0, 0.0);
+        frame.bitmap(
+            path,
+            Rect {
+                x: x as f32 / scale,
+                y: y as f32 / scale,
+                width: image_width as f32 / scale,
+                height: image_height as f32 / scale,
+            },
+            1.0,
+        )?;
+        draw_text(model, settings, content, frame)
+    }
+
     pub fn render(
         &self,
         model: &LegacySkin,
@@ -84,250 +116,54 @@ impl PngRenderer {
         if !(48..=960).contains(&dpi) {
             return Err(Error::new(E_INVALIDARG, "DPI 须为48–960"));
         }
-        let dpi = i32::try_from(dpi).expect("bounded DPI");
-        let scale = |n: i32| n * dpi / 96;
         let layout = model.layout(settings.large);
-        let surface = Surface::new(scale(layout.width), scale(layout.height))?;
-        let image = if settings.large {
-            &self.large
-        } else {
-            &self.small
+        let width = layout.width * dpi as i32 / 96;
+        let height = layout.height * dpi as i32 / 96;
+        let pixels = graphics::render_offscreen(width, height, dpi, |frame| {
+            self.draw(model, settings, content, dpi, frame)
+        })
+        .map_err(native_error)?;
+        Ok(RenderedSkin { width, height, pixels })
+    }
+}
+
+/// Uses the same DirectWrite layout policy for PNG, BMP, preview and live content.
+pub(crate) fn draw_text(
+    model: &LegacySkin,
+    settings: &SkinSettings,
+    content: &DisplayContent,
+    frame: &mut Frame<'_, '_>,
+) -> Result<(), String> {
+    let spec = settings.font.as_ref().unwrap_or(&model.font);
+    let font = Font::new(&spec.name, spec.points as f32 * 96.0 / 72.0, spec.style as u8)?;
+    for mut item in model.text(content, settings) {
+        let p = &item.placement;
+        let bounds = Rect {
+            x: p.x as f32,
+            y: p.y as f32,
+            width: p.width as f32,
+            height: model.text_height as f32,
         };
-        // SAFETY: all objects wrap live surface-owned memory; every returned object has a Drop.
-        unsafe {
-            let mut graphics = std::ptr::null_mut();
-            check(GdipCreateFromHDC(surface.dc, &raw mut graphics))?;
-            let graphics = Graphics(graphics);
-            check(GdipSetInterpolationMode(
-                graphics.0,
-                InterpolationModeHighQuality,
-            ))?;
-            let (mut image_x, mut image_y, mut image_width, mut image_height) =
-                (0, 0, surface.width, surface.height);
-            // Original ImageDrawAreaConvert(FILL): aspect-preserving center crop, integer math.
-            if image.width * image_height > image.height * image_width {
-                image_width = image.width * image_height / image.height;
-                image_x -= (image_width - surface.width) / 2;
-            } else {
-                image_height = image.height * image_width / image.width;
-                image_y -= (image_height - surface.height) / 2;
-            }
-            check(GdipDrawImageRectI(
-                graphics.0,
-                image.handle,
-                image_x,
-                image_y,
-                image_width,
-                image_height,
-            ))?;
-            check(GdipFlush(graphics.0, FlushIntentionSync))?;
-            let alpha_before = surface
-                .bytes()
-                .chunks_exact(4)
-                .map(|p| p[3])
-                .collect::<Vec<_>>();
-            let f = settings.font.as_ref().unwrap_or(&model.font);
-            let name: Vec<_> = f.name.encode_utf16().chain(Some(0)).collect();
-            let hfont = CreateFontW(
-                -(f.points * dpi + 36) / 72,
-                0,
-                0,
-                0,
-                if f.style & 1 != 0 { 700 } else { 400 },
-                u32::from(f.style & 2 != 0),
-                u32::from(f.style & 4 != 0),
-                u32::from(f.style & 8 != 0),
-                DEFAULT_CHARSET,
-                OUT_DEFAULT_PRECIS,
-                CLIP_DEFAULT_PRECIS,
-                DEFAULT_QUALITY,
-                u32::from(FF_SWISS.0),
-                PCWSTR(name.as_ptr()),
-            );
-            if hfont.is_invalid() {
-                return Err(Error::from_thread());
-            }
-            let previous = SelectObject(surface.dc, hfont.into());
-            let mut font = std::ptr::null_mut();
-            let font_result = check(GdipCreateFontFromDC(surface.dc, &raw mut font));
-            SelectObject(surface.dc, previous);
-            let _ = DeleteObject(hfont.into());
-            font_result?;
-            let font = Font(font);
-            let mut format = std::ptr::null_mut();
-            check(GdipCreateStringFormat(0, 0, &raw mut format))?;
-            let format = Format(format);
-            check(GdipSetStringFormatLineAlign(
-                format.0,
-                StringAlignmentCenter,
-            ))?;
-            check(GdipSetStringFormatFlags(
-                format.0,
-                StringFormatFlagsNoFitBlackBox.0 | StringFormatFlagsNoWrap.0,
-            ))?;
-            check(GdipSetStringFormatTrimming(format.0, StringTrimmingNone))?;
-            for mut item in model.text(content, settings) {
-                let p = &item.placement;
-                let rect = RectF {
-                    X: scale(p.x) as f32,
-                    Y: scale(p.y) as f32,
-                    Width: scale(p.width) as f32,
-                    Height: scale(model.text_height) as f32,
-                };
-                let color = 0xff00_0000
-                    | ((item.color & 255) << 16)
-                    | (item.color & 0xff00)
-                    | ((item.color >> 16) & 255);
-                let mut brush = std::ptr::null_mut();
-                check(GdipCreateSolidFill(color, &raw mut brush))?;
-                let brush = Brush(brush);
-                let mut text = format!("{}{}", item.label, item.value);
-                let mut width = measure_width(graphics.0, font.0, &text)?;
-                if width > rect.Width
-                    && let Some(value) = item.rounded_rate_value()
-                {
-                    item.value = value;
-                    text = format!("{}{}", item.label, item.value);
-                    width = measure_width(graphics.0, font.0, &text)?;
-                }
-                if p.align == 3 && ((width + 0.5) as i32) < scale(p.width) {
-                    draw(
-                        graphics.0,
-                        font.0,
-                        format.0,
-                        brush.0,
-                        &item.label,
-                        &rect,
-                        StringAlignmentNear,
-                    )?;
-                    draw(
-                        graphics.0,
-                        font.0,
-                        format.0,
-                        brush.0,
-                        &item.value,
-                        &rect,
-                        StringAlignmentFar,
-                    )?;
-                } else {
-                    draw(
-                        graphics.0,
-                        font.0,
-                        format.0,
-                        brush.0,
-                        &text,
-                        &rect,
-                        match p.align {
-                            1 => StringAlignmentFar,
-                            2 => StringAlignmentCenter,
-                            _ => StringAlignmentNear,
-                        },
-                    )?;
-                }
-            }
-            check(GdipFlush(graphics.0, FlushIntentionSync))?;
-            let mut pixels = surface.bytes().to_vec();
-            // Original FixBitmapTextAlpha repairs only GDI text's cleared alpha over opaque pixels.
-            for (p, &before) in pixels.chunks_exact_mut(4).zip(&alpha_before) {
-                if p[3] == 0 && before != 0 {
-                    p[3] = 255;
-                }
-            }
-            std::result::Result::Ok(RenderedSkin {
-                width: surface.width,
-                height: surface.height,
-                pixels,
-            })
+        let mut text = format!("{}{}", item.label, item.value);
+        let mut width = font.measure(&text)?.0;
+        if width > bounds.width && let Some(value) = item.rounded_rate_value() {
+            item.value = value;
+            text = format!("{}{}", item.label, item.value);
+            width = font.measure(&text)?.0;
+        }
+        if p.align == 3 && width < bounds.width {
+            frame.text(&font, &item.label, bounds, TextAlign::Left, false, item.color)?;
+            frame.text(&font, &item.value, bounds, TextAlign::Right, false, item.color)?;
+        } else {
+            let align = match p.align {
+                1 => TextAlign::Right,
+                2 => TextAlign::Center,
+                _ => TextAlign::Left,
+            };
+            frame.text(&font, &text, bounds, align, false, item.color)?;
         }
     }
-}
-unsafe fn measure_width(
-    graphics: *mut GpGraphics,
-    font: *mut GpFont,
-    text: &str,
-) -> windows::core::Result<f32> {
-    let wide: Vec<_> = text.encode_utf16().chain(Some(0)).collect();
-    let mut measured = RectF::default();
-    let origin = RectF::default();
-    // SAFETY: caller retains the frame-owned graphics/font; text and output live through the call.
-    unsafe {
-        check(GdipMeasureString(
-            graphics,
-            PCWSTR(wide.as_ptr()),
-            -1,
-            font,
-            &raw const origin,
-            std::ptr::null(),
-            &raw mut measured,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-        ))?;
-    }
-    Ok(measured.Width)
-}
-unsafe fn draw(
-    graphics: *mut GpGraphics,
-    font: *mut GpFont,
-    format: *mut GpStringFormat,
-    brush: *mut GpSolidFill,
-    text: &str,
-    rect: &RectF,
-    align: StringAlignment,
-) -> windows::core::Result<()> {
-    let text: Vec<_> = text.encode_utf16().chain(Some(0)).collect();
-    // SAFETY: all pointers are frame-owned GDI+ objects and text lives through synchronous drawing.
-    unsafe {
-        check(GdipSetStringFormatAlign(format, align))?;
-        check(GdipDrawString(
-            graphics,
-            PCWSTR(text.as_ptr()),
-            -1,
-            font,
-            rect,
-            format,
-            brush.cast(),
-        ))
-    }
-}
-struct Graphics(*mut GpGraphics);
-impl Drop for Graphics {
-    fn drop(&mut self) {
-        // SAFETY: this wrapper owns the graphics from GdipCreateFromHDC; it is dropped before
-        // the frame's surface/DC and the renderer images' GDI+ runtimes leave scope.
-        unsafe {
-            GdipDeleteGraphics(self.0);
-        }
-    }
-}
-struct Font(*mut GpFont);
-impl Drop for Font {
-    fn drop(&mut self) {
-        // SAFETY: GdipCreateFontFromDC returned this exclusively owned font. All synchronous
-        // measurement/drawing has finished, and the renderer keeps GDI+ initialized through Drop.
-        unsafe {
-            GdipDeleteFont(self.0);
-        }
-    }
-}
-struct Format(*mut GpStringFormat);
-impl Drop for Format {
-    fn drop(&mut self) {
-        // SAFETY: this format was allocated by GdipCreateStringFormat, is no longer borrowed by
-        // synchronous drawing, and is disposed while the renderer's GDI+ runtimes remain live.
-        unsafe {
-            GdipDeleteStringFormat(self.0);
-        }
-    }
-}
-struct Brush(*mut GpSolidFill);
-impl Drop for Brush {
-    fn drop(&mut self) {
-        // SAFETY: this exclusively owned solid brush is used only by completed synchronous
-        // draw calls and is deleted before its renderer images' GDI+ runtimes are shut down.
-        unsafe {
-            GdipDeleteBrush(self.0.cast());
-        }
-    }
+    Ok(())
 }
 
 pub(crate) struct Surface {

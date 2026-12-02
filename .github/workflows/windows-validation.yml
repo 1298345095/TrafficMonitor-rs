@@ -1,6 +1,9 @@
 name: Windows validation
 
 on:
+  push:
+    branches:
+      - feat/modern-composition-renderer
   pull_request:
   workflow_dispatch:
 
@@ -49,6 +52,16 @@ jobs:
           --test host_history
           --test host_history_import
           --test history_recovery
+          -- --test-threads=1
+      - name: Exercise modern taskbar, floating and skin rendering
+        run: >-
+          cargo +1.95.0 test --locked --no-fail-fast
+          --test taskbar_appearance_native
+          --test taskbar_display
+          --test floating_window
+          --test xml_skins
+          --test skin_personalization
+          --test total_today_skins
           -- --test-threads=1
       - name: Exercise process details on isolated desktops
         run: >-

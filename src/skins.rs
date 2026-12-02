@@ -13,7 +13,7 @@ use crate::{
     display_settings::{DisplayContent, MonitorItem},
     legacy_ini::Document,
 };
-pub(crate) use render::PngRenderer;
+pub(crate) use render::{PngRenderer, draw_text, native_error};
 pub use render::RenderedSkin;
 pub(crate) use render::Surface;
 use serde::{Deserialize, Serialize};

@@ -7,6 +7,7 @@ pub mod display_content;
 pub mod display_settings;
 pub mod floating;
 pub mod geolocation;
+pub mod graphics;
 pub mod history;
 pub mod history_browser;
 pub mod host_settings;

@@ -3,8 +3,8 @@ use super::{
     DestroyWindow, DetachOutcome, DisplayContent, DpiContext, FindWindowExW, GW_CHILD, GW_HWNDNEXT,
     GetClientRect, GetDpiForWindow, GetParent, GetWindow, GetWindowDpiAwarenessContext, HWND,
     InvalidateRect, IsWindowVisible, PCWSTR, POINT, RECT, ReconcileOutcome, Reservation,
-    SW_SHOWNOACTIVATE, SetLayeredWindowAttributes, ShowWindow, TaskbarDisplay, TaskbarFont,
-    create_child, create_font, failure, measure, opacity, pid, rect, register_view_class, set_rect,
+    SW_SHOWNOACTIVATE, ShowWindow, TaskbarDisplay, TaskbarFont,
+    create_child, create_font, failure, measure, pid, rect, register_view_class, set_rect,
     view_state, w, wide,
 };
 use windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT;
@@ -271,7 +271,7 @@ impl TaskbarDisplay {
         let font = create_font(lease.dpi, &font_spec)?;
         let columns = measure(
             lease.root,
-            font.0,
+            &font.0,
             lease.dpi,
             &content,
             lease.axis,
@@ -297,15 +297,12 @@ impl TaskbarDisplay {
             target_device: super::targets::monitor_identity(lease.root),
         };
         display.layout_ranking_area(area)?;
-        let (key, flags) = opacity(&display.state.content.borrow());
-        // SAFETY: only the owned hidden view is changed, with no content borrow held across call.
-        unsafe { SetLayeredWindowAttributes(window, key, 255, flags) }
-            .map_err(|e| failure("set native taskbar opacity", e))?;
         lease.exclusive(Some(window), display.ranking_area(), display.input_window())?;
         if let Reservation::Native(lease) = &mut display.reservation {
             lease.apply(reserved)?;
         }
         display.verify_native(view, area)?;
+        display.render_frame()?;
         display.show_owned(true);
         display.sync_input()?;
         Ok(display)
@@ -343,7 +340,7 @@ impl TaskbarDisplay {
             .transpose()?;
         let columns = match measure(
             self.parent,
-            font.as_ref().unwrap_or(&self.state.font).0,
+            &font.as_ref().unwrap_or(&self.state.font).0,
             lease.dpi,
             &content,
             lease.axis,
@@ -397,16 +394,13 @@ impl TaskbarDisplay {
             self.state.font_spec = font_spec;
         }
         if recreate {
+            self.release_render_target();
             if self.owns_window() {
                 // SAFETY: this state-bearing child is ours even after external reparenting.
                 unsafe { DestroyWindow(self.window) }
                     .map_err(|e| failure("destroy reparented native view", e))?;
             }
             self.window = create_child(self.parent, view, &self.state, &wide(&content.text()))?;
-            let (key, flags) = opacity(&content);
-            // SAFETY: newly created owned view, no RefCell borrow across synchronous calls.
-            unsafe { SetLayeredWindowAttributes(self.window, key, 255, flags) }
-                .map_err(|e| failure("recovered native taskbar opacity", e))?;
         }
         self.layout_ranking_area(area)?;
         if reserved != lease.applied_bounds()? {
@@ -416,6 +410,7 @@ impl TaskbarDisplay {
         }
         set_rect(self.window, self.parent, view)?;
         self.verify_native(view, area)?;
+        self.state.dirty.set(true);
         self.show_owned(true);
         self.sync_input()?;
         Ok(if recreate {
@@ -495,6 +490,7 @@ impl TaskbarDisplay {
         }
         self.destroy_input()?;
         self.ranking_area = None;
+        self.release_render_target();
         if self.owns_window() {
             // SAFETY: restore while witness is live, then destroy before freeing ViewState.
             unsafe { DestroyWindow(self.window) }

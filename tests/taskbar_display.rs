@@ -311,6 +311,7 @@ fn classic_ranking_entry_recovers_visibility_and_input_after_numeric_fit_returns
         assert!(!unsafe { IsWindowVisible(input) }.as_bool());
         display.update(narrow).unwrap();
         display.reconcile().unwrap();
+        display.render_pending().unwrap();
         assert_eq!(display.status().unwrap().window, view);
         assert_eq!(display.ranking_area(), Some(ranking));
         assert!(display.status().unwrap().visible);
@@ -1020,6 +1021,7 @@ fn native_vertical_known_full_bridge_reserves_top_and_restores_after_hidden_rela
             let _ = ShowWindow(host.root, SW_SHOWNOACTIVATE);
         }
         display.reconcile().unwrap();
+        display.render_pending().unwrap();
         assert!(display.status().unwrap().visible);
         assert_eq!(display.detach().unwrap(), DetachOutcome::Restored);
         assert_eq!(window_rect(bridge), original);
@@ -1077,6 +1079,7 @@ fn orientation_switch_keeps_the_saved_content_arrangement_for_return_to_horizont
             .update(appearance.content(settings.content(None), None, 1, ThemeState::default()))
             .unwrap();
         display.reconcile().unwrap();
+        display.render_pending().unwrap();
         assert_eq!(display.status().unwrap().window, vertical.window);
         assert_eq!(
             display.status().unwrap().view,
@@ -1172,6 +1175,7 @@ fn native_bridge_reflows_absolutely_and_recovers_only_its_owned_view() {
         );
         display.update(narrow).unwrap();
         display.reconcile().unwrap();
+        display.render_pending().unwrap();
         assert_eq!(display.status().unwrap().view, small);
         assert_pointer_coverage(&display);
         assert!(display.ranking_area().is_none());
@@ -1659,6 +1663,7 @@ fn appearance_font_is_used_for_native_measurement_update_and_recovery() {
             .update(appearance.content(settings.content(None), None, 1, ThemeState::default()))
             .unwrap();
         display.reconcile().unwrap();
+        display.render_pending().unwrap();
         let large = display.status().unwrap();
         assert!(
             large.view.right - large.view.left > small_width + 30,
@@ -1669,9 +1674,11 @@ fn appearance_font_is_used_for_native_measurement_update_and_recovery() {
             DestroyWindow(large.window).unwrap();
         }
         display.reconcile().unwrap();
+        display.render_pending().unwrap();
         assert_eq!(display.status().unwrap().view, large.view);
         display.update(small).unwrap();
         display.reconcile().unwrap();
+        display.render_pending().unwrap();
         assert_eq!(
             display.status().unwrap().view.right - display.status().unwrap().view.left,
             small_width
@@ -1711,6 +1718,7 @@ fn appearance_reflows_long_labels_and_digits_without_reserving_runtime_process_n
             .update(appearance.content(settings.content(None), None, 1, ThemeState::default()))
             .unwrap();
         display.reconcile().unwrap();
+        display.render_pending().unwrap();
         let wide = display.status().unwrap().view;
         let text = display.status().unwrap().text;
         assert!(wide.right - wide.left > first.right - first.left + 100);
@@ -1723,6 +1731,7 @@ fn appearance_reflows_long_labels_and_digits_without_reserving_runtime_process_n
             .update(appearance.content(settings.content(None), None, 1, ThemeState::default()))
             .unwrap();
         display.reconcile().unwrap();
+        display.render_pending().unwrap();
         let narrow = display.status().unwrap().view;
         assert!(narrow.right - narrow.left <= wide.right - wide.left);
         assert_eq!(display.status().unwrap().text, text);
@@ -1777,6 +1786,7 @@ fn appearance_reflows_long_labels_and_digits_without_reserving_runtime_process_n
             ))
             .unwrap();
         display.reconcile().unwrap();
+        display.render_pending().unwrap();
         assert_eq!(display.status().unwrap().view, before);
         display.detach().unwrap();
         assert_eq!(host.buttons_rect(), original);
@@ -1858,33 +1868,30 @@ fn total_and_today_reach_both_native_views_without_sampling_or_owning_history() 
 }
 
 #[test]
-fn default_taskbar_background_is_the_live_windows_transparency_key_on_both_hosts() {
+fn taskbar_composition_preserves_transparent_pixels_and_full_input_on_both_hosts() {
     use traffic_monitor_rs::taskbar_appearance::{Appearance, Colors, ThemeState};
     fn check(display: &TaskbarDisplay, colors: &Colors) {
-        let mut key = windows::Win32::Foundation::COLORREF::default();
-        let mut alpha = 0;
-        let mut flags = LAYERED_WINDOW_ATTRIBUTES_FLAGS::default();
-        // SAFETY: read metadata only from the production view owned by this private fixture.
-        unsafe {
-            GetLayeredWindowAttributes(
-                display.status().unwrap().window,
-                Some(&raw mut key),
-                Some(&raw mut alpha),
-                Some(&raw mut flags),
-            )
-            .unwrap();
-        }
-        assert_eq!(
-            flags.contains(LWA_COLORKEY),
-            colors.is_background_transparent()
-        );
-        assert!(flags.contains(LWA_ALPHA));
-        assert_eq!(alpha, 255, "foreground must remain opaque");
-        if colors.is_background_transparent() {
-            assert_eq!(
-                key.0, colors.background,
-                "painted backdrop must be keyed out"
-            );
+        display.render_pending().unwrap();
+        let visual = display.status().unwrap().window;
+        // SAFETY: inspect only the native metadata of this fixture's owned windows.
+        let styles = u32::from_ne_bytes(unsafe { GetWindowLongW(visual, GWL_EXSTYLE) }.to_ne_bytes());
+        assert_ne!(styles & WS_EX_NOREDIRECTIONBITMAP.0, 0);
+        assert_eq!(styles & WS_EX_LAYERED.0, 0);
+        let frame = display.render_submitted_frame().unwrap();
+        let transparent = colors.is_background_transparent();
+        assert_eq!(frame.pixels.chunks_exact(4).any(|pixel| pixel[3] == 0), transparent);
+        assert!(frame.pixels.chunks_exact(4).any(|pixel| pixel[3] == 255));
+        assert!(frame.pixels.chunks_exact(4).all(|pixel| pixel[..3].iter().all(|c| *c <= pixel[3])));
+        if transparent {
+            let input = display.interaction_window();
+            assert_ne!(input, visual);
+            let mut alpha = 0;
+            // SAFETY: the separate, owned input surface remains layered to cover the full rectangle.
+            unsafe { GetLayeredWindowAttributes(input, None, Some(&raw mut alpha), None).unwrap() };
+            assert_eq!(alpha, 1);
+        } else {
+            assert_eq!(display.interaction_window(), visual);
+            assert!(frame.pixels.chunks_exact(4).all(|pixel| pixel[3] == 255));
         }
     }
     on_host(|host| {
@@ -1913,6 +1920,7 @@ fn default_taskbar_background_is_the_live_windows_transparency_key_on_both_hosts
                 // SAFETY: destroy only our fixture's owned child to exercise production recovery.
                 unsafe { DestroyWindow(display.status().unwrap().window).unwrap() };
                 display.reconcile().unwrap();
+                display.render_pending().unwrap();
                 check(&display, &appearance.colors);
             }
             display.detach().unwrap();
@@ -1921,7 +1929,7 @@ fn default_taskbar_background_is_the_live_windows_transparency_key_on_both_hosts
 }
 
 #[test]
-fn repeated_presets_repaint_the_live_palette_on_both_taskbar_hosts() {
+fn repeated_presets_submit_the_selected_palette_on_both_taskbar_hosts() {
     use traffic_monitor_rs::taskbar_appearance::{Appearance, ThemeState};
     let rgb = |color: u32| ((color & 255) << 16) | (color & 0xff00) | ((color >> 16) & 255);
     on_host(|host| {
@@ -1946,20 +1954,20 @@ fn repeated_presets_repaint_the_live_palette_on_both_taskbar_hosts() {
                 appearance.apply_preset(index).unwrap();
                 display.update(content(&appearance)).unwrap();
                 display.reconcile().unwrap();
-                let window = display.status().unwrap().window;
-                // SAFETY: finish painting only our private fixture's owned child.
-                unsafe {
-                    windows::Win32::Graphics::Gdi::UpdateWindow(window)
-                        .ok()
-                        .unwrap();
-                }
-                let pixels = retained_taskbar_pixels(window);
+                display.render_pending().unwrap();
+                let frame = display.render_submitted_frame().unwrap();
+                let pixels: Vec<_> = frame.pixels.chunks_exact(4)
+                    .map(|pixel| u32::from_le_bytes(pixel.try_into().unwrap())).collect();
                 let background = rgb(appearance.colors.background);
                 let foreground = rgb(appearance.colors.for_item(MonitorItem::Memory)[1]);
                 assert!(
                     pixels
                         .iter()
-                        .filter(|pixel| (**pixel & 0xff_ff_ff) == background)
+                        .filter(|pixel| if appearance.colors.is_background_transparent() {
+                            **pixel >> 24 == 0
+                        } else {
+                            (**pixel & 0xff_ff_ff) == background && **pixel >> 24 == 255
+                        })
                         .count()
                         > pixels.len() / 2,
                     "preset={index} native={native}: old background retained"
@@ -2040,6 +2048,7 @@ fn chosen_content_changes_reserved_width_once_and_survives_child_recovery() {
         let all = DisplaySettings::default();
         display.update(all.content(None)).unwrap();
         display.reconcile().unwrap();
+        display.render_pending().unwrap();
         let wide = display.status().unwrap();
         assert!(wide.view.right - wide.view.left > narrow.right - narrow.left);
         assert_eq!(host.buttons_rect().right, wide.view.left);
@@ -2050,6 +2059,7 @@ fn chosen_content_changes_reserved_width_once_and_survives_child_recovery() {
         }
         assert!(display.update(cpu.content(None)).is_err());
         display.reconcile().unwrap();
+        display.render_pending().unwrap();
         let recovered = display.status().unwrap();
         assert_eq!(recovered.text, "CPU 采样中");
         assert_eq!(recovered.view, narrow);
@@ -2475,102 +2485,26 @@ fn updated_memory_and_unavailability_replace_content_without_another_reservation
     });
 }
 
-/// Read existing client pixels; this deliberately does not send `WM_PRINT`/`WM_PAINT` or redraw.
-fn retained_taskbar_pixels(window: HWND) -> Vec<u32> {
-    use windows::Win32::Graphics::Gdi::*;
-    // SAFETY: this fixture owns the live window and temporary DC/bitmap. Copy completion is
-    // flushed before reading the DIB, and original objects are restored before deletion.
-    unsafe {
-        let mut client = RECT::default();
-        GetClientRect(window, &raw mut client).unwrap();
-        let width = client.right - client.left;
-        let height = client.bottom - client.top;
-        let info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: u32::try_from(std::mem::size_of::<BITMAPINFOHEADER>()).unwrap(),
-                biWidth: width,
-                biHeight: -height,
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let mut bits = std::ptr::null_mut();
-        let bitmap = CreateDIBSection(
-            None,
-            &raw const info,
-            DIB_RGB_COLORS,
-            &raw mut bits,
-            None,
-            0,
-        )
-        .unwrap();
-        let memory = CreateCompatibleDC(None);
-        let source = GetDC(Some(window));
-        let previous = SelectObject(memory, bitmap.into());
-        let copy = BitBlt(memory, 0, 0, width, height, Some(source), 0, 0, SRCCOPY);
-        GdiFlush().ok().unwrap();
-        let pixels = std::slice::from_raw_parts(
-            bits.cast::<u32>(),
-            usize::try_from(width * height).unwrap(),
-        )
-        .to_vec();
-        SelectObject(memory, previous);
-        DeleteObject(bitmap.into()).ok().unwrap();
-        DeleteDC(memory).ok().unwrap();
-        ReleaseDC(Some(window), source);
-        copy.unwrap();
-        pixels
-    }
-}
-
-fn save_temporal_frame(name: &str, bounds: RECT, pixels: &[u32]) {
-    let Some(directory) = std::env::var_os("TM_TASKBAR_TEMPORAL_OUTPUT") else {
-        return;
-    };
-    let width = bounds.right - bounds.left;
-    let height = bounds.bottom - bounds.top;
-    let mut bytes = Vec::new();
-    bytes.extend(b"BM");
-    bytes.extend(u32::try_from(54 + pixels.len() * 4).unwrap().to_le_bytes());
-    bytes.extend(0_u32.to_le_bytes());
-    bytes.extend(54_u32.to_le_bytes());
-    bytes.extend(40_u32.to_le_bytes());
-    bytes.extend(width.to_le_bytes());
-    bytes.extend((-height).to_le_bytes());
-    bytes.extend(1_u16.to_le_bytes());
-    bytes.extend(32_u16.to_le_bytes());
-    bytes.extend([0_u8; 24]);
-    for pixel in pixels {
-        bytes.extend(pixel.to_le_bytes());
-    }
-    let directory = std::path::PathBuf::from(directory);
-    std::fs::create_dir_all(&directory).unwrap();
-    std::fs::write(directory.join(format!("{name}.bmp")), bytes).unwrap();
+#[test]
+fn metric_updates_commit_complete_text_frames() {
+    assert_submitted_metric_text(true);
 }
 
 #[test]
-fn temporal_metric_updates_retain_actual_text_pixels() {
-    assert_temporal_metric_text(true);
-}
-
-#[test]
-fn temporal_constant_updates_retain_actual_text_pixels() {
-    assert_temporal_metric_text(false);
+fn constant_updates_reuse_the_submitted_text_frame() {
+    assert_submitted_metric_text(false);
 }
 
 #[allow(
     clippy::too_many_lines,
-    reason = "keep one private raster sampler, stable glyph baseline and real metric updates together"
+    reason = "one native fixture verifies submitted state before and after deferred rendering"
 )]
-fn assert_temporal_metric_text(changing: bool) {
-    use std::{sync::mpsc, time::Instant};
+fn assert_submitted_metric_text(changing: bool) {
     use traffic_monitor_rs::taskbar_appearance::{Appearance, ThemeState};
     on_host(|host| {
         let mut appearance = Appearance::default();
-        appearance.colors.background = 0xff_ff_ff;
+        appearance.colors.set_background_transparent(false);
+        appearance.colors.set_background(0xff_ff_ff);
         appearance.colors.per_item = true;
         appearance.colors.items[MonitorItem::Memory as usize] = [0, 0];
         let content = |value| {
@@ -2584,156 +2518,55 @@ fn assert_temporal_metric_text(changing: bool) {
                 ThemeState::default(),
             )
         };
-        let mut display = TaskbarDisplay::attach(host.root, content(40)).unwrap();
+        let mut current = content(40);
+        let mut display = TaskbarDisplay::attach(host.root, current.clone()).unwrap();
         let status = display.status().unwrap();
-        // SAFETY: complete initial painting only on the fixture's owned invisible window.
+        // SAFETY: drain this private fixture's queued paint without interacting with the input desktop.
         unsafe {
-            windows::Win32::Graphics::Gdi::UpdateWindow(status.window)
-                .ok()
-                .unwrap();
+            let mut message = MSG::default();
+            while PeekMessageW(&raw mut message, None, 0, 0, PM_REMOVE).as_bool() {
+                let _ = TranslateMessage(&raw const message);
+                DispatchMessageW(&raw const message);
+            }
+        }
+        display.render_pending().unwrap();
+        let mut previous = display.render_submitted_frame().unwrap();
+        let has_complete_text = |pixels: &[u8]| {
+            let dark = pixels.chunks_exact(4)
+                .filter(|p| p[3] == 255 && p[..3].iter().all(|c| *c < 64)).count();
+            let light = pixels.chunks_exact(4)
+                .filter(|p| p.iter().all(|c| *c == 255)).count();
+            dark > 20 && light > 20
         };
-        let baseline = retained_taskbar_pixels(status.window);
-        let dark = |pixels: &[u32]| {
-            pixels
-                .iter()
-                .filter(|&&pixel| pixel & 0x00ff_ffff < 0x0040_4040)
-                .count()
-        };
-        let light = |pixels: &[u32]| {
-            pixels
-                .iter()
-                .filter(|&&pixel| pixel & 0x00ff_ffff == 0x00ff_ffff)
-                .count()
-        };
-        let baseline_dark = dark(&baseline);
-        let baseline_light = light(&baseline);
-        println!(
-            "TEMPORAL baseline dark={baseline_dark} white={baseline_light} pixels={}",
-            baseline.len()
-        );
-        assert!(
-            baseline_dark > 20 && baseline_light > 20,
-            "private layered-window DC does not expose a valid rendered text baseline; this seam cannot establish temporal absence"
-        );
-        // Intersect all ten final rasters: this mask contains only glyph pixels retained across
-        // the changing values. Numeric changes outside these stable anchors are not flicker.
-        let mut anchors: Vec<_> = baseline
-            .iter()
-            .map(|pixel| pixel & 0x00ff_ffff < 0x0040_4040)
-            .collect();
-        for value in 40..50 {
-            display.update(content(value)).unwrap();
+        assert!(has_complete_text(&previous.pixels));
+        for index in 0..32 {
+            let next = content(if changing { 40 + index % 10 } else { 40 });
+            let changed = next != current;
+            display.update(next.clone()).unwrap();
             display.reconcile().unwrap();
-            // SAFETY: establish each completed baseline on our owned private window only.
-            unsafe {
-                windows::Win32::Graphics::Gdi::UpdateWindow(status.window)
-                    .ok()
-                    .unwrap();
-            };
-            let pixels = retained_taskbar_pixels(status.window);
-            assert_eq!(pixels.len(), anchors.len());
-            for (anchor, pixel) in anchors.iter_mut().zip(pixels) {
-                *anchor &= pixel & 0x00ff_ffff < 0x0040_4040;
-            }
+            let pending = display.render_submitted_frame().unwrap();
+            assert_eq!(pending.submission, previous.submission);
+            assert_eq!(pending.text, previous.text);
+            assert_eq!(pending.pixels, previous.pixels, "pending data replaced the committed frame");
+            display.render_pending().unwrap();
+            let frame = display.render_submitted_frame().unwrap();
+            assert_eq!(frame.text, next.text());
+            assert_eq!((frame.width, frame.height), (previous.width, previous.height));
+            assert_eq!(window_rect(status.window), status.view);
+            assert_eq!(frame.submission, previous.submission + u64::from(changed));
+            assert!(has_complete_text(&frame.pixels), "submitted frame lost its label/value pixels");
+            previous = frame;
+            current = next;
         }
-        let anchor_count = anchors.iter().filter(|&&anchor| anchor).count();
-        assert!(
-            anchor_count > 20,
-            "no adequate stable label anchors across changing numbers"
-        );
-        save_temporal_frame("baseline", status.view, &baseline);
-        println!("TEMPORAL changing={changing} stable_glyph_anchors={anchor_count}");
-        let desktop = host.desktop.0 as isize;
-        let window = status.window.0 as isize;
-        let original_bounds = status.view;
-        let (ready_tx, ready_rx) = mpsc::channel();
-        let raster_worker = std::thread::spawn(move || {
-            // SAFETY: this fresh thread has no windows and joins the fixture's still-live private
-            // desktop. It reads only the owned window; it never switches the input desktop.
-            unsafe { SetThreadDesktop(HDESK(desktop as *mut _)).unwrap() };
-            let window = HWND(window as *mut _);
-            let start = Instant::now();
-            let mut samples = Vec::new();
-            let mut missing_saved = false;
-            let mut returned_saved = false;
-            ready_tx.send(()).unwrap();
-            while start.elapsed().as_secs_f64() < 2.0 {
-                let before = window_rect(window);
-                let pixels = retained_taskbar_pixels(window);
-                let after = window_rect(window);
-                let retained = pixels
-                    .iter()
-                    .zip(&anchors)
-                    .filter(|(pixel, anchor)| **anchor && **pixel & 0x00ff_ffff < 0x0040_4040)
-                    .count();
-                if retained < anchor_count / 3 && !missing_saved {
-                    save_temporal_frame("first-missing", before, &pixels);
-                    missing_saved = true;
-                } else if retained == anchor_count && missing_saved && !returned_saved {
-                    save_temporal_frame("first-returned", before, &pixels);
-                    returned_saved = true;
-                }
-                samples.push((
-                    start.elapsed().as_micros(),
-                    retained,
-                    dark(&pixels),
-                    light(&pixels),
-                    before,
-                    after,
-                ));
-                std::thread::yield_now();
-            }
-            samples
-        });
-        ready_rx.recv().unwrap();
-        for index in 0..200 {
-            display
-                .update(content(if changing { 40 + index % 10 } else { 40 }))
-                .unwrap();
-            display.reconcile().unwrap();
-            // SAFETY: dispatch only this private fixture thread's natural queued update messages.
-            unsafe {
-                let mut message = MSG::default();
-                while PeekMessageW(&raw mut message, None, 0, 0, PM_REMOVE).as_bool() {
-                    let _ = TranslateMessage(&raw const message);
-                    DispatchMessageW(&raw const message);
-                }
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        let samples = raster_worker.join().unwrap();
-        let missing: Vec<_> = samples
-            .iter()
-            .filter(|sample| sample.1 < anchor_count / 3)
-            .collect();
-        let moved: Vec<_> = samples
-            .iter()
-            .filter(|sample| sample.4 != original_bounds || sample.5 != original_bounds)
-            .collect();
-        let returns = samples
-            .windows(2)
-            .filter(|pair| pair[0].1 < anchor_count / 3 && pair[1].1 >= anchor_count / 3)
-            .count();
-        println!(
-            "TEMPORAL samples={} missing_text={} blank_then_return={} bounds_changed={} minimum_retained={:?}",
-            samples.len(),
-            missing.len(),
-            returns,
-            moved.len(),
-            samples.iter().map(|sample| sample.1).min()
-        );
-        for sample in missing.iter().take(10) {
-            println!("TEMPORAL missing {sample:?}");
-        }
-        assert!(samples.len() >= 100, "insufficient temporal coverage");
-        assert!(
-            moved.is_empty(),
-            "owned text window moved under equal-width metric updates"
-        );
-        assert!(
-            missing.is_empty(),
-            "actual rendered text disappeared during metric updates"
-        );
+        // A synchronous paint during host reconciliation must only mark work, without borrowing
+        // or submitting the renderer recursively from WndProc.
+        unsafe { SendMessageW(status.window, WM_PAINT, None, None); }
+        assert_eq!(display.render_submitted_frame().unwrap().submission, previous.submission);
+        display.render_pending().unwrap();
+        let repainted = display.render_submitted_frame().unwrap();
+        assert_eq!(repainted.submission, previous.submission + 1);
+        assert_eq!(repainted.text, previous.text);
+        assert_eq!(repainted.pixels, previous.pixels);
     });
 }
 
@@ -2763,12 +2596,14 @@ fn transparent_background_retains_native_pointer_hit_testing_across_the_monitor(
                     .update(content(&appearance, sequence as u64))
                     .unwrap();
                 display.reconcile().unwrap();
+                display.render_pending().unwrap();
                 assert_eq!(display.status().unwrap().view, original);
                 assert_pointer_coverage(&display);
                 let visual = display.status().unwrap().window;
                 assert_eq!(display.interaction_window() != visual, transparent);
                 let input = display.interaction_window();
                 display.reconcile().unwrap();
+                display.render_pending().unwrap();
                 assert_eq!(
                     display.interaction_window(),
                     input,
@@ -2907,6 +2742,7 @@ fn monitor_pointer_targets_do_not_inherit_the_shell_startup_busy_cursor() {
 }
 
 fn assert_pointer_coverage(display: &TaskbarDisplay) {
+    display.render_pending().unwrap();
     use traffic_monitor_rs::ranking_interactions::{
         PointerRegion, RankingAction, RankingInteraction, RankingTarget,
     };
@@ -3019,11 +2855,13 @@ fn transparent_pointer_surface_recovers_with_its_visual_on_both_hosts() {
                 DestroyWindow(display.interaction_window()).unwrap();
             }
             display.reconcile().unwrap();
+            display.render_pending().unwrap();
             assert_pointer_coverage(&display);
             unsafe {
                 SetParent(display.interaction_window(), Some(host.buttons)).unwrap();
             }
             display.reconcile().unwrap();
+            display.render_pending().unwrap();
             assert_pointer_coverage(&display);
             let input = display.interaction_window();
             unsafe {
@@ -3034,11 +2872,13 @@ fn transparent_pointer_surface_recovers_with_its_visual_on_both_hosts() {
                 "no orphan input strip"
             );
             display.reconcile().unwrap();
+            display.render_pending().unwrap();
             assert_pointer_coverage(&display);
             unsafe {
                 SetParent(display.status().unwrap().window, Some(host.buttons)).unwrap();
             }
             display.reconcile().unwrap();
+            display.render_pending().unwrap();
             assert_pointer_coverage(&display);
             display.detach().unwrap();
         }
@@ -3296,6 +3136,7 @@ fn process_rows_keep_width_for_long_names_and_post_the_clicked_direction() {
             .update(settings.content_with_processes(None, &ranking, true))
             .unwrap();
         display.reconcile().unwrap();
+        display.render_pending().unwrap();
         let after = display.status().unwrap();
         assert_eq!(
             before.view, after.view,
@@ -3387,12 +3228,14 @@ fn layout_changes_keep_one_visible_region_without_repeated_width_loss() {
             SetWindowPos(host.buttons, None, 2, 0, 598, 60, SWP_NOZORDER).unwrap();
         }
         display.reconcile().unwrap();
+        display.render_pending().unwrap();
         let resized = display.status().unwrap();
         assert_eq!(resized.window, initial.window);
         assert_eq!(resized.view.right, 740);
         assert_eq!(host.buttons_rect().right, resized.view.left);
         for _ in 0..10 {
             display.reconcile().unwrap();
+            display.render_pending().unwrap();
         }
         assert_eq!(display.status().unwrap().view, resized.view);
         // SAFETY: emulate a host move and notification-area shrink, with the button host still
@@ -3402,6 +3245,7 @@ fn layout_changes_keep_one_visible_region_without_repeated_width_loss() {
             SetWindowPos(initial.parent, None, 40, 0, 1000, 60, SWP_NOZORDER).unwrap();
         }
         display.reconcile().unwrap();
+        display.render_pending().unwrap();
         assert_eq!(display.status().unwrap().view.right, 1540);
         assert_eq!(display.status().unwrap().view.top, 300);
         display.detach().unwrap();
@@ -3447,6 +3291,7 @@ fn repeated_taskbar_reconstruction_recovers_latest_contents_and_mouse_actions_on
             );
             let (rebuilt, buttons) = rebuilt_windows();
             display.reconcile().unwrap();
+            display.render_pending().unwrap();
             let status = display.status().unwrap();
             assert_eq!(status.text, expected);
             assert_eq!(status.root, rebuilt);
@@ -3455,6 +3300,7 @@ fn repeated_taskbar_reconstruction_recovers_latest_contents_and_mouse_actions_on
             unsafe { GetWindowRect(buttons, &raw mut reserved).unwrap() };
             for _ in 0..10 {
                 display.reconcile().unwrap();
+                display.render_pending().unwrap();
             }
             assert_eq!(display.status().unwrap().window, status.window);
             assert_eq!(display.status().unwrap().view.left, reserved.right);
@@ -3536,6 +3382,7 @@ fn destroyed_view_reuses_the_existing_strip_and_latest_snapshot() {
                 .is_err()
         );
         display.reconcile().unwrap();
+        display.render_pending().unwrap();
         assert_eq!(host.buttons_rect(), reserved);
         assert_eq!(display.status().unwrap().text, "内存 81%");
         display.detach().unwrap();

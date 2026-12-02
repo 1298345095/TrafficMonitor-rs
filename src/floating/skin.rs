@@ -5,15 +5,15 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 use crate::{
     display_settings::DisplayContent,
-    skins::{LegacySkin, PngRenderer, SkinSettings, Surface},
+    skins::{LegacySkin, PngRenderer, RenderedSkin, SkinSettings, Surface},
+    graphics::{self, Frame, Rect},
 };
 use windows::{
     Win32::{
-        Foundation::{COLORREF, RECT},
+        Foundation::RECT,
         Graphics::Gdi::{
-            CreateCompatibleDC, DT_CENTER, DT_LEFT, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DeleteDC,
-            DeleteObject, DrawTextW, GetTextExtentPoint32W, HALFTONE, HBITMAP, HDC, SRCCOPY,
-            SelectObject, SetBrushOrgEx, SetStretchBltMode, SetTextColor, StretchBlt,
+            CreateCompatibleDC, DeleteDC, DeleteObject, HALFTONE, HBITMAP, HDC, SRCCOPY,
+            SelectObject, SetBrushOrgEx, SetStretchBltMode, StretchBlt,
         },
         UI::WindowsAndMessaging::{IMAGE_BITMAP, LR_CREATEDIBSECTION, LR_LOADFROMFILE, LoadImageW},
     },
@@ -303,97 +303,68 @@ impl NativeSkin {
         }
         Ok(())
     }
-    pub fn paint(&self, dc: HDC, content: &DisplayContent, dpi: u32) {
-        let scale = |n: i32| n * i32::try_from(dpi).unwrap_or(96) / 96;
+    /// Draws a skin through the same Direct2D pipeline used by previews.
+    pub fn draw(
+        &self,
+        frame: &mut Frame<'_, '_>,
+        content: &DisplayContent,
+        dpi: u32,
+    ) -> Result<(), String> {
+        if let Some(renderer) = self.png.as_ref() {
+            return renderer.draw(&self.model, &self.settings, content, dpi, frame);
+        }
         let layout = self.model.layout(self.settings.large);
-        let bitmap = if self.settings.large {
-            &self.large
+        let path = if self.settings.large {
+            &self.model.background_large
         } else {
-            &self.small
+            &self.model.background_small
         };
-        let Some(bitmap) = bitmap else {
-            return;
-        };
-        // SAFETY: borrowed target DC is valid for paint; memory DC, selection and deletion are paired.
+        frame.clear(0, 0.0);
+        frame.bitmap(
+            path,
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                width: layout.width as f32,
+                height: layout.height as f32,
+            },
+            1.0,
+        )?;
+        crate::skins::draw_text(&self.model, &self.settings, content, frame)
+    }
+
+    pub fn render(
+        &self,
+        content: &DisplayContent,
+        dpi: u32,
+    ) -> windows::core::Result<RenderedSkin> {
+        if !(48..=960).contains(&dpi) {
+            return Err(windows::core::Error::new(
+                windows::Win32::Foundation::E_INVALIDARG, "DPI 须为48–960",
+            ));
+        }
+        let layout = self.model.layout(self.settings.large);
+        let width = layout.width * dpi as i32 / 96;
+        let height = layout.height * dpi as i32 / 96;
+        let pixels = graphics::render_offscreen(width, height, dpi, |frame| {
+            self.draw(frame, content, dpi)
+        })
+        .map_err(crate::skins::native_error)?;
+        Ok(RenderedSkin { width, height, pixels })
+    }
+
+    #[cfg(test)]
+    pub fn paint(&self, dc: HDC, content: &DisplayContent, dpi: u32) {
+        use windows::Win32::Graphics::Gdi::BitBlt;
+        let image = self.render(content, dpi).expect("render test skin");
+        let mut surface = Surface::new(image.width, image.height).expect("test DIB");
+        surface.copy(&image.pixels);
+        // SAFETY: the caller keeps its test DC live; the owned DIB remains selected during this copy.
         unsafe {
-            let memory = CreateCompatibleDC(Some(dc));
-            if !memory.is_invalid() {
-                let previous = SelectObject(memory, bitmap.handle.into());
-                SetStretchBltMode(dc, HALFTONE);
-                let _ = SetBrushOrgEx(dc, 0, 0, None);
-                let _ = StretchBlt(
-                    dc,
-                    0,
-                    0,
-                    scale(layout.width),
-                    scale(layout.height),
-                    Some(memory),
-                    0,
-                    0,
-                    bitmap.width,
-                    bitmap.height,
-                    SRCCOPY,
-                );
-                SelectObject(memory, previous);
-                let _ = DeleteDC(memory);
-            }
-            for mut item in self.model.text(content, &self.settings) {
-                let p = &item.placement;
-                let mut rect = RECT {
-                    left: scale(p.x),
-                    top: scale(p.y),
-                    right: scale(p.x) + scale(p.width),
-                    bottom: scale(p.y) + scale(self.model.text_height),
-                };
-                SetTextColor(dc, COLORREF(item.color));
-                let mut text = format!("{}{}", item.label, item.value);
-                let mut bounds = windows::Win32::Foundation::SIZE::default();
-                let _ = GetTextExtentPoint32W(
-                    dc,
-                    &text.encode_utf16().collect::<Vec<_>>(),
-                    &raw mut bounds,
-                );
-                if bounds.cx > rect.right - rect.left
-                    && let Some(value) = item.rounded_rate_value()
-                {
-                    item.value = value;
-                    text = format!("{}{}", item.label, item.value);
-                    let _ = GetTextExtentPoint32W(
-                        dc,
-                        &text.encode_utf16().collect::<Vec<_>>(),
-                        &raw mut bounds,
-                    );
-                }
-                if p.align == 3 && bounds.cx < rect.right - rect.left {
-                    DrawTextW(
-                        dc,
-                        &mut item.label.encode_utf16().collect::<Vec<_>>(),
-                        &raw mut rect,
-                        DT_SINGLELINE | DT_VCENTER | DT_LEFT,
-                    );
-                    DrawTextW(
-                        dc,
-                        &mut item.value.encode_utf16().collect::<Vec<_>>(),
-                        &raw mut rect,
-                        DT_SINGLELINE | DT_VCENTER | DT_RIGHT,
-                    );
-                } else {
-                    DrawTextW(
-                        dc,
-                        &mut text.encode_utf16().collect::<Vec<_>>(),
-                        &raw mut rect,
-                        DT_SINGLELINE
-                            | DT_VCENTER
-                            | match p.align {
-                                1 => DT_RIGHT,
-                                2 => DT_CENTER,
-                                _ => DT_LEFT,
-                            },
-                    );
-                }
-            }
+            let _ = BitBlt(dc, 0, 0, image.width, image.height, Some(surface.dc), 0, 0, SRCCOPY);
         }
     }
+
     pub fn update_layer(
         &self,
         hwnd: windows::Win32::Foundation::HWND,
@@ -406,10 +377,7 @@ impl NativeSkin {
             Graphics::Gdi::{AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION},
             UI::WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow},
         };
-        let Some(renderer) = self.png.as_ref() else {
-            return Ok(());
-        };
-        let frame = renderer.render(&self.model, &self.settings, content, dpi)?;
+        let frame = self.render(content, dpi)?;
         let mut surface = Surface::new(frame.width, frame.height)?;
         surface.copy(&frame.pixels);
         let size = SIZE {
