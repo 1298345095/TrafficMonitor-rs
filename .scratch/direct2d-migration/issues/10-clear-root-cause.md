@@ -20,3 +20,5 @@ windows-rs 0.62.2 的 Clear 接受 `Option<*const D2D1_COLOR_F>`。旧代码的 
 调查原型已归档到仓库外 `composition_clear_probe.rs`，默认项目构建中不保留临时交互程序。相邻绘制模块未发现同样的 if 分支临时颜色返回裸指针形状；直接在调用实参中构造临时值与该分支尾部返回形状的作用域不同，不据此进行无关重构。
 
 验证收尾：84 项 Debug/原生相关测试和另 6 项 Release 绘制测试均通过，共 90 项执行。库 Clippy 沿用既有抑制后通过；全目标编译、格式和 diff 检查通过。实际屏幕验证由独立程序执行并正常退出；没有新一轮 UAC、服务或 Explorer 重启操作。
+
+根因修正提交 `8b268fe`；正式框架依赖 ZIP 的 52 个文件校验通过，回执为 `E:/RIIR/TrafficMonitor-rs-notes/dcomp-clear-lifetime-8b268fe-20261201/receipt.json`。上轮日常数据基线到本轮之间存在用户实际产品进程 `188c5df` 的运行/偏好保存/正常退出记录；这批变化保留原样，不进行备份恢复。

@@ -14,7 +14,7 @@
 
 以下来自主执行代理提供的本项目实测记录，未由研究代理独立复测：原任务栏宿主下，不透明黑/白/灰 Clear 的背景没有出现在最终屏幕，文字可见；测试构建 EndDraw 前、PopClip 后的纹理 readback 曾包含 alpha=255 的清除色；增加 Flush、移除 WS_EX_TRANSPARENT 并 FRAMECHANGED 均无效；显式 FillRectangle 后屏幕正确，首轮 `Clear(None)` 加 FillRectangle 的规避实现已通过用户开关往返确认。旧调用方存在未定义行为，不能将这些观测视为传入有效颜色时 Direct2D 的行为承诺。
 
-初版黑色取样没有独立校准宿主底色，可能把原本黑色误判为 Clear 生效，**不能把初版 minimal-screen-01 报告视为 Clear 成功的证据**。主执行代理随后完成校准后的 96 DPI、192×96 最小场景：自有 top-level 和同进程 child，各在同一 Surface 连续切换黑、白、RGB(51,102,204)，分别比较 Clear 与 Fill 两条路径，共 12 项。研究代理已直接读取报告，12 项 `background_matches=true` 且 `red_marker=true`。这证明这些已校准配置能够正常显示不透明 Clear，排除“该 adapter 上 Clear 普遍失效”的说法；原任务栏差异仍未解释。[校准实测报告](E:/RIIR/TrafficMonitor-rs-notes/dcomp-taskbar-background-20261201/minimal-screen-02.json)
+初版黑色取样没有独立校准宿主底色，可能把原本黑色误判为 Clear 生效，**不能把初版 minimal-screen-01 报告视为 Clear 成功的证据**。主执行代理随后完成校准后的 96 DPI、192×96 最小场景：自有 top-level 和同进程 child，各在同一 Surface 连续切换黑、白、RGB(51,102,204)，分别比较 Clear 与 Fill 两条路径，共 12 项。研究代理已直接读取报告，12 项 `background_matches=true` 且 `red_marker=true`。这证明这些已校准配置能够正常显示不透明 Clear，排除“该 adapter 上 Clear 普遍失效”的说法；当时原任务栏差异尚未解释，后续才发现临时颜色的生命周期差异。[校准实测报告](E:/RIIR/TrafficMonitor-rs-notes/dcomp-taskbar-background-20261201/minimal-screen-02.json)
 
 ## Clear、transform 与 clip
 
@@ -107,3 +107,5 @@ unsafe {
 ```
 
 `Option` 拥有颜色值，临时借用及其裸指针只在本次调用中使用；颜色的生命周期覆盖 Clear。首轮 FillRectangle 恢复了功能，但绕开了错误表达式；最终修复不再保留该规避绘制。
+
+修正代码提交为 `8b268fe`。84 项原生/Debug 相关测试和 6 项 Release 绘制测试均通过，库 Clippy 与全目标编译通过。正式框架依赖包的 52 个文件校验通过，回执位于 `E:/RIIR/TrafficMonitor-rs-notes/dcomp-clear-lifetime-8b268fe-20261201/receipt.json`。
