@@ -13,6 +13,13 @@
 
 每阶段独立验证，完成后更新对应 issue。已有 WinUI 3 页面继续使用 WinUI 渲染。
 
+后续正常路径清理见 [issue 11](issues/11-wic-masks-and-icons.md)：BMP 遮罩解码与
+缩放迁入 WIC，沿用 RGB 均值大于 128、忽略 Alpha、空遮罩矩形回退和原生区域
+所有权。缩放使用 WIC Fant；区域由已有 Mask/Region 适配器一次生成和安装。
+现代界面的 HICON 转 PNG 同步改用 WIC，保留透明度和借用图标的生命周期，移除
+桌面包的 GDI+ feature。不改变 DirectComposition 实时后端；旧原生回退界面的
+文字绘制、原生控件及 Win32 区域管理仍然保留。
+
 ## 正式后端（用户已确认）
 
 使用 D3D11 + DXGI + DirectComposition，配合 Direct2D DeviceContext 与 DirectWrite。针对小面积、低频更新窗口，实时绘制目标采用 `IDCompositionSurface`，不使用交换链或 `HwndRenderTarget`。更新内容时调用 Surface `BeginDraw`，取得临时 `ID2D1DeviceContext`，处理返回的像素偏移、DPI 和更新区域裁剪，再 Surface `EndDraw`、设备 `Commit`。

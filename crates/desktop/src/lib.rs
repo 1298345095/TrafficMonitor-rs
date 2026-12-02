@@ -15,6 +15,7 @@ mod legacy_ini;
 pub mod localization;
 pub mod login;
 pub mod monitor;
+pub mod native_image;
 #[path = "desktop_metric_label.rs"]
 pub mod native_metric_label;
 pub mod native_ui_dpi;
