@@ -1,6 +1,6 @@
 # 原生主监控文字共用 GPU 画布
 
-Status: claimed
+Status: resolved
 Type: task
 
 将原生主监控窗口中的内存、网络、CPU、采样间隔、运行说明和构建信息 STATIC
@@ -48,3 +48,24 @@ Clippy 完成，新画布、renderer 和新增生产代码没有告警；既有�
 所有目标编译通过。没有增加依赖、静态 CRT 参数或 Cargo 增量配置。
 
 日志和后续冻结包根目录：`E:/RIIR/TrafficMonitor-rs-notes/metric-canvas-20261202/`。
+
+## Answer
+
+已在 codex/directwrite-metric-canvas 完成，冻结实现提交为
+05633fc2bbb667d0ee90be15f2c85f4b0b81fd7e。两个产品共用 core Build ID
+0.1.0-05633fc2bbb6-1796230998595。
+
+正式包为 `package-05633fc/TrafficMonitor-rs-0.1.0-05633fc2bbb6-1796230998595-windows-x64.zip`。
+双产品 Cargo JSON 中的 core Build ID、EXE/PDB GUID+age、外置符号哈希、ZIP
+清单及解压后的 52 个文件全部核验通过。两个 EXE 继续直接导入动态
+VCRUNTIME140.dll，没有 gdiplus.dll 直接导入或静态 CRT 参数。
+
+桌面 EXE 12,764,672 B，服务 EXE 1,616,384 B，ZIP 5,888,758 B。
+ZIP SHA256：DC44D010839DA5503B33CA5ED385E16D6ADF78075921AB2F65738C95AB3F911E。
+回执为 `package-05633fc/receipt.json`，汇总为 `verification-summary.json`，
+计数和源码审计为 `source-audit.json`，复核脚本为 `verify_package.py`，位于上述
+notes 目录。
+
+未启动真实产品做人工观察，未修改日常用户数据、系统服务或网络。
+其他原生标签/只读 EDIT 的缓冲绘制、列表/按钮、字体/背景/区域兼容 API 仍保留。
+收尾提交仅更新记录，不改变冻结包中的产品代码。

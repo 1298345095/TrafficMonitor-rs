@@ -20,6 +20,11 @@
   测量及绘制统一到 DirectWrite/DirectComposition，保留标准 STATIC 文本/字体
   消息和可访问名称；消除临时 atlas 位置影响基线的问题。冻结实现 dd41618；
   106 项回归、五档 DPI 的硬件/WARP GPU 像素、全目标编译和 52 文件正式包通过。
+- [15-metric-canvas](issues/15-metric-canvas.md) 已完成：原生回退主监控窗口的
+  六处标签共用 below-children GPU 画布，保留直接父子关系、ID、文本/字体、DPI
+  布局和原生可复制 EDIT；隐藏标签移除，全部隐藏时不占用 GPU 设备。
+  冻结实现 05633fc；151 项回归通过、1 项沿用原 ignored 标记，五档 DPI 的
+  硬件/WARP、全目标编译和 52 文件正式包通过。
 
 ## Fog
 
