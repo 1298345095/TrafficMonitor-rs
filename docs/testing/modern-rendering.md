@@ -18,6 +18,8 @@ cargo +1.95.0 test --locked --no-fail-fast --test taskbar_appearance_native --te
 
 WIC 图片回归生成带有效 alpha 掩码的 V5 BMP，通过真实 WARP/Direct2D 的 Frame 图片入口，检查 opaque 策略下源 alpha 为 0、128、255 的像素均保留原始 RGB 和不透明输出。同一设备上交替使用源 alpha 与 opaque 入口，检查两种缓存策略相互独立。既有 NativeSkin BMP 用例覆盖生产加载、mask 与文字布局，PNG 用例验证源 alpha 保留。
 
+浮窗和主题的原生测试由专用 GUI 线程拥有私有桌面、HWND 和图形资源。测试完成后先销毁应用窗口、退出 GUI 线程，再由调用线程验证自身桌面未改变，并检查 `CloseDesktop` 成功。这与既有进程详情 DPI fixture 一致；[Windows 回归日志](https://github.com/1298345095/TrafficMonitor-rs/actions/runs/46795671415)记录了 COM apartment 已结束后仍保留的 `SystemUserAdapterWindowClass`，该系统辅助窗口随线程退出释放。
+
 ## 真实 Windows 桌面验收
 
 执行时记录 Windows 版本、显卡/驱动、缩放比例、任务栏宿主类型、采样间隔和使用的皮肤。此列表须在有可交互桌面的 Windows 环境完成。

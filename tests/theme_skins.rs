@@ -47,10 +47,45 @@ fn theme_selection_preserves_manual_directory_layout_and_overrides_across_restar
 #[test]
 #[allow(
     unsafe_code,
-    clippy::too_many_lines,
-    reason = "native user boundary on an owned invisible desktop"
+    reason = "private GUI thread owns the fixture desktop until it exits"
 )]
 fn native_skin_settings_and_synthetic_theme_targets_use_existing_bmp_and_png_renderers() {
+    use windows::Win32::System::{
+        StationsAndDesktops::{CloseDesktop, GetThreadDesktop, HDESK},
+        Threading::GetCurrentThreadId,
+    };
+    if std::env::var_os("TM_THEME_SKIN_CHILD").is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "native_skin_settings_and_synthetic_theme_targets_use_existing_bmp_and_png_renderers", "--test-threads=1", "--nocapture"]).env("TM_THEME_SKIN_CHILD", "1").output().unwrap();
+        println!("{}", String::from_utf8_lossy(&output.stdout));
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+    // The caller stays on its original desktop. The GUI thread owns the private
+    // desktop through thread exit, including Windows' retained helper windows.
+    // SAFETY: queries only this fixture caller's desktop and never changes the input desktop.
+    let caller_desktop = unsafe { GetThreadDesktop(GetCurrentThreadId()).unwrap() };
+    let private_desktop = std::thread::spawn(run_private_theme_fixture).join().unwrap();
+    // SAFETY: the GUI thread has exited; its owned desktop is no longer assigned
+    // to a live fixture thread. Closing the exact returned handle remains checked.
+    unsafe {
+        assert_eq!(
+            GetThreadDesktop(GetCurrentThreadId()).unwrap(),
+            caller_desktop
+        );
+        CloseDesktop(HDESK(private_desktop as *mut _)).unwrap();
+    }
+}
+
+#[allow(
+    unsafe_code,
+    clippy::too_many_lines,
+    reason = "one GUI thread owns desktop, settings and display window lifetimes"
+)]
+fn run_private_theme_fixture() -> usize {
     use traffic_monitor_rs::{
         display_settings::DisplaySettings,
         floating::{FloatingSettings, FloatingWindow},
@@ -62,7 +97,7 @@ fn native_skin_settings_and_synthetic_theme_targets_use_existing_bmp_and_png_ren
             Graphics::Gdi::{
                 GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
             },
-            System::{StationsAndDesktops::*, Threading::GetCurrentThreadId},
+            System::StationsAndDesktops::*,
             UI::{
                 HiDpi::{
                     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
@@ -73,79 +108,12 @@ fn native_skin_settings_and_synthetic_theme_targets_use_existing_bmp_and_png_ren
         },
         core::{PCWSTR, w},
     };
-    fn trace_thread_windows(stage: &str) {
-        use windows::{
-            Win32::{
-                Foundation::{HWND, LPARAM},
-                System::Com::{APTTYPE, APTTYPEQUALIFIER, CoGetApartmentType},
-            },
-            core::BOOL,
-        };
-
-        unsafe extern "system" fn collect(hwnd: HWND, context: LPARAM) -> BOOL {
-            // SAFETY: EnumThreadWindows invokes this callback synchronously with
-            // the live Vec pointer supplied immediately below.
-            unsafe { (&mut *(context.0 as *mut Vec<HWND>)).push(hwnd) };
-            BOOL(1)
-        }
-
-        // SAFETY: diagnostics inspect only this test thread's windows and COM
-        // apartment. They create no windows and do not initialize an apartment.
-        unsafe {
-            let thread = GetCurrentThreadId();
-            let mut windows = Vec::<HWND>::new();
-            let _ = EnumThreadWindows(
-                thread,
-                Some(collect),
-                LPARAM((&raw mut windows) as isize),
-            );
-            let mut previous = None;
-            while let Ok(hwnd) = FindWindowExW(
-                Some(HWND_MESSAGE),
-                previous,
-                PCWSTR::null(),
-                PCWSTR::null(),
-            ) {
-                previous = Some(hwnd);
-                if GetWindowThreadProcessId(hwnd, None) == thread && !windows.contains(&hwnd) {
-                    windows.push(hwnd);
-                }
-            }
-            let mut kind = APTTYPE::default();
-            let mut qualifier = APTTYPEQUALIFIER::default();
-            let apartment = CoGetApartmentType(&mut kind, &mut qualifier)
-                .map(|()| (kind, qualifier));
-            println!("graphics cleanup [{stage}]: thread={thread}; apartment={apartment:?}");
-            for hwnd in windows {
-                let mut class = [0_u16; 256];
-                let class_len = GetClassNameW(hwnd, &mut class);
-                let mut title = [0_u16; 256];
-                let title_len = GetWindowTextW(hwnd, &mut title);
-                println!(
-                    "graphics cleanup [{stage}]: hwnd={hwnd:?}; class={:?}; title={:?}",
-                    String::from_utf16_lossy(&class[..class_len as usize]),
-                    String::from_utf16_lossy(&title[..title_len as usize]),
-                );
-            }
-        }
-    }
-    if std::env::var_os("TM_THEME_SKIN_CHILD").is_none() {
-        let output = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "native_skin_settings_and_synthetic_theme_targets_use_existing_bmp_and_png_renderers", "--test-threads=1", "--nocapture"]).env("TM_THEME_SKIN_CHILD", "1").output().unwrap();
-        println!("{}", String::from_utf8_lossy(&output.stdout));
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        return;
-    }
     let language_root =
         std::env::temp_dir().join(format!("tm-theme-locale-{}", std::process::id()));
     initialize(LanguageSession::start(&LanguageStore::new(&language_root), "en-US").unwrap())
         .unwrap();
     // SAFETY: fresh child owns every HWND and desktop; the input desktop is never switched.
     unsafe {
-        let previous = GetThreadDesktop(GetCurrentThreadId()).unwrap();
         let name: Vec<_> = format!("TrafficMonitor.ThemeSkins.{}", std::process::id())
             .encode_utf16()
             .chain(Some(0))
@@ -380,16 +348,14 @@ fn native_skin_settings_and_synthetic_theme_targets_use_existing_bmp_and_png_ren
             std::fs::read("tests/fixtures/skins/xml_test/background.png").unwrap(),
             source_png
         );
-        trace_thread_windows("before view drop");
+        let view_hwnd = view.hwnd();
         drop(view);
-        trace_thread_windows("after view drop");
+        assert!(!IsWindow(view_hwnd).as_bool());
         drop(settings_window);
+        assert!(!IsWindow(hwnd).as_bool());
         DestroyWindow(parent).unwrap();
-        SetThreadDesktop(previous).unwrap_or_else(|error| {
-            trace_thread_windows("desktop restore failed");
-            panic!("restore isolated theme-test desktop: {error}");
-        });
-        CloseDesktop(desktop).unwrap();
+        assert!(!IsWindow(parent).as_bool());
+        desktop.0 as usize
     }
 }
 

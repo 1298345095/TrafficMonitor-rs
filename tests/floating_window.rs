@@ -68,21 +68,9 @@ fn floating_preferences_survive_restart_and_removed_monitor_positions_are_reacha
     reason = "private invisible desktop exercises the native user boundary"
 )]
 fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_through() {
-    use traffic_monitor_rs::{display_settings::DisplaySettings, floating::FloatingWindow};
-    use windows::{
-        Win32::{
-            Foundation::{LPARAM, WPARAM},
-            System::{StationsAndDesktops::*, Threading::GetCurrentThreadId},
-            UI::{
-                HiDpi::{
-                    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, DPI_AWARENESS_PER_MONITOR_AWARE,
-                    GetAwarenessFromDpiAwarenessContext, GetThreadDpiAwarenessContext,
-                    GetWindowDpiAwarenessContext, SetThreadDpiAwarenessContext,
-                },
-                WindowsAndMessaging::*,
-            },
-        },
-        core::{PCWSTR, w},
+    use windows::Win32::System::{
+        StationsAndDesktops::{CloseDesktop, GetThreadDesktop, HDESK},
+        Threading::GetCurrentThreadId,
     };
     if std::env::var_os("TM_FLOATING_CHILD").is_none() {
         let result = std::process::Command::new(std::env::current_exe().unwrap())
@@ -103,9 +91,47 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
         eprintln!("{}", String::from_utf8_lossy(&result.stderr));
         return;
     }
-    // SAFETY: the fresh child has no windows, and never switches the input desktop.
+    // The caller keeps its desktop. Windows releases retained system helper windows when
+    // the dedicated GUI thread exits, after that thread has dropped every application owner.
+    // SAFETY: read only the fixture caller's desktop; the input desktop is never switched.
+    let caller_desktop = unsafe { GetThreadDesktop(GetCurrentThreadId()).unwrap() };
+    let private_desktop = std::thread::spawn(run_private_floating_fixture)
+        .join()
+        .unwrap();
+    // SAFETY: the GUI thread has ended, so this owned desktop is no longer assigned to it.
     unsafe {
-        let previous = GetThreadDesktop(GetCurrentThreadId()).unwrap();
+        assert_eq!(
+            GetThreadDesktop(GetCurrentThreadId()).unwrap(),
+            caller_desktop
+        );
+        CloseDesktop(HDESK(private_desktop as *mut _)).unwrap();
+    }
+}
+
+#[allow(
+    unsafe_code,
+    clippy::too_many_lines,
+    reason = "one GUI thread owns the private desktop, DPI context and native floating view"
+)]
+fn run_private_floating_fixture() -> usize {
+    use traffic_monitor_rs::{display_settings::DisplaySettings, floating::FloatingWindow};
+    use windows::{
+        Win32::{
+            Foundation::{LPARAM, WPARAM},
+            System::StationsAndDesktops::*,
+            UI::{
+                HiDpi::{
+                    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, DPI_AWARENESS_PER_MONITOR_AWARE,
+                    GetAwarenessFromDpiAwarenessContext, GetThreadDpiAwarenessContext,
+                    GetWindowDpiAwarenessContext, SetThreadDpiAwarenessContext,
+                },
+                WindowsAndMessaging::*,
+            },
+        },
+        core::{PCWSTR, w},
+    };
+    // SAFETY: this fresh GUI thread owns all windows and never switches the input desktop.
+    unsafe {
         let name: Vec<_> = format!("TrafficMonitor.Floating.Test.{}", std::process::id())
             .encode_utf16()
             .chain(Some(0))
@@ -521,8 +547,7 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
         drop(view);
         SetThreadDpiAwarenessContext(previous_dpi);
         DestroyWindow(parent).unwrap();
-        SetThreadDesktop(previous).unwrap();
-        CloseDesktop(desktop).unwrap();
+        desktop.0 as usize
     }
 }
 
