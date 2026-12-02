@@ -1,7 +1,7 @@
 //! Durable ownership proof for the one application logger, retained across service crashes.
 use super::session::Properties;
 use crate::diagnostics::{Event, Level, RunLog};
-use crate::service::{Handle, win};
+use crate::service::win;
 use serde::{Deserialize, Serialize};
 use std::{
     fs, io,
@@ -9,7 +9,9 @@ use std::{
     path::{Path, PathBuf},
 };
 use windows::Win32::{
-    Foundation::{ERROR_INVALID_PARAMETER, ERROR_WMI_INSTANCE_NOT_FOUND, FILETIME, WIN32_ERROR},
+    Foundation::{
+        ERROR_INVALID_PARAMETER, ERROR_WMI_INSTANCE_NOT_FOUND, FILETIME, HANDLE, WIN32_ERROR,
+    },
     System::{
         Diagnostics::Etw::{
             CONTROLTRACE_HANDLE, ControlTraceW, EVENT_TRACE_CONTROL_QUERY, EVENT_TRACE_CONTROL_STOP,
@@ -21,6 +23,7 @@ use windows::Win32::{
     },
 };
 use windows::core::PCWSTR;
+use windows_core::Owned;
 
 #[derive(Serialize, Deserialize)]
 struct Record {
@@ -264,11 +267,12 @@ fn reclaim_record(
 }
 fn created(pid: u32) -> io::Result<u64> {
     // SAFETY: read-only query of the specified PID; this wrapper owns the resulting handle.
-    let handle =
-        Handle(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.map_err(win)?);
+    let handle = unsafe {
+        Owned::new(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).map_err(win)?)
+    };
     process_created(&handle)
 }
-fn process_created(handle: &Handle) -> io::Result<u64> {
+fn process_created(handle: &Owned<HANDLE>) -> io::Result<u64> {
     let (mut birth, mut exit, mut kernel, mut user) = (
         FILETIME::default(),
         FILETIME::default(),
@@ -278,7 +282,7 @@ fn process_created(handle: &Handle) -> io::Result<u64> {
     // SAFETY: owned read-only process handle and writable FILETIME outputs.
     unsafe {
         GetProcessTimes(
-            handle.0,
+            **handle,
             &raw mut birth,
             &raw mut exit,
             &raw mut kernel,
@@ -297,7 +301,8 @@ fn lifetime_alive(pid: u32, birth: u64) -> io::Result<bool> {
             pid,
         )
     } {
-        Ok(handle) => Handle(handle),
+        // SAFETY: successful OpenProcess transferred this unique process handle.
+        Ok(handle) => unsafe { Owned::new(handle) },
         Err(error) if error.code() == ERROR_INVALID_PARAMETER.to_hresult() => return Ok(false),
         Err(error) => return Err(win(error)),
     };
@@ -305,7 +310,7 @@ fn lifetime_alive(pid: u32, birth: u64) -> io::Result<bool> {
         return Ok(false);
     }
     // SAFETY: zero timeout only observes the live owned process handle.
-    match unsafe { WaitForSingleObject(handle.0, 0) }.0 {
+    match unsafe { WaitForSingleObject(*handle, 0) }.0 {
         258 => Ok(true),
         0 => Ok(false),
         _ => Err(win(windows::core::Error::from_thread())),

@@ -1,4 +1,4 @@
-use super::native::{Descriptor, Handle, wide, win};
+use super::native::{Descriptor, wide, win};
 use std::{
     io,
     path::{Path, PathBuf},
@@ -6,7 +6,7 @@ use std::{
 };
 use windows::{
     Win32::{
-        Foundation::{ERROR_ALREADY_EXISTS, ERROR_SERVICE_NEVER_STARTED},
+        Foundation::{ERROR_ALREADY_EXISTS, ERROR_SERVICE_NEVER_STARTED, HANDLE},
         Security::{
             DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION,
             PROTECTED_DACL_SECURITY_INFORMATION, SECURITY_ATTRIBUTES, SetFileSecurityW,
@@ -18,16 +18,16 @@ use windows::{
         System::{
             Com::CoTaskMemFree,
             Services::{
-                ChangeServiceConfig2W, CloseServiceHandle, ControlService, CreateServiceW,
-                DeleteService, OpenSCManagerW, OpenServiceW, QUERY_SERVICE_CONFIGW,
-                QueryServiceConfigW, QueryServiceStatusEx, SC_ACTION, SC_ACTION_RESTART, SC_HANDLE,
-                SC_MANAGER_CONNECT, SC_MANAGER_CREATE_SERVICE, SC_STATUS_PROCESS_INFO,
-                SERVICE_ALL_ACCESS, SERVICE_AUTO_START, SERVICE_CONFIG_FAILURE_ACTIONS,
-                SERVICE_CONTROL_STOP, SERVICE_ERROR_NORMAL, SERVICE_FAILURE_ACTIONSW,
-                SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_START,
-                SERVICE_START_PENDING, SERVICE_STATUS, SERVICE_STATUS_PROCESS, SERVICE_STOP,
-                SERVICE_STOP_PENDING, SERVICE_STOPPED, SERVICE_WIN32_OWN_PROCESS,
-                SetServiceObjectSecurity, StartServiceW,
+                ChangeServiceConfig2W, ControlService, CreateServiceW, DeleteService,
+                OpenSCManagerW, OpenServiceW, QUERY_SERVICE_CONFIGW, QueryServiceConfigW,
+                QueryServiceStatusEx, SC_ACTION, SC_ACTION_RESTART, SC_HANDLE, SC_MANAGER_CONNECT,
+                SC_MANAGER_CREATE_SERVICE, SC_STATUS_PROCESS_INFO, SERVICE_ALL_ACCESS,
+                SERVICE_AUTO_START, SERVICE_CONFIG_FAILURE_ACTIONS, SERVICE_CONTROL_STOP,
+                SERVICE_ERROR_NORMAL, SERVICE_FAILURE_ACTIONSW, SERVICE_QUERY_CONFIG,
+                SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_START, SERVICE_START_PENDING,
+                SERVICE_STATUS, SERVICE_STATUS_PROCESS, SERVICE_STOP, SERVICE_STOP_PENDING,
+                SERVICE_STOPPED, SERVICE_WIN32_OWN_PROCESS, SetServiceObjectSecurity,
+                StartServiceW,
             },
         },
         UI::Shell::{
@@ -36,15 +36,9 @@ use windows::{
     },
     core::{GUID, PCWSTR, w},
 };
+use windows_core::Owned;
 
 use super::SERVICE_NAME as NAME;
-pub(crate) struct ServiceHandle(pub SC_HANDLE);
-impl Drop for ServiceHandle {
-    fn drop(&mut self) {
-        // SAFETY: this wrapper uniquely owns an SCM handle.
-        let _ = unsafe { CloseServiceHandle(self.0) };
-    }
-}
 
 #[derive(Debug, Clone)]
 pub struct ServiceLocation {
@@ -106,20 +100,16 @@ pub enum ServiceAction {
     Uninstall,
 }
 
-fn manager(access: u32) -> io::Result<ServiceHandle> {
-    // SAFETY: null machine/database select the local SCM only.
-    unsafe { OpenSCManagerW(None, None, access) }
-        .map(ServiceHandle)
-        .map_err(win)
+fn manager(access: u32) -> io::Result<Owned<SC_HANDLE>> {
+    // SAFETY: null machine/database select the local SCM; a successful result is uniquely owned.
+    unsafe { OpenSCManagerW(None, None, access).map(|handle| Owned::new(handle)) }.map_err(win)
 }
-fn open(access: u32) -> io::Result<ServiceHandle> {
+fn open(access: u32) -> io::Result<Owned<SC_HANDLE>> {
     let scm = manager(SC_MANAGER_CONNECT)?;
-    // SAFETY: live SCM handle and static service name.
-    unsafe { OpenServiceW(scm.0, NAME, access) }
-        .map(ServiceHandle)
-        .map_err(win)
+    // SAFETY: live SCM handle and static service name; a successful result is uniquely owned.
+    unsafe { OpenServiceW(*scm, NAME, access).map(|handle| Owned::new(handle)) }.map_err(win)
 }
-fn status(service: &ServiceHandle) -> io::Result<ServiceState> {
+fn status(service: &Owned<SC_HANDLE>) -> io::Result<ServiceState> {
     let mut value = SERVICE_STATUS_PROCESS::default();
     let mut needed = 0;
     // SAFETY: byte view covers exactly the writable, aligned native POD structure.
@@ -129,7 +119,7 @@ fn status(service: &ServiceHandle) -> io::Result<ServiceState> {
             size_of::<SERVICE_STATUS_PROCESS>(),
         );
         QueryServiceStatusEx(
-            service.0,
+            **service,
             SC_STATUS_PROCESS_INFO,
             Some(bytes),
             &raw mut needed,
@@ -180,7 +170,7 @@ pub fn manage(action: ServiceAction) -> io::Result<()> {
             let service = open(SERVICE_START | SERVICE_QUERY_CONFIG)?;
             verify_registration(&service)?;
             // SAFETY: verified application service; no arguments accepted from external input.
-            unsafe { StartServiceW(service.0, None) }.map_err(win)
+            unsafe { StartServiceW(*service, None) }.map_err(win)
         }
         ServiceAction::Stop => {
             let service = open(SERVICE_STOP | SERVICE_QUERY_STATUS | SERVICE_QUERY_CONFIG)?;
@@ -193,7 +183,7 @@ pub fn manage(action: ServiceAction) -> io::Result<()> {
             verify_registration(&service)?;
             stop(&service)?;
             // SAFETY: removes only this verified service after it has stopped.
-            unsafe { DeleteService(service.0) }.map_err(win)?;
+            unsafe { DeleteService(*service) }.map_err(win)?;
             let location = ServiceLocation::resolve()?;
             // Keep machine diagnostic evidence; remove only our fixed executable.
             match std::fs::remove_file(&location.executable) {
@@ -278,7 +268,7 @@ fn record_recovery_policy(machine_root: &Path, result: &io::Result<()>) -> io::R
     })?;
     log.normal_exit()
 }
-fn stop(service: &ServiceHandle) -> io::Result<()> {
+fn stop(service: &Owned<SC_HANDLE>) -> io::Result<()> {
     let state = status(service)?;
     if matches!(
         state,
@@ -289,7 +279,7 @@ fn stop(service: &ServiceHandle) -> io::Result<()> {
     let mut value = SERVICE_STATUS::default();
     // SAFETY: application service handle and writable output; no other service can be selected.
     if state != ServiceState::Stopping {
-        unsafe { ControlService(service.0, SERVICE_CONTROL_STOP, &raw mut value) }.map_err(win)?;
+        unsafe { ControlService(**service, SERVICE_CONTROL_STOP, &raw mut value) }.map_err(win)?;
     }
     let deadline = Instant::now() + Duration::from_secs(15);
     while Instant::now() < deadline {
@@ -306,10 +296,10 @@ fn stop(service: &ServiceHandle) -> io::Result<()> {
         "collector did not stop within 15 seconds",
     ))
 }
-fn verify_registration(service: &ServiceHandle) -> io::Result<()> {
+fn verify_registration(service: &Owned<SC_HANDLE>) -> io::Result<()> {
     let mut needed = 0;
     // SAFETY: first call only measures the variable-length configuration buffer.
-    let _ = unsafe { QueryServiceConfigW(service.0, None, 0, &raw mut needed) };
+    let _ = unsafe { QueryServiceConfigW(**service, None, 0, &raw mut needed) };
     if needed == 0 || needed > 65536 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -319,7 +309,7 @@ fn verify_registration(service: &ServiceHandle) -> io::Result<()> {
     let mut storage = vec![0_u64; (needed as usize).div_ceil(8)];
     let pointer = storage.as_mut_ptr().cast::<QUERY_SERVICE_CONFIGW>();
     // SAFETY: aligned storage covers the native config and all embedded strings until copied.
-    unsafe { QueryServiceConfigW(service.0, Some(pointer), needed, &raw mut needed) }
+    unsafe { QueryServiceConfigW(**service, Some(pointer), needed, &raw mut needed) }
         .map_err(win)?;
     // SAFETY: successful SCM query initialized the struct and its buffer-owned terminated strings.
     let command = unsafe { (*pointer).lpBinaryPathName.to_string() }.map_err(io::Error::other)?;
@@ -331,7 +321,7 @@ fn verify_registration(service: &ServiceHandle) -> io::Result<()> {
     }
     Ok(())
 }
-fn secured_directory(path: &Path) -> io::Result<Handle> {
+fn secured_directory(path: &Path) -> io::Result<Owned<HANDLE>> {
     use windows::Win32::{
         Foundation::{HLOCAL, LocalFree},
         Security::Authorization::{ConvertSidToStringSidW, GetSecurityInfo, SE_FILE_OBJECT},
@@ -358,8 +348,8 @@ fn secured_directory(path: &Path) -> io::Result<Handle> {
     reject_reparse_ancestors(path)?;
     // Hold the directory without delete sharing throughout installation, preventing rename substitution.
     // SAFETY: fixed directory path, no asynchronous operation or inherited handle.
-    let directory = Handle(
-        unsafe {
+    let directory = unsafe {
+        Owned::new(
             CreateFileW(
                 PCWSTR(name.as_ptr()),
                 READ_CONTROL.0,
@@ -369,15 +359,15 @@ fn secured_directory(path: &Path) -> io::Result<Handle> {
                 FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
                 None,
             )
-        }
-        .map_err(win)?,
-    );
+            .map_err(win)?,
+        )
+    };
     let mut owner = windows::Win32::Security::PSID::default();
     let mut security = windows::Win32::Security::PSECURITY_DESCRIPTOR::default();
     // SAFETY: output SID points inside the returned LocalFree-owned descriptor.
     unsafe {
         GetSecurityInfo(
-            directory.0,
+            *directory,
             SE_FILE_OBJECT,
             OWNER_SECURITY_INFORMATION,
             Some(&raw mut owner),
@@ -476,10 +466,10 @@ fn install() -> io::Result<()> {
     }
     let command = wide(&location.command_line());
     // SAFETY: fixed, quoted binary path; LocalSystem default; service cannot interact with desktop.
-    let service = ServiceHandle(
-        unsafe {
+    let service = unsafe {
+        Owned::new(
             CreateServiceW(
-                scm.0,
+                *scm,
                 NAME,
                 w!("TrafficMonitor Rust Collection"),
                 SERVICE_ALL_ACCESS,
@@ -493,16 +483,16 @@ fn install() -> io::Result<()> {
                 None,
                 None,
             )
-        }
-        .map_err(|error| {
-            let _ = std::fs::remove_file(&location.executable);
-            win(error)
-        })?,
-    );
+            .map_err(|error| {
+                let _ = std::fs::remove_file(&location.executable);
+                win(error)
+            })?,
+        )
+    };
     let configured = configure(&service);
     if configured.is_err() {
         // SAFETY: rollback only the service just created by this invocation.
-        let _ = unsafe { DeleteService(service.0) };
+        let _ = unsafe { DeleteService(*service) };
         let _ = std::fs::remove_file(location.executable);
     }
     configured
@@ -542,9 +532,9 @@ fn update() -> io::Result<()> {
     )
 }
 
-fn start_and_wait(service: &ServiceHandle) -> io::Result<()> {
+fn start_and_wait(service: &Owned<SC_HANDLE>) -> io::Result<()> {
     // SAFETY: verified application service; no external service arguments are accepted.
-    unsafe { StartServiceW(service.0, None) }.map_err(win)?;
+    unsafe { StartServiceW(**service, None) }.map_err(win)?;
     let deadline = Instant::now() + Duration::from_secs(15);
     while Instant::now() < deadline {
         match status(service)? {
@@ -626,15 +616,15 @@ fn update_binary(
     }
     std::fs::remove_file(backup)
 }
-fn configure(service: &ServiceHandle) -> io::Result<()> {
+fn configure(service: &Owned<SC_HANDLE>) -> io::Result<()> {
     let descriptor = Descriptor::new("D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;CCLCSWRPWPLOCRRC;;;IU)")?;
     // SAFETY: live owned service and valid descriptor; IU gets query/start/stop, never reconfiguration.
-    unsafe { SetServiceObjectSecurity(service.0, DACL_SECURITY_INFORMATION, descriptor.0) }
+    unsafe { SetServiceObjectSecurity(**service, DACL_SECURITY_INFORMATION, descriptor.0) }
         .map_err(win)?;
     configure_recovery(service)
 }
 
-fn configure_recovery(service: &ServiceHandle) -> io::Result<()> {
+fn configure_recovery(service: &Owned<SC_HANDLE>) -> io::Result<()> {
     let mut actions = [2000, 10_000, 60_000].map(|delay| SC_ACTION {
         Type: SC_ACTION_RESTART,
         Delay: delay,
@@ -648,7 +638,7 @@ fn configure_recovery(service: &ServiceHandle) -> io::Result<()> {
     // SAFETY: SCM copies the descriptor and action array synchronously.
     let result = unsafe {
         ChangeServiceConfig2W(
-            service.0,
+            **service,
             SERVICE_CONFIG_FAILURE_ACTIONS,
             Some((&raw const recovery).cast()),
         )

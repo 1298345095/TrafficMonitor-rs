@@ -11,7 +11,7 @@ use super::{
 };
 use crate::{
     process_monitor::{CaptureError, MAX_PROCESSES, ProcessIdentity},
-    service::{Handle, win},
+    service::win,
 };
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::{
@@ -23,7 +23,7 @@ use windows::Win32::NetworkManagement::IpHelper::{
     GetExtendedUdpTable, MIB_UDPROW_OWNER_MODULE, MIB_UDPTABLE_OWNER_MODULE, UDP_TABLE_OWNER_MODULE,
 };
 use windows::Win32::{
-    Foundation::{FILETIME, WAIT_OBJECT_0, WAIT_TIMEOUT},
+    Foundation::{FILETIME, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT},
     Networking::WinSock::{
         AF_INET, FIONBIO, IN_ADDR, IN_ADDR_0, IPPROTO_IP, POLLERR, POLLHUP, POLLNVAL, POLLRDNORM,
         RCVALL_ON, SEND_RECV_FLAGS, SIO_RCVALL, SOCK_RAW, SOCKADDR, SOCKADDR_IN, SOCKET,
@@ -35,6 +35,8 @@ use windows::Win32::{
         PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW, WaitForSingleObject,
     },
 };
+
+use windows_core::Owned;
 
 const MAX_TABLE_BYTES: u32 = 4 * 1024 * 1024;
 const MAX_READS_PER_POLL: usize = 256;
@@ -387,7 +389,7 @@ pub(super) fn bindings() -> Result<Vec<BoundEndpoint>, CaptureError> {
 #[derive(Default)]
 pub(super) struct ProcessPins(BTreeMap<u32, ProcessPin>);
 struct ProcessPin {
-    handle: Handle,
+    handle: Owned<HANDLE>,
     identity: ProcessIdentity,
 }
 impl ProcessPins {
@@ -416,7 +418,7 @@ impl ProcessPins {
             });
         }
         // SAFETY: owned synchronize handle; zero timeout never waits for another process.
-        match unsafe { WaitForSingleObject(pin.handle.0, 0) } {
+        match unsafe { WaitForSingleObject(*pin.handle, 0) } {
             WAIT_TIMEOUT => Ok(pin.identity.clone()),
             WAIT_OBJECT_0 => Err(CaptureError {
                 operation: "UDP process lifetime".into(),
@@ -442,16 +444,16 @@ impl ProcessPin {
             }
         };
         // SAFETY: query/synchronize access only; unique handle retained until all packet attribution finishes.
-        let handle = Handle(
-            unsafe {
+        let handle = unsafe {
+            Owned::new(
                 OpenProcess(
                     PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
                     false,
                     pid,
                 )
-            }
-            .map_err(|e| convert("OpenProcess/UDP owner", e))?,
-        );
+                .map_err(|e| convert("OpenProcess/UDP owner", e))?,
+            )
+        };
         let (mut created, mut exited, mut kernel, mut user) = (
             FILETIME::default(),
             FILETIME::default(),
@@ -461,7 +463,7 @@ impl ProcessPin {
         // SAFETY: live pinned handle and disjoint initialized native time outputs.
         unsafe {
             GetProcessTimes(
-                handle.0,
+                *handle,
                 &raw mut created,
                 &raw mut exited,
                 &raw mut kernel,
@@ -476,7 +478,7 @@ impl ProcessPin {
         // SAFETY: pinned query handle and owned UTF-16 path buffer with exact writable capacity.
         if unsafe {
             QueryFullProcessImageNameW(
-                handle.0,
+                *handle,
                 PROCESS_NAME_WIN32,
                 windows::core::PWSTR(path.as_mut_ptr()),
                 &raw mut length,

@@ -12,7 +12,7 @@ use std::{
 };
 use windows::{
     Win32::{
-        Foundation::{CloseHandle, FILETIME, HANDLE},
+        Foundation::FILETIME,
         Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES,
         System::Threading::{
             GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -25,6 +25,7 @@ use windows::{
     },
     core::{PCWSTR, PWSTR},
 };
+use windows_core::Owned;
 
 // This integer is an exclusively owned GDI resource, transferred once through the
 // channel. It is never shared with the worker after sending, or cloned.
@@ -33,13 +34,6 @@ impl Drop for OwnedIcon {
     fn drop(&mut self) {
         // SAFETY: SHGFI_ICON returns a caller-owned icon; this is its sole owner.
         let _ = unsafe { DestroyIcon(HICON(self.0 as *mut _)) };
-    }
-}
-struct ProcessHandle(HANDLE);
-impl Drop for ProcessHandle {
-    fn drop(&mut self) {
-        // SAFETY: OpenProcess returned this owned, non-pseudohandle.
-        let _ = unsafe { CloseHandle(self.0) };
     }
 }
 type Reply = (ProcessIdentity, Option<OwnedIcon>);
@@ -113,15 +107,14 @@ fn load(identity: &ProcessIdentity) -> Option<OwnedIcon> {
     let expected_birth = identity.started_at_100ns?;
     // SAFETY: query-only access; handles and output buffers are owned in this call.
     unsafe {
-        let process = ProcessHandle(
-            OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, identity.pid).ok()?,
-        );
+        let process =
+            Owned::new(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, identity.pid).ok()?);
         let mut birth = FILETIME::default();
         let mut exit = FILETIME::default();
         let mut kernel = FILETIME::default();
         let mut user = FILETIME::default();
         GetProcessTimes(
-            process.0,
+            *process,
             &raw mut birth,
             &raw mut exit,
             &raw mut kernel,
@@ -135,7 +128,7 @@ fn load(identity: &ProcessIdentity) -> Option<OwnedIcon> {
         let mut path = vec![0_u16; 32768];
         let mut size = u32::try_from(path.len()).ok()?;
         QueryFullProcessImageNameW(
-            process.0,
+            *process,
             PROCESS_NAME_WIN32,
             PWSTR(path.as_mut_ptr()),
             &raw mut size,

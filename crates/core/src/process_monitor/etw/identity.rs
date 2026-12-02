@@ -1,5 +1,5 @@
 //! Process lifetime resolution and bounded PID reuse protection.
-use crate::{process_monitor::ProcessIdentity, service::Handle};
+use crate::process_monitor::ProcessIdentity;
 use std::collections::BTreeMap;
 use windows::{
     Win32::{
@@ -11,6 +11,7 @@ use windows::{
     },
     core::PWSTR,
 };
+use windows_core::Owned;
 
 const MAX_IDENTITIES: usize = 4096;
 
@@ -64,7 +65,8 @@ pub(super) fn resolve(pid: u32, event_time: i64) -> ProcessIdentity {
     let Ok(handle) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }) else {
         return result;
     };
-    let handle = Handle(handle);
+    // SAFETY: successful OpenProcess transferred this unique process handle.
+    let handle = unsafe { Owned::new(handle) };
     let (mut created, mut exited, mut kernel, mut user) = (
         FILETIME::default(),
         FILETIME::default(),
@@ -74,7 +76,7 @@ pub(super) fn resolve(pid: u32, event_time: i64) -> ProcessIdentity {
     // SAFETY: four writable FILETIME outputs and a live process query handle.
     if unsafe {
         GetProcessTimes(
-            handle.0,
+            *handle,
             &raw mut created,
             &raw mut exited,
             &raw mut kernel,
@@ -96,7 +98,7 @@ pub(super) fn resolve(pid: u32, event_time: i64) -> ProcessIdentity {
     // SAFETY: writable UTF-16 buffer and its actual capacity; returned count excludes terminator.
     if unsafe {
         QueryFullProcessImageNameW(
-            handle.0,
+            *handle,
             PROCESS_NAME_WIN32,
             PWSTR(name.as_mut_ptr()),
             &raw mut count,

@@ -7,7 +7,7 @@
 use super::{Action, ActionOutcome, ActionRequest, ActionTarget};
 use std::{fs::File, mem::size_of, os::windows::ffi::OsStrExt};
 use windows::Win32::{
-    Foundation::{CloseHandle, FILETIME, HANDLE, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT},
+    Foundation::{FILETIME, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT},
     System::{
         Com::CoTaskMemFree,
         Threading::{
@@ -24,14 +24,7 @@ use windows::Win32::{
     },
 };
 use windows::core::{PCWSTR, w};
-
-struct Handle(HANDLE);
-impl Drop for Handle {
-    fn drop(&mut self) {
-        // SAFETY: this wrapper uniquely owns the valid process handle returned by OpenProcess.
-        let _ = unsafe { CloseHandle(self.0) };
-    }
-}
+use windows_core::Owned;
 fn failure(operation: &str, error: &windows::core::Error) -> ActionOutcome {
     ActionOutcome::Failed {
         operation: operation.into(),
@@ -142,7 +135,8 @@ pub(super) fn terminate(target: &ActionTarget) -> ActionOutcome {
             target.identity.pid,
         )
     } {
-        Ok(handle) => Handle(handle),
+        // SAFETY: OpenProcess returned a unique non-pseudo process handle.
+        Ok(handle) => unsafe { Owned::new(handle) },
         Err(error) if error.code().0 & 0xffff == 87 => return ActionOutcome::AlreadyExited,
         Err(error) => return failure("OpenProcess", &error),
     };
@@ -153,7 +147,7 @@ pub(super) fn terminate(target: &ActionTarget) -> ActionOutcome {
     // SAFETY: owned query handle and initialized writable FILETIMEs live through the call.
     if let Err(error) = unsafe {
         GetProcessTimes(
-            handle.0,
+            *handle,
             &raw mut created,
             &raw mut exit,
             &raw mut kernel,
@@ -167,21 +161,21 @@ pub(super) fn terminate(target: &ActionTarget) -> ActionOutcome {
         return ActionOutcome::IdentityChanged;
     }
     // SAFETY: same owned synchronize handle; zero timeout never waits on the UI.
-    match unsafe { WaitForSingleObject(handle.0, 0) } {
+    match unsafe { WaitForSingleObject(*handle, 0) } {
         WAIT_OBJECT_0 => return ActionOutcome::AlreadyExited,
         WAIT_TIMEOUT => {}
         _ => return failure("WaitForSingleObject", &windows::core::Error::from_thread()),
     }
     // SAFETY: same owned handle whose birth was checked, with PROCESS_TERMINATE access.
-    if let Err(error) = unsafe { TerminateProcess(handle.0, 1) } {
+    if let Err(error) = unsafe { TerminateProcess(*handle, 1) } {
         // SAFETY: check this pinned object's concurrent exit, including post-exit access-denied.
-        if unsafe { WaitForSingleObject(handle.0, 0) } == WAIT_OBJECT_0 {
+        if unsafe { WaitForSingleObject(*handle, 0) } == WAIT_OBJECT_0 {
             return ActionOutcome::AlreadyExited;
         }
         return failure("TerminateProcess", &error);
     }
     // SAFETY: bounded background wait on the same pinned instance, never an arbitrary PID reopen.
-    match unsafe { WaitForSingleObject(handle.0, 3000) } {
+    match unsafe { WaitForSingleObject(*handle, 3000) } {
         WAIT_OBJECT_0 => ActionOutcome::Terminated,
         WAIT_FAILED => failure("WaitForSingleObject", &windows::core::Error::from_thread()),
         _ => ActionOutcome::TerminationRequested,
@@ -196,6 +190,7 @@ mod tests {
         path::{Path, PathBuf},
     };
     use windows::Win32::{
+        Foundation::HANDLE,
         Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle},
         UI::Shell::SHGetPathFromIDListW,
     };

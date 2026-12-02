@@ -6,7 +6,7 @@ use std::io;
 use windows::{
     Win32::{
         Foundation::{
-            CloseHandle, ERROR_NO_DATA, ERROR_PIPE_CONNECTED, ERROR_PIPE_LISTENING, HANDLE, HLOCAL,
+            ERROR_NO_DATA, ERROR_PIPE_CONNECTED, ERROR_PIPE_LISTENING, HANDLE, HLOCAL,
             INVALID_HANDLE_VALUE, LocalFree,
         },
         Security::{
@@ -29,6 +29,7 @@ use windows::{
     },
     core::{BOOL, PCWSTR, w},
 };
+use windows_core::Owned;
 
 pub(crate) fn wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(Some(0)).collect()
@@ -37,14 +38,6 @@ pub(crate) fn wide(value: &str) -> Vec<u16> {
 pub(crate) fn win(error: windows::core::Error) -> io::Error {
     io::Error::from_raw_os_error(error.code().0 & 0xffff)
 }
-pub(crate) struct Handle(pub HANDLE);
-impl Drop for Handle {
-    fn drop(&mut self) {
-        // SAFETY: the wrapper uniquely owns this valid kernel handle.
-        let _ = unsafe { CloseHandle(self.0) };
-    }
-}
-
 pub(crate) struct Descriptor(pub PSECURITY_DESCRIPTOR);
 impl Descriptor {
     pub(crate) fn new(sddl: &str) -> io::Result<Self> {
@@ -73,7 +66,7 @@ impl Drop for Descriptor {
 }
 
 /// Owns one synchronous message-pipe instance. No raw handles leave this transport.
-pub(super) struct Pipe(Handle);
+pub(super) struct Pipe(Owned<HANDLE>);
 impl Pipe {
     pub(super) fn bind(name: &str) -> io::Result<Vec<Self>> {
         let name = wide(name);
@@ -112,7 +105,8 @@ impl Pipe {
             if pipe == INVALID_HANDLE_VALUE {
                 return Err(win(windows::core::Error::from_thread()));
             }
-            connections.push(Self(Handle(pipe)));
+            // SAFETY: successful creation returns a unique pipe handle, released on every exit path.
+            connections.push(Self(unsafe { Owned::new(pipe) }));
         }
         Ok(connections)
     }
@@ -121,8 +115,8 @@ impl Pipe {
         let name = wide(name);
         // SECURITY_IDENTIFICATION limits what a compromised server can do with the desktop token.
         // SAFETY: terminated name; unique returned handle; no overlapped I/O.
-        let pipe = Handle(
-            unsafe {
+        let pipe = unsafe {
+            Owned::new(
                 CreateFileW(
                     PCWSTR(name.as_ptr()),
                     0x0012_019b,
@@ -132,12 +126,12 @@ impl Pipe {
                     SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION,
                     None,
                 )
-            }
-            .map_err(win)?,
-        );
+                .map_err(win)?,
+            )
+        };
         let mut pid = 0;
         // SAFETY: query uses the actual connected pipe and writable output.
-        unsafe { GetNamedPipeServerProcessId(pipe.0, &raw mut pid) }.map_err(win)?;
+        unsafe { GetNamedPipeServerProcessId(*pipe, &raw mut pid) }.map_err(win)?;
         if expected_pid == 0 || pid != expected_pid {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
@@ -146,14 +140,14 @@ impl Pipe {
         }
         let mode = PIPE_READMODE_MESSAGE | PIPE_NOWAIT;
         // SAFETY: mode is valid for a message pipe and lives through the call.
-        unsafe { SetNamedPipeHandleState(pipe.0, Some(&raw const mode), None, None) }
+        unsafe { SetNamedPipeHandleState(*pipe, Some(&raw const mode), None, None) }
             .map_err(win)?;
         Ok(Self(pipe))
     }
 
     pub(super) fn accept(&self) -> io::Result<bool> {
         // SAFETY: this pipe is live, nonblocking, and has no outstanding overlapped operation.
-        match unsafe { ConnectNamedPipe(self.0.0, None) } {
+        match unsafe { ConnectNamedPipe(*self.0, None) } {
             Ok(()) => Ok(true),
             Err(error) if error.code() == ERROR_PIPE_CONNECTED.to_hresult() => Ok(true),
             Err(error) if error.code() == ERROR_PIPE_LISTENING.to_hresult() => Ok(false),
@@ -163,19 +157,19 @@ impl Pipe {
 
     pub(super) fn disconnect(&self) {
         // SAFETY: disconnect only this owned pipe instance; pending messages are discarded.
-        let _ = unsafe { DisconnectNamedPipe(self.0.0) };
+        let _ = unsafe { DisconnectNamedPipe(*self.0) };
     }
 
     pub(super) fn interactive_peer(&self) -> Option<u32> {
-        interactive_peer(self.0.0)
+        interactive_peer(*self.0)
     }
 
     pub(super) fn read(&self) -> io::Result<Option<Vec<u8>>> {
-        read_message(self.0.0)
+        read_message(*self.0)
     }
 
     pub(super) fn write(&self, bytes: &[u8]) -> io::Result<()> {
-        write_message(self.0.0, bytes)
+        write_message(*self.0, bytes)
     }
 }
 

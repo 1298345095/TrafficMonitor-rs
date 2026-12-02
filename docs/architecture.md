@@ -18,12 +18,16 @@ core 的构建脚本经 build_support/provenance.rs 生成全局 Build ID，并�
 
 共享 DirectComposition Surface 对渲染器提供 `windows-canvas::DrawingSession`。Surface 保留 HWND 的上下层关系、设备选择、一次设备丢失重试、资源 generation 和提交顺序；Canvas 借用已开始绘制的 Direct2D context，接管 DPI、atlas 偏移、局部变换、画刷、图形和作用域裁剪，不额外 BeginDraw/EndDraw。标签画布、原生提示、任务栏图表、普通悬浮窗和排行文字通过同一会话绘制。
 
+进程身份与归属查询、同步消息管道、服务安装、桌面进程操作及磁盘查询中的句柄使用 `windows-core::Owned` 释放。创建和访问仍经过各领域的薄适配，保留原有最小权限、PID/创建时间校验、管道对端验证和安装目录在操作完成前禁止删除共享的规则。借用的句柄与伪句柄不交给 Owned；需要跨线程传递的图标和崩溃处理器的事件仍保留专用所有权边界。
+
 下列行为仍使用窄范围的原生互操作：
 
 - 当前 `windows-text` 的格式创建、布局和测量在原生失败时 panic，没有对应的 fallible 构造入口。已有渲染器继续通过 Result 返回字体与布局错误，并保留 LOGFONT 的 cell/em 换算、原生 STATIC 的 whole-word 换行和既有 UTF-16 装饰范围；Canvas 通过共享适配绘制这些 DirectWrite layout。
 - WIC 的 HICON 解码、旧版 BMP 的忽略 alpha 规则、PNG 覆盖与中心裁剪，以及已有离屏兼容渲染继续由皮肤/图标 owner 维护。借用的 Canvas 会话没有从当前 factory 创建 stroke style 的入口，任务栏虚线框保留该 factory 的原始参数。
 - `ShellExecuteExW` 的结构体引用 HKEY，预生成绑定仍要求 `Win32_System_Registry` feature；这不代表业务注册表读写仍调用 Win32 Registry API。
 - 原生任务栏探针需要同时保留 manifest 报告值、原生查询的 NTSTATUS 和验证状态；`windows-version` 不暴露这些证据字段，因此探针保留原始查询。
+- `windows-services` 0.101 的状态更新不返回 SetServiceStatus 错误，也不提供检查点和等待提示的配置入口。采集服务保留现有 SCM 适配，确保启动失败、停止清理和崩溃恢复策略仍由当前生命周期控制。
+- `windows-canvas::GpuDevice` 0.101 固定请求 D3D feature level 11.0，没有接收既有设备的构造入口。共享 Surface 保留原生设备创建，按 D3D11 的默认列表 11.0、10.1、10.0、9.3、9.2、9.1 尝试硬件；硬件创建失败时回退 WARP。这保留了现有对较低 feature level 硬件的支持。
 
 ## 桌面组合层
 

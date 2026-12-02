@@ -16,7 +16,7 @@ use std::{
 use windows::Win32::Graphics::Gdi::MapWindowPoints;
 use windows::{
     Win32::{
-        Foundation::{CloseHandle, FILETIME, HANDLE, HWND, LPARAM, POINT, RECT},
+        Foundation::{FILETIME, HWND, LPARAM, POINT, RECT},
         System::{
             LibraryLoader::{
                 FindResourceW, GetModuleHandleW, GetProcAddress, LoadResource, LockResource,
@@ -140,13 +140,6 @@ impl Drop for DpiContext {
                 SetThreadDpiAwarenessContext(old);
             }
         }
-    }
-}
-struct Process(HANDLE);
-impl Drop for Process {
-    fn drop(&mut self) {
-        // SAFETY: exclusively owns the OpenProcess handle.
-        let _ = unsafe { CloseHandle(self.0) };
     }
 }
 
@@ -274,7 +267,7 @@ fn root_identity(hwnd: HWND) -> windows::core::Result<Identity> {
                 windows::Win32::Foundation::E_HANDLE,
             ));
         }
-        let process = Process(OpenProcess(
+        let process = windows_core::Owned::new(OpenProcess(
             PROCESS_QUERY_LIMITED_INFORMATION,
             false,
             process_id,
@@ -282,7 +275,7 @@ fn root_identity(hwnd: HWND) -> windows::core::Result<Identity> {
         let mut image = vec![0_u16; 32768];
         let mut length = u32::try_from(image.len()).expect("bounded image buffer fits u32");
         QueryFullProcessImageNameW(
-            process.0,
+            *process,
             PROCESS_NAME_WIN32,
             PWSTR(image.as_mut_ptr()),
             &raw mut length,
@@ -305,7 +298,7 @@ fn root_identity(hwnd: HWND) -> windows::core::Result<Identity> {
         let mut kernel = FILETIME::default();
         let mut user = FILETIME::default();
         GetProcessTimes(
-            process.0,
+            *process,
             &raw mut created,
             &raw mut exited,
             &raw mut kernel,

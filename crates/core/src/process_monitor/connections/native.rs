@@ -17,7 +17,7 @@ use std::{
 };
 use windows::{
     Win32::{
-        Foundation::{CloseHandle, ERROR_INSUFFICIENT_BUFFER, FILETIME, HANDLE, WAIT_TIMEOUT},
+        Foundation::{ERROR_INSUFFICIENT_BUFFER, FILETIME, HANDLE, WAIT_TIMEOUT},
         NetworkManagement::IpHelper::{
             GetExtendedTcpTable, GetExtendedUdpTable, MIB_TCP6ROW_OWNER_PID,
             MIB_TCP6TABLE_OWNER_PID, MIB_TCPROW_OWNER_PID, MIB_TCPTABLE_OWNER_PID,
@@ -32,16 +32,7 @@ use windows::{
     },
     core::PWSTR,
 };
-
-struct Handle(HANDLE);
-impl Drop for Handle {
-    fn drop(&mut self) {
-        // SAFETY: this wrapper uniquely owns its valid process/snapshot handle.
-        unsafe {
-            let _ = CloseHandle(self.0);
-        }
-    }
-}
+use windows_core::Owned;
 fn error(operation: &str, value: &io::Error) -> CaptureError {
     CaptureError {
         operation: operation.into(),
@@ -53,7 +44,7 @@ fn error(operation: &str, value: &io::Error) -> CaptureError {
 fn win(value: windows::core::Error) -> io::Error {
     io::Error::from_raw_os_error(value.code().0 & 0xffff)
 }
-fn birth(handle: &Handle) -> io::Result<u64> {
+fn birth(handle: &Owned<HANDLE>) -> io::Result<u64> {
     let mut created = FILETIME::default();
     let mut exit = FILETIME::default();
     let mut kernel = FILETIME::default();
@@ -61,7 +52,7 @@ fn birth(handle: &Handle) -> io::Result<u64> {
     // SAFETY: live query handle and initialized writable FILETIMEs live through the call.
     unsafe {
         GetProcessTimes(
-            handle.0,
+            **handle,
             &raw mut created,
             &raw mut exit,
             &raw mut kernel,
@@ -71,13 +62,13 @@ fn birth(handle: &Handle) -> io::Result<u64> {
     .map_err(win)?;
     Ok(u64::from(created.dwLowDateTime) | u64::from(created.dwHighDateTime) << 32)
 }
-fn path(handle: &Handle) -> io::Result<String> {
+fn path(handle: &Owned<HANDLE>) -> io::Result<String> {
     let mut buffer = vec![0_u16; 32768];
     let mut length = u32::try_from(buffer.len()).expect("bounded path buffer");
     // SAFETY: buffer capacity matches its input length; handle remains owned throughout.
     unsafe {
         QueryFullProcessImageNameW(
-            handle.0,
+            **handle,
             PROCESS_NAME_WIN32,
             PWSTR(buffer.as_mut_ptr()),
             &raw mut length,
@@ -95,7 +86,7 @@ fn path(handle: &Handle) -> io::Result<String> {
     }
     Ok(value)
 }
-type Pinned = Vec<(ProcessConnections, Option<Handle>)>;
+type Pinned = Vec<(ProcessConnections, Option<Owned<HANDLE>>)>;
 fn processes(identities: &[ProcessIdentity]) -> Pinned {
     identities
         .iter()
@@ -113,16 +104,16 @@ fn processes(identities: &[ProcessIdentity]) -> Pinned {
                     .started_at_100ns
                     .ok_or_else(|| io::Error::other("process creation identity is unavailable"))?;
                 // SAFETY: read-only query/synchronize rights; owned handle pins this object while tables are read.
-                let handle = Handle(
-                    unsafe {
+                let handle = unsafe {
+                    Owned::new(
                         OpenProcess(
                             PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
                             false,
                             identity.pid,
                         )
-                    }
-                    .map_err(win)?,
-                );
+                        .map_err(win)?,
+                    )
+                };
                 if birth(&handle)? != expected {
                     return Err(io::Error::other(
                         "PID lifetime changed before connection query",
@@ -360,7 +351,7 @@ pub(super) fn query(
         process.rows_complete = !snapshot.truncated && snapshot.errors.is_empty();
         if let Some(handle) = handle {
             // SAFETY: owned synchronize handle and zero timeout never wait for a process.
-            let alive = unsafe { WaitForSingleObject(handle.0, 0) } == WAIT_TIMEOUT;
+            let alive = unsafe { WaitForSingleObject(*handle, 0) } == WAIT_TIMEOUT;
             if alive && birth(&handle).ok() == process.identity.started_at_100ns {
                 match path(&handle) {
                     Ok(value) => process.path = Some(value),

@@ -6,7 +6,6 @@ use std::{
 };
 use windows::{
     Win32::{
-        Foundation::{CloseHandle, HANDLE},
         Storage::FileSystem::{
             CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
         },
@@ -25,6 +24,7 @@ use windows::{
     },
     core::{PCWSTR, w},
 };
+use windows_core::Owned;
 
 /// Thread-owned, ordinary-permission read-only PDH/storage queries.
 pub struct SystemDiskCounters {
@@ -230,13 +230,6 @@ impl Query {
     }
 }
 
-struct Device(HANDLE);
-impl Drop for Device {
-    fn drop(&mut self) {
-        // SAFETY: owns a successful CreateFile handle, closed once after synchronous queries.
-        let _ = unsafe { CloseHandle(self.0) };
-    }
-}
 fn disk_identity(instance: &str) -> Result<String, SamplingError> {
     let number = instance
         .split_whitespace()
@@ -249,8 +242,8 @@ fn disk_identity(instance: &str) -> Result<String, SamplingError> {
         .chain(Some(0))
         .collect();
     // SAFETY: no read/write access requested; Windows copies the terminated path. No disk data is changed.
-    let device = Device(
-        unsafe {
+    let device = unsafe {
+        Owned::new(
             CreateFileW(
                 PCWSTR(path.as_ptr()),
                 0,
@@ -260,9 +253,9 @@ fn disk_identity(instance: &str) -> Result<String, SamplingError> {
                 FILE_ATTRIBUTE_NORMAL,
                 None,
             )
-        }
-        .map_err(|e| win_error("CreateFileW disk identity", &e))?,
-    );
+            .map_err(|e| win_error("CreateFileW disk identity", &e))?,
+        )
+    };
     let query = STORAGE_PROPERTY_QUERY {
         PropertyId: StorageDeviceProperty,
         QueryType: PropertyStandardQuery,
@@ -273,7 +266,7 @@ fn disk_identity(instance: &str) -> Result<String, SamplingError> {
     // SAFETY: input/output structures are correctly sized, initialized, and live for this synchronous read-only query.
     unsafe {
         DeviceIoControl(
-            device.0,
+            *device,
             IOCTL_STORAGE_QUERY_PROPERTY,
             Some((&raw const query).cast()),
             u32::try_from(size_of::<STORAGE_PROPERTY_QUERY>()).expect("query size"),
@@ -294,7 +287,7 @@ fn disk_identity(instance: &str) -> Result<String, SamplingError> {
     // SAFETY: aligned buffer holds header.Size bytes; native call retains no pointers.
     unsafe {
         DeviceIoControl(
-            device.0,
+            *device,
             IOCTL_STORAGE_QUERY_PROPERTY,
             Some((&raw const query).cast()),
             u32::try_from(size_of::<STORAGE_PROPERTY_QUERY>()).expect("query size"),

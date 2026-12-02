@@ -4,7 +4,6 @@ use std::io;
 pub use traffic_monitor_core::service::*;
 use windows::{
     Win32::{
-        Foundation::{CloseHandle, HANDLE},
         System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
         UI::{
             Shell::{
@@ -15,13 +14,7 @@ use windows::{
     },
     core::{PCWSTR, w},
 };
-struct Process(HANDLE);
-impl Drop for Process {
-    fn drop(&mut self) {
-        // SAFETY: ShellExecuteExW returned this uniquely owned process handle.
-        let _ = unsafe { CloseHandle(self.0) };
-    }
-}
+use windows_core::Owned;
 /// Runs the distribution's maintenance helper after explicit administrator consent.
 /// # Errors
 /// Returns consent cancellation, process launch failure or the helper's nonzero exit.
@@ -50,14 +43,15 @@ pub fn request_elevation(action: ServiceAction) -> io::Result<()> {
     // SAFETY: all strings live through the shell call; returned process handle is owned below.
     unsafe { ShellExecuteExW(&raw mut info) }
         .map_err(|error| io::Error::from_raw_os_error(error.code().0 & 0xffff))?;
-    let process = Process(info.hProcess);
+    // SAFETY: SEE_MASK_NOCLOSEPROCESS transfers the helper's process handle to this owner.
+    let process = unsafe { Owned::new(info.hProcess) };
     // SAFETY: waiting on our explicit helper off the UI thread; retain handle until exit-code query.
     unsafe {
-        WaitForSingleObject(process.0, INFINITE);
+        WaitForSingleObject(*process, INFINITE);
     }
     let mut code = 0;
     // SAFETY: owned process handle and writable DWORD.
-    unsafe { GetExitCodeProcess(process.0, &raw mut code) }
+    unsafe { GetExitCodeProcess(*process, &raw mut code) }
         .map_err(|error| io::Error::from_raw_os_error(error.code().0 & 0xffff))?;
     if code != 0 {
         return Err(io::Error::from_raw_os_error(

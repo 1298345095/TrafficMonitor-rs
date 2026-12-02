@@ -9,7 +9,7 @@ use crate::{
     process_monitor::{
         CaptureError, MAX_PROCESSES, ProcessIdentity, connections::MAX_CONNECTION_ROWS,
     },
-    service::{Handle, win},
+    service::win,
 };
 use std::{
     collections::BTreeMap,
@@ -24,13 +24,15 @@ use windows::Win32::NetworkManagement::IpHelper::{
     TCP_ESTATS_DATA_RW_v0, TCP_TABLE_OWNER_MODULE_ALL, TcpConnectionEstatsData,
 };
 use windows::Win32::{
-    Foundation::{FILETIME, WAIT_OBJECT_0, WAIT_TIMEOUT},
+    Foundation::{FILETIME, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT},
     Networking::WinSock::{AF_INET, AF_INET6},
     System::Threading::{
         GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
         PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW, WaitForSingleObject,
     },
 };
+
+use windows_core::Owned;
 
 const MAX_TABLE_ROWS: usize = 16_384;
 const MAX_TABLE_BYTES: u32 = 4 * 1024 * 1024;
@@ -91,7 +93,7 @@ pub(super) struct SystemApi {
     processes: BTreeMap<u32, ProcessLease>,
 }
 struct ProcessLease {
-    handle: Handle,
+    handle: Owned<HANDLE>,
     identity: ProcessIdentity,
 }
 enum NativeRow {
@@ -155,7 +157,7 @@ impl TcpApi for SystemApi {
             return Ok(false);
         }
         // SAFETY: this poll owns the process handle with SYNCHRONIZE rights through all counter reads.
-        match unsafe { WaitForSingleObject(lease.handle.0, 0) } {
+        match unsafe { WaitForSingleObject(*lease.handle, 0) } {
             WAIT_TIMEOUT => Ok(true),
             WAIT_OBJECT_0 => Ok(false),
             _ => Err(windows_error(
@@ -273,16 +275,16 @@ fn table(family: u32) -> Result<(Vec<u64>, usize), CaptureError> {
 impl ProcessLease {
     fn open(pid: u32) -> Result<Self, CaptureError> {
         // SAFETY: opens only a query/synchronize process handle, retained until after this poll's liveness check.
-        let handle = Handle(
-            unsafe {
+        let handle = unsafe {
+            Owned::new(
                 OpenProcess(
                     PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
                     false,
                     pid,
                 )
-            }
-            .map_err(|error| windows_error("TCP process open", error))?,
-        );
+                .map_err(|error| windows_error("TCP process open", error))?,
+            )
+        };
         let (mut created, mut exited, mut kernel, mut user) = (
             FILETIME::default(),
             FILETIME::default(),
@@ -292,7 +294,7 @@ impl ProcessLease {
         // SAFETY: live owned process handle and initialized FILETIME outputs.
         unsafe {
             GetProcessTimes(
-                handle.0,
+                *handle,
                 &raw mut created,
                 &raw mut exited,
                 &raw mut kernel,
@@ -307,7 +309,7 @@ impl ProcessLease {
         // SAFETY: live query handle and owned writable path buffer with its UTF-16 capacity.
         if unsafe {
             QueryFullProcessImageNameW(
-                handle.0,
+                *handle,
                 PROCESS_NAME_WIN32,
                 windows::core::PWSTR(path.as_mut_ptr()),
                 &raw mut count,

@@ -2,13 +2,14 @@
 use super::*;
 use std::{sync::mpsc, time::Duration};
 use windows::Win32::{
-    Foundation::WAIT_OBJECT_0,
+    Foundation::{HANDLE, WAIT_OBJECT_0},
     System::{
         StationsAndDesktops::*,
         Threading::{GetCurrentThreadId, OpenThread, THREAD_SYNCHRONIZE, WaitForSingleObject},
     },
     UI::WindowsAndMessaging::*,
 };
+use windows_core::Owned;
 
 #[test]
 fn uia_worker_reports_private_window_in_physical_screen_pixels() {
@@ -109,9 +110,11 @@ fn private_fixture() -> usize {
                 let thread = OpenThread(THREAD_SYNCHRONIZE, false, GetCurrentThreadId()).unwrap();
                 finished.send(thread.0 as usize).unwrap();
             });
-            let thread = HANDLE(completion.recv_timeout(Duration::from_secs(5)).unwrap() as *mut _);
-            let wait = WaitForSingleObject(thread, 5000);
-            CloseHandle(thread).unwrap();
+            let thread = Owned::new(HANDLE(
+                completion.recv_timeout(Duration::from_secs(5)).unwrap() as *mut _,
+            ));
+            let wait = WaitForSingleObject(*thread, 5000);
+            drop(thread);
             assert_eq!(
                 wait, WAIT_OBJECT_0,
                 "owned UIA worker must exit before desktop teardown"

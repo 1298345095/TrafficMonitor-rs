@@ -20,8 +20,7 @@ pub use intervals::IntervalBatch;
 pub use protocol::{CollectionState, CollectionStatus};
 pub use server::PipeServer;
 
-// The native capture adapters share the existing owned kernel-handle boundary.
-pub(crate) use native::{Handle, win};
+pub(crate) use native::win;
 
 pub const PIPE_NAME: &str = r"\\.\pipe\TrafficMonitor-rs.Collection.v1";
 

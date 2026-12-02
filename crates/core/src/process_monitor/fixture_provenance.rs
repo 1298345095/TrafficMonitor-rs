@@ -602,10 +602,12 @@ pub fn fixture_process_birth(pid: u32) -> io::Result<u64> {
         System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
     };
     // SAFETY: read-only native query; the wrapper uniquely closes the returned process handle.
-    let handle = crate::service::Handle(
-        unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
-            .map_err(crate::service::win)?,
-    );
+    let handle = unsafe {
+        windows_core::Owned::new(
+            OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+                .map_err(crate::service::win)?,
+        )
+    };
     let (mut birth, mut exit, mut kernel, mut user) = (
         FILETIME::default(),
         FILETIME::default(),
@@ -615,7 +617,7 @@ pub fn fixture_process_birth(pid: u32) -> io::Result<u64> {
     // SAFETY: initialized distinct writable FILETIME outputs and live owned process handle.
     unsafe {
         GetProcessTimes(
-            handle.0,
+            *handle,
             &raw mut birth,
             &raw mut exit,
             &raw mut kernel,
