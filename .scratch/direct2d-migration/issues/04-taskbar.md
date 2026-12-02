@@ -1,6 +1,6 @@
 # 任务栏绘制迁移
 
-Status: claimed
+Status: resolved
 Type: task
 Blocked by: 03
 
@@ -43,3 +43,5 @@ Blocked by: 03
 2026-12-01 用户确认 issue 06 候选已无背景残留，真实 Explorer 重启后可恢复且稳定更新；通知区逐个恢复时仍会短暂重叠，追踪于 [issue 07](07-shell-layout-events.md)。继续保持 claimed，尚未记录完整实机 PASS。
 
 2026-12-01 用户确认事件响应版恢复过程中短暂隐藏但已无重叠，issue 07 resolved；新增速率单位切换引发的宽度变化，见 [issue 08](08-stable-rate-width.md)。
+
+2026-12-01 宽度修复版实机观察通过，issue 08 resolved。任务栏阶段已完成：实际透明背景、悬停/右键入口、Explorer 恢复、稳定宽度均有本轮或前轮观察记录。恢复时采用短暂隐藏后异步重排；不将该行为描述为无中断恢复。最后验证程序已正常退出，租约释放，日常用户数据校验未变化。包源提交 `252dbef`，回执与证据见 issue 08。

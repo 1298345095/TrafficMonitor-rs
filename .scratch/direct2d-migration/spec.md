@@ -21,9 +21,11 @@
 
 WIC 用于图像解码和离屏预览。普通窗口、BMP、PNG 皮肤与任务栏均已使用同一实时 GPU 后端；实现及验证见 [issue 03](issues/03-png-skins.md) 与 [issue 04](issues/04-taskbar.md)。PNG 输入 region 合并缓存的背景 Alpha 与 DirectWrite 字形覆盖，并与可选 BMP 遮罩取交集。字形保留一个物理像素的保守命中边缘，避免抗锯齿与基线舍入差异裁掉可见笔画；全透明 PNG 使用空 region。实时绘制不分配整帧 CPU 色彩图或读取 GPU 纹理。
 
-任务栏保留经典/原生桥接 HWND 的布局与空间租约。透明背景保存格式保持兼容，绘制时转换成背景 Alpha=0，前景不再受颜色键影响。监控与排行入口使用非 layered 的 composition 子窗口，并用 `WS_EX_TRANSPARENT` 保持下方 Shell GDI 背景可补绘；透明空白处仍保留矩形原生命中，不再需要近透明输入覆盖窗口。首次实际观察发现并修复的旧图标背景残留见 [issue 06](issues/06-taskbar-backdrop.md)。任务栏 HDC 预览是 WIC 离屏适配，背景显示所选 RGB；它不参与实时提交。宿主代际替换/重建已经由私有桌面 fixture 覆盖；修复候选的实际显示与鼠标操作已获用户确认，真实 Explorer 重启仍在验收中。
+任务栏保留经典/原生桥接 HWND 的布局与空间租约。透明背景保存格式保持兼容，绘制时转换成背景 Alpha=0，前景不再受颜色键影响。监控与排行入口使用非 layered 的 composition 子窗口，并用 `WS_EX_TRANSPARENT` 保持下方 Shell GDI 背景可补绘；透明空白处仍保留矩形原生命中，不再需要近透明输入覆盖窗口。首次实际观察发现并修复的旧图标背景残留见 [issue 06](issues/06-taskbar-backdrop.md)。任务栏 HDC 预览是 WIC 离屏适配，背景显示所选 RGB；它不参与实时提交。宿主代际替换/重建已经由私有桌面 fixture 覆盖；修复候选的实际显示与鼠标操作已获用户确认，真实 Explorer 重启及稳定宽度复核已通过。
 
-Explorer 恢复时通知区逐步扩展还需响应宿主布局事件。任务栏显示订阅当前 Shell 进程的位置事件，成功布局后的宿主或按钮矩形失效时，先隐藏自有显示区并异步请求原有协调入口重排，避免等待下一次 250ms 轮询。hook 生命周期归 UI 线程的 view/state 所有；详细回归及仍待复核的真实恢复过程见 [issue 07](issues/07-shell-layout-events.md)。
+Explorer 恢复时通知区逐步扩展通过宿主布局事件响应。任务栏显示订阅当前 Shell 进程的位置事件，成功布局后的宿主或按钮矩形失效时，先隐藏自有显示区并异步请求原有协调入口重排，避免等待下一次 250ms 轮询。hook 生命周期归 UI 线程的 view/state 所有；用户确认真实恢复过程中短暂隐藏但已无重叠，见 [issue 07](issues/07-shell-layout-events.md)。
+
+速率数值区按设定位数和当前 formatter 可产生的全部单位预留空间，DirectWrite 使用实际字体测量候选并取最大宽度。采样/不可用文字也纳入预算；超出设定位数的实际值继续允许扩宽。真实桌面 1412 个位置样本（92 组不同读数）均保持 302px，用户确认文字完整、左边缘稳定。任务栏阶段已完成，包源提交 `252dbef`，详见 [issue 08](issues/08-stable-rate-width.md)。
 
 ## 已提交的早期 DC 过渡阶段
 
