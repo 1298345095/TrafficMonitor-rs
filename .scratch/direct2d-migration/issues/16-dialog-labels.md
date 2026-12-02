@@ -1,6 +1,6 @@
 # 批量迁移原生对话框的普通标签
 
-Status: claimed
+Status: resolved
 Type: task
 
 通过统一的原生标签初始化入口，把其他对话框中的普通 SS_LEFT STATIC 接入共享
@@ -57,3 +57,24 @@ Clippy 完成，新增/修改的标签适配与渲染代码无告警，其他模
 全 workspace 所有目标编译通过，没有新增依赖或改变 Cargo/CRT 配置。
 
 日志及后续冻结包根目录：`E:/RIIR/TrafficMonitor-rs-notes/dialog-labels-20261202/`。
+
+## Answer
+
+已在 codex/directwrite-dialog-labels 完成，冻结实现提交为
+8914ea16e5b89e7591bf8442876e98c5782cabb9。两个产品共用 core Build ID
+0.1.0-8914ea16e5b8-1796233457381。
+
+正式包为 `package-8914ea1/TrafficMonitor-rs-0.1.0-8914ea16e5b8-1796233457381-windows-x64.zip`。
+双产品 Cargo JSON 中的 core Build ID、EXE/PDB GUID+age、外置符号哈希、ZIP
+清单及解压后的 52 个文件全部核验通过。两个 EXE 继续直接导入动态
+VCRUNTIME140.dll，没有 gdiplus.dll 直接导入或静态 CRT 参数。
+
+桌面 EXE 12,785,664 B，服务 EXE 1,616,384 B，ZIP 5,904,678 B。
+ZIP SHA256：90BC739C35BCBD968E0AA74196DA3A9BD5151A7641E31731E4C90D2F5A32D542。
+回执为 `package-8914ea1/receipt.json`，汇总为 `verification-summary.json`，
+计数和源码审计为 `source-audit.json`，复核脚本为 `verify_package.py`，均位于上述
+notes 目录。
+
+没有启动真实产品做人工观察，未修改日常用户数据、系统服务或网络。
+原生编辑框、特殊 STATIC/刷型、列表/按钮和字体/背景/输入区域兼容 API 仍保留。
+收尾提交仅更新记录，不改变冻结包中的产品代码。
