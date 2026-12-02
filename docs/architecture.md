@@ -2,9 +2,19 @@
 
 TrafficMonitor-rs 由普通权限桌面进程和可选采集服务组成。桌面进程拥有用户设置、历史记录和所有界面；服务拥有需要额外权限的采集能力。进程划分沿用 [ADR 0007](adr/0007-all-rust-two-processes.md)，WinUI 线程和关闭顺序沿用 [ADR 0008](adr/0008-reactor-settings-ui.md)。
 
+## Cargo workspace
+
+工作区含三个 package，依赖方向为 desktop → core ← collector，详见 [ADR 0011](adr/0011-three-package-workspace.md)。desktop（包名 TrafficMonitor-rs）拥有桌面 lib、主程序和原生任务栏观察工具；core（traffic-monitor-core）拥有共享采集模型、采集引擎、网卡查询、管道协议和诊断；collector（traffic-monitor-collector）拥有 SCM 生命周期、服务 watchdog 和 traffic-monitor-service EXE。
+
+共享能力在 core 中只有一份实现。桌面通过重导出保留现有公共模块路径；CaptureDescription 扩展 trait 在桌面上为共享状态生成本地化描述。日志使用标准 AsRef<Path> 输入，不依赖桌面 UserData。原生句柄仍由原有 RAII owner 持有，跨包接口不暴露其内部指针。
+
+根 Cargo.toml 统一版本、lint 和依赖版本，保留原有 release profile；Cargo.lock 和 target 缓存共用。根目录的默认成员是 desktop，正式构建显式选择两个产品 package，不依赖 desktop feature 开关。
+
+core 的构建脚本经 build_support/provenance.rs 生成全局 Build ID，并跟踪三个 package 的源文件及 Git ref。两个 EXE 从 core 引用同一常量；打包指定一个共同 ID，并从两个产品构建的 Cargo 消息验证 core 身份来源，再检查两个 EXE。
+
 ## 桌面组合层
 
-`src/desktop.rs` 是应用、原生集成测试和验收示例共用的入口。内部文件按负责的操作划分：
+`crates/desktop/src/desktop.rs` 是应用、原生集成测试和验收示例共用的入口。内部文件按负责的操作划分：
 
 | 路径 | 负责内容 |
 | --- | --- |
@@ -110,7 +120,7 @@ TrafficMonitor-rs 由普通权限桌面进程和可选采集服务组成。桌�
 
 ## ETW 原生边界
 
-`process_monitor/etw.rs` 保留采集器与解码器公开入口。`collector.rs` 协调会话、consumer 和采样；`session.rs` 区分 Owned 控制权限与 Attached 只读身份；`consumer.rs` 同时拥有 OpenTrace handle、回调上下文、logger name、logfile 和线程。
+`crates/core/src/process_monitor/etw.rs` 保留采集器与解码器公开入口。`collector.rs` 协调会话、consumer 和采样；`session.rs` 区分 Owned 控制权限与 Attached 只读身份；`consumer.rs` 同时拥有 OpenTrace handle、回调上下文、logger name、logfile 和线程。
 
 `callbacks.rs` 和 `decode.rs` 处理原生指针及 TDH 事件解码，`identity.rs` 处理身份查询和有界缓存。解码后的值交给禁止 unsafe 的 `state.rs`，由同一处处理 epoch fence、PID 生命周期、fixture evidence 和累计。evidence 仍在同一个 sampler 锁内先于计数记录。
 
@@ -118,13 +128,14 @@ TrafficMonitor-rs 由普通权限桌面进程和可选采集服务组成。桌�
 
 ## 验证
 
-项目要求 Rust 1.95 和 Windows。日常本地开发继续复用 E: 上的固定 target 目录并启用增量编译，同一个 target 的构建串行执行。CI 使用 runner 的临时目录作为单个作业的固定缓存位置。
+项目要求 Rust 1.95 和 Windows。日常本地开发继续复用 E: 上的固定 target 目录，使用 Cargo 默认增量行为，同一个 target 的构建串行执行。CI 使用 runner 的临时目录作为单个作业的固定缓存位置。
 
 ```powershell
-$env:CARGO_INCREMENTAL = '1'
 $env:CARGO_TARGET_DIR = 'E:\cargo-targets\trafficmonitor'
-cargo check --all-targets --locked
-cargo test --locked --lib --test settings_draft --test host_settings_import --test legacy_skins --test taskbar_appearance_import --test theme_skins --test total_today_import --test floating_import --test taskbar_target_import --test service --test network_protocols --test process_connections_pipe -- --test-threads=1
+cargo check --workspace --all-targets --locked
+cargo check -p traffic-monitor-collector --locked
+cargo test -p traffic-monitor-core -p traffic-monitor-collector --lib --tests --locked -- --test-threads=1
+cargo test --locked --lib --test settings_draft --test host_settings_import --test legacy_skins --test taskbar_appearance_import --test theme_skins --test total_today_import --test floating_import --test taskbar_target_import --test build_identity --test capture_description --test source_handoff_history --test network_ranking_protocol -- --test-threads=1
 cargo test --locked --test display_settings --test display_projection --test taskbar_appearance --test total_today_display --test process_ranking --test process_details_projection --test host_history --test host_history_import --test history_recovery -- --test-threads=1
 cargo test --locked --test process_details_window --test process_details_refresh --test process_details_dpi --test process_details_status --test process_connections_window --test process_actions_window -- --test-threads=1
 ```

@@ -7,14 +7,13 @@ name = "TrafficMonitor-rs"
 version = "0.1.0"
 dependencies = [
  "embed-resource",
- "flexi_logger",
  "roxmltree",
  "rust-i18n",
  "semver",
  "serde",
  "serde_json",
  "tracing",
- "tracing-subscriber",
+ "traffic-monitor-core",
  "ureq",
  "windows",
  "windows-core 0.62.2",
@@ -1042,6 +1041,27 @@ dependencies = [
  "sharded-slab",
  "thread_local",
  "tracing-core",
+]
+
+[[package]]
+name = "traffic-monitor-collector"
+version = "0.1.0"
+dependencies = [
+ "embed-resource",
+ "traffic-monitor-core",
+ "windows",
+]
+
+[[package]]
+name = "traffic-monitor-core"
+version = "0.1.0"
+dependencies = [
+ "flexi_logger",
+ "serde",
+ "serde_json",
+ "tracing",
+ "tracing-subscriber",
+ "windows",
 ]
 
 [[package]]

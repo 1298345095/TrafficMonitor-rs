@@ -12,6 +12,7 @@ if (Test-Path -LiteralPath $OutputRoot) { throw 'Use a fresh package output dire
 if (-not [IO.Path]::IsPathRooted($OutputRoot) -or -not [IO.Path]::IsPathRooted($TargetDirectory)) { throw 'Output and target directories must be absolute' }
 Push-Location $sourceRoot
 $previousTarget = $env:CARGO_TARGET_DIR
+$previousBuildId = $env:TRAFFICMONITOR_PACKAGE_BUILD_ID
 try {
     $sourceState = & git status --porcelain --untracked-files=normal
     if ($LASTEXITCODE -ne 0 -or $sourceState) { throw 'Package only a clean committed source tree' }
@@ -25,16 +26,30 @@ try {
     & cargo metadata --locked --offline --no-deps --format-version 1 1> (Join-Path $output 'cargo-metadata.json') 2> (Join-Path $output 'metadata.log')
     if ($LASTEXITCODE -ne 0) { throw 'Cannot identify the root Cargo package; inspect metadata.log' }
     $metadata = Get-Content -LiteralPath (Join-Path $output 'cargo-metadata.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-    $rootManifest = [IO.Path]::GetFullPath((Join-Path $sourceRoot 'Cargo.toml'))
-    $packages = @($metadata.packages | Where-Object { [IO.Path]::GetFullPath($_.manifest_path) -eq $rootManifest })
-    if ($packages.Count -ne 1) { throw 'Expected one Cargo package for the root manifest' }
-    $buildArguments = @('build', '--locked', '--offline', '--release', '--bins', '--target', 'x86_64-pc-windows-msvc', '--message-format=json')
-    if ($SelfContained) { $buildArguments += @('--features', 'self-contained') }
-    & cargo @buildArguments 1> (Join-Path $output 'build.jsonl') 2> (Join-Path $output 'build.log')
-    if ($LASTEXITCODE -ne 0) { throw "Release build failed: inspect $output/build.log and $output/build.jsonl" }
+    $productPackages = @{}
+    foreach ($role in @('desktop','collector','core')) {
+        $manifest = [IO.Path]::GetFullPath((Join-Path $sourceRoot "crates/$role/Cargo.toml"))
+        $matches = @($metadata.packages | Where-Object { [IO.Path]::GetFullPath($_.manifest_path) -eq $manifest })
+        if ($matches.Count -ne 1) { throw "Expected one $role workspace package" }
+        $productPackages[$role] = $matches[0]
+    }
+    $identityPackage = $productPackages['core']
+    if (@($productPackages.Values | Where-Object { $_.version -cne $identityPackage.version }).Count) { throw 'Product workspace versions differ' }
+    # Both feature builds receive one identity, independent of their build-script clocks.
+    $env:TRAFFICMONITOR_PACKAGE_BUILD_ID = "$($identityPackage.version)-$($commit.Substring(0,12))-$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())"
+    $commonArguments = @('build', '--locked', '--offline', '--release', '--target', 'x86_64-pc-windows-msvc', '--message-format=json')
+    $desktopArguments = $commonArguments + @('--package', $productPackages['desktop'].name, '--bin', 'TrafficMonitor-rs')
+    if ($SelfContained) { $desktopArguments += @('--features', 'self-contained') }
+    & cargo @desktopArguments 1> (Join-Path $output 'desktop-build.jsonl') 2> (Join-Path $output 'desktop-build.log')
+    if ($LASTEXITCODE -ne 0) { throw "Desktop release build failed: inspect $output/desktop-build.log" }
+    $serviceArguments = $commonArguments + @('--package', $productPackages['collector'].name, '--bin', 'traffic-monitor-service')
+    & cargo @serviceArguments 1> (Join-Path $output 'service-build.jsonl') 2> (Join-Path $output 'service-build.log')
+    if ($LASTEXITCODE -ne 0) { throw "Service release build failed: inspect $output/service-build.log" }
     $release = Join-Path $TargetDirectory 'x86_64-pc-windows-msvc/release'
     $productExecutables = @('TrafficMonitor-rs.exe','traffic-monitor-service.exe') | ForEach-Object { Join-Path $release $_ }
-    $buildId = Get-PackageBuildId -CargoMessages (Join-Path $output 'build.jsonl') -PackageId $packages[0].id -PackageVersion $packages[0].version -Commit $commit -Executables $productExecutables
+    $cargoMessages = @((Join-Path $output 'desktop-build.jsonl'), (Join-Path $output 'service-build.jsonl'))
+    $buildId = Get-PackageBuildId -CargoMessages $cargoMessages -PackageId $identityPackage.id -PackageVersion $identityPackage.version -Commit $commit -Executables $productExecutables
+    if ($buildId -cne $env:TRAFFICMONITOR_PACKAGE_BUILD_ID) { throw 'Compiler identity differs from this package invocation' }
     $deployment = if ($SelfContained) { 'self-contained' } else { 'framework-dependent' }
     $suffix = if ($SelfContained) { '-self-contained' } else { '' }
     $package = Join-Path $output "TrafficMonitor-rs-$buildId-windows-x64$suffix"
@@ -75,5 +90,6 @@ try {
     Write-Output (Join-Path $output 'receipt.json')
 } finally {
     $env:CARGO_TARGET_DIR = $previousTarget
+    $env:TRAFFICMONITOR_PACKAGE_BUILD_ID = $previousBuildId
     Pop-Location
 }

@@ -15,8 +15,6 @@ jobs:
   check-and-test:
     runs-on: windows-latest
     timeout-minutes: 40
-    env:
-      CARGO_INCREMENTAL: '1'
     steps:
       - uses: actions/checkout@v4
       - name: Use the runner's temporary build cache
@@ -25,10 +23,18 @@ jobs:
       - name: Install the project toolchain
         run: rustup toolchain install 1.95.0 --profile minimal
       - name: Check all application, service, test and example targets
-        run: cargo +1.95.0 check --all-targets --locked
+        run: cargo +1.95.0 check --workspace --all-targets --locked
+      - name: Check the standalone collector dependency set
+        run: cargo +1.95.0 check --package traffic-monitor-collector --locked
+      - name: Run core and collector regressions
+        run: cargo +1.95.0 test --package traffic-monitor-core --package traffic-monitor-collector --lib --tests --locked -- --test-threads=1
       - name: Run library and boundary regressions
         run: >-
-          cargo +1.95.0 test --locked --lib
+          cargo +1.95.0 test --package TrafficMonitor-rs --locked --lib
+          --test build_identity
+          --test capture_description
+          --test source_handoff_history
+          --test network_ranking_protocol
           --test settings_draft
           --test host_settings_import
           --test legacy_skins
@@ -37,9 +43,6 @@ jobs:
           --test total_today_import
           --test floating_import
           --test taskbar_target_import
-          --test service
-          --test network_protocols
-          --test process_connections_pipe
           --test display_settings
           --test display_projection
           --test taskbar_appearance
@@ -52,7 +55,7 @@ jobs:
           -- --test-threads=1
       - name: Exercise process details on isolated desktops
         run: >-
-          cargo +1.95.0 test --locked --no-fail-fast
+          cargo +1.95.0 test --package TrafficMonitor-rs --locked --no-fail-fast
           --test process_details_window
           --test process_details_refresh
           --test process_details_dpi

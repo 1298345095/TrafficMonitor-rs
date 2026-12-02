@@ -1,0 +1,19 @@
+[package]
+name = "traffic-monitor-collector"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "traffic-monitor-service"
+path = "src/main.rs"
+
+[dependencies]
+traffic-monitor-core.workspace = true
+windows.workspace = true
+
+[build-dependencies]
+embed-resource.workspace = true

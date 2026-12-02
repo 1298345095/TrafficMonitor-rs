@@ -1,0 +1,16 @@
+[package]
+name = "traffic-monitor-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+flexi_logger.workspace = true
+windows.workspace = true
