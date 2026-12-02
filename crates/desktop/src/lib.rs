@@ -37,6 +37,7 @@ pub mod process_ranking;
 pub mod process_refresh;
 pub mod process_signatures;
 pub mod ranking_interactions;
+mod registry;
 mod rendering;
 pub mod service;
 pub mod skins;

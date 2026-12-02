@@ -1,21 +1,11 @@
 //! Current-user login preference and its explicit Windows Run registration.
-#![allow(
-    unsafe_code,
-    reason = "owned current-user registry handles and copied UTF-16 values"
-)]
 use serde::{Deserialize, Serialize};
 use std::{fs, io, path::Path};
-use windows::{
-    Win32::{
-        Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, WIN32_ERROR},
-        System::Registry::{
-            HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_OPTION_NON_VOLATILE,
-            REG_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW,
-            RegSetValueExW,
-        },
-    },
-    core::{PCWSTR, w},
-};
+use windows_registry::{Key, Type};
+
+const STARTUP_VALUE_NAME: &str = "TrafficMonitor-rs";
+const MAX_COMMAND_VALUE_BYTES: usize = 65_536;
+const ERROR_MORE_DATA: i32 = 234;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -130,13 +120,6 @@ impl LoginRegistrationStatus {
         })
     }
 }
-struct RegistryKey(HKEY);
-impl Drop for RegistryKey {
-    fn drop(&mut self) {
-        // SAFETY: this wrapper exclusively owns a successfully opened registry handle.
-        let _ = unsafe { RegCloseKey(self.0) };
-    }
-}
 impl Default for LoginStartup {
     fn default() -> Self {
         Self::at_user_key(r"Software\Microsoft\Windows\CurrentVersion\Run")
@@ -197,38 +180,12 @@ impl LoginStartup {
         }
         Ok(command)
     }
-    fn open(&self, write: bool) -> io::Result<Option<RegistryKey>> {
-        let key: Vec<u16> = self.key.encode_utf16().chain(Some(0)).collect();
-        let mut handle = HKEY::default();
-        // SAFETY: borrowed key is terminated; output handle is writable and wrapped on success.
-        let status = unsafe {
-            if write {
-                RegCreateKeyExW(
-                    HKEY_CURRENT_USER,
-                    PCWSTR(key.as_ptr()),
-                    None,
-                    None,
-                    REG_OPTION_NON_VOLATILE,
-                    KEY_QUERY_VALUE | KEY_SET_VALUE,
-                    None,
-                    &raw mut handle,
-                    None,
-                )
-            } else {
-                RegOpenKeyExW(
-                    HKEY_CURRENT_USER,
-                    PCWSTR(key.as_ptr()),
-                    None,
-                    KEY_QUERY_VALUE,
-                    &raw mut handle,
-                )
-            }
-        };
-        if status == ERROR_FILE_NOT_FOUND {
-            return Ok(None);
+    fn open(&self, write: bool) -> io::Result<Option<Key>> {
+        match crate::registry::open_current_user(&self.key, write).map_err(io::Error::from) {
+            Ok(key) => Ok(Some(key)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
         }
-        registry_result(status)?;
-        Ok(Some(RegistryKey(handle)))
     }
     /// # Errors
     /// Returns registry read or invalid-value errors. Merely reading never creates a key.
@@ -236,36 +193,24 @@ impl LoginStartup {
         let Some(key) = self.open(false)? else {
             return Ok(None);
         };
-        let mut kind = REG_SZ;
-        let mut buffer = vec![0_u16; 32768];
-        let mut bytes = 65536_u32;
-        // SAFETY: live handle and aligned writable UTF-16 allocation of exactly bytes capacity.
-        let status = unsafe {
-            RegQueryValueExW(
-                key.0,
-                w!("TrafficMonitor-rs"),
-                None,
-                Some(&raw mut kind),
-                Some(buffer.as_mut_ptr().cast()),
-                Some(&raw mut bytes),
-            )
+        let value = match key.get_value(STARTUP_VALUE_NAME).map_err(io::Error::from) {
+            Ok(value) => value,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
         };
-        if status == ERROR_FILE_NOT_FOUND {
-            return Ok(None);
+        if value.len() > MAX_COMMAND_VALUE_BYTES {
+            return Err(io::Error::from_raw_os_error(ERROR_MORE_DATA));
         }
-        registry_result(status)?;
-        if kind != REG_SZ || !bytes.is_multiple_of(2) {
+        // get_string also accepts REG_EXPAND_SZ and trims every trailing NUL.
+        // Run registration retains the original strict type, UTF-16 and terminator policy.
+        if value.ty() != Type::String || !value.len().is_multiple_of(size_of::<u16>()) {
             return Err(io::Error::other(crate::localization::text(
                 "ui.the_sign_in_entry_is_not_reg_sz",
             )));
         }
-        buffer.truncate(usize::try_from(bytes / 2).map_err(io::Error::other)?);
-        if buffer.last() == Some(&0) {
-            buffer.pop();
-        }
-        String::from_utf16(&buffer)
-            .map(Some)
-            .map_err(io::Error::other)
+        let wide = value.as_wide();
+        let wide = wide.strip_suffix(&[0]).unwrap_or(wide);
+        String::from_utf16(wide).map(Some).map_err(io::Error::other)
     }
     /// Call only after an explicit user settings action, never from application startup.
     /// # Errors
@@ -279,32 +224,15 @@ impl LoginStartup {
         let Some(key) = self.open(true)? else {
             return Ok(());
         };
-        // SAFETY: live owned key; Windows copies the terminated command during the call.
-        let status = unsafe {
-            if let Some(command) = command {
-                let bytes: Vec<u8> = command
-                    .encode_utf16()
-                    .chain(Some(0))
-                    .flat_map(u16::to_le_bytes)
-                    .collect();
-                RegSetValueExW(key.0, w!("TrafficMonitor-rs"), None, REG_SZ, Some(&bytes))
-            } else {
-                RegDeleteValueW(key.0, w!("TrafficMonitor-rs"))
-            }
-        };
-        if status == ERROR_SUCCESS || status == ERROR_FILE_NOT_FOUND {
-            Ok(())
+        let result = if let Some(command) = command {
+            key.set_string(STARTUP_VALUE_NAME, command)
         } else {
-            registry_result(status)
+            key.remove_value(STARTUP_VALUE_NAME)
+        };
+        match result.map_err(io::Error::from) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
         }
-    }
-}
-fn registry_result(status: WIN32_ERROR) -> io::Result<()> {
-    if status == ERROR_SUCCESS {
-        Ok(())
-    } else {
-        Err(io::Error::from_raw_os_error(i32::from_ne_bytes(
-            status.0.to_ne_bytes(),
-        )))
     }
 }

@@ -1,8 +1,5 @@
 //! Owned embedded icons. Loading these resources does not register any Shell icon.
-#![allow(
-    unsafe_code,
-    reason = "owned Win32 HICON resources and read-only theme query"
-)]
+#![allow(unsafe_code, reason = "owned Win32 HICON resources")]
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateIconFromResourceEx, DestroyIcon, HICON, LR_DEFAULTCOLOR,
 };
@@ -91,23 +88,9 @@ fn icon_image(bytes: &[u8]) -> Result<&[u8], String> {
 /// Reads the same `SystemUsesLightTheme` value as fixed Lite; never changes system preferences.
 #[must_use]
 pub fn system_light() -> bool {
-    use windows::{
-        Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW},
-        core::w,
-    };
-    let mut value = 0u32;
-    let mut size = 4u32;
-    // SAFETY: writable DWORD buffer has the declared size; static key/value names are terminated.
-    let status = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
-            w!("SystemUsesLightTheme"),
-            RRF_RT_REG_DWORD,
-            None,
-            Some((&raw mut value).cast()),
-            Some(&raw mut size),
-        )
-    };
-    status.is_ok() && value != 0
+    crate::registry::current_user_dword(
+        r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+        "SystemUsesLightTheme",
+    )
+    .is_some_and(|value| value != 0)
 }
