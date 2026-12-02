@@ -1,6 +1,6 @@
 # 迁移原生回退悬停文字提示
 
-Status: claimed
+Status: resolved
 Type: task
 
 将原生回退排行的 tracking tooltip 改为现有 DirectWrite/Direct2D +
@@ -50,3 +50,22 @@ Clippy 完成，新增生产模块和定向 tooltip 集成测试无告警；其�
 辅助功能注解与清理见
 [SetHwndProp](https://learn.microsoft.com/en-us/windows/win32/api/oleacc/nf-oleacc-iaccpropservices-sethwndprop)、
 [ClearHwndProps](https://learn.microsoft.com/en-us/windows/win32/api/oleacc/nf-oleacc-iaccpropservices-clearhwndprops)。
+
+## Answer
+
+已在 `codex/directwrite-hover-tip` 完成，冻结实现提交为
+5565dc7dcea789c965a32e061cfc503a576cded1。正式包为
+`package-5565dc7/TrafficMonitor-rs-0.1.0-5565dc7dcea7-1796234667261-windows-x64.zip`，
+共用 core Build ID 为 `0.1.0-5565dc7dcea7-1796234667261`。
+
+52 个文件的 ZIP/解压哈希、双产品 Cargo JSON 的 core Build ID 来源、EXE/PDB
+GUID+age、外置符号哈希均通过。两个 EXE 直接导入动态 VCRUNTIME140.dll，
+没有 gdiplus.dll 直接导入或静态 CRT 参数。桌面 EXE 12,803,584 B，服务 EXE
+1,616,384 B，ZIP 5,918,042 B；ZIP SHA256 为
+9148833B45EAF2D039F170630AC43E56F31CB9DAE03DEDD2036EF45CB03575BD。
+
+回执、验证汇总和源码审计位于 notes 根目录及 `package-5565dc7/receipt.json`；
+`verify-development.sh` 与 `verify_package.py` 保留可复核步骤。未启动真实产品做
+人工观察；上一阶段的用户观察通过另记于 issue 16。本阶段保留原生编辑框、
+特殊 STATIC、系统控件，以及字体/背景/输入区域兼容 API。收尾提交仅更新记录，
+不改变冻结包中的产品源码。
