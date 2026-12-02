@@ -16,8 +16,12 @@
   预览改为独立 GPU 子窗口，移除 WIC→HDC 复制和旧 draw_preview API；保留 RGB
   预览、草稿/保存、字体/预设/图表及 DPI 行为。冻结实现 b403de3；109 项测试、
   全目标编译和 52 文件正式包核验通过。
+- [14-directwrite-status](issues/14-directwrite-status.md) 已完成：详情顶部状态
+  测量及绘制统一到 DirectWrite/DirectComposition，保留标准 STATIC 文本/字体
+  消息和可访问名称；消除临时 atlas 位置影响基线的问题。冻结实现 dd41618；
+  106 项回归、五档 DPI 的硬件/WARP GPU 像素、全目标编译和 52 文件正式包通过。
 
 ## Fog
 
-原生文本控件缓冲、系统控件字体、少量文字测量与 Win32 输入区域管理仍保留。
+原生文本控件缓冲、系统控件字体/背景与 Win32 输入区域管理仍保留。
 尚未做新一轮真实桌面人工观察。
