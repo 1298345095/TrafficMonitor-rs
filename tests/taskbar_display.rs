@@ -7,7 +7,8 @@ use traffic_monitor_rs::{
     display_settings::{DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit},
     monitor::{BaseSnapshot, MemoryReading, NetworkSelection, Reading},
     taskbar::{
-        TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TASKBAR_PROCESS_MESSAGE, TaskbarDisplay,
+        TASKBAR_LAYOUT_MESSAGE, TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE,
+        TASKBAR_PROCESS_MESSAGE, TaskbarDisplay,
     },
 };
 #[path = "../src/settings_controls.rs"]
@@ -2048,6 +2049,164 @@ struct Host {
     desktop: HDESK,
     root: HWND,
     buttons: HWND,
+}
+
+#[test]
+fn shell_layout_events_hide_stale_views_and_request_layout_without_a_timer() {
+    shell_layout_events(0);
+}
+
+#[test]
+fn shell_layout_events_also_hide_and_reposition_the_transparent_ranking_area() {
+    shell_layout_events(60);
+}
+
+#[test]
+fn native_shell_layout_events_rearm_after_rebuilding_the_owned_view() {
+    on_host(|host| {
+        let bridge = host.native_bridge();
+        let original = window_rect(bridge);
+        let mut display = TaskbarDisplay::attach(
+            host.root,
+            DisplaySettings::default()
+                .content(None)
+                .with_ranking_area(60),
+        )
+        .unwrap();
+        for _ in 0..3 {
+            let previous = display.interaction_window();
+            // SAFETY: emulate the Shell resetting this fixture's native bridge to full width.
+            unsafe {
+                SetWindowPos(
+                    bridge,
+                    None,
+                    0,
+                    0,
+                    original.right - original.left,
+                    original.bottom - original.top,
+                    SWP_NOACTIVATE | SWP_NOZORDER,
+                )
+                .unwrap();
+            }
+            wait_for_shell_layout_request(host.root, &display);
+            assert!(!display.status().unwrap().visible);
+            display.reconcile().unwrap();
+            let current = display.status().unwrap();
+            assert!(current.visible);
+            assert_ne!(current.window, previous);
+            assert_eq!(
+                window_rect(bridge).left,
+                window_rect(display.ranking_area().unwrap()).right
+            );
+            assert_pointer_coverage(&display);
+        }
+        display.detach().unwrap();
+        assert_eq!(window_rect(bridge), original);
+    });
+}
+
+fn wait_for_shell_layout_request(controller: HWND, display: &TaskbarDisplay) {
+    // No taskbar timer exists in this fixture. Only a real host event may request layout.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    while std::time::Instant::now() < deadline {
+        let mut message = MSG::default();
+        if unsafe { PeekMessageW(&raw mut message, None, 0, 0, PM_REMOVE) }.as_bool() {
+            if message.hwnd == controller && message.message == TASKBAR_LAYOUT_MESSAGE {
+                assert_eq!(message.wParam.0, display.interaction_window().0 as usize);
+                return;
+            }
+            unsafe {
+                DispatchMessageW(&raw const message);
+            }
+        } else {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+    panic!("host resize must request layout without waiting for polling");
+}
+
+fn shell_layout_events(ranking_width: u16) {
+    on_host(|host| {
+        let parent = unsafe { GetParent(host.buttons).unwrap() };
+        let initial = window_rect(parent);
+        let mut display = TaskbarDisplay::attach(
+            host.root,
+            DisplaySettings::default()
+                .content(None)
+                .with_ranking_area(ranking_width),
+        )
+        .unwrap();
+        // Match notification icons returning one at a time, then a shell button-layout reset.
+        for step in 1..=4 {
+            unsafe {
+                let mut origin = windows::Win32::Foundation::POINT {
+                    x: initial.left,
+                    y: initial.top,
+                };
+                windows::Win32::Graphics::Gdi::ScreenToClient(host.root, &raw mut origin)
+                    .ok()
+                    .unwrap();
+                SetWindowPos(
+                    parent,
+                    None,
+                    origin.x,
+                    origin.y,
+                    initial.right - initial.left - step * 36,
+                    initial.bottom - initial.top,
+                    SWP_NOACTIVATE | SWP_NOZORDER,
+                )
+                .unwrap();
+                SetWindowPos(
+                    host.buttons,
+                    None,
+                    2,
+                    0,
+                    initial.right - initial.left - step * 36 - 2,
+                    initial.bottom - initial.top,
+                    SWP_NOACTIVATE | SWP_NOZORDER,
+                )
+                .unwrap();
+            }
+            wait_for_shell_layout_request(host.root, &display);
+            assert!(
+                !display.status().unwrap().visible,
+                "stale view must be hidden before controller reconciliation"
+            );
+            if let Some(area) = display.ranking_area() {
+                assert!(!unsafe { IsWindowVisible(area) }.as_bool());
+            }
+            display.reconcile().unwrap();
+            let status = display.status().unwrap();
+            assert!(status.visible);
+            let right = display.ranking_area().map_or(status.view.right, |area| {
+                assert!(unsafe { IsWindowVisible(area) }.as_bool());
+                let bounds = window_rect(area);
+                assert_eq!(bounds.left, status.view.right);
+                bounds.right
+            });
+            assert_eq!(right, window_rect(parent).right);
+            assert_eq!(host.buttons_rect().right, status.view.left);
+            assert_pointer_coverage(&display);
+            // Drain the events generated by our own SetWindowPos calls. They must not cause
+            // another hide/reconcile loop after the final geometry has been published.
+            let stable_until = std::time::Instant::now() + std::time::Duration::from_millis(30);
+            while std::time::Instant::now() < stable_until {
+                let mut message = MSG::default();
+                if unsafe { PeekMessageW(&raw mut message, None, 0, 0, PM_REMOVE) }.as_bool() {
+                    assert_ne!(
+                        message.message, TASKBAR_LAYOUT_MESSAGE,
+                        "stable layout must not self-trigger"
+                    );
+                    unsafe {
+                        DispatchMessageW(&raw const message);
+                    }
+                } else {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+            }
+            assert!(display.status().unwrap().visible);
+        }
+    });
 }
 
 unsafe extern "system" fn fixture_proc(

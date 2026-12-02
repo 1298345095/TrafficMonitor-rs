@@ -297,6 +297,7 @@ impl TaskbarDisplay {
         display.verify_native(view, area)?;
         display.show_owned(true);
         display.sync_input()?;
+        display.watch_layout()?;
         Ok(display)
     }
 
@@ -405,6 +406,7 @@ impl TaskbarDisplay {
         self.state.present(self.window)?;
         self.show_owned(true);
         self.sync_input()?;
+        self.watch_layout()?;
         Ok(if recreate {
             ReconcileOutcome::Recovered
         } else {

@@ -25,6 +25,8 @@ WIC 用于图像解码和离屏预览。普通窗口、BMP、PNG 皮肤与任务
 
 ## 已提交的早期 DC 过渡阶段
 
+Explorer 恢复时通知区逐步扩展还需响应宿主布局事件。任务栏显示订阅当前 Shell 进程的位置事件，成功布局后的宿主或按钮矩形失效时，先隐藏自有显示区并异步请求原有协调入口重排，避免等待下一次 250ms 轮询。hook 生命周期归 UI 线程的 view/state 所有；详细回归及仍待复核的真实恢复过程见 [issue 07](issues/07-shell-layout-events.md)。
+
 - 复用 `windows = 0.62.2`，只启用 Direct2D / DirectWrite 功能；不增加包装 crate。
 - `ID2D1DCRenderTarget` 接入现有 Buffered Paint DC。该互操作阶段仍依赖 GDI 的窗口提交，不宣称完成 GPU 呈现迁移。
 - `IDWriteTextFormat` 同时用于宽度测量和绘制，字体保持 Segoe UI 16 DIP；测量宽度向上取整到物理像素。

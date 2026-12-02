@@ -15,7 +15,9 @@ use traffic_monitor_rs::{
     localization, native_metric_label as metric_label,
     native_ui_dpi::create_window,
     process_monitor::CollectionStopReason,
-    taskbar::{TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TASKBAR_PROCESS_MESSAGE},
+    taskbar::{
+        TASKBAR_LAYOUT_MESSAGE, TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TASKBAR_PROCESS_MESSAGE,
+    },
     tray::TrayRegistration,
 };
 use windows::{
@@ -77,6 +79,18 @@ pub(super) unsafe extern "system" fn window_proc(
             return LRESULT(0);
         }
         match message {
+            TASKBAR_LAYOUT_MESSAGE => {
+                let current = state
+                    .taskbar
+                    .display
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|display| display.interaction_window().0 as usize == wp.0);
+                if current {
+                    state.reconcile_taskbar(hwnd);
+                }
+                return LRESULT(0);
+            }
             TASKBAR_PROCESS_MESSAGE => {
                 state.refresh_process_ranking();
                 let anchor = state.taskbar.display.borrow().as_ref().and_then(|display| {

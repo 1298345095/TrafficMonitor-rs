@@ -4,6 +4,7 @@
 
 use crate::display_settings::{DisplayContent, MonitorItem};
 use crate::taskbar_appearance::{GraphHistory, TaskbarFont};
+mod layout_watch;
 mod native_lease;
 mod paint;
 mod pointer;
@@ -117,6 +118,8 @@ pub const TASKBAR_MENU_MESSAGE: u32 = WM_APP + 2;
 pub const TASKBAR_OPEN_MESSAGE: u32 = WM_APP + 3;
 /// Posted for a process row click: wParam 0 = upload, 1 = download.
 pub const TASKBAR_PROCESS_MESSAGE: u32 = WM_APP + 4;
+/// Posted with the owned view HWND in wParam when Shell geometry invalidates its reservation.
+pub const TASKBAR_LAYOUT_MESSAGE: u32 = WM_APP + 5;
 
 /// Actual native window state, in screen coordinates, for attachment diagnostics.
 #[derive(Debug)]
@@ -174,6 +177,7 @@ impl Drop for DpiContext {
 
 struct ViewState {
     controller: HWND,
+    layout_watch: layout_watch::LayoutWatch,
     surface: RefCell<Surface>,
     font: Font,
     font_spec: TaskbarFont,
@@ -391,6 +395,7 @@ impl TaskbarDisplay {
         {
             return Err(format!("taskbar attachment geometry mismatch: {status:?}"));
         }
+        display.watch_layout()?;
         Ok(display)
     }
 
@@ -509,6 +514,7 @@ impl TaskbarDisplay {
     /// # Errors
     /// Returns cleanup or attachment failures; the caller can retry with freshly resolved targets.
     pub fn reconcile_to(&mut self, root: HWND) -> Result<ReconcileOutcome, String> {
+        self.state.layout_watch.begin_reconcile();
         if self.root != root || !targets::root_is_current(self.root) {
             return self.rebuild_on(root);
         }
@@ -706,6 +712,7 @@ impl TaskbarDisplay {
         if rect(lease.buttons)? != reserved || self.status()?.view != view {
             return Err("taskbar layout verification failed".into());
         }
+        self.watch_layout()?;
         Ok(if recreate {
             ReconcileOutcome::Recovered
         } else {
@@ -845,6 +852,7 @@ fn view_state(
     }
     Box::new(ViewState {
         controller,
+        layout_watch: layout_watch::LayoutWatch::default(),
         surface: RefCell::new(Surface::new()),
         font,
         font_spec,
@@ -1016,6 +1024,12 @@ unsafe extern "system" fn view_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
         // SAFETY: this UI-thread owner retains state through window destruction.
         let state = unsafe { &*pointer };
         match message {
+            layout_watch::HOST_LAYOUT_EVENT => {
+                state
+                    .layout_watch
+                    .changed(hwnd, state.controller, wp.0, HWND(lp.0 as *mut _));
+                return LRESULT(0);
+            }
             WM_LBUTTONUP | WM_LBUTTONDBLCLK => {
                 let packed = lp.0.to_le_bytes();
                 let x = i32::from(i16::from_le_bytes([packed[0], packed[1]]));
