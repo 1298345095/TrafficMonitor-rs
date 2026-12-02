@@ -208,21 +208,21 @@ impl Publisher {
             .tcp
             .as_ref()
             .is_some_and(|snapshot| snapshot.state.has_ranking_rates());
-        if let Some(admission) = &admission.token {
-            if let Some(snapshot) = update.tcp.as_ref().filter(|snapshot| {
+        if let Some(admission) = &admission.token
+            && let Some(snapshot) = update.tcp.as_ref().filter(|snapshot| {
                 snapshot.state == CaptureState::Available && snapshot.interval_ns > 0
-            }) {
-                admission.observe(snapshot, || {
-                    waited.set(true);
-                    self.history_paused.set(true);
-                    self.send(Update {
-                        text: crate::localization::text(HISTORY_WAIT_TEXT).into(),
-                        operation: "history_admission_paused",
-                        error: None,
-                        tcp: None,
-                    });
-                })?;
-            }
+            })
+        {
+            admission.observe(snapshot, || {
+                waited.set(true);
+                self.history_paused.set(true);
+                self.send(Update {
+                    text: crate::localization::text(HISTORY_WAIT_TEXT).into(),
+                    operation: "history_admission_paused",
+                    error: None,
+                    tcp: None,
+                });
+            })?;
         }
         let capture_recent = !self.history_paused.get()
             || update.tcp.as_ref().is_some_and(|snapshot| {

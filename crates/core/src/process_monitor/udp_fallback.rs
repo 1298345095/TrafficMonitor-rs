@@ -286,7 +286,7 @@ mod tests {
         assert_eq!(frame.flows, vec![flow]);
         let gap = UdpFrame::from_drain(&domains, drain(vec![observation(None)]));
         assert_eq!(gap.coverage.state, CaptureState::Interrupted);
-        assert!(gap.flows.is_empty());
+        assert_eq!(gap.flows, [] as [crate::process_monitor::FlowTraffic; 0]);
         assert_eq!(
             gap.coverage.error.unwrap().operation,
             "UDP raw ownership evidence"

@@ -17,12 +17,12 @@ fn loopback(endpoint: SocketAddr) -> bool {
     }
 }
 fn flow_endpoint(endpoint: SocketAddr) -> SocketAddr {
-    if let SocketAddr::V6(address) = endpoint {
-        if address.scope_id() == 0 && address.flowinfo() == 0 {
-            if let Some(ip) = address.ip().to_ipv4_mapped() {
-                return SocketAddr::new(ip.into(), address.port());
-            }
-        }
+    if let SocketAddr::V6(address) = endpoint
+        && address.scope_id() == 0
+        && address.flowinfo() == 0
+        && let Some(ip) = address.ip().to_ipv4_mapped()
+    {
+        return SocketAddr::new(ip.into(), address.port());
     }
     endpoint
 }
@@ -477,7 +477,10 @@ mod tests {
         });
         let snapshot = sampler.sample(Ok(vec![row]), Duration::from_secs(1), 1000);
         assert_eq!(snapshot.error.unwrap().windows_error, Some(5));
-        assert!(snapshot.processes.is_empty());
+        assert_eq!(
+            snapshot.processes,
+            [] as [crate::process_monitor::ProcessTraffic; 0]
+        );
     }
 
     #[test]
@@ -545,10 +548,9 @@ mod tests {
         let selected = select_snapshot(next.clone(), NetworkSelection::Automatic, &topology);
         assert_eq!(selected.processes[0].identity.pid, 77);
         assert_eq!(selected.processes[0].upload_bytes, 8000);
-        assert!(
-            select_snapshot(next, NetworkSelection::Interface(20), &topology)
-                .processes
-                .is_empty()
+        assert_eq!(
+            select_snapshot(next, NetworkSelection::Interface(20), &topology).processes,
+            [] as [crate::process_monitor::ProcessTraffic; 0]
         );
     }
 
@@ -561,7 +563,10 @@ mod tests {
         let gap = sampler.sample(Ok(vec![reenabled]), Duration::from_secs(2), 2000);
         assert_eq!(gap.state, CaptureState::Interrupted);
         assert_eq!(gap.interval_ns, 0);
-        assert!(gap.processes.is_empty());
+        assert_eq!(
+            gap.processes,
+            [] as [crate::process_monitor::ProcessTraffic; 0]
+        );
         let next = sampler.sample(Ok(vec![observation(9500, 0)]), Duration::from_secs(3), 3000);
         assert_eq!(next.processes[0].upload_bytes, 500);
     }
@@ -577,7 +582,10 @@ mod tests {
         sampler.sample(Ok(vec![row(1000)]), Duration::from_secs(1), 1000);
         let unknown = sampler.sample(Ok(vec![row(2000)]), Duration::from_secs(2), 2000);
         assert_eq!(unknown.state, CaptureState::Interrupted);
-        assert!(unknown.processes.is_empty());
+        assert_eq!(
+            unknown.processes,
+            [] as [crate::process_monitor::ProcessTraffic; 0]
+        );
         assert_eq!(unknown.error.unwrap().operation, "TCP process lifetime");
     }
 
@@ -597,14 +605,20 @@ mod tests {
             failed.error.unwrap().operation,
             "TCP EStats collection disabled"
         );
-        assert!(failed.processes.is_empty());
+        assert_eq!(
+            failed.processes,
+            [] as [crate::process_monitor::ProcessTraffic; 0]
+        );
         let restored = sampler.sample(
             Ok(vec![observation(100_000, 200_000)]),
             Duration::from_secs(3),
             3000,
         );
         assert_eq!(restored.state, CaptureState::Interrupted);
-        assert!(restored.processes.is_empty());
+        assert_eq!(
+            restored.processes,
+            [] as [crate::process_monitor::ProcessTraffic; 0]
+        );
         let next = sampler.sample(
             Ok(vec![observation(104_096, 208_192)]),
             Duration::from_secs(4),
@@ -641,7 +655,10 @@ mod tests {
             "a closed connection's unread tail cannot be reported as complete zero"
         );
         assert_eq!(closing.interval_ns, 0);
-        assert!(closing.processes.is_empty());
+        assert_eq!(
+            closing.processes,
+            [] as [crate::process_monitor::ProcessTraffic; 0]
+        );
         let later = sampler.sample(Ok(vec![second(3500)]), Duration::from_secs(8), 8000);
         assert_eq!(later.state, CaptureState::Available);
         assert_eq!(later.processes[0].upload_bytes, 500);
@@ -698,7 +715,10 @@ mod tests {
         );
         assert_eq!(first.state, CaptureState::Starting);
         assert_eq!(first.interval_ns, 0);
-        assert!(first.processes.is_empty());
+        assert_eq!(
+            first.processes,
+            [] as [crate::process_monitor::ProcessTraffic; 0]
+        );
         let next = sampler.sample(
             Ok(vec![observation(5_368_719_120, 24_096)]),
             Duration::from_secs(4),

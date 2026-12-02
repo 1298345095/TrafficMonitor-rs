@@ -257,7 +257,7 @@ fn status_reflow_does_not_leave_old_connection_button_pixels() {
         .unwrap();
         let owned = desktop.0 as usize;
         let directory = evidence.clone();
-        let outcome = std::thread::spawn(move || run_private(directory, owned)).join();
+        let outcome = std::thread::spawn(move || run_private(&directory, owned)).join();
         CloseDesktop(desktop).unwrap();
         assert_eq!(GetThreadDesktop(GetCurrentThreadId()).unwrap(), input);
         let (different, colors, artifact) = outcome.unwrap();
@@ -272,7 +272,11 @@ fn status_reflow_does_not_leave_old_connection_button_pixels() {
     }
 }
 
-fn run_private(evidence: PathBuf, desktop: usize) -> (usize, usize, String) {
+#[expect(
+    clippy::too_many_lines,
+    reason = "one private-desktop interaction sequence compares existing surfaces and reference frames"
+)]
+fn run_private(evidence: &std::path::Path, desktop: usize) -> (usize, usize, String) {
     let root = evidence.join("data").join(std::process::id().to_string());
     std::fs::create_dir(&root).unwrap();
     // Captured layout settings and status shape; identities remain entirely synthetic.
@@ -452,20 +456,28 @@ fn run_private(evidence: PathBuf, desktop: usize) -> (usize, usize, String) {
             &root.join("full-reference-after-explicit-repaint.bmp"),
         );
         let full_different = full_raw
-            .chunks_exact(4)
-            .zip(full_clean.chunks_exact(4))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(full_clean.as_chunks::<4>().0)
             .filter(|(a, b)| a[..3] != b[..3])
             .count();
         eprintln!(
             "full-client changed pixels={full_different}; interaction steps=12 connection clicks plus dropdown open/close"
         );
         let different = raw
-            .chunks_exact(4)
-            .zip(clean.chunks_exact(4))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(clean.as_chunks::<4>().0)
             .filter(|(a, b)| a[..3] != b[..3])
             .count();
-        let colors: std::collections::BTreeSet<_> =
-            raw.chunks_exact(4).map(|p| [p[0], p[1], p[2]]).collect();
+        let colors: std::collections::BTreeSet<_> = raw
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| [p[0], p[1], p[2]])
+            .collect();
         eprintln!(
             "existing-surface changed pixels={different}; raw colors={}; no PrintWindow; artifacts={}",
             colors.len(),

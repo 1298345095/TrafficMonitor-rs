@@ -247,42 +247,39 @@ impl NotificationEngine {
             self.traffic_exceeded = false;
         }
         let mut messages = Vec::new();
-        if self.settings.traffic_tip_enable {
-            if let Some(bytes) = today_bytes {
-                let exceeded = bytes >= self.settings.traffic_threshold_bytes();
-                if exceeded && !self.traffic_exceeded {
-                    messages.push(Notification { title: crate::localization::text("ui.trafficmonitor_today_s_traffic_reminder").into(), message: crate::localization::format("ui.today_s_traffic_reached_bytes_meeting_the_configured_threshold_1_mb_1024_bytes_1_gb_1024", &[&bytes.to_string(), &self.settings.traffic_tip_value.to_string(), self.settings.traffic_tip_unit.label()]) });
-                }
-                self.traffic_exceeded = exceeded;
+        if self.settings.traffic_tip_enable
+            && let Some(bytes) = today_bytes
+        {
+            let exceeded = bytes >= self.settings.traffic_threshold_bytes();
+            if exceeded && !self.traffic_exceeded {
+                messages.push(Notification { title: crate::localization::text("ui.trafficmonitor_today_s_traffic_reminder").into(), message: crate::localization::format("ui.today_s_traffic_reached_bytes_meeting_the_configured_threshold_1_mb_1024_bytes_1_gb_1024", &[&bytes.to_string(), &self.settings.traffic_tip_value.to_string(), self.settings.traffic_tip_unit.label()]) });
             }
+            self.traffic_exceeded = exceeded;
         }
-        if self.settings.memory_usage_tip_enable {
-            if let MemoryReading::Available {
+        if self.settings.memory_usage_tip_enable
+            && let MemoryReading::Available {
                 used_bytes,
                 total_bytes,
             } = memory
-            {
-                if total_bytes > 0 && used_bytes <= total_bytes {
-                    let percent = u128::from(used_bytes) * 100 / u128::from(total_bytes);
-                    let exceeded = percent >= u128::from(self.settings.memory_tip_value);
-                    if exceeded && !self.memory_exceeded {
-                        messages.push(Notification {
-                            title: crate::localization::text(
-                                "ui.trafficmonitor_memory_usage_reminder",
-                            )
-                            .into(),
-                            message: crate::localization::format(
-                                "ui.memory_usage_reached_meeting_the_configured_threshold",
-                                &[
-                                    &percent.to_string(),
-                                    &self.settings.memory_tip_value.to_string(),
-                                ],
-                            ),
-                        });
-                    }
-                    self.memory_exceeded = exceeded;
-                }
+            && total_bytes > 0
+            && used_bytes <= total_bytes
+        {
+            let percent = u128::from(used_bytes) * 100 / u128::from(total_bytes);
+            let exceeded = percent >= u128::from(self.settings.memory_tip_value);
+            if exceeded && !self.memory_exceeded {
+                messages.push(Notification {
+                    title: crate::localization::text("ui.trafficmonitor_memory_usage_reminder")
+                        .into(),
+                    message: crate::localization::format(
+                        "ui.memory_usage_reached_meeting_the_configured_threshold",
+                        &[
+                            &percent.to_string(),
+                            &self.settings.memory_tip_value.to_string(),
+                        ],
+                    ),
+                });
             }
+            self.memory_exceeded = exceeded;
         }
         messages
     }

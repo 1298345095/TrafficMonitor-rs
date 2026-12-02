@@ -164,7 +164,10 @@ fn native_reader_rejects_wrong_birth_and_unknown_identity_instead_of_reported_ze
         let process = &snapshot.processes[0];
         assert!(process.identity.started_at_100ns.is_none());
         assert!(process.path.is_none());
-        assert!(process.rows.is_empty());
+        assert_eq!(
+            process.rows,
+            [] as [traffic_monitor_rs::process_monitor::ConnectionRow; 0]
+        );
         assert!(
             process
                 .path_error

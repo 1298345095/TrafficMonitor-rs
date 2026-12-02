@@ -232,7 +232,7 @@ impl Query {
                 let start = item.szName.0 as usize;
                 let base = storage.as_ptr() as usize;
                 let end = base + storage.len() * size_of::<u64>();
-                if start < base || start >= end || start % 2 != 0 {
+                if start < base || start >= end || !start.is_multiple_of(2) {
                     return Err("GPU counter name is outside its buffer".into());
                 }
                 // SAFETY: validated aligned address points into our initialized allocation.

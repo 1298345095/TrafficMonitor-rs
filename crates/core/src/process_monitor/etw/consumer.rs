@@ -80,7 +80,7 @@ impl Consumer {
         &self.shared
     }
 
-    /// Idempotent shutdown keeps callback storage alive until ProcessTrace has returned.
+    /// Idempotent shutdown keeps callback storage alive until `ProcessTrace` has returned.
     pub(super) fn close(&mut self) {
         if let Some(handle) = self.handle.take() {
             // SAFETY: uniquely owned consumer; name/logfile/context remain live through join.

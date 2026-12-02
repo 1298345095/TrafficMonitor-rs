@@ -94,6 +94,10 @@ pub(super) fn desktop_command_id(command: ui_protocol::DesktopCommand) -> Option
     })
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "the native menu dispatch table keeps command IDs next to their handlers"
+)]
 pub(super) fn dispatch_command(state: &WindowState, hwnd: HWND, wp: WPARAM) -> LRESULT {
     if let Some(command) = state
         .windows
@@ -111,25 +115,24 @@ pub(super) fn dispatch_command(state: &WindowState, hwnd: HWND, wp: WPARAM) -> L
         // SAFETY: retrieving the current index from this live native combo.
         let index =
             unsafe { SendMessageW(state.controls.connection.get(), CB_GETCURSEL, None, None) }.0;
-        if let Ok(index) = usize::try_from(index) {
-            if let Some((selection, _)) = state.sampling.connections.borrow().get(index) {
-                state.sampling.worker.select(*selection);
-                state.process.monitor.handle().select_network(*selection);
-            }
+        if let Ok(index) = usize::try_from(index)
+            && let Some((selection, _)) = state.sampling.connections.borrow().get(index)
+        {
+            state.sampling.worker.select(*selection);
+            state.process.monitor.handle().select_network(*selection);
         }
         return LRESULT(0);
     }
     if let Some(feature) =
         feature_for_command(u16::try_from(wp.0 & 0xffff).expect("masked command"))
+        && let Some(ui) = state.modern.ui.borrow().as_ref()
     {
-        if let Some(ui) = state.modern.ui.borrow().as_ref() {
-            ui.open(feature);
-            return LRESULT(0);
-        }
+        ui.open(feature);
+        return LRESULT(0);
     }
     match u16::try_from(wp.0 & 0xffff).expect("command ID is masked to 16 bits") {
         command @ (TRAY_SETTINGS | TRAY_AUTO | TRAY_SHOW | TRAY_ICON_FIRST..=TRAY_ICON_LAST) => {
-            state.tray_command(hwnd, command)
+            state.tray_command(hwnd, command);
         }
         OPEN_SHORTCUTS => state.open_shortcuts(hwnd),
         APPLY_FLOATING => state.apply_shortcut(ShortcutHost::Floating),
@@ -151,10 +154,10 @@ pub(super) fn dispatch_command(state: &WindowState, hwnd: HWND, wp: WPARAM) -> L
             if state.windows.process_ranking.borrow().is_none() {
                 state.open_process_ranking(None);
             }
-            if let Some(window) = state.windows.process_ranking.borrow().as_ref() {
-                if let Err(error) = window.show_options() {
-                    state.windows_failure("ranking_options", &error);
-                }
+            if let Some(window) = state.windows.process_ranking.borrow().as_ref()
+                && let Err(error) = window.show_options()
+            {
+                state.windows_failure("ranking_options", &error);
             }
         }
         OPEN_LOGIN_SETTINGS => {
@@ -326,5 +329,5 @@ pub(super) fn dispatch_command(state: &WindowState, hwnd: HWND, wp: WPARAM) -> L
         }
         _ => {}
     }
-    return LRESULT(0);
+    LRESULT(0)
 }

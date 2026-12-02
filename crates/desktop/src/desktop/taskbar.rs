@@ -17,18 +17,16 @@ impl WindowState {
         if matches!(
             self.preferences.display.borrow().taskbar_target(),
             Some(traffic_monitor_rs::taskbar_target::TaskbarTargetPreference::LegacySecondary(_))
-        ) {
-            if let Some(settings) = self
-                .preferences
-                .host_settings_store
-                .bind_taskbar_target(&choices)
-                .map_err(|error| error.to_string())?
-            {
-                if let Some(controls) = self.windows.settings.borrow().as_ref() {
-                    controls.set_settings(&settings);
-                }
-                self.preferences.display.replace(settings);
+        ) && let Some(settings) = self
+            .preferences
+            .host_settings_store
+            .bind_taskbar_target(&choices)
+            .map_err(|error| error.to_string())?
+        {
+            if let Some(controls) = self.windows.settings.borrow().as_ref() {
+                controls.set_settings(&settings);
             }
+            self.preferences.display.replace(settings);
         }
         if let Some(controls) = self.windows.settings.borrow().as_ref() {
             controls.update_taskbar_targets_with_primary(&choices, targets.primary_device());

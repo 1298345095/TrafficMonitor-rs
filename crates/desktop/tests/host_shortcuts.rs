@@ -112,7 +112,7 @@ fn explicit_dispatch_maps_each_pinned_action_once_and_rejects_taskbar_skin() {
             &mut targets,
         )
         .unwrap();
-        assert!(targets.0.is_empty());
+        assert_eq!(targets.0, [] as [std::string::String; 0]);
     }
     let mut targets = Targets::default();
     let choice = ShortcutChoice {
@@ -123,7 +123,7 @@ fn explicit_dispatch_maps_each_pinned_action_once_and_rejects_taskbar_skin() {
     assert_eq!(targets.0, vec!["open:Skin"]);
     targets.0.clear();
     assert!(dispatch(Host::Taskbar, &choice, &mut targets).is_err());
-    assert!(targets.0.is_empty());
+    assert_eq!(targets.0, [] as [std::string::String; 0]);
 }
 
 #[test]

@@ -1,3 +1,5 @@
+use std::fmt::Write as _;
+
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -44,8 +46,15 @@ fn skin(root: &Path, name: &str) -> PathBuf {
     let placements = items
         .iter()
         .enumerate()
-        .map(|(i, key)| format!("<{key} x=\"5\" y=\"{}\" width=\"310\" show=\"1\"/>", i * 22))
-        .collect::<String>();
+        .fold(String::new(), |mut placements, (i, key)| {
+            write!(
+                placements,
+                "<{key} x=\"5\" y=\"{}\" width=\"310\" show=\"1\"/>",
+                i * 22
+            )
+            .unwrap();
+            placements
+        });
     fs::write(path.join("skin.xml"),format!("<root><skin><font name=\"Segoe UI\" size=\"10\"/><text_color>1,2,3,4,5,6,7,8,9</text_color><specify_each_item_color>1</specify_each_item_color></skin><layout text_height=\"20\"><layout_l width=\"320\" height=\"210\">{placements}</layout_l><layout_s width=\"320\" height=\"210\">{placements}</layout_s></layout></root>")).unwrap();
     fs::canonicalize(path).unwrap()
 }
@@ -66,12 +75,12 @@ fn every_declared_metric_uses_its_own_user_label_and_color_in_the_existing_png_r
     let before = model.render_png(&content, &settings, 144).unwrap();
     for (i, item) in model.monitor_items().into_iter().enumerate() {
         settings.set_label_override(item, format!("Custom {i}: "));
-        settings.set_color_override(item, 0x2244aa + u32::try_from(i).unwrap());
+        settings.set_color_override(item, 0x0022_44aa + u32::try_from(i).unwrap());
     }
     let texts = model.text(&content, &settings);
     for (i, text) in texts.iter().enumerate() {
         assert_eq!(text.label, format!("Custom {i}: "));
-        assert_eq!(text.color, 0x2244aa + u32::try_from(i).unwrap());
+        assert_eq!(text.color, 0x0022_44aa + u32::try_from(i).unwrap());
     }
     let after = model.render_png(&content, &settings, 144).unwrap();
     assert_ne!(before.pixels, after.pixels);
@@ -101,7 +110,7 @@ fn two_skin_drafts_restore_fonts_labels_and_colors_and_survive_restart_and_theme
         style: 1,
     });
     settings.set_label_override(MonitorItem::Gpu, "GPU A".into());
-    settings.set_color_override(MonitorItem::Gpu, 0x0000ff);
+    settings.set_color_override(MonitorItem::Gpu, 0x0000_00ff);
     settings.select_directory(Some(b.clone())).unwrap();
     assert_eq!(settings.label_override(MonitorItem::Gpu), None);
     settings.font = Some(SkinFont {
@@ -110,12 +119,12 @@ fn two_skin_drafts_restore_fonts_labels_and_colors_and_survive_restart_and_theme
         style: 2,
     });
     settings.set_label_override(MonitorItem::Gpu, "GPU B".into());
-    settings.set_color_override(MonitorItem::Gpu, 0xff0000);
+    settings.set_color_override(MonitorItem::Gpu, 0x00ff_0000);
     assert!(!store.path().exists(), "draft switching must not persist");
     settings.select_directory(Some(a.clone())).unwrap();
     assert_eq!(settings.font.as_ref().unwrap().points, 11);
     assert_eq!(settings.label_override(MonitorItem::Gpu), Some("GPU A"));
-    assert_eq!(settings.color_override(MonitorItem::Gpu), Some(0x0000ff));
+    assert_eq!(settings.color_override(MonitorItem::Gpu), Some(0x0000_00ff));
     store.save(&settings).unwrap();
     let restored = store.load().unwrap();
     assert_eq!(restored, settings);
@@ -133,7 +142,7 @@ fn two_skin_drafts_restore_fonts_labels_and_colors_and_survive_restart_and_theme
     let dark = theme.selection(&restored, false).unwrap();
     assert_eq!(dark.font.as_ref().unwrap().points, 13);
     assert_eq!(dark.label_override(MonitorItem::Gpu), Some("GPU B"));
-    assert_eq!(dark.color_override(MonitorItem::Gpu), Some(0xff0000));
+    assert_eq!(dark.color_override(MonitorItem::Gpu), Some(0x00ff_0000));
     let light = theme.selection(&restored, true).unwrap();
     assert_eq!(light.label_override(MonitorItem::Gpu), Some("GPU A"));
     assert_eq!(

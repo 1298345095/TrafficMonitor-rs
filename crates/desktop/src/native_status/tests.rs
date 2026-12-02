@@ -65,8 +65,15 @@ fn measured_wrapping_contains_gpu_glyphs_at_each_dpi_on_hardware_and_warp() {
                 let snapshot = sample(text, dpi);
                 let narrow = 220 * dpi / 96;
                 let wide = 550 * dpi / 96;
-                let height = renderer.measure(&snapshot, narrow as i32).unwrap();
-                assert!(height > renderer.measure(&snapshot, wide as i32).unwrap());
+                let height = renderer
+                    .measure(&snapshot, i32::try_from(narrow).unwrap())
+                    .unwrap();
+                assert!(
+                    height
+                        > renderer
+                            .measure(&snapshot, i32::try_from(wide).unwrap())
+                            .unwrap()
+                );
                 let height = u32::try_from(height).unwrap();
                 let palette = (0x00ff_ffff, 0);
                 let frame = pixels(
@@ -77,7 +84,13 @@ fn measured_wrapping_contains_gpu_glyphs_at_each_dpi_on_hardware_and_warp() {
                     palette,
                 );
                 let visible = usize::try_from(narrow * height * 4).unwrap();
-                assert!(frame[..visible].chunks_exact(4).any(|p| p[..3] != [255; 3]));
+                assert!(
+                    frame[..visible]
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .any(|p| p[..3] != [255; 3])
+                );
                 assert!(
                     frame[visible..].iter().all(|byte| *byte == 255),
                     "glyphs exceed measured height at {dpi} DPI"
@@ -119,7 +132,7 @@ fn changed_text_palette_font_and_recreated_surface_do_not_leave_old_ink() {
         (0x00ff_ffff, 0),
     );
     assert!(
-        short[(short_height as usize * 320 * 4)..]
+        short[(usize::try_from(short_height).unwrap() * 320 * 4)..]
             .as_chunks::<4>()
             .0
             .iter()
@@ -174,9 +187,13 @@ fn positive_native_cell_height_uses_directwrite_font_metrics() {
             "A native message font wraps into several lines at narrow widths.",
             dpi,
         );
-        let em_height = renderer.measure(&snapshot, 200 * dpi as i32 / 96).unwrap();
+        let em_height = renderer
+            .measure(&snapshot, 200 * i32::try_from(dpi).unwrap() / 96)
+            .unwrap();
         snapshot.font.lfHeight = -snapshot.font.lfHeight;
-        let cell_height = renderer.measure(&snapshot, 200 * dpi as i32 / 96).unwrap();
+        let cell_height = renderer
+            .measure(&snapshot, 200 * i32::try_from(dpi).unwrap() / 96)
+            .unwrap();
         assert!(cell_height > 0 && cell_height <= em_height);
     }
 }

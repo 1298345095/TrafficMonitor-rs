@@ -110,7 +110,10 @@ fn saved_controls_apply_immediately_and_closing_keeps_the_reminder_state() {
         SendMessageW(hwnd, WM_CLOSE, None, None);
         assert!(!IsWindowVisible(hwnd).as_bool());
         window.show();
-        assert!(window.evaluate(date, Some(2_097_152), missing).is_empty());
+        assert_eq!(
+            window.evaluate(date, Some(2_097_152), missing),
+            [] as [traffic_monitor_rs::notifications::Notification; 0]
+        );
         SetWindowTextW(GetDlgItem(Some(hwnd), 2001).unwrap(), w!("0")).unwrap();
         SendMessageW(hwnd, WM_COMMAND, Some(WPARAM(40901)), None);
         assert!(window.events()[0].error.is_some());
@@ -118,7 +121,10 @@ fn saved_controls_apply_immediately_and_closing_keeps_the_reminder_state() {
             NotificationSettings::load(&root).unwrap().traffic_tip_value,
             1
         );
-        assert!(window.evaluate(date, Some(2_097_152), missing).is_empty());
+        assert_eq!(
+            window.evaluate(date, Some(2_097_152), missing),
+            [] as [traffic_monitor_rs::notifications::Notification; 0]
+        );
         SendMessageW(
             GetDlgItem(Some(hwnd), 2000).unwrap(),
             BM_SETCHECK,
@@ -132,8 +138,14 @@ fn saved_controls_apply_immediately_and_closing_keeps_the_reminder_state() {
                 .unwrap()
                 .traffic_tip_enable
         );
-        assert!(window.evaluate(date, Some(0), missing).is_empty());
-        assert!(window.evaluate(date, Some(2_097_152), missing).is_empty());
+        assert_eq!(
+            window.evaluate(date, Some(0), missing),
+            [] as [traffic_monitor_rs::notifications::Notification; 0]
+        );
+        assert_eq!(
+            window.evaluate(date, Some(2_097_152), missing),
+            [] as [traffic_monitor_rs::notifications::Notification; 0]
+        );
         drop(window);
         DestroyWindow(parent).unwrap();
         SetThreadDesktop(previous).unwrap();

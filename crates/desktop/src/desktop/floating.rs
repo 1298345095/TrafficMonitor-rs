@@ -107,10 +107,10 @@ impl WindowState {
         } else {
             self.floating.activation_pending.set(false);
         }
-        if command == SHOW_TASKBAR {
-            if let Err(error) = self.apply_floating_taskbar_visibility(hwnd) {
-                self.failure("detach_taskbar", error);
-            }
+        if command == SHOW_TASKBAR
+            && let Err(error) = self.apply_floating_taskbar_visibility(hwnd)
+        {
+            self.failure("detach_taskbar", error);
         }
         self.reconcile_tray(hwnd);
     }

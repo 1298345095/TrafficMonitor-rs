@@ -185,10 +185,10 @@ impl ProcessSignatureCache {
     pub fn poll(&mut self) {
         while let Ok((target, result)) = self.replies.try_recv() {
             self.pending.remove(&target);
-            if self.current.contains(&target) {
-                if let Some(entry) = self.entries.get_mut(&target) {
-                    entry.result = result;
-                }
+            if self.current.contains(&target)
+                && let Some(entry) = self.entries.get_mut(&target)
+            {
+                entry.result = result;
             }
         }
     }

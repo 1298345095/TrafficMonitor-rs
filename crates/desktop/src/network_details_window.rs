@@ -275,11 +275,10 @@ impl State {
             .requested
             .get()
             .is_none_or(|at| at.elapsed() >= Duration::from_secs(1))
+            && let Some(worker) = self.worker.borrow().as_ref()
         {
-            if let Some(worker) = self.worker.borrow().as_ref() {
-                worker.request(self.model.borrow().request());
-                self.requested.set(Some(Instant::now()));
-            }
+            worker.request(self.model.borrow().request());
+            self.requested.set(Some(Instant::now()));
         }
         let public = self
             .public_lookup

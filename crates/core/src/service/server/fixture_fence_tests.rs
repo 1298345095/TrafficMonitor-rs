@@ -169,7 +169,10 @@ fn owner_selection_crossing_is_starting_in_both_the_reply_and_fixture_bucket() {
         assert!(Instant::now() < end);
     };
     assert_eq!(ordinary.state, CaptureState::Starting);
-    assert!(ordinary.flows.is_empty());
+    assert_eq!(
+        ordinary.flows,
+        [] as [crate::process_monitor::FlowTraffic; 0]
+    );
     client.stop_fixture().unwrap();
     let receipt = poll_reply(&mut server, &mut client).unwrap().unwrap();
     assert_eq!(receipt.buckets[0].state, CaptureState::Starting);

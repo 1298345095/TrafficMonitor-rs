@@ -183,7 +183,11 @@ mod tests {
         );
         assert!(usage.query.is_none());
         assert_eq!(usage.sample(Reading::Available(37.0)), Reading::Sampling);
-        usage.previous = Some(Instant::now() - MAX_SAMPLE_GAP - Duration::from_secs(1));
+        usage.previous = Some(
+            Instant::now()
+                .checked_sub(MAX_SAMPLE_GAP + Duration::from_secs(1))
+                .unwrap(),
+        );
         assert_eq!(usage.sample(Reading::Available(37.0)), Reading::Sampling);
         usage.reset();
         assert_eq!(usage.sample(Reading::Available(37.0)), Reading::Sampling);

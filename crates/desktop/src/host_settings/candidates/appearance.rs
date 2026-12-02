@@ -91,10 +91,10 @@ fn map_current_colors(
         candidate.colors.per_item = each;
         mapped(keys, "task_bar", "specify_each_item_color");
     }
-    if let Some(raw) = import.get("task_bar", "task_bar_text_color") {
-        if apply_colors(raw, &mut candidate.colors, 0xff_ff_ff) {
-            mapped(keys, "task_bar", "task_bar_text_color");
-        }
+    if let Some(raw) = import.get("task_bar", "task_bar_text_color")
+        && apply_colors(raw, &mut candidate.colors, 0xff_ff_ff)
+    {
+        mapped(keys, "task_bar", "task_bar_text_color");
     }
     for (key, target) in [
         ("task_bar_back_color", &mut candidate.colors.background),

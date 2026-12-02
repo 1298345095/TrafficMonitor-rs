@@ -1,4 +1,4 @@
-//! Coordinates named windows and waits for child disposal before leaving WinUI.
+//! Coordinates named windows and waits for child disposal before leaving `WinUI`.
 use super::super::ui_protocol::Feature;
 use super::{
     Input, dialogs, hover,

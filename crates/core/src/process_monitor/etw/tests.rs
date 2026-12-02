@@ -3,6 +3,7 @@ use super::{
     callbacks::{buffer_callback, on_event_with_identity},
     clock::filetime_now,
     decode::TCP_GUID,
+    identity::IdentityCache,
     session::{Properties, Session},
     state::{RetainedNetwork, Shared, assemble_snapshot, renew_epoch},
 };
@@ -52,7 +53,7 @@ fn renewed_sampling_epoch_keeps_the_consumer_progress_nonce_and_discards_old_eve
     let shared = Mutex::new(Shared {
         fixture: Some(fixture.clone()),
         sampler: TcpSampler::new(18),
-        identities: Default::default(),
+        identities: IdentityCache::default(),
         buffers: 1,
         error: None,
         ended: false,
@@ -169,7 +170,7 @@ fn fixture_native_source_preserves_pointer_width_and_excludes_copy_from_totals()
         let shared = Mutex::new(Shared {
             fixture: Some(fixture.clone()),
             sampler: TcpSampler::new(70),
-            identities: Default::default(),
+            identities: IdentityCache::default(),
             buffers: 1,
             error: None,
             ended: false,
@@ -249,7 +250,7 @@ fn fixture_native_source_preserves_pointer_width_and_excludes_copy_from_totals()
 fn attached_network_only_session_does_not_report_idle_zero_or_a_consumer_stall() {
     let mut state = Shared {
         sampler: TcpSampler::new(41),
-        identities: Default::default(),
+        identities: IdentityCache::default(),
         buffers: 1,
         error: None,
         ended: false,
@@ -330,7 +331,7 @@ fn foreign_native_callback_health_uses_a_new_baseline_and_never_replays_buffered
     let cutoff = filetime_now();
     let shared = Mutex::new(Shared {
         sampler: TcpSampler::new(41),
-        identities: Default::default(),
+        identities: IdentityCache::default(),
         buffers: 1,
         error: None,
         ended: false,
@@ -386,7 +387,10 @@ fn foreign_native_callback_health_uses_a_new_baseline_and_never_replays_buffered
         CaptureState::Available,
         "idle requires fresh receipt, not four kinds of user traffic"
     );
-    assert!(idle.capture_source.unwrap().network_schemas.is_empty());
+    assert_eq!(
+        idle.capture_source.unwrap().network_schemas,
+        [] as [std::string::String; 0]
+    );
     assert_eq!(
         shared.lock().unwrap().network.events,
         0,
@@ -453,7 +457,10 @@ fn foreign_native_callback_health_uses_a_new_baseline_and_never_replays_buffered
         "ETW attached consumer progress"
     );
     assert_eq!(unavailable.interval_ns, 0);
-    assert!(unavailable.processes.is_empty());
+    assert_eq!(
+        unavailable.processes,
+        [] as [crate::process_monitor::ProcessTraffic; 0]
+    );
     // The service's existing Failed path schedules a bounded reader reconstruction.
     // Release must preserve the foreign controller and its pre-existing consumer.
     let stopped = std::cell::Cell::new(false);
@@ -472,7 +479,7 @@ fn foreign_native_callback_health_uses_a_new_baseline_and_never_replays_buffered
     assert_eq!(consumers.get(), 1);
     let mut reopened = Shared {
         sampler: TcpSampler::new(42),
-        identities: Default::default(),
+        identities: IdentityCache::default(),
         buffers: 1,
         error: None,
         ended: false,
@@ -545,7 +552,7 @@ fn foreign_native_callback_health_uses_a_new_baseline_and_never_replays_buffered
 fn foreign_query_failure_preserves_native_error_and_marks_configuration_unknown() {
     let mut state = Shared {
         sampler: TcpSampler::new(41),
-        identities: Default::default(),
+        identities: IdentityCache::default(),
         buffers: 1,
         error: None,
         ended: false,
@@ -584,7 +591,7 @@ fn foreign_configuration_change_invalidates_lifetime_cache_and_progress_before_r
     attachment.configure(&properties.value, guid);
     let mut state = Shared {
         sampler: TcpSampler::new(41),
-        identities: Default::default(),
+        identities: IdentityCache::default(),
         buffers: 1,
         error: None,
         ended: false,
@@ -627,7 +634,7 @@ fn foreign_configuration_change_invalidates_lifetime_cache_and_progress_before_r
 fn idle_capture_requires_consumer_receipts_and_polling_cannot_hide_a_stall() {
     let mut state = Shared {
         sampler: TcpSampler::new(18),
-        identities: Default::default(),
+        identities: IdentityCache::default(),
         buffers: 1,
         error: None,
         ended: false,
@@ -667,7 +674,10 @@ fn idle_capture_requires_consumer_receipts_and_polling_cannot_hide_a_stall() {
             CaptureState::Available,
             "idle traffic is healthy while the receipt is fresh"
         );
-        assert!(snapshot.processes.is_empty());
+        assert_eq!(
+            snapshot.processes,
+            [] as [crate::process_monitor::ProcessTraffic; 0]
+        );
     }
     let snapshot = assemble_snapshot(
         &mut state,
@@ -698,7 +708,7 @@ fn loss_does_not_reuse_an_old_process_identity_in_later_available_snapshots() {
     for loss in [(1, 0), (0, 1)] {
         let shared = Mutex::new(Shared {
             sampler: TcpSampler::new(55),
-            identities: Default::default(),
+            identities: IdentityCache::default(),
             buffers: 0,
             error: None,
             ended: false,

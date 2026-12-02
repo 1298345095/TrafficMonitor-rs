@@ -50,13 +50,13 @@ pub(super) unsafe extern "system" fn procedure(
         let state = &*pointer;
         match message {
             WM_SETTINGCHANGE | WM_THEMECHANGED => {
-                if let Err(error) = state.apply_color_mode(hwnd, state.theme.color_mode.get()) {
-                    if state.theme.error.borrow().is_none() {
-                        state.presentation.error.replace(Some(l10n::format(
-                            "ui.could_not_apply_the_process_theme",
-                            &[&error.to_string()],
-                        )));
-                    }
+                if let Err(error) = state.apply_color_mode(hwnd, state.theme.color_mode.get())
+                    && state.theme.error.borrow().is_none()
+                {
+                    state.presentation.error.replace(Some(l10n::format(
+                        "ui.could_not_apply_the_process_theme",
+                        &[&error.to_string()],
+                    )));
                 }
                 return LRESULT(0);
             }
@@ -237,7 +237,7 @@ fn handle_command(state: &State, hwnd: HWND, wp: WPARAM) -> LRESULT {
     LRESULT(0)
 }
 
-/// `notification` is a native WM_NOTIFY buffer valid for this synchronous dispatch.
+/// `notification` is a native `WM_NOTIFY` buffer valid for this synchronous dispatch.
 unsafe fn handle_notification(state: &State, hwnd: HWND, notification: LPARAM) -> Option<LRESULT> {
     // SAFETY: the notification header discriminates the concrete common-control payload;
     // no payload pointer or borrowed text escapes the native callback.
@@ -294,7 +294,7 @@ unsafe fn handle_notification(state: &State, hwnd: HWND, notification: LPARAM) -
     }
 }
 
-/// `info` is a live LVN_GETDISPINFOW payload whose writable buffer is sized by cchTextMax.
+/// `info` is a live `LVN_GETDISPINFOW` payload whose writable buffer is sized by cchTextMax.
 unsafe fn supply_text(info: &mut NMLVDISPINFOW, text: Option<String>) {
     if !info.item.mask.contains(LVIF_TEXT)
         || info.item.pszText.is_null()

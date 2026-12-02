@@ -31,7 +31,8 @@ pub struct LocalDate {
 impl LocalDate {
     #[must_use]
     pub fn new(year: u16, month: u16, day: u16) -> Option<Self> {
-        let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+        let leap =
+            year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
         let maximum = match month {
             2 => {
                 if leap {
@@ -154,38 +155,38 @@ impl HistoryRecorder {
         interval: impl Into<Option<MeasuredTraffic>>,
         date: LocalDate,
     ) -> io::Result<()> {
-        if let Some(interval) = interval.into() {
-            if interval.sequence > self.last_sequence {
-                let previous = self.days.get(&date);
-                let upload_bytes = previous
-                    .map_or(0, |day| day.upload_bytes)
-                    .checked_add(interval.upload_bytes)
-                    .ok_or_else(|| invalid("upload byte total overflow"))?;
-                let download_bytes = previous
-                    .map_or(0, |day| day.download_bytes)
-                    .checked_add(interval.download_bytes)
-                    .ok_or_else(|| invalid("download byte total overflow"))?;
-                upload_bytes
-                    .checked_add(download_bytes)
-                    .and_then(|total| {
-                        self.imported
-                            .as_ref()
-                            .and_then(|imported| imported.rows.get(&date))
-                            .map_or(Some(total), |day| total.checked_add(day.total_bytes()))
-                    })
-                    .ok_or_else(|| invalid("combined byte total overflow"))?;
-                self.days.insert(
+        if let Some(interval) = interval.into()
+            && interval.sequence > self.last_sequence
+        {
+            let previous = self.days.get(&date);
+            let upload_bytes = previous
+                .map_or(0, |day| day.upload_bytes)
+                .checked_add(interval.upload_bytes)
+                .ok_or_else(|| invalid("upload byte total overflow"))?;
+            let download_bytes = previous
+                .map_or(0, |day| day.download_bytes)
+                .checked_add(interval.download_bytes)
+                .ok_or_else(|| invalid("download byte total overflow"))?;
+            upload_bytes
+                .checked_add(download_bytes)
+                .and_then(|total| {
+                    self.imported
+                        .as_ref()
+                        .and_then(|imported| imported.rows.get(&date))
+                        .map_or(Some(total), |day| total.checked_add(day.total_bytes()))
+                })
+                .ok_or_else(|| invalid("combined byte total overflow"))?;
+            self.days.insert(
+                date,
+                DailyTraffic {
                     date,
-                    DailyTraffic {
-                        date,
-                        upload_bytes,
-                        download_bytes,
-                        unknown_direction_bytes: 0,
-                    },
-                );
-                self.last_sequence = interval.sequence;
-                self.dirty = true;
-            }
+                    upload_bytes,
+                    download_bytes,
+                    unknown_direction_bytes: 0,
+                },
+            );
+            self.last_sequence = interval.sequence;
+            self.dirty = true;
         }
         self.save()
     }

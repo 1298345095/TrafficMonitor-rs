@@ -16,21 +16,21 @@ impl WindowState {
         let details = self.windows.process_details.borrow().clone();
         let ranking = self.windows.process_ranking.borrow().clone();
         let mut errors = Vec::new();
-        if let Some(window) = details.as_ref() {
-            if let Err(error) = window.apply_color_mode(mode) {
-                errors.push(localization::format(
-                    "ui.could_not_apply_the_details_theme",
-                    &[&error.to_string()],
-                ));
-            }
+        if let Some(window) = details.as_ref()
+            && let Err(error) = window.apply_color_mode(mode)
+        {
+            errors.push(localization::format(
+                "ui.could_not_apply_the_details_theme",
+                &[&error.to_string()],
+            ));
         }
-        if let Some(window) = ranking.as_ref() {
-            if let Err(error) = window.apply_theme() {
-                errors.push(localization::format(
-                    "ui.could_not_apply_the_ranking_theme",
-                    &[&error.to_string()],
-                ));
-            }
+        if let Some(window) = ranking.as_ref()
+            && let Err(error) = window.apply_theme()
+        {
+            errors.push(localization::format(
+                "ui.could_not_apply_the_ranking_theme",
+                &[&error.to_string()],
+            ));
         }
         if errors.is_empty() {
             Ok(())
@@ -221,10 +221,11 @@ impl WindowState {
                 .borrow_mut()
                 .replace_activity(view.retained_activity());
         }
-        if let Some(window) = self.windows.process_details.borrow().as_ref() {
-            if !timed && changed {
-                window.refresh();
-            }
+        if let Some(window) = self.windows.process_details.borrow().as_ref()
+            && !timed
+            && changed
+        {
+            window.refresh();
         }
     }
 

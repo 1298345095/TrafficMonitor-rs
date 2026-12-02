@@ -17,14 +17,22 @@ fn sustained_excess_notifies_once_and_real_recovery_rearms() {
         total_bytes: 100,
     };
     assert_eq!(engine.evaluate(date, None, memory(80)).len(), 1);
-    assert!(engine.evaluate(date, None, memory(95)).is_empty());
-    assert!(
-        engine
-            .evaluate(date, None, MemoryReading::Unavailable { error_code: 5 })
-            .is_empty()
+    assert_eq!(
+        engine.evaluate(date, None, memory(95)),
+        [] as [traffic_monitor_rs::notifications::Notification; 0]
     );
-    assert!(engine.evaluate(date, None, memory(90)).is_empty());
-    assert!(engine.evaluate(date, None, memory(79)).is_empty());
+    assert_eq!(
+        engine.evaluate(date, None, MemoryReading::Unavailable { error_code: 5 }),
+        [] as [traffic_monitor_rs::notifications::Notification; 0]
+    );
+    assert_eq!(
+        engine.evaluate(date, None, memory(90)),
+        [] as [traffic_monitor_rs::notifications::Notification; 0]
+    );
+    assert_eq!(
+        engine.evaluate(date, None, memory(79)),
+        [] as [traffic_monitor_rs::notifications::Notification; 0]
+    );
     assert_eq!(engine.evaluate(date, None, memory(80)).len(), 1);
 }
 
@@ -41,27 +49,34 @@ fn daily_traffic_uses_binary_units_and_rearms_only_for_a_new_date_or_real_recove
     let first = LocalDate::new(2026, 10, 15).unwrap();
     let second = LocalDate::new(2026, 10, 16).unwrap();
     let missing = MemoryReading::Unavailable { error_code: 5 };
-    assert!(
-        engine
-            .evaluate(first, Some(1_073_741_823), missing)
-            .is_empty()
+    assert_eq!(
+        engine.evaluate(first, Some(1_073_741_823), missing),
+        [] as [traffic_monitor_rs::notifications::Notification; 0]
     );
     assert_eq!(
         engine.evaluate(first, Some(1_073_741_824), missing).len(),
         1
     );
-    assert!(engine.evaluate(first, None, missing).is_empty());
-    assert!(
-        engine
-            .evaluate(first, Some(2_000_000_000), missing)
-            .is_empty()
+    assert_eq!(
+        engine.evaluate(first, None, missing),
+        [] as [traffic_monitor_rs::notifications::Notification; 0]
     );
-    assert!(engine.evaluate(second, None, missing).is_empty());
+    assert_eq!(
+        engine.evaluate(first, Some(2_000_000_000), missing),
+        [] as [traffic_monitor_rs::notifications::Notification; 0]
+    );
+    assert_eq!(
+        engine.evaluate(second, None, missing),
+        [] as [traffic_monitor_rs::notifications::Notification; 0]
+    );
     assert_eq!(
         engine.evaluate(second, Some(1_073_741_824), missing).len(),
         1
     );
-    assert!(engine.evaluate(second, Some(0), missing).is_empty());
+    assert_eq!(
+        engine.evaluate(second, Some(0), missing),
+        [] as [traffic_monitor_rs::notifications::Notification; 0]
+    );
     assert_eq!(
         engine.evaluate(second, Some(1_073_741_824), missing).len(),
         1
@@ -82,38 +97,45 @@ fn disabling_stops_reminders_and_unchanged_settings_do_not_repeat_them() {
     };
     assert_eq!(engine.evaluate(date, None, high).len(), 1);
     engine.apply_settings(settings.clone()).unwrap();
-    assert!(engine.evaluate(date, None, high).is_empty());
+    assert_eq!(
+        engine.evaluate(date, None, high),
+        [] as [traffic_monitor_rs::notifications::Notification; 0]
+    );
     engine
         .apply_settings(NotificationSettings::default())
         .unwrap();
-    assert!(engine.evaluate(date, None, high).is_empty());
+    assert_eq!(
+        engine.evaluate(date, None, high),
+        [] as [traffic_monitor_rs::notifications::Notification; 0]
+    );
     engine.apply_settings(settings).unwrap();
     assert_eq!(engine.evaluate(date, None, high).len(), 1);
-    assert!(
-        engine
-            .evaluate(
-                date,
-                None,
-                MemoryReading::Available {
-                    used_bytes: 0,
-                    total_bytes: 0
-                }
-            )
-            .is_empty()
+    assert_eq!(
+        engine.evaluate(
+            date,
+            None,
+            MemoryReading::Available {
+                used_bytes: 0,
+                total_bytes: 0
+            }
+        ),
+        [] as [traffic_monitor_rs::notifications::Notification; 0]
     );
-    assert!(
-        engine
-            .evaluate(
-                date,
-                None,
-                MemoryReading::Available {
-                    used_bytes: 200,
-                    total_bytes: 100
-                }
-            )
-            .is_empty()
+    assert_eq!(
+        engine.evaluate(
+            date,
+            None,
+            MemoryReading::Available {
+                used_bytes: 200,
+                total_bytes: 100
+            }
+        ),
+        [] as [traffic_monitor_rs::notifications::Notification; 0]
     );
-    assert!(engine.evaluate(date, None, high).is_empty());
+    assert_eq!(
+        engine.evaluate(date, None, high),
+        [] as [traffic_monitor_rs::notifications::Notification; 0]
+    );
 }
 
 #[test]

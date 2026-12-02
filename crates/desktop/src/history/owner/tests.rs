@@ -34,7 +34,10 @@ fn committed_import_rows_are_visible_before_its_event_and_completion() {
     let (publisher, reader) = channel();
     let mut owner = HistoryOwner::open(Some(&root), publisher);
     assert_eq!(reader.events().len(), 1);
-    assert!(reader.snapshot().unwrap().rows.is_empty());
+    assert_eq!(
+        reader.snapshot().unwrap().rows,
+        [] as [crate::history::DailyTraffic; 0]
+    );
 
     thread::scope(|scope| {
         // Hold only the completion slot: the committed projection and its event
@@ -42,7 +45,7 @@ fn committed_import_rows_are_visible_before_its_event_and_completion() {
         let completion = reader.import_result.lock().unwrap();
         let task = scope.spawn(|| owner.import(&import));
         let event = reader.events.recv_timeout(Duration::from_secs(3));
-        let published = reader.snapshot();
+        let visible = reader.snapshot();
         let persisted = HistoryRecorder::open(&root).unwrap().rows();
         drop(completion);
         task.join().unwrap();
@@ -50,9 +53,9 @@ fn committed_import_rows_are_visible_before_its_event_and_completion() {
         let event = event.unwrap();
         assert_eq!(event.operation, "import");
         assert!(event.error.is_none());
-        let published = published.unwrap();
-        assert!(published.error.is_none());
-        assert_eq!(published.rows, expected);
+        let visible = visible.unwrap();
+        assert!(visible.error.is_none());
+        assert_eq!(visible.rows, expected);
         assert_eq!(persisted, expected);
         assert!(reader.take_import_result().unwrap().unwrap().changed);
         assert_eq!(reader.snapshot().unwrap().rows, expected);

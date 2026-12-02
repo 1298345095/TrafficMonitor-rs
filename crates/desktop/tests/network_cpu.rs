@@ -150,7 +150,10 @@ fn real_windows_counters_deliver_cpu_and_network_without_service() {
     let mut source = traffic_monitor_rs::monitor::SystemCounters::new();
     let mut monitor = BaseMonitor::new(NetworkSelection::All);
     let first = monitor.observe(source.sample());
-    assert!(!first.interfaces.is_empty());
+    assert_ne!(
+        first.interfaces,
+        [] as [traffic_monitor_rs::monitor::InterfaceCounters; 0]
+    );
     std::thread::sleep(Duration::from_millis(120));
     let second = monitor.observe(source.sample());
     assert!(matches!(second.cpu_percent, Reading::Available(p) if (0.0..=100.0).contains(&p)));

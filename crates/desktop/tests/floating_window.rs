@@ -419,7 +419,7 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
                         view.hwnd(),
                         GWLP_WNDPROC,
                         paint_during_placement as *const () as isize,
-                    ))
+                    ));
                 });
                 view.set_skin(None, SkinSettings::default()).unwrap();
                 SetWindowLongPtrW(view.hwnd(), GWLP_WNDPROC, PREVIOUS.with(Cell::get));

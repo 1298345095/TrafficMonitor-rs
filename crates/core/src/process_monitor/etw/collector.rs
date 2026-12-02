@@ -223,10 +223,10 @@ impl Drop for TcpCollector {
         let stopped = self.session.stop(self.session_id);
         // The callback context and all OpenTrace storage stay alive through close and join.
         self.consumer.close();
-        if matches!(stopped, Some(0 | 4201)) {
-            if let Some(owner) = self.owner.take() {
-                owner.clear();
-            }
+        if matches!(stopped, Some(0 | 4201))
+            && let Some(owner) = self.owner.take()
+        {
+            owner.clear();
         }
     }
 }

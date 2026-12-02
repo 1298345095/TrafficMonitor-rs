@@ -96,10 +96,9 @@ pub(super) unsafe extern "system" fn window_proc(
                 });
                 if let (Some(anchor), Some(window)) =
                     (anchor, state.windows.process_ranking.borrow().as_ref())
+                    && let Err(error) = window.taskbar_click(anchor)
                 {
-                    if let Err(error) = window.taskbar_click(anchor) {
-                        state.windows_failure("ranking_taskbar_click", &error);
-                    }
+                    state.windows_failure("ranking_taskbar_click", &error);
                 }
                 return LRESULT(0);
             }
@@ -174,10 +173,10 @@ pub(super) unsafe extern "system" fn window_proc(
             }
             WM_TIMER if wp.0 == TASKBAR_TIMER => {
                 state.reconcile_taskbar(hwnd);
-                if let Some(view) = state.floating.window.borrow().as_ref() {
-                    if let Err(error) = view.reconcile() {
-                        state.windows_failure("floating_reconcile", &error);
-                    }
+                if let Some(view) = state.floating.window.borrow().as_ref()
+                    && let Err(error) = view.reconcile()
+                {
+                    state.windows_failure("floating_reconcile", &error);
                 }
                 return LRESULT(0);
             }
@@ -199,14 +198,14 @@ pub(super) unsafe extern "system" fn window_proc(
                         .ok()
                         .map(|_| (display.interaction_window(), display.ranking_area()))
                 });
-                if let Some(window) = state.windows.process_ranking.borrow().as_ref() {
-                    if let Err(error) = window.observe_anchors(
+                if let Some(window) = state.windows.process_ranking.borrow().as_ref()
+                    && let Err(error) = window.observe_anchors(
                         floating,
                         taskbar.map(|(window, _)| window),
                         taskbar.and_then(|(_, area)| area),
-                    ) {
-                        state.windows_failure("ranking_observe", &error);
-                    }
+                    )
+                {
+                    state.windows_failure("ranking_observe", &error);
                 }
                 return LRESULT(0);
             }
@@ -230,10 +229,10 @@ pub(super) unsafe extern "system" fn window_proc(
                     details: &format!("message={message} wparam={} lparam={}", wp.0, lp.0),
                 });
                 state.reconcile_taskbar(hwnd);
-                if let Some(view) = state.floating.window.borrow().as_ref() {
-                    if let Err(error) = view.environment_changed() {
-                        state.windows_failure("floating_environment", &error);
-                    }
+                if let Some(view) = state.floating.window.borrow().as_ref()
+                    && let Err(error) = view.environment_changed()
+                {
+                    state.windows_failure("floating_environment", &error);
                 }
             }
             WM_QUERYENDSESSION => return LRESULT(1),

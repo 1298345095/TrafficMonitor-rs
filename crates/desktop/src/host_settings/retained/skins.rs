@@ -53,12 +53,17 @@ impl HostSettingsStore {
             .ok_or_else(|| io::Error::other("保留的导入记录不存在"))?;
         native.save(&candidate)?;
         for entry in &mut import.entries {
-            if entry.effective() && entry.section == "skins" {
-                if let Some((_, error)) = results.iter().find(|(key, _)| *key == entry.key) {
-                    entry.status = error.as_ref().map_or_else(
-                        || "已保存主题皮肤选择；资源由浮窗载入，缺失或无效时保留原外观，可修改目录修复".into(),
-                        |error| format!("未生效：{error}；原名称已保留，可在皮肤设置修复"));
-                }
+            if entry.effective()
+                && entry.section == "skins"
+                && let Some((_, error)) = results.iter().find(|(key, _)| *key == entry.key)
+            {
+                entry.status = error.as_ref().map_or_else(
+                    || {
+                        "已保存主题皮肤选择；资源由浮窗载入，缺失或无效时保留原外观，可修改目录修复"
+                            .into()
+                    },
+                    |error| format!("未生效：{error}；原名称已保留，可在皮肤设置修复"),
+                );
             }
         }
         receipt["entries"] = entries_value(&import.entries);

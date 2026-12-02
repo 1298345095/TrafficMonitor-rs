@@ -404,7 +404,7 @@ fn draw_value(
     let mut label_bounds = area;
     let mut value_bounds = area;
     if split {
-        label_bounds.bottom = (area.top + area.bottom) / 2;
+        label_bounds.bottom = i32::midpoint(area.top, area.bottom);
         value_bounds.top = label_bounds.bottom;
     } else if ellipsis {
         let width = text_size(engine, dpi, value).map_or(0, |size| size.cx);

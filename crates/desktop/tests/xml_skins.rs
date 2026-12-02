@@ -76,7 +76,7 @@ fn png_frame_preserves_source_alpha_and_scales_each_layout_once() {
         )
         .unwrap();
     assert_eq!((large.width, large.height), (348, 160));
-    assert!(large.pixels.chunks_exact(4).any(|p| p[3] > 204)); // opaque text over translucent background
+    assert!(large.pixels.as_chunks::<4>().0.iter().any(|p| p[3] > 204)); // opaque text over translucent background
 }
 
 #[test]
@@ -164,7 +164,14 @@ fn original_ini_png_and_xml_choice_restart_with_unchanged_resources_and_four_ove
         )
         .unwrap();
     assert_eq!(&frame.pixels[..4], &[0, 0, 0, 0]);
-    assert!(frame.pixels.chunks_exact(4).any(|p| p[3] > 0 && p[3] < 255));
+    assert!(
+        frame
+            .pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|p| p[3] > 0 && p[3] < 255)
+    );
     let root = std::env::temp_dir().join(format!("tm-xml-restart-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     let selected = LegacySkin::read(Path::new("tests/fixtures/skins/xml_test")).unwrap();

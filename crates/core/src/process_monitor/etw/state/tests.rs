@@ -188,11 +188,8 @@ fn an_unready_attachment_can_explain_evidence_without_accounting_traffic() {
     assert_eq!(observed, 1);
     assert_eq!(state.network.events, 0);
     assert!(state.identities.is_empty());
-    assert!(
-        state
-            .sampler
-            .sample(Duration::from_secs(1), 1000)
-            .processes
-            .is_empty()
+    assert_eq!(
+        state.sampler.sample(Duration::from_secs(1), 1000).processes,
+        [] as [crate::process_monitor::ProcessTraffic; 0]
     );
 }

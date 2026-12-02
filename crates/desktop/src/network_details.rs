@@ -115,15 +115,14 @@ impl NetworkDetails {
         if *request != self.request() {
             return false;
         }
-        if let (Some(Reading::Available(previous)), Ok(current)) = (&self.properties, &result) {
-            if previous.len() != current.len()
+        if let (Some(Reading::Available(previous)), Ok(current)) = (&self.properties, &result)
+            && (previous.len() != current.len()
                 || previous
                     .iter()
                     .zip(current)
-                    .any(|(old, new)| !old.same_connection(new))
-            {
-                self.generation = self.generation.wrapping_add(1);
-            }
+                    .any(|(old, new)| !old.same_connection(new)))
+        {
+            self.generation = self.generation.wrapping_add(1);
         }
         self.properties = Some(match result {
             Ok(rows) => Reading::Available(rows),

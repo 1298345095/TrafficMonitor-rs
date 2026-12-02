@@ -15,8 +15,8 @@ fn snapshot() -> BaseSnapshot {
         measured_traffic: None,
         interface_session_traffic: vec![],
         cpu_percent: Reading::Available(25.0),
-        gpu: Default::default(),
-        disk: Default::default(),
+        gpu: traffic_monitor_rs::monitor::GpuSnapshot::default(),
+        disk: traffic_monitor_rs::monitor::DiskSnapshot::default(),
         cpu_frequency_ghz: Reading::Sampling,
         memory: MemoryReading::Available {
             used_bytes: 8 * 1_073_741_824,

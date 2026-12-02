@@ -122,15 +122,14 @@ impl WindowState {
                             summary.push_str(&error);
                         }
                     }
-                    if let Some(settings) = result.details {
-                        if let Some(details) = self.windows.process_details.borrow().as_ref() {
-                            if let Err(error) = details.apply_settings(&settings) {
-                                summary.push_str(&localization::format(
-                                    "ui.details_runtime_apply_failed",
-                                    &[&error.to_string()],
-                                ));
-                            }
-                        }
+                    if let Some(settings) = result.details
+                        && let Some(details) = self.windows.process_details.borrow().as_ref()
+                        && let Err(error) = details.apply_settings(&settings)
+                    {
+                        summary.push_str(&localization::format(
+                            "ui.details_runtime_apply_failed",
+                            &[&error.to_string()],
+                        ));
                     }
                     self.refresh_memory(hwnd);
                     self.reconcile_taskbar(hwnd);
@@ -401,31 +400,27 @@ impl WindowState {
             self.refresh_memory(hwnd);
             self.reconcile_taskbar(hwnd);
         }
-        if imported.notifications_applied {
-            if let Some(notifications) = self.windows.notifications.borrow().as_ref() {
-                if let Err(error) = notifications.reload() {
-                    imported.has_failures = true;
-                    imported.windows_error =
-                        imported.windows_error.or_else(|| error.raw_os_error());
-                    imported.summary.push_str(&localization::format(
-                        "ui.alert_settings_saved_but_could_not_read_them_now",
-                        &[&error.to_string()],
-                    ));
-                }
-            }
+        if imported.notifications_applied
+            && let Some(notifications) = self.windows.notifications.borrow().as_ref()
+            && let Err(error) = notifications.reload()
+        {
+            imported.has_failures = true;
+            imported.windows_error = imported.windows_error.or_else(|| error.raw_os_error());
+            imported.summary.push_str(&localization::format(
+                "ui.alert_settings_saved_but_could_not_read_them_now",
+                &[&error.to_string()],
+            ));
         }
-        if imported.updates_applied {
-            if let Some(help) = self.windows.help.borrow().as_ref() {
-                if let Err(error) = help.reload() {
-                    imported.has_failures = true;
-                    imported.windows_error =
-                        imported.windows_error.or_else(|| error.raw_os_error());
-                    imported.summary.push_str(&localization::format(
-                        "ui.update_settings_saved_but_could_not_read_them_now",
-                        &[&error.to_string()],
-                    ));
-                }
-            }
+        if imported.updates_applied
+            && let Some(help) = self.windows.help.borrow().as_ref()
+            && let Err(error) = help.reload()
+        {
+            imported.has_failures = true;
+            imported.windows_error = imported.windows_error.or_else(|| error.raw_os_error());
+            imported.summary.push_str(&localization::format(
+                "ui.update_settings_saved_but_could_not_read_them_now",
+                &[&error.to_string()],
+            ));
         }
         Ok(imported)
     }

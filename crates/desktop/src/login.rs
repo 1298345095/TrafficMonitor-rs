@@ -254,7 +254,7 @@ impl LoginStartup {
             return Ok(None);
         }
         registry_result(status)?;
-        if kind != REG_SZ || bytes % 2 != 0 {
+        if kind != REG_SZ || !bytes.is_multiple_of(2) {
             return Err(io::Error::other(crate::localization::text(
                 "ui.the_sign_in_entry_is_not_reg_sz",
             )));

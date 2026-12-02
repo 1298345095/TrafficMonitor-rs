@@ -42,39 +42,37 @@ impl HostSettingsImport {
                 mapped.push(("task_bar", "tbar_display_item"));
             }
         }
-        if let Some(order) = self.get("task_bar", "item_order") {
-            if let Ok(mut order) = order
+        if let Some(order) = self.get("task_bar", "item_order")
+            && let Ok(mut order) = order
                 .split(',')
                 .filter(|s| !s.trim().is_empty())
                 .map(|s| s.trim().parse::<usize>())
                 .collect::<Result<Vec<_>, _>>()
-            {
-                // Source bit IDs and Lite ordering ordinals differ after GPU. Map only
-                // built-in items actually implemented by this application version.
-                order.extend(
-                    MonitorItem::ALL
-                        .into_iter()
-                        .filter_map(|item| legacy_item(item).map(|(_, ordinal)| ordinal)),
-                );
-                let mut ordered = Vec::new();
-                for ordinal in order {
-                    if let Some(item) = MonitorItem::ALL.into_iter().find(|item| {
-                        legacy_item(*item)
-                            .is_some_and(|(_, source_ordinal)| source_ordinal == ordinal)
-                    }) {
-                        if items.contains(&item) && !ordered.contains(&item) {
-                            ordered.push(item);
-                        }
-                    }
+        {
+            // Source bit IDs and Lite ordering ordinals differ after GPU. Map only
+            // built-in items actually implemented by this application version.
+            order.extend(
+                MonitorItem::ALL
+                    .into_iter()
+                    .filter_map(|item| legacy_item(item).map(|(_, ordinal)| ordinal)),
+            );
+            let mut ordered = Vec::new();
+            for ordinal in order {
+                if let Some(item) = MonitorItem::ALL.into_iter().find(|item| {
+                    legacy_item(*item).is_some_and(|(_, source_ordinal)| source_ordinal == ordinal)
+                }) && items.contains(&item)
+                    && !ordered.contains(&item)
+                {
+                    ordered.push(item);
                 }
-                ordered.extend(
-                    items
-                        .into_iter()
-                        .filter(|item| legacy_item(*item).is_none()),
-                );
-                items = ordered;
-                mapped.push(("task_bar", "item_order"));
             }
+            ordered.extend(
+                items
+                    .into_iter()
+                    .filter(|item| legacy_item(*item).is_none()),
+            );
+            items = ordered;
+            mapped.push(("task_bar", "item_order"));
         }
         if let Some(selected) = self.process_items(&items) {
             items = selected;
@@ -88,22 +86,21 @@ impl HostSettingsImport {
             .get("task_bar", "unit_byte")
             .map_or(Some(true), parse_bool);
         let speed = self.get("task_bar", "task_bar_speed_unit").unwrap_or("0");
-        if self.get("task_bar", "unit_byte").is_some()
-            || self.get("task_bar", "task_bar_speed_unit").is_some()
-        {
-            if let Some(value) = match (bytes, speed) {
+        if (self.get("task_bar", "unit_byte").is_some()
+            || self.get("task_bar", "task_bar_speed_unit").is_some())
+            && let Some(value) = match (bytes, speed) {
                 (Some(true), "0") => Some(NetworkUnit::AutomaticBytes),
                 (Some(true), "1") => Some(NetworkUnit::Kibibytes),
                 (Some(true), "2") => Some(NetworkUnit::Mibibytes),
                 (Some(false), "0") => Some(NetworkUnit::AutomaticBits),
                 _ => None,
-            } {
-                network = value;
-                mapped.extend([
-                    ("task_bar", "unit_byte"),
-                    ("task_bar", "task_bar_speed_unit"),
-                ]);
             }
+        {
+            network = value;
+            mapped.extend([
+                ("task_bar", "unit_byte"),
+                ("task_bar", "task_bar_speed_unit"),
+            ]);
         }
         let mut memory = current.memory_unit();
         if self.get("task_bar", "memory_display") == Some("0") {

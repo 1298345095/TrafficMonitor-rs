@@ -433,21 +433,21 @@ impl State {
     }
     fn record(&self, result: &str, windows_error: Option<i32>, details: &str) {
         let log = self.log.borrow();
-        if let Some(log) = log.as_ref() {
-            if let Ok(mut log) = log.try_borrow_mut() {
-                let _ = log.record(Event {
-                    level: if result == "failed" {
-                        Level::Warning
-                    } else {
-                        Level::Info
-                    },
-                    module: "geolocation-updates",
-                    operation: "save_settings",
-                    result,
-                    windows_error,
-                    details,
-                });
-            }
+        if let Some(log) = log.as_ref()
+            && let Ok(mut log) = log.try_borrow_mut()
+        {
+            let _ = log.record(Event {
+                level: if result == "failed" {
+                    Level::Warning
+                } else {
+                    Level::Info
+                },
+                module: "geolocation-updates",
+                operation: "save_settings",
+                result,
+                windows_error,
+                details,
+            });
         }
     }
     fn apply(&self, hwnd: HWND, update: bool) {

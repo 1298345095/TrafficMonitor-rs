@@ -189,15 +189,13 @@ pub(super) fn assemble_snapshot(
     previous_loss: &mut (u64, u64),
     configuration: Option<(GUID, &EVENT_TRACE_PROPERTIES)>,
 ) -> ProcessSnapshot {
-    if query == 0 {
-        if let (Some((guid, properties)), Some(attachment)) =
+    if query == 0
+        && let (Some((guid, properties)), Some(attachment)) =
             (configuration, state.attachment.as_mut())
-        {
-            if attachment.configure(properties, guid) {
-                state.identities.clear();
-                state.progress = Progress::new(state.sampler.session_id);
-            }
-        }
+        && attachment.configure(properties, guid)
+    {
+        state.identities.clear();
+        state.progress = Progress::new(state.sampler.session_id);
     }
     let mut snapshot = state.sampler.sample(elapsed, unix_ms);
     snapshot.events_lost = loss.0;
@@ -270,21 +268,21 @@ pub(super) fn assemble_snapshot(
         .attachment
         .as_ref()
         .map(|attachment| attachment.source(heartbeat_fresh));
-    if snapshot.state == CaptureState::Failed {
-        if let Some(source) = snapshot.capture_source.as_mut() {
-            source.configured_network &= query == 0;
-            source.heartbeat_verified = false;
-            if query != 0
-                || !matches!(
-                    source.unavailable,
-                    Some(
-                        AttachmentReason::SessionChanged
-                            | AttachmentReason::ConsumerProgressUnconfirmed
-                    )
+    if snapshot.state == CaptureState::Failed
+        && let Some(source) = snapshot.capture_source.as_mut()
+    {
+        source.configured_network &= query == 0;
+        source.heartbeat_verified = false;
+        if query != 0
+            || !matches!(
+                source.unavailable,
+                Some(
+                    AttachmentReason::SessionChanged
+                        | AttachmentReason::ConsumerProgressUnconfirmed
                 )
-            {
-                source.unavailable = Some(AttachmentReason::SessionUnavailable);
-            }
+            )
+        {
+            source.unavailable = Some(AttachmentReason::SessionUnavailable);
         }
     }
     snapshot

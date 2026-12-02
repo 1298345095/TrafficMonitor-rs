@@ -207,14 +207,14 @@ impl HistoryOwner {
             .map_or_else(|_| import.summary(), |result| result.summary.clone());
         // Commit the cached rows before either completion notice becomes visible.
         // Import readers never need a new sample or a second file reader.
-        if result.is_ok() {
-            if let Some(recorder) = self.recorder.as_ref() {
-                self.publisher.publish(HistorySnapshot {
-                    rows: recorder.rows(),
-                    status: details.clone(),
-                    error: None,
-                });
-            }
+        if result.is_ok()
+            && let Some(recorder) = self.recorder.as_ref()
+        {
+            self.publisher.publish(HistorySnapshot {
+                rows: recorder.rows(),
+                status: details.clone(),
+                error: None,
+            });
         }
         self.publisher.event(HistoryEvent {
             operation: "import",

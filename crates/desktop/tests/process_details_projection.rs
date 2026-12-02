@@ -97,7 +97,10 @@ fn history_reply_must_match_range_sort_and_direction_before_it_can_be_displayed(
     ] {
         let result = select_rows(mismatch, &model, &expanded, Some(&answer));
         assert!(result.request_history);
-        assert!(result.rows.is_empty());
+        assert_eq!(
+            result.rows,
+            [] as [traffic_monitor_rs::process_details::ProcessDetailsRow; 0]
+        );
     }
     answer.rows.clear();
     let empty = select_rows(selected, &model, &expanded, Some(&answer));
@@ -288,7 +291,10 @@ fn confirmed_exit_hides_live_connections_but_retains_traffic_and_historical_pres
     assert!(connected.info.contains("C:\\worker.exe"));
     model.mark_exited(&owner);
     let closed = ConnectionProjection::new(&model, Some(&owner));
-    assert!(closed.rows.is_empty());
+    assert_eq!(
+        closed.rows,
+        [] as [traffic_monitor_rs::process_monitor::ConnectionRow; 0]
+    );
     assert!(closed.info.contains(&model.connection_message(&owner)));
     let rows = model.rows(ProcessSort::Name, false, &BTreeSet::new());
     let table = ProcessTable::default();
@@ -330,8 +336,11 @@ fn connection_cells_freeze_matching_endpoint_and_location_text_before_native_cal
     assert_eq!(cells[1][2], "*:*");
     assert_eq!(cells[1][4], GeoResult::Disabled.text(GeoLanguage::English));
     let unavailable = ConnectionProjection::new(&ProcessDetailsModel::default(), None);
-    assert!(unavailable.rows.is_empty());
-    assert!(!unavailable.info.is_empty());
+    assert_eq!(
+        unavailable.rows,
+        [] as [traffic_monitor_rs::process_monitor::ConnectionRow; 0]
+    );
+    assert_ne!(unavailable.info, "");
 }
 
 #[test]

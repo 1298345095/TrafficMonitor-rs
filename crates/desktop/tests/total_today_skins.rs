@@ -22,7 +22,7 @@ fn xml_total_and_today_keep_layout_user_text_and_render_the_real_metrics() {
         skin.monitor_items(),
         [MonitorItem::TotalSpeed, MonitorItem::TodayTraffic]
     );
-    assert!(skin.warnings.is_empty());
+    assert_eq!(skin.warnings, [] as [std::string::String; 0]);
     let snapshot = BaseSnapshot {
         network: Reading::Available(NetworkRate {
             upload_bytes_per_second: 1024.0,

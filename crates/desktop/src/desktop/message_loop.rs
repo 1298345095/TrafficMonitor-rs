@@ -8,13 +8,17 @@ use windows::Win32::{
     },
 };
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one Win32 message loop preserves desktop command and message ordering"
+)]
 pub(super) fn run(state: &WindowState, hwnd: HWND) -> windows::core::Result<()> {
     let mut message = MSG::default();
     loop {
         // SAFETY: message is writable, and this thread owns the unfiltered window loop.
         let result = unsafe { GetMessageW(&raw mut message, None, 0, 0) }.0;
         if result == -1 {
-            return Err(windows::core::Error::from_thread().into());
+            return Err(windows::core::Error::from_thread());
         }
         if result == 0 {
             break;

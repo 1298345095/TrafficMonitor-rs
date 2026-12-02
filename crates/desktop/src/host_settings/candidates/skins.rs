@@ -9,11 +9,11 @@ pub(in crate::host_settings) fn import_candidate(
 ) -> (SkinSettings, Vec<(String, String)>) {
     let mut settings = current.clone();
     let mut keys = Vec::new();
-    if let Some(v) = ini.get("config", "show_cpu_memory") {
-        if let Some(v) = parse_bool(v) {
-            settings.large = v;
-            keys.push(("config".into(), "show_cpu_memory".into()));
-        }
+    if let Some(v) = ini.get("config", "show_cpu_memory")
+        && let Some(v) = parse_bool(v)
+    {
+        settings.large = v;
+        keys.push(("config".into(), "show_cpu_memory".into()));
     }
     let selected = ini.get("config", "skin_selected");
     if let Some(name) = selected {

@@ -237,10 +237,9 @@ impl FixtureHandle {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_mut()
+            && window.receipt.stop_reason.is_none()
         {
-            if window.receipt.stop_reason.is_none() {
-                window.receipt.stop_reason = Some(reason.into());
-            }
+            window.receipt.stop_reason = Some(reason.into());
         }
     }
     pub(crate) fn invalidate(&self, reason: &str) {
@@ -249,11 +248,10 @@ impl FixtureHandle {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_mut()
+            && window.receipt.stop_reason.is_none()
         {
-            if window.receipt.stop_reason.is_none() {
-                window.receipt.stop_reason = Some(reason.into());
-                window.receipt.omitted_at_least = window.receipt.omitted_at_least.saturating_add(1);
-            }
+            window.receipt.stop_reason = Some(reason.into());
+            window.receipt.omitted_at_least = window.receipt.omitted_at_least.saturating_add(1);
         }
     }
     pub(crate) fn receipt(&self) -> Option<FixtureReceipt> {
@@ -348,12 +346,11 @@ impl FixtureHandle {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_mut()
+            && window.receipt.stop_reason.is_none()
         {
-            if window.receipt.stop_reason.is_none() {
-                window.receipt.stop_reason = Some("ConfiguredPidSchemaUnverifiable".into());
-                window.receipt.schema_error_windows = status;
-                window.receipt.omitted_at_least = window.receipt.omitted_at_least.saturating_add(1);
-            }
+            window.receipt.stop_reason = Some("ConfiguredPidSchemaUnverifiable".into());
+            window.receipt.schema_error_windows = status;
+            window.receipt.omitted_at_least = window.receipt.omitted_at_least.saturating_add(1);
         }
     }
     pub(crate) fn record(&self, identity: &ProcessIdentity, record: SourceRecord) {

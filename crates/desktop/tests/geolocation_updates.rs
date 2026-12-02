@@ -21,7 +21,7 @@ fn database_settings_keep_seven_day_default_and_share_the_existing_display_switc
     let mut settings = GeoUpdateSettings::load(&fixture.0).unwrap();
     assert!(settings.enabled);
     assert_eq!(settings.update_days, 7);
-    assert!(settings.proxy.is_empty());
+    assert_eq!(settings.proxy, "");
     settings.update_days = 14;
     settings.proxy = "socks5://user:pass@127.0.0.1:1080".into();
     settings.save(&fixture.0).unwrap();

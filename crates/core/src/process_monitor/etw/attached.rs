@@ -188,7 +188,10 @@ mod tests {
                 attachment.observe(protocol, address.parse().unwrap(), 99);
             }
         }
-        assert!(attachment.source(true).network_schemas.is_empty());
+        assert_eq!(
+            attachment.source(true).network_schemas,
+            [] as [std::string::String; 0]
+        );
         for protocol in [Protocol::Tcp, Protocol::Udp] {
             for address in ["127.0.0.1:80", "[::1]:80"] {
                 attachment.observe(protocol, address.parse().unwrap(), 101);

@@ -117,11 +117,11 @@ impl State {
         let locations =
             self.connection_locations(identity.as_ref(), &projection.rows, &mut projection.info);
         let cells = connection_cells(&projection.rows, &locations, geo_language());
-        let info = if *self.connections.info_text.borrow() != projection.info {
+        let info = if *self.connections.info_text.borrow() == projection.info {
+            None
+        } else {
             self.connections.info_text.replace(projection.info.clone());
             Some(projection.info)
-        } else {
-            None
         };
         let count = projection.rows.len();
         self.connections.rows.replace(projection.rows);
@@ -189,15 +189,14 @@ impl State {
             identity,
             rows,
         );
-        if self.connections.geo.settings.get().enabled {
-            if let Some((_, row, index)) =
+        if self.connections.geo.settings.get().enabled
+            && let Some((_, row, index)) =
                 selected.as_ref().filter(|(_, row, _)| row.remote.is_some())
-            {
-                text.push_str(&l10n::format(
-                    "ui.remote_location",
-                    &[&row.remote_text(), &results[*index].text(geo_language())],
-                ));
-            }
+        {
+            text.push_str(&l10n::format(
+                "ui.remote_location",
+                &[&row.remote_text(), &results[*index].text(geo_language())],
+            ));
         }
         self.connections
             .geo

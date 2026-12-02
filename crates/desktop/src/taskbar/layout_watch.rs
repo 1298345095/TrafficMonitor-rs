@@ -93,12 +93,11 @@ impl LayoutWatch {
         // its saved state identity and UI thread before hiding, since HWNDs can be recycled.
         unsafe {
             let _ = ShowWindow(window, SW_HIDE);
-            if let Some((area, identity)) = geometry.area {
-                if GetWindowThreadProcessId(area, None) == GetCurrentThreadId()
-                    && GetWindowLongPtrW(area, GWLP_USERDATA) == identity
-                {
-                    let _ = ShowWindow(area, SW_HIDE);
-                }
+            if let Some((area, identity)) = geometry.area
+                && GetWindowThreadProcessId(area, None) == GetCurrentThreadId()
+                && GetWindowLongPtrW(area, GWLP_USERDATA) == identity
+            {
+                let _ = ShowWindow(area, SW_HIDE);
             }
             // Only scalar identity is posted. Never reconcile here: native layout may still hold
             // the desktop's mutable taskbar borrow when WinEvent callbacks are dispatched.
@@ -188,17 +187,17 @@ unsafe extern "system" fn location_changed(
             FindWindowExW(Some(source), None, w!("WorkerW"), None).ok(),
         ];
         for parent in candidates.into_iter().flatten() {
-            if let Ok(view) = FindWindowExW(Some(parent), None, super::CLASS, None) {
-                if GetWindowThreadProcessId(view, None) == GetCurrentThreadId() {
-                    // The class and thread identify our own WndProc; it checks hook/source identity
-                    // against its current geometry. No desktop or TaskbarDisplay borrow escapes.
-                    SendMessageW(
-                        view,
-                        HOST_LAYOUT_EVENT,
-                        Some(WPARAM(hook.0 as usize)),
-                        Some(LPARAM(source.0 as isize)),
-                    );
-                }
+            if let Ok(view) = FindWindowExW(Some(parent), None, super::CLASS, None)
+                && GetWindowThreadProcessId(view, None) == GetCurrentThreadId()
+            {
+                // The class and thread identify our own WndProc; it checks hook/source identity
+                // against its current geometry. No desktop or TaskbarDisplay borrow escapes.
+                SendMessageW(
+                    view,
+                    HOST_LAYOUT_EVENT,
+                    Some(WPARAM(hook.0 as usize)),
+                    Some(LPARAM(source.0 as isize)),
+                );
             }
         }
     }

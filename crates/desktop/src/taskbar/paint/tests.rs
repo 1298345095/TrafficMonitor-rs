@@ -24,8 +24,10 @@ impl Frame {
     fn count_color(&self, color: u32) -> usize {
         let [r, g, b, _] = color.to_le_bytes();
         self.pixels
-            .chunks_exact(4)
-            .filter(|p| *p == [b, g, r, 255])
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| **p == [b, g, r, 255])
             .count()
     }
 }
@@ -109,8 +111,8 @@ fn snapshot(memory: u64) -> BaseSnapshot {
         measured_traffic: None,
         interface_session_traffic: vec![],
         cpu_percent: Reading::Sampling,
-        gpu: Default::default(),
-        disk: Default::default(),
+        gpu: traffic_monitor_rs::monitor::GpuSnapshot::default(),
+        disk: traffic_monitor_rs::monitor::DiskSnapshot::default(),
         cpu_frequency_ghz: Reading::Sampling,
         memory: MemoryReading::Available {
             used_bytes: memory,
@@ -263,7 +265,14 @@ fn opaque_backgrounds_cover_the_surface_and_toggle_back_to_transparency() {
                     if transparent {
                         assert_eq!(frame.pixel(1, 1)[3], 0, "opaque background survived toggle");
                     } else {
-                        assert!(frame.pixels.chunks_exact(4).all(|pixel| pixel[3] == 255));
+                        assert!(
+                            frame
+                                .pixels
+                                .as_chunks::<4>()
+                                .0
+                                .iter()
+                                .all(|pixel| pixel[3] == 255)
+                        );
                         assert!(frame.count_color(background) > frame.pixels.len() / 8);
                     }
                 }
@@ -290,7 +299,13 @@ fn presets_and_alpha_render_on_hardware_and_warp_without_color_key_holes() {
                 let colors = appearance.resolved_colors(ThemeState::default());
                 if colors.is_background_transparent() {
                     assert!(
-                        frame.pixels.chunks_exact(4).filter(|p| p[3] == 0).count()
+                        frame
+                            .pixels
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
+                            .filter(|p| p[3] == 0)
+                            .count()
                             > frame.pixels.len() / 8
                     );
                 } else {
@@ -300,7 +315,9 @@ fn presets_and_alpha_render_on_hardware_and_warp_without_color_key_holes() {
                 assert!(
                     frame
                         .pixels
-                        .chunks_exact(4)
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
                         .all(|p| p[..3].iter().all(|v| *v <= p[3]))
                 );
             }
@@ -320,11 +337,20 @@ fn presets_and_alpha_render_on_hardware_and_warp_without_color_key_holes() {
             frame.count_color(0) > 10,
             "black foreground matching the old key must remain visible"
         );
-        assert!(frame.pixels.chunks_exact(4).any(|p| p[3] > 0 && p[3] < 255));
         assert!(
             frame
                 .pixels
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|p| p[3] > 0 && p[3] < 255)
+        );
+        assert!(
+            frame
+                .pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .all(|p| p[0] == p[1] && p[1] == p[2])
         );
     }
@@ -522,8 +548,8 @@ fn gpu_process_ellipsis_preserves_rate_and_vertical_cells_at_multiple_dpis() {
                     let [r, g, b, _] = appearance.colors.items
                         [MonitorItem::ProcessUpload as usize + index][1]
                         .to_le_bytes();
-                    for (pixel, p) in frame.pixels.chunks_exact(4).enumerate() {
-                        if p == [b, g, r, 255] {
+                    for (pixel, p) in frame.pixels.as_chunks::<4>().0.iter().enumerate() {
+                        if *p == [b, g, r, 255] {
                             let y = i32::try_from(pixel / usize::try_from(frame.size.0).unwrap())
                                 .unwrap();
                             assert!(

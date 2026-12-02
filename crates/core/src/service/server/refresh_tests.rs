@@ -116,7 +116,10 @@ fn bounded_delivery_reports_overflow_and_does_not_turn_a_missing_interval_into_z
     client.request_intervals().unwrap();
     server.poll().unwrap();
     let empty = client.receive_intervals().unwrap().unwrap();
-    assert!(empty.snapshots.is_empty());
+    assert_eq!(
+        empty.snapshots,
+        [] as [crate::process_monitor::ProcessSnapshot; 0]
+    );
     assert_eq!(empty.lost_intervals, 0);
 }
 
@@ -222,13 +225,9 @@ fn slower_independent_pipe_consumers_receive_all_completed_intervals_once() {
         );
         client.request_intervals().unwrap();
         server.poll().unwrap();
-        assert!(
-            client
-                .receive_intervals()
-                .unwrap()
-                .unwrap()
-                .snapshots
-                .is_empty()
+        assert_eq!(
+            client.receive_intervals().unwrap().unwrap().snapshots,
+            [] as [crate::process_monitor::ProcessSnapshot; 0]
         );
     }
 }

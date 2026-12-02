@@ -64,7 +64,9 @@ fn icon_image(bytes: &[u8]) -> Result<&[u8], String> {
         .get(6..6 + usize::from(count) * 16)
         .ok_or_else(invalid)?;
     let entry = entries
-        .chunks_exact(16)
+        .as_chunks::<16>()
+        .0
+        .iter()
         .min_by_key(|e| {
             let width = if e[0] == 0 { 256 } else { u16::from(e[0]) };
             (

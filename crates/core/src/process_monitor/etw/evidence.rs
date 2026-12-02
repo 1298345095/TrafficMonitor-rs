@@ -9,6 +9,7 @@ use windows::{
     core::{PCWSTR, w},
 };
 
+#[derive(Clone, Copy)]
 pub(super) struct FixtureProjection<'a> {
     pub(super) fixture: &'a FixtureHandle,
     pub(super) identity: &'a ProcessIdentity,

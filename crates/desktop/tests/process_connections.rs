@@ -85,7 +85,10 @@ fn group_and_member_counts_are_derived_from_the_same_live_connection_rows() {
         model.rows(ProcessSort::Pid, false, &expanded)[0].connection_count,
         Some(0)
     );
-    assert!(model.connection_details(&first).unwrap().rows.is_empty());
+    assert_eq!(
+        model.connection_details(&first).unwrap().rows,
+        [] as [traffic_monitor_rs::process_monitor::ConnectionRow; 0]
+    );
 }
 
 #[test]

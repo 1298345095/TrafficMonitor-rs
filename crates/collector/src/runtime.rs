@@ -237,29 +237,29 @@ fn run() {
                         })?;
                         source_status = diagnostic_source;
                     }
-                    if snapshot.state == CaptureState::Available {
-                        if let Some(connections) = connections.as_ref() {
-                            let identities: Vec<_> = snapshot
+                    if snapshot.state == CaptureState::Available
+                        && let Some(connections) = connections.as_ref()
+                    {
+                        let identities: Vec<_> = snapshot
+                            .processes
+                            .iter()
+                            .map(|process| process.identity.clone())
+                            .collect();
+                        if connections.observe(&identities) && !target_budget_reported {
+                            log.record(Event {level: Level::Warning, module: "process_connections", operation: "target_budget", result: "degraded", windows_error: None, details: &format!("session_id={session_id}; at most 512 recently active lifetime targets; evicted members are unavailable, not zero; other verified targets remain exact")})?;
+                            target_budget_reported = true;
+                        }
+                        snapshot.connections = connections.snapshot();
+                        if let Some(tables) = snapshot.connections.as_ref() {
+                            let unavailable = tables
                                 .processes
                                 .iter()
-                                .map(|process| process.identity.clone())
-                                .collect();
-                            if connections.observe(&identities) && !target_budget_reported {
-                                log.record(Event {level: Level::Warning, module: "process_connections", operation: "target_budget", result: "degraded", windows_error: None, details: &format!("session_id={session_id}; at most 512 recently active lifetime targets; evicted members are unavailable, not zero; other verified targets remain exact")})?;
-                                target_budget_reported = true;
-                            }
-                            snapshot.connections = connections.snapshot();
-                            if let Some(tables) = snapshot.connections.as_ref() {
-                                let unavailable = tables
-                                    .processes
-                                    .iter()
-                                    .filter(|process| process.identity.started_at_100ns.is_none())
-                                    .count();
-                                let status = (tables.errors.clone(), tables.truncated, unavailable);
-                                if connection_status.as_ref() != Some(&status) {
-                                    log.record(Event {level: if status.0.is_empty() && !status.1 && unavailable == 0 {Level::Info} else {Level::Warning}, module: "process_connections", operation: "table_state", result: if status.0.is_empty() && !status.1 && unavailable == 0 {"available"} else {"partial"}, windows_error: status.0.iter().find_map(|error| error.windows_error), details: &format!("session_id={session_id}; table_sequence={}; targets={}; unavailable_identities={unavailable}; truncated={}; errors={:?}; four all-interface tables; no endpoints or paths logged", tables.sequence, tables.processes.len(), tables.truncated, tables.errors)})?;
-                                    connection_status = Some(status);
-                                }
+                                .filter(|process| process.identity.started_at_100ns.is_none())
+                                .count();
+                            let status = (tables.errors.clone(), tables.truncated, unavailable);
+                            if connection_status.as_ref() != Some(&status) {
+                                log.record(Event {level: if status.0.is_empty() && !status.1 && unavailable == 0 {Level::Info} else {Level::Warning}, module: "process_connections", operation: "table_state", result: if status.0.is_empty() && !status.1 && unavailable == 0 {"available"} else {"partial"}, windows_error: status.0.iter().find_map(|error| error.windows_error), details: &format!("session_id={session_id}; table_sequence={}; targets={}; unavailable_identities={unavailable}; truncated={}; errors={:?}; four all-interface tables; no endpoints or paths logged", tables.sequence, tables.processes.len(), tables.truncated, tables.errors)})?;
+                                connection_status = Some(status);
                             }
                         }
                     }
@@ -334,6 +334,10 @@ fn finish(
     } else {
         report_stopped(0);
     }
+}
+
+fn win(error: windows::core::Error) -> io::Error {
+    error.into()
 }
 
 #[cfg(test)]
@@ -418,8 +422,4 @@ mod tests {
         );
         assert!(fatal.get());
     }
-}
-
-fn win(error: windows::core::Error) -> io::Error {
-    io::Error::from_raw_os_error(error.code().0 & 0xffff)
 }

@@ -1,5 +1,7 @@
 //! Opt-in lifecycle fixture. All windows belong to a private desktop and use in-memory settings.
 #![allow(unsafe_code, reason = "isolated WinUI lifecycle fixture")]
+use std::fmt::Write as _;
+
 use super::super::ui_protocol::Reply;
 use super::{Action, DeviceChoice, HoverAction, ModernUi, Snapshot, dialogs, native};
 use std::{
@@ -34,27 +36,27 @@ fn process_fixture() -> Arc<traffic_monitor_rs::process_monitor::ProcessMonitorV
     };
     let identities = [
         ProcessIdentity {
-            pid: 900001,
+            pid: 900_001,
             started_at_100ns: Some(134_000_000_000_000_000),
             name: "worker.exe".into(),
         },
         ProcessIdentity {
-            pid: 900002,
+            pid: 900_002,
             started_at_100ns: Some(134_000_001_000_000_000),
             name: "worker.exe".into(),
         },
         ProcessIdentity {
-            pid: 900003,
+            pid: 900_003,
             started_at_100ns: Some(134_000_002_000_000_000),
             name: "monitor.exe".into(),
         },
         ProcessIdentity {
-            pid: 900004,
+            pid: 900_004,
             started_at_100ns: Some(134_000_003_000_000_000),
             name: "EasyCLIProxyAPI.exe".into(),
         },
         ProcessIdentity {
-            pid: 900005,
+            pid: 900_005,
             started_at_100ns: Some(134_000_004_000_000_000),
             name: "msedgewebview2.exe".into(),
         },
@@ -70,7 +72,7 @@ fn process_fixture() -> Arc<traffic_monitor_rs::process_monitor::ProcessMonitorV
             .map(|(i, identity)| ProcessTraffic {
                 identity: identity.clone(),
                 upload_bytes: (i as u64 + 1) * 32768,
-                download_bytes: (i as u64 + 1) * 1048576,
+                download_bytes: (i as u64 + 1) * 1_048_576,
             })
             .collect(),
         connections: Some(ConnectionSnapshot {
@@ -165,8 +167,8 @@ pub(super) fn snapshot() -> Snapshot {
         diagnostics: "Isolated WinUI fixture".into(),
         process: Some(process_fixture()),
         process_settings: None,
-        process_theme: Default::default(),
-        ranking_settings: Default::default(),
+        process_theme: traffic_monitor_rs::process_ranking::RankingColorMode::default(),
+        ranking_settings: traffic_monitor_rs::process_ranking::ProcessRankingSettings::default(),
         floating: FloatingSettings::default(),
         metrics: vec![
             (tr("ui.upload").into(), "12.4 KiB/s".into()),
@@ -227,7 +229,26 @@ fn wait_until(ui: &ModernUi, condition: impl Fn() -> bool) {
 
 #[test]
 #[ignore = "explicit native WinUI fixture on an invisible private desktop"]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one opt-in lifecycle scenario verifies all pages on the same private desktop"
+)]
 fn close_to_tray_reopen_and_shutdown() {
+    use traffic_monitor_rs::{history_browser::Unit, taskbar_appearance::Appearance};
+    use windows::Win32::{
+        System::Com::{
+            CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+            CoUninitialize,
+        },
+        UI::Accessibility::{
+            CUIAutomation, IUIAutomation, IUIAutomationExpandCollapsePattern,
+            IUIAutomationInvokePattern, IUIAutomationRangeValuePattern,
+            IUIAutomationScrollItemPattern, IUIAutomationScrollPattern, IUIAutomationTogglePattern,
+            IUIAutomationValuePattern, TreeScope_Descendants, UIA_ExpandCollapsePatternId,
+            UIA_InvokePatternId, UIA_RangeValuePatternId, UIA_ScrollItemPatternId,
+            UIA_ScrollPatternId, UIA_TogglePatternId, UIA_ValuePatternId,
+        },
+    };
     // Self-contained harnesses need their staged DLLs beside the executable. Default builds
     // deliberately run here without private DLLs and bootstrap the installed framework.
     let executable = std::env::current_exe().unwrap();
@@ -338,16 +359,6 @@ fn close_to_tray_reopen_and_shutdown() {
         wait_for_window_icons(&ui, window);
         verify_window_icons(window, windows::Win32::UI::HiDpi::GetDpiForWindow(window));
         verify_icon_lifetime();
-        use windows::Win32::{
-            System::Com::{
-                CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
-                CoUninitialize,
-            },
-            UI::Accessibility::{
-                CUIAutomation, IUIAutomation, IUIAutomationScrollPattern, TreeScope_Descendants,
-                UIA_ScrollPatternId,
-            },
-        };
         CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap();
         let automation: IUIAutomation =
             CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).unwrap();
@@ -487,10 +498,6 @@ fn close_to_tray_reopen_and_shutdown() {
                     );
                 }
             }
-            use windows::Win32::UI::Accessibility::{
-                IUIAutomationInvokePattern, IUIAutomationTogglePattern, IUIAutomationValuePattern,
-                UIA_InvokePatternId, UIA_TogglePatternId, UIA_ValuePatternId,
-            };
             let invoke = |id: &str| {
                 let element = find_automation(&automation, handle, id)
                     .unwrap_or_else(|| panic!("missing {feature:?}/{id}"));
@@ -700,7 +707,7 @@ fn close_to_tray_reopen_and_shutdown() {
                         .CurrentBoundingRectangle()
                         .unwrap();
                     for column in 0..2 {
-                        for pid in 900001..=900005 {
+                        for pid in 900_001..=900_005 {
                             for field in ["name", "rate", "pid"] {
                                 let id = format!("ranking-{column}-{pid}-{field}");
                                 let element = find_automation(&automation, handle, &id).unwrap();
@@ -732,7 +739,6 @@ fn close_to_tray_reopen_and_shutdown() {
                             .unwrap();
                     let id = format!("history-bar-{first_day}");
                     wait_until(&ui, || find_automation(&automation, handle, &id).is_some());
-                    use traffic_monitor_rs::history_browser::Unit;
                     assert!(window_text_contains(&automation, handle, "1000.00 MiB"));
                     assert!(window_text_contains(&automation, handle, "1.95 GiB"));
                     for unit in [Unit::Bytes, Unit::Automatic] {
@@ -890,10 +896,6 @@ fn close_to_tray_reopen_and_shutdown() {
                     store.save(&settings).unwrap();
                     assert_eq!(store.load().unwrap(), *settings);
                     reply.send(Ok("Fixture saved".into())).unwrap();
-                    use traffic_monitor_rs::taskbar_appearance::Appearance;
-                    use windows::Win32::UI::Accessibility::{
-                        IUIAutomationScrollItemPattern, UIA_ScrollItemPatternId,
-                    };
                     for index in [0, 1, 2, 3, 2, 1, 0, 3] {
                         wait_until(&ui, || {
                             find_automation(&automation, handle, "dialog-apply")
@@ -1084,11 +1086,6 @@ fn close_to_tray_reopen_and_shutdown() {
             capture(window, &directory.join("general-narrow.bmp"));
         }
         // Exercise actual WinUI automation -> typed messages -> persisted settings -> acknowledgment.
-        use windows::Win32::UI::Accessibility::{
-            IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern,
-            IUIAutomationRangeValuePattern, UIA_ExpandCollapsePatternId, UIA_InvokePatternId,
-            UIA_RangeValuePatternId,
-        };
         assert!(ui.select_page("taskbar"));
         wait_until(&ui, || {
             find_automation(&automation, window, "display-order").is_some()
@@ -1145,7 +1142,6 @@ fn close_to_tray_reopen_and_shutdown() {
             find_automation(&automation, window, "refresh-interval").is_some()
         });
         let toggle = find_automation(&automation, window, "silent-startup").unwrap();
-        use windows::Win32::UI::Accessibility::{IUIAutomationTogglePattern, UIA_TogglePatternId};
         let toggle: IUIAutomationTogglePattern =
             toggle.GetCurrentPatternAs(UIA_TogglePatternId).unwrap();
         toggle.Toggle().unwrap();
@@ -1371,8 +1367,15 @@ fn seed_fixture_skin(root: &std::path::Path, name: &str) -> std::path::PathBuf {
     ]
     .iter()
     .enumerate()
-    .map(|(i, key)| format!("<{key} x=\"5\" y=\"{}\" width=\"310\" show=\"1\"/>", i * 22))
-    .collect::<String>();
+    .fold(String::new(), |mut placements, (i, key)| {
+        write!(
+            placements,
+            "<{key} x=\"5\" y=\"{}\" width=\"310\" show=\"1\"/>",
+            i * 22
+        )
+        .unwrap();
+        placements
+    });
     std::fs::write(directory.join("skin.xml"),format!("<root><skin><font name=\"Segoe UI\" size=\"10\"/><text_color>1,2,3,4,5,6,7,8,9</text_color><specify_each_item_color>1</specify_each_item_color></skin><layout text_height=\"20\"><layout_l width=\"320\" height=\"210\">{placements}</layout_l><layout_s width=\"320\" height=\"210\">{placements}</layout_s></layout></root>")).unwrap();
     std::fs::canonicalize(directory).unwrap()
 }
@@ -1519,10 +1522,10 @@ unsafe fn verify_hover_switches(
                                 let mut settings = ProcessRankingSettings::load(root).unwrap();
                                 match target {
                                     RankingTarget::Floating => {
-                                        settings.floating_tooltip_enabled = value
+                                        settings.floating_tooltip_enabled = value;
                                     }
                                     RankingTarget::Taskbar => {
-                                        settings.taskbar_tooltip_enabled = value
+                                        settings.taskbar_tooltip_enabled = value;
                                     }
                                 }
                                 settings.save(root).unwrap();
@@ -1863,7 +1866,7 @@ unsafe fn verify_hover_card(
         );
         assert_eq!(
             SendMessageW(card, WM_MOUSEACTIVATE, None, None).0,
-            MA_NOACTIVATE as isize
+            isize::try_from(MA_NOACTIVATE).unwrap()
         );
         for direction in ["upload", "download"] {
             for index in 0..5 {

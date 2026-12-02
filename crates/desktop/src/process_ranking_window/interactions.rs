@@ -178,26 +178,26 @@ impl ProcessRankingWindow {
         if action == Some(RankingAction::Hide) {
             self.dismiss();
         }
-        if let Some(RankingAction::Show(target)) = action {
-            if let Some((_, window)) = anchor.filter(|(kind, _)| *kind == target) {
-                let mut bounds = RECT::default();
-                unsafe {
-                    GetWindowRect(window, &raw mut bounds)?;
-                }
-                if target == RankingTarget::Taskbar {
-                    bounds = taskbar_band(bounds, point);
-                }
-                self.state.anchor.set(Some(Anchor {
-                    target,
-                    hwnd: window,
-                    bounds,
-                }));
-                self.state.avoidance.replace(PopupAvoidance::default());
-                if target == RankingTarget::Floating {
-                    self.show_anchored(window)?;
-                } else {
-                    self.show_at(bounds)?;
-                }
+        if let Some(RankingAction::Show(target)) = action
+            && let Some((_, window)) = anchor.filter(|(kind, _)| *kind == target)
+        {
+            let mut bounds = RECT::default();
+            unsafe {
+                GetWindowRect(window, &raw mut bounds)?;
+            }
+            if target == RankingTarget::Taskbar {
+                bounds = taskbar_band(bounds, point);
+            }
+            self.state.anchor.set(Some(Anchor {
+                target,
+                hwnd: window,
+                bounds,
+            }));
+            self.state.avoidance.replace(PopupAvoidance::default());
+            if target == RankingTarget::Floating {
+                self.show_anchored(window)?;
+            } else {
+                self.show_at(bounds)?;
             }
         }
         if !modern {

@@ -147,10 +147,10 @@ unsafe extern "system" fn area_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
             unsafe {
                 let mut paint = PAINTSTRUCT::default();
                 BeginPaint(hwnd, &raw mut paint);
-                if !state.surface.borrow().is_valid() {
-                    if let Err(error) = state.present(hwnd) {
-                        tracing::error!(%error, "ranking entry composition recovery failed");
-                    }
+                if !state.surface.borrow().is_valid()
+                    && let Err(error) = state.present(hwnd)
+                {
+                    tracing::error!(%error, "ranking entry composition recovery failed");
                 }
                 let _ = EndPaint(hwnd, &raw const paint);
             }

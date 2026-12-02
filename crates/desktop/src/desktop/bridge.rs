@@ -151,6 +151,10 @@ impl WindowState {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one ordered drain applies typed UI actions to the existing desktop owners"
+    )]
     pub(super) fn modern_actions(&self, hwnd: HWND) {
         // Release the endpoint borrow before commands that can run a nested native message loop.
         let actions = self

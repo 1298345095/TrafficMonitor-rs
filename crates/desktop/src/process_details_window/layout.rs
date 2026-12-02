@@ -48,9 +48,9 @@ impl State {
             let mut frame = RECT::default();
             if AdjustWindowRectExForDpi(
                 &raw mut frame,
-                WINDOW_STYLE(GetWindowLongW(hwnd, GWL_STYLE) as u32),
+                WINDOW_STYLE(GetWindowLongW(hwnd, GWL_STYLE).cast_unsigned()),
                 false,
-                WINDOW_EX_STYLE(GetWindowLongW(hwnd, GWL_EXSTYLE) as u32),
+                WINDOW_EX_STYLE(GetWindowLongW(hwnd, GWL_EXSTYLE).cast_unsigned()),
                 native_dpi,
             )
             .is_err()

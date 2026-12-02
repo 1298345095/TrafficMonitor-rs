@@ -140,7 +140,7 @@ impl Xdb {
         if first < self.start
             || last > self.end
             || first > last
-            || (first - self.start) % segment != 0
+            || !(first - self.start).is_multiple_of(segment)
             || (last - first) % segment != 0
         {
             return Err(INVALID.into());

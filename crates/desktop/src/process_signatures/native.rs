@@ -148,15 +148,14 @@ impl FileSignatures {
         if !unchanged {
             return unavailable("file changed during verification", None);
         }
-        if self.entries.len() >= 512 {
-            if let Some(oldest) = self
+        if self.entries.len() >= 512
+            && let Some(oldest) = self
                 .entries
                 .iter()
                 .min_by_key(|(_, value)| value.checked)
                 .map(|(key, _)| key.clone())
-            {
-                self.entries.remove(&oldest);
-            }
+        {
+            self.entries.remove(&oldest);
         }
         if !matches!(result, SignatureResult::Unavailable { .. }) {
             self.entries.insert(
@@ -255,12 +254,11 @@ fn trust(data: &mut WINTRUST_DATA, catalog: bool) -> SignatureResult {
     }
     // SAFETY: provider pointers are borrowed only while successful WinTrust state remains open.
     unsafe {
-        if let Some(settings) = state.data.pSignatureSettings.as_ref() {
-            if settings.dwFlags.contains(WSS_VERIFY_SPECIFIC)
-                && settings.dwVerifiedSigIndex != settings.dwIndex
-            {
-                return unavailable("verified signature index", None);
-            }
+        if let Some(settings) = state.data.pSignatureSettings.as_ref()
+            && settings.dwFlags.contains(WSS_VERIFY_SPECIFIC)
+            && settings.dwVerifiedSigIndex != settings.dwIndex
+        {
+            return unavailable("verified signature index", None);
         }
         let provider = WTHelperProvDataFromStateData(state.data.hWVTStateData);
         if provider.is_null() {

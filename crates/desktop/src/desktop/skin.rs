@@ -39,13 +39,13 @@ impl WindowState {
             .as_ref()
             .map_or_else(String::new, |skin| skin.warnings.join("\r\n"));
         // Validate preferences before replacing live native resources.
-        if let Some(font) = &settings.font {
-            if !(1..=200).contains(&font.points) || font.style > 15 || font.name.is_empty() {
-                return Err(localization::text(
-                    "ui.font_size_must_be_1_200_style_0_15_and_the_name_must_not_be_empty",
-                )
-                .into());
-            }
+        if let Some(font) = &settings.font
+            && (!(1..=200).contains(&font.points) || font.style > 15 || font.name.is_empty())
+        {
+            return Err(localization::text(
+                "ui.font_size_must_be_1_200_style_0_15_and_the_name_must_not_be_empty",
+            )
+            .into());
         }
         if let Some(view) = self.floating.window.borrow().as_ref() {
             view.set_skin(model, effective).map_err(|e| {

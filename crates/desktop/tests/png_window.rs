@@ -203,7 +203,7 @@ fn verify_alpha_input(view: &FloatingWindow, png: &LegacySkin) {
     };
     let mut transparent = png.clone();
     let background = std::path::Path::new("tests/fixtures/transparent-pixel.png").to_owned();
-    transparent.background_small = background.clone();
+    transparent.background_small.clone_from(&background);
     transparent.background_large = background;
     transparent.small.items.clear();
     transparent.large.items.clear();
@@ -243,8 +243,8 @@ fn verify_alpha_input(view: &FloatingWindow, png: &LegacySkin) {
         };
         assert_eq!(WindowFromPoint(point), underneath);
 
-        transparent.small.items = png.small.items.clone();
-        transparent.large.items = png.large.items.clone();
+        transparent.small.items.clone_from(&png.small.items);
+        transparent.large.items.clone_from(&png.large.items);
         view.set_skin(Some(transparent), SkinSettings::default())
             .unwrap();
         assert_ne!(GetWindowRgn(view.hwnd(), region).0, 0);

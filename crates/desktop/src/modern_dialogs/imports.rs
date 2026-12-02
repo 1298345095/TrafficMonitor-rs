@@ -198,26 +198,26 @@ impl Import {
                 }
             }
         }
-        if self.preparing {
-            if let Some(worker) = &self.worker {
-                match worker.poll() {
-                    Ok(Some(ImportReply::Prepared(prepared))) => {
-                        self.summary.clone_from(&prepared.summary);
-                        self.frozen = Some(Frozen::Process(prepared));
-                        self.preparing = false;
-                    }
-                    Ok(Some(ImportReply::Failed(error))) => {
-                        self.summary = error;
-                        self.error = true;
-                        self.preparing = false;
-                    }
-                    Err(error) => {
-                        self.summary = error.to_string();
-                        self.error = true;
-                        self.preparing = false;
-                    }
-                    _ => {}
+        if self.preparing
+            && let Some(worker) = &self.worker
+        {
+            match worker.poll() {
+                Ok(Some(ImportReply::Prepared(prepared))) => {
+                    self.summary.clone_from(&prepared.summary);
+                    self.frozen = Some(Frozen::Process(prepared));
+                    self.preparing = false;
                 }
+                Ok(Some(ImportReply::Failed(error))) => {
+                    self.summary = error;
+                    self.error = true;
+                    self.preparing = false;
+                }
+                Err(error) => {
+                    self.summary = error.to_string();
+                    self.error = true;
+                    self.preparing = false;
+                }
+                _ => {}
             }
         }
         if let Some(result) = self.pending.as_ref().and_then(|r| r.try_recv().ok()) {

@@ -129,8 +129,7 @@ impl CaptureCollector {
         let activity = self
             .etw
             .as_ref()
-            .map(TcpCollector::network_activity)
-            .unwrap_or_default();
+            .map_or_default(TcpCollector::network_activity);
         let decision =
             self.policy
                 .select_with_network(etw.as_ref(), self.etw_started.elapsed(), activity);

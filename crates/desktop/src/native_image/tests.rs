@@ -54,7 +54,7 @@ fn icon(bits: u16, width: i32, pixels: &[u8], mask: [u8; 4]) -> Icon {
     const ICON_RESOURCE_VERSION: u32 = 0x0003_0000;
     let stride = pixels.len().next_multiple_of(4);
     let mut resource = vec![0; BITMAP_HEADER + stride + mask.len()];
-    resource[..4].copy_from_slice(&(BITMAP_HEADER as u32).to_le_bytes());
+    resource[..4].copy_from_slice(&u32::try_from(BITMAP_HEADER).unwrap().to_le_bytes());
     resource[4..8].copy_from_slice(&width.to_le_bytes());
     resource[8..12].copy_from_slice(&2_i32.to_le_bytes());
     resource[12..14].copy_from_slice(&1_u16.to_le_bytes());
@@ -84,7 +84,7 @@ fn shell_icon_is_borrowed_and_repeated_encodes_are_stable() {
     assert_eq!(first, encode_icon_png(icon).unwrap());
     let (width, height, pixels) = decode(&first);
     assert!(width > 0 && height > 0);
-    assert!(pixels.chunks_exact(4).any(|p| p[3] != 0));
+    assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[3] != 0));
 }
 
 #[test]
@@ -100,7 +100,12 @@ fn alpha_icon_keeps_dimensions_partial_alpha_and_opaque_rgb() {
     let (width, height, pixels) = decode(&encode_icon_png(icon.0).unwrap());
     assert_eq!((width, height), (4, 1));
     assert_eq!(
-        pixels.chunks_exact(4).map(|p| p[3]).collect::<Vec<_>>(),
+        pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| p[3])
+            .collect::<Vec<_>>(),
         [0, 64, 128, 255]
     );
     assert_eq!(&pixels[12..], &[64, 128, 192, 255]);

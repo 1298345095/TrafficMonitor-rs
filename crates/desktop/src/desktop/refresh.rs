@@ -106,16 +106,15 @@ impl WindowState {
                 ),
             )
         }));
-        if let NetworkSelection::Interface(id) = snapshot.selection {
-            if !items
+        if let NetworkSelection::Interface(id) = snapshot.selection
+            && !items
                 .iter()
                 .any(|(selection, _)| *selection == snapshot.selection)
-            {
-                items.push((
-                    snapshot.selection,
-                    localization::format("ui.removed_interface", &[&id.to_string()]),
-                ));
-            }
+        {
+            items.push((
+                snapshot.selection,
+                localization::format("ui.removed_interface", &[&id.to_string()]),
+            ));
         }
         if *self.sampling.connections.borrow() != items {
             // SAFETY: combo is this thread's live child; SendMessage copies each string synchronously.
@@ -153,28 +152,28 @@ impl WindowState {
                 ThemeState::read(),
             );
         }
-        if let Some(view) = self.floating.window.borrow().as_ref() {
-            if let Err(error) = view.update(self.floating_content()) {
-                self.windows_failure("floating_update", &error);
-            }
+        if let Some(view) = self.floating.window.borrow().as_ref()
+            && let Err(error) = view.update(self.floating_content())
+        {
+            self.windows_failure("floating_update", &error);
         }
         if let Some(taskbar) = self.taskbar.display.borrow().as_ref() {
             // The module retains this snapshot even while Explorer's child is gone. The separate
             // reconciliation timer records outage/recovery transitions without per-sample errors.
-            if let Err(error) = taskbar.update(self.display_content()) {
-                if !error.contains("child no longer exists") {
-                    let details = format!("update failed: {error}");
-                    if *self.taskbar.result.borrow() != details {
-                        self.record_event(Event {
-                            level: Level::Error,
-                            module: "taskbar",
-                            operation: "update",
-                            result: "failed",
-                            windows_error: None,
-                            details: &details,
-                        });
-                        self.taskbar.result.replace(details);
-                    }
+            if let Err(error) = taskbar.update(self.display_content())
+                && !error.contains("child no longer exists")
+            {
+                let details = format!("update failed: {error}");
+                if *self.taskbar.result.borrow() != details {
+                    self.record_event(Event {
+                        level: Level::Error,
+                        module: "taskbar",
+                        operation: "update",
+                        result: "failed",
+                        windows_error: None,
+                        details: &details,
+                    });
+                    self.taskbar.result.replace(details);
                 }
             }
         }

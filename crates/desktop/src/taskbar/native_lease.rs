@@ -396,10 +396,10 @@ impl TaskbarDisplay {
             self.window = create_child(self.parent, view, &self.state, &wide(&content.text()))?;
         }
         self.layout_ranking_area(area)?;
-        if reserved != lease.applied_bounds()? {
-            if let Reservation::Native(lease) = &mut self.reservation {
-                lease.apply(reserved)?;
-            }
+        if reserved != lease.applied_bounds()?
+            && let Reservation::Native(lease) = &mut self.reservation
+        {
+            lease.apply(reserved)?;
         }
         set_rect(self.window, self.parent, view)?;
         self.verify_native(view, area)?;

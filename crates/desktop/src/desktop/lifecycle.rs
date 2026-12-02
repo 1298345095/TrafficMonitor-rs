@@ -122,7 +122,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             None,
             None,
             Some(instance),
-            Some((state as *const WindowState).cast()),
+            Some(std::ptr::from_ref::<WindowState>(state).cast()),
         )?
     });
     super::views::initialize(state, window.0, &prepared, data)?;

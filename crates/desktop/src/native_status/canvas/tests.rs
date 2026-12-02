@@ -60,7 +60,7 @@ fn six_labels_share_one_surface_and_clip_each_row_on_hardware_and_warp() {
             let pixels = frame(&mut renderer, &window, &scene);
             let width = usize::try_from(scene.size.0).unwrap();
             let mut ink = [0; 6];
-            for (index, pixel) in pixels.chunks_exact(4).enumerate() {
+            for (index, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
                 let x = i32::try_from(index % width).unwrap();
                 let y = i32::try_from(index / width).unwrap();
                 let row = scene.rows.iter().position(|row| {
@@ -74,7 +74,7 @@ fn six_labels_share_one_surface_and_clip_each_row_on_hardware_and_warp() {
                     ink[row] += usize::from(pixel[..3] != [255; 3]);
                 } else {
                     assert!(
-                        pixel == [0; 4],
+                        *pixel == [0; 4],
                         "glyph or background escaped its native rectangle"
                     );
                 }

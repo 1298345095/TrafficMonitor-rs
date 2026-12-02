@@ -168,7 +168,10 @@ fn transparent_palettes_preview_rgb_backgrounds_and_keep_foreground_text() {
         assert!(colored_pixels(&content, colors.transparent, 0..80).len() > 1000);
         let foreground = colors.for_item(MonitorItem::Upload)[0];
         assert_ne!(foreground, colors.transparent);
-        assert!(!colored_pixels(&content, foreground, 0..80).is_empty());
+        assert_ne!(
+            colored_pixels(&content, foreground, 0..80),
+            [] as [(i32, i32); 0]
+        );
     }
 }
 
@@ -241,13 +244,12 @@ fn proactive_layout_and_presentation_match_the_hwnd_and_restore_an_unaware_calle
         DPI_AWARENESS_CONTEXT_UNAWARE, GetThreadDpiAwarenessContext,
     };
     // SAFETY: only this test thread changes awareness; guards restore both previous contexts.
-    let _creation =
-        unsafe { DpiContext::enter(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) }.unwrap();
+    let _creation = DpiContext::enter(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2).unwrap();
     let parent = Window::new();
     let preview = AppearancePreview::create(parent.0, 43).unwrap();
     preview.state.renderer.borrow_mut().surface.capture_frames();
     // SAFETY: this independent caller context is restored before fixture window destruction.
-    let _caller = unsafe { DpiContext::enter(DPI_AWARENESS_CONTEXT_UNAWARE) }.unwrap();
+    let _caller = DpiContext::enter(DPI_AWARENESS_CONTEXT_UNAWARE).unwrap();
     preview
         .set_bounds(
             RECT {
@@ -444,6 +446,9 @@ fn total_rate_gets_a_native_speed_graph_but_daily_traffic_never_does() {
         ThemeState::default(),
     );
     let graph = colored_pixels(&content, 0x00_00_ff, 0..40);
-    assert!(!graph.is_empty());
-    assert!(colored_pixels(&content, 0x00_00_ff, 40..80).is_empty());
+    assert_ne!(graph, [] as [(i32, i32); 0]);
+    assert_eq!(
+        colored_pixels(&content, 0x00_00_ff, 40..80),
+        [] as [(i32, i32); 0]
+    );
 }

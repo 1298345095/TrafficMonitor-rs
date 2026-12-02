@@ -211,28 +211,23 @@ impl BaseMonitor {
                         download_bytes: 0,
                         upload_bytes: 0,
                     });
-            if let Some((elapsed, old_interfaces)) = &self.interface_previous {
-                if current
+            if let Some((elapsed, old_interfaces)) = &self.interface_previous
+                && current
                     .elapsed
                     .checked_sub(*elapsed)
                     .is_some_and(|duration| {
                         !duration.is_zero() && duration <= Duration::from_secs(5)
                     })
-                {
-                    if let Some(old) = old_interfaces
-                        .iter()
-                        .find(|old| old.id == interface.id && old.connected && interface.connected)
-                    {
-                        if let Some((download, upload)) = interface
-                            .download_bytes
-                            .checked_sub(old.download_bytes)
-                            .zip(interface.upload_bytes.checked_sub(old.upload_bytes))
-                        {
-                            total.download_bytes = total.download_bytes.saturating_add(download);
-                            total.upload_bytes = total.upload_bytes.saturating_add(upload);
-                        }
-                    }
-                }
+                && let Some(old) = old_interfaces
+                    .iter()
+                    .find(|old| old.id == interface.id && old.connected && interface.connected)
+                && let Some((download, upload)) = interface
+                    .download_bytes
+                    .checked_sub(old.download_bytes)
+                    .zip(interface.upload_bytes.checked_sub(old.upload_bytes))
+            {
+                total.download_bytes = total.download_bytes.saturating_add(download);
+                total.upload_bytes = total.upload_bytes.saturating_add(upload);
             }
         }
         self.interface_previous = Some((current.elapsed, interfaces.clone()));
@@ -267,19 +262,20 @@ impl BaseMonitor {
             .and_then(|p| current.elapsed.checked_sub(p.elapsed));
         let mut network = Reading::Sampling;
         let mut cpu_percent = Reading::Sampling;
-        if let Some(previous) = &self.previous {
-            if let Some(interval) =
+        if let Some(previous) = &self.previous
+            && let Some(interval) =
                 interval.filter(|d| !d.is_zero() && *d <= Duration::from_secs(5))
-            {
-                if let Ok(old) = &previous.interfaces {
-                    let old_selected: Vec<_> = old
-                        .iter()
-                        .filter(|i| self.includes(i, previous.automatic_interface))
-                        .collect();
-                    if old_selected.len() == selected.len() {
-                        let delta = selected.iter().try_fold(
-                            (0_u64, 0_u64),
-                            |(received, sent), interface| {
+        {
+            if let Ok(old) = &previous.interfaces {
+                let old_selected: Vec<_> = old
+                    .iter()
+                    .filter(|i| self.includes(i, previous.automatic_interface))
+                    .collect();
+                if old_selected.len() == selected.len() {
+                    let delta =
+                        selected
+                            .iter()
+                            .try_fold((0_u64, 0_u64), |(received, sent), interface| {
                                 let old = old_selected.iter().find(|i| i.id == interface.id)?;
                                 Some((
                                     received.checked_add(
@@ -289,41 +285,39 @@ impl BaseMonitor {
                                         interface.upload_bytes.checked_sub(old.upload_bytes)?,
                                     )?,
                                 ))
-                            },
-                        );
-                        #[allow(
-                            clippy::cast_precision_loss,
-                            reason = "rates are approximate floating point display values"
-                        )]
-                        if let Some((received, sent)) = delta {
-                            measured_traffic = Some(MeasuredTraffic {
-                                sequence: self.sequence,
-                                download_bytes: received,
-                                upload_bytes: sent,
                             });
-                            network = Reading::Available(NetworkRate {
-                                download_bytes_per_second: received as f64 / interval.as_secs_f64(),
-                                upload_bytes_per_second: sent as f64 / interval.as_secs_f64(),
-                            });
-                        }
+                    #[allow(
+                        clippy::cast_precision_loss,
+                        reason = "rates are approximate floating point display values"
+                    )]
+                    if let Some((received, sent)) = delta {
+                        measured_traffic = Some(MeasuredTraffic {
+                            sequence: self.sequence,
+                            download_bytes: received,
+                            upload_bytes: sent,
+                        });
+                        network = Reading::Available(NetworkRate {
+                            download_bytes_per_second: received as f64 / interval.as_secs_f64(),
+                            upload_bytes_per_second: sent as f64 / interval.as_secs_f64(),
+                        });
                     }
                 }
-                if let (Ok(old), Ok(new)) = (&previous.cpu, &current.cpu) {
-                    let usage = (|| {
-                        let total = new
-                            .kernel
-                            .checked_sub(old.kernel)?
-                            .checked_add(new.user.checked_sub(old.user)?)?;
-                        let busy = total.checked_sub(new.idle.checked_sub(old.idle)?)?;
-                        #[allow(
-                            clippy::cast_precision_loss,
-                            reason = "percentage is an approximate display value"
-                        )]
-                        (total > 0).then_some(100.0 * busy as f64 / total as f64)
-                    })();
-                    if let Some(usage) = usage {
-                        cpu_percent = Reading::Available(usage);
-                    }
+            }
+            if let (Ok(old), Ok(new)) = (&previous.cpu, &current.cpu) {
+                let usage = (|| {
+                    let total = new
+                        .kernel
+                        .checked_sub(old.kernel)?
+                        .checked_add(new.user.checked_sub(old.user)?)?;
+                    let busy = total.checked_sub(new.idle.checked_sub(old.idle)?)?;
+                    #[allow(
+                        clippy::cast_precision_loss,
+                        reason = "percentage is an approximate display value"
+                    )]
+                    (total > 0).then_some(100.0 * busy as f64 / total as f64)
+                })();
+                if let Some(usage) = usage {
+                    cpu_percent = Reading::Available(usage);
                 }
             }
         }

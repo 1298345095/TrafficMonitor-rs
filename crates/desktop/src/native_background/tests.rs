@@ -33,10 +33,12 @@ fn window() -> Window {
 fn opaque_background_covers_the_full_texture_and_reuses_stable_frames_at_each_dpi() {
     for driver in [D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP] {
         let window = window();
-        let mut renderer = Renderer::default();
-        // SAFETY: renderer is dropped before this hidden fixture HWND.
-        renderer.surface = unsafe {
-            Surface::with_driver_at_layer(window.0, driver, Layer::BelowChildren).unwrap()
+        let mut renderer = Renderer {
+            // SAFETY: renderer is dropped before this hidden fixture HWND.
+            surface: unsafe {
+                Surface::with_driver_at_layer(window.0, driver, Layer::BelowChildren).unwrap()
+            },
+            ..Renderer::default()
         };
         renderer.surface.capture_frames();
         for dpi in [96, 120, 144, 168, 192] {

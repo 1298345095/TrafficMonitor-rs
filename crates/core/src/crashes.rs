@@ -171,28 +171,28 @@ pub fn install(config: CrashConfig) -> io::Result<()> {
     })?;
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        if let Some(shared) = RUNTIME.get() {
-            if shared.claim() {
-                // SAFETY: claim acquired the unique producer slot; worker is asleep.
-                let request = unsafe { &mut *shared.request.get() };
-                request.native = false;
-                request.location.fill(0);
-                request.line = 0;
-                // SAFETY: obtains only the caller's numeric thread ID.
-                request.tid = unsafe { GetCurrentThreadId() };
-                let message = info
-                    .payload()
-                    .downcast_ref::<&str>()
-                    .copied()
-                    .or_else(|| info.payload().downcast_ref::<String>().map(String::as_str))
-                    .unwrap_or("non-string panic payload");
-                copy_text(&mut request.message, message);
-                if let Some(location) = info.location() {
-                    copy_text(&mut request.location, location.file());
-                    request.line = location.line();
-                }
-                shared.submit();
+        if let Some(shared) = RUNTIME.get()
+            && shared.claim()
+        {
+            // SAFETY: claim acquired the unique producer slot; worker is asleep.
+            let request = unsafe { &mut *shared.request.get() };
+            request.native = false;
+            request.location.fill(0);
+            request.line = 0;
+            // SAFETY: obtains only the caller's numeric thread ID.
+            request.tid = unsafe { GetCurrentThreadId() };
+            let message = info
+                .payload()
+                .downcast_ref::<&str>()
+                .copied()
+                .or_else(|| info.payload().downcast_ref::<String>().map(String::as_str))
+                .unwrap_or("non-string panic payload");
+            copy_text(&mut request.message, message);
+            if let Some(location) = info.location() {
+                copy_text(&mut request.location, location.file());
+                request.line = location.line();
             }
+            shared.submit();
         }
         previous(info);
     }));
@@ -207,30 +207,31 @@ pub fn install(config: CrashConfig) -> io::Result<()> {
 unsafe extern "system" fn native_exception(pointers: *const EXCEPTION_POINTERS) -> i32 {
     // Only the OS-supplied, currently live exception pointers are read here. No allocations,
     // formatting, logging, locks, dynamic callbacks or panicking operations occur in this ABI.
-    if let Some(shared) = RUNTIME.get() {
-        if !pointers.is_null() && shared.claim() {
-            // SAFETY: Windows invokes this filter with a valid EXCEPTION_POINTERS.
-            let pointers = unsafe { &*pointers };
-            if !pointers.ExceptionRecord.is_null() && !pointers.ContextRecord.is_null() {
-                // SAFETY: claim exclusively owns the aligned slot, and Windows supplies live,
-                // initialized records for the entire filter invocation. Copy before publication;
-                // nested record pointers are deliberately not retained.
-                unsafe {
-                    let request = &mut *shared.request.get();
-                    request.native = true;
-                    request.tid = GetCurrentThreadId();
-                    request.exception = *pointers.ExceptionRecord;
-                    request.exception.ExceptionRecord = std::ptr::null_mut();
-                    request.context = *pointers.ContextRecord;
-                    // Only the fixed CONTEXT is owned here. XSTATE needs a larger buffer
-                    // initialized by InitializeContext; never advertise uncopied extension
-                    // data beyond this allocation. Preserve the AMD64 architecture flag.
-                    request.context.ContextFlags.0 &= !(CONTEXT_XSTATE_AMD64.0 & !CONTEXT_AMD64.0);
-                }
-                shared.submit();
-            } else {
-                shared.state.store(IDLE, Ordering::Release);
+    if let Some(shared) = RUNTIME.get()
+        && !pointers.is_null()
+        && shared.claim()
+    {
+        // SAFETY: Windows invokes this filter with a valid EXCEPTION_POINTERS.
+        let pointers = unsafe { &*pointers };
+        if !pointers.ExceptionRecord.is_null() && !pointers.ContextRecord.is_null() {
+            // SAFETY: claim exclusively owns the aligned slot, and Windows supplies live,
+            // initialized records for the entire filter invocation. Copy before publication;
+            // nested record pointers are deliberately not retained.
+            unsafe {
+                let request = &mut *shared.request.get();
+                request.native = true;
+                request.tid = GetCurrentThreadId();
+                request.exception = *pointers.ExceptionRecord;
+                request.exception.ExceptionRecord = std::ptr::null_mut();
+                request.context = *pointers.ContextRecord;
+                // Only the fixed CONTEXT is owned here. XSTATE needs a larger buffer
+                // initialized by InitializeContext; never advertise uncopied extension
+                // data beyond this allocation. Preserve the AMD64 architecture flag.
+                request.context.ContextFlags.0 &= !(CONTEXT_XSTATE_AMD64.0 & !CONTEXT_AMD64.0);
             }
+            shared.submit();
+        } else {
+            shared.state.store(IDLE, Ordering::Release);
         }
     }
     // EXCEPTION_EXECUTE_HANDLER: terminate after the attempt, never resume the fault.

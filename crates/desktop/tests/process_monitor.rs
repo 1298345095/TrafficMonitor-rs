@@ -34,11 +34,11 @@ fn tcp_snapshot_uses_payload_process_identity_and_actual_elapsed_time() {
         snapshot.processes[0].download_bytes_per_second(snapshot.interval_ns),
         Some(2_048.0)
     );
-    assert!(
+    assert_eq!(
         sampler
             .sample(Duration::from_secs(3), 1_700_000_001_000)
-            .processes
-            .is_empty()
+            .processes,
+        [] as [traffic_monitor_rs::process_monitor::ProcessTraffic; 0]
     );
 }
 

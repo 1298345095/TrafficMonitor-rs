@@ -205,10 +205,10 @@ impl Process {
                 }
             }
             Message::Confirm(confirm) => {
-                if let Some(target) = self.confirmation.take() {
-                    if confirm {
-                        self.submit(Action::Terminate { confirmed: true }, target);
-                    }
+                if let Some(target) = self.confirmation.take()
+                    && confirm
+                {
+                    self.submit(Action::Terminate { confirmed: true }, target);
                 }
             }
             Message::Sort(None) => {}
@@ -265,10 +265,8 @@ impl Process {
                 } else {
                     Vec::new()
                 };
-                if matches {
-                    if let Some(error) = history.and_then(|h| h.error.clone()) {
-                        self.error = error;
-                    }
+                if matches && let Some(error) = history.and_then(|h| h.error.clone()) {
+                    self.error = error;
                 }
                 if self.last_query.elapsed() >= Duration::from_secs(2) {
                     self.query();
@@ -975,7 +973,7 @@ mod tests {
         let first = model
             .rows
             .iter()
-            .find(|row| row.identity.as_ref().is_some_and(|id| id.pid == 900001))
+            .find(|row| row.identity.as_ref().is_some_and(|id| id.pid == 900_001))
             .unwrap();
         let identity = first.identity.clone().unwrap();
         let first = row_key(first);
@@ -983,7 +981,7 @@ mod tests {
             model
                 .rows
                 .iter()
-                .find(|row| row.identity.as_ref().is_some_and(|id| id.pid == 900002))
+                .find(|row| row.identity.as_ref().is_some_and(|id| id.pid == 900_002))
                 .unwrap(),
         );
         model.update(Message::Select(first));

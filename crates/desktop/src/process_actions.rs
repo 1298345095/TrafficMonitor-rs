@@ -135,14 +135,14 @@ impl ActionResult {
                 &self.outcome.text(),
             ],
         );
-        if !matches!(self.request.action, Action::Terminate { .. }) {
-            if let Some(path) = &self.request.target.path {
-                let _ = write!(
-                    text,
-                    "\r\n{}",
-                    l10n::format("ui.file", &[&path.display().to_string()])
-                );
-            }
+        if !matches!(self.request.action, Action::Terminate { .. })
+            && let Some(path) = &self.request.target.path
+        {
+            let _ = write!(
+                text,
+                "\r\n{}",
+                l10n::format("ui.file", &[&path.display().to_string()])
+            );
         }
         text
     }

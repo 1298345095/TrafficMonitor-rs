@@ -183,8 +183,14 @@ fn loopback_scope_is_not_interrupted_by_an_unattributed_lan_mdns_receive() {
     let output = select_snapshot(input, NetworkSelection::Interface(1), &table);
     assert_eq!(output.state, CaptureState::Available);
     assert_eq!(output.unattributed_events, 0);
-    assert!(output.processes.is_empty());
-    assert!(output.flows.is_empty());
+    assert_eq!(
+        output.processes,
+        [] as [traffic_monitor_core::process_monitor::ProcessTraffic; 0]
+    );
+    assert_eq!(
+        output.flows,
+        [] as [traffic_monitor_core::process_monitor::FlowTraffic; 0]
+    );
 }
 
 #[test]
@@ -206,7 +212,10 @@ fn non_loopback_selections_mark_unattributed_multicast_partial() {
         assert_eq!(output.state, CaptureState::Partial);
         assert_eq!(output.unattributed_events, 1);
         assert!(output.error.is_some());
-        assert!(output.flows.is_empty());
+        assert_eq!(
+            output.flows,
+            [] as [traffic_monitor_core::process_monitor::FlowTraffic; 0]
+        );
     }
 }
 
@@ -318,7 +327,10 @@ fn a_physical_local_address_does_not_prove_interface_when_remote_uses_tun_fake_i
     let output = select_snapshot(input, NetworkSelection::Interface(10), &topology());
     assert_eq!(output.state, CaptureState::Interrupted);
     assert_eq!(output.unattributed_events, 1);
-    assert!(output.processes.is_empty());
+    assert_eq!(
+        output.processes,
+        [] as [traffic_monitor_core::process_monitor::ProcessTraffic; 0]
+    );
 }
 
 #[test]
@@ -455,8 +467,14 @@ fn diagnostic_reasons_distinguish_exact_address_collision_from_tun_prefix_confli
         assert_eq!(diagnostic.state, CaptureState::Interrupted);
         assert_eq!(diagnostic.error, ordinary.error);
         assert_eq!(diagnostic.unattributed_events, 1);
-        assert!(diagnostic.processes.is_empty());
-        assert!(diagnostic.flows.is_empty());
+        assert_eq!(
+            diagnostic.processes,
+            [] as [traffic_monitor_core::process_monitor::ProcessTraffic; 0]
+        );
+        assert_eq!(
+            diagnostic.flows,
+            [] as [traffic_monitor_core::process_monitor::FlowTraffic; 0]
+        );
         let value = serde_json::to_value(diagnostic).unwrap();
         assert_eq!(
             value["attribution_diagnostics"]["rejected_flows"][0]["reason"],
@@ -599,8 +617,14 @@ fn native_network_topology_changes_discard_crossing_interval_and_then_recover() 
     server.poll().unwrap();
     let crossing = client.receive_snapshot().unwrap().unwrap();
     assert_eq!(crossing.state, CaptureState::Interrupted);
-    assert!(crossing.processes.is_empty());
-    assert!(crossing.flows.is_empty());
+    assert_eq!(
+        crossing.processes,
+        [] as [traffic_monitor_core::process_monitor::ProcessTraffic; 0]
+    );
+    assert_eq!(
+        crossing.flows,
+        [] as [traffic_monitor_core::process_monitor::FlowTraffic; 0]
+    );
     let mut fresh = snapshot();
     fresh.sequence = 3;
     server.publish_network_snapshot(fresh, Ok(table));
@@ -633,7 +657,10 @@ fn a_lease_never_replays_a_snapshot_published_before_its_request() {
         snapshot.state,
         traffic_monitor_core::process_monitor::CaptureState::Starting
     );
-    assert!(snapshot.processes.is_empty());
+    assert_eq!(
+        snapshot.processes,
+        [] as [traffic_monitor_core::process_monitor::ProcessTraffic; 0]
+    );
 }
 
 #[test]
@@ -682,7 +709,10 @@ fn network_changes_discard_the_previous_published_interval_for_each_lease() {
                 snapshot.state,
                 traffic_monitor_core::process_monitor::CaptureState::Starting
             );
-            assert!(snapshot.processes.is_empty());
+            assert_eq!(
+                snapshot.processes,
+                [] as [traffic_monitor_core::process_monitor::ProcessTraffic; 0]
+            );
             break;
         }
         assert!(Instant::now() < end);
@@ -745,8 +775,14 @@ fn selecting_before_request_preserves_the_crossing_fence_while_another_lease_is_
     publish_interval(&mut server, 11);
     let crossing = pipe_snapshot(&mut server, &mut client);
     assert_eq!(crossing.state, CaptureState::Starting);
-    assert!(crossing.processes.is_empty());
-    assert!(crossing.flows.is_empty());
+    assert_eq!(
+        crossing.processes,
+        [] as [traffic_monitor_core::process_monitor::ProcessTraffic; 0]
+    );
+    assert_eq!(
+        crossing.flows,
+        [] as [traffic_monitor_core::process_monitor::FlowTraffic; 0]
+    );
     assert_eq!(crossing.interval_ns, 0);
     publish_interval(&mut server, 12);
     let fresh = pipe_snapshot(&mut server, &mut client);

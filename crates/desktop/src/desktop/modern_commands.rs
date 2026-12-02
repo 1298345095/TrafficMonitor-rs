@@ -58,10 +58,10 @@ impl WindowState {
                 }
             }
         }
-        if matches!(action, modern_ui::HoverAction::Details) {
-            if let Some(ui) = self.modern.ui.borrow().as_ref() {
-                ui.open(modern_ui::dialogs::Feature::Details);
-            }
+        if matches!(action, modern_ui::HoverAction::Details)
+            && let Some(ui) = self.modern.ui.borrow().as_ref()
+        {
+            ui.open(modern_ui::dialogs::Feature::Details);
         }
     }
 
@@ -381,11 +381,11 @@ impl WindowState {
                 }
                 if let Some(settings) = result.details {
                     self.modern.details_settings.replace(Some(settings.clone()));
-                    if let Some(window) = self.windows.process_details.borrow().as_ref() {
-                        if let Err(error) = window.apply_settings(&settings) {
-                            summary.push('\n');
-                            summary.push_str(&error.to_string());
-                        }
+                    if let Some(window) = self.windows.process_details.borrow().as_ref()
+                        && let Err(error) = window.apply_settings(&settings)
+                    {
+                        summary.push('\n');
+                        summary.push_str(&error.to_string());
                     }
                 }
                 self.refresh_memory(hwnd);

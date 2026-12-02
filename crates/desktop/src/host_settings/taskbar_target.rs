@@ -138,15 +138,15 @@ impl HostSettingsStore {
             receipt
         });
         store.save(&candidate).map_err(io::Error::other)?;
-        if let Some(receipt) = receipt {
-            if let Err(error) = self.write(&receipt) {
-                store.save(&loaded.settings).map_err(|rollback| {
-                    io::Error::other(format!(
-                        "target binding receipt failed: {error}; rollback failed: {rollback}"
-                    ))
-                })?;
-                return Err(error);
-            }
+        if let Some(receipt) = receipt
+            && let Err(error) = self.write(&receipt)
+        {
+            store.save(&loaded.settings).map_err(|rollback| {
+                io::Error::other(format!(
+                    "target binding receipt failed: {error}; rollback failed: {rollback}"
+                ))
+            })?;
+            return Err(error);
         }
         Ok(Some(candidate))
     }

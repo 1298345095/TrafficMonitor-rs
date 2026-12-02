@@ -66,11 +66,11 @@ impl State {
             &self.table.expanded.borrow(),
             history.as_deref(),
         );
-        if selected.request_history {
-            if let Some(range) = query.history {
-                self.monitor
-                    .query_history(range, query.sort, query.descending);
-            }
+        if selected.request_history
+            && let Some(range) = query.history
+        {
+            self.monitor
+                .query_history(range, query.sort, query.descending);
         }
         let signatures = if query.history.is_none() {
             self.signature_text(&selected.rows)

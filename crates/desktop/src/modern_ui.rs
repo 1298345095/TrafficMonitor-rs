@@ -1,4 +1,4 @@
-//! WinUI adapter: the runtime owns its STA; components own their drafts and views.
+//! `WinUI` adapter: the runtime owns its STA; components own their drafts and views.
 //!
 //! The desktop and UI exchange the shared `ui_protocol` values without depending
 //! on each other's window implementation.

@@ -166,8 +166,8 @@ fn automatic_rate_units_keep_the_same_taskbar_reservation_on_both_hosts() {
                     measured_traffic: None,
                     interface_session_traffic: vec![],
                     cpu_percent: Reading::Sampling,
-                    gpu: Default::default(),
-                    disk: Default::default(),
+                    gpu: traffic_monitor_rs::monitor::GpuSnapshot::default(),
+                    disk: traffic_monitor_rs::monitor::DiskSnapshot::default(),
                     cpu_frequency_ghz: Reading::Sampling,
                     memory: MemoryReading::Unavailable { error_code: 0 },
                     interfaces: vec![],
@@ -441,6 +441,10 @@ fn secondary_target_switch_releases_old_classic_strip_before_new_reservation() {
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one native target-switch scenario checks DPI and both original root leases"
+)]
 fn native_secondary_switch_preserves_target_dpi_and_restores_both_root_leases() {
     use traffic_monitor_rs::taskbar::ReconcileOutcome;
     use traffic_monitor_rs::taskbar_appearance::{Appearance, ThemeState};
@@ -2293,40 +2297,39 @@ unsafe extern "system" fn fixture_proc(
         // SAFETY: only fixture class callbacks enter here; owned child receives synchronous paint
         // to cover reentrancy during foreign layout, without any physical desktop interaction.
         unsafe {
-            if let Ok(root) = GetParent(hwnd) {
-                if let Ok(view) =
+            if let Ok(root) = GetParent(hwnd)
+                && let Ok(view) =
                     FindWindowExW(Some(root), None, w!("TrafficMonitorRs.Taskbar.v1"), None)
-                {
-                    SendMessageW(view, WM_PAINT, None, None);
-                    if FAIL_NATIVE_ATTACH.replace(false) {
-                        let bounds = window_rect(view);
+            {
+                SendMessageW(view, WM_PAINT, None, None);
+                if FAIL_NATIVE_ATTACH.replace(false) {
+                    let bounds = window_rect(view);
+                    SetWindowPos(
+                        view,
+                        None,
+                        0,
+                        0,
+                        bounds.right - bounds.left + 1,
+                        bounds.bottom - bounds.top,
+                        SWP_NOACTIVATE | SWP_NOZORDER,
+                    )
+                    .unwrap();
+                } else if window_rect(hwnd).left == window_rect(root).left {
+                    if TRACE_NATIVE_RESTORE.get() {
+                        NATIVE_RESTORE_SAW_VIEW.set(true);
+                    }
+                    if RESIZE_ROOT_ON_NATIVE_RESTORE.replace(false) {
+                        let bounds = window_rect(root);
                         SetWindowPos(
-                            view,
+                            root,
                             None,
-                            0,
-                            0,
-                            bounds.right - bounds.left + 1,
+                            bounds.left,
+                            bounds.top,
+                            bounds.right - bounds.left + 100,
                             bounds.bottom - bounds.top,
                             SWP_NOACTIVATE | SWP_NOZORDER,
                         )
                         .unwrap();
-                    } else if window_rect(hwnd).left == window_rect(root).left {
-                        if TRACE_NATIVE_RESTORE.get() {
-                            NATIVE_RESTORE_SAW_VIEW.set(true);
-                        }
-                        if RESIZE_ROOT_ON_NATIVE_RESTORE.replace(false) {
-                            let bounds = window_rect(root);
-                            SetWindowPos(
-                                root,
-                                None,
-                                bounds.left,
-                                bounds.top,
-                                bounds.right - bounds.left + 100,
-                                bounds.bottom - bounds.top,
-                                SWP_NOACTIVATE | SWP_NOZORDER,
-                            )
-                            .unwrap();
-                        }
                     }
                 }
             }
@@ -2707,8 +2710,8 @@ fn transparent_composition_children_allow_the_shell_backdrop_to_repaint_without_
         ] {
             let bounds = window_rect(window);
             let mut point = POINT {
-                x: (bounds.left + bounds.right) / 2,
-                y: (bounds.top + bounds.bottom) / 2,
+                x: i32::midpoint(bounds.left, bounds.right),
+                y: i32::midpoint(bounds.top, bounds.bottom),
             };
             // SAFETY: the parent/DC belong to this private fixture. Release the DC before asserting.
             let backdrop_can_paint = unsafe {

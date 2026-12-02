@@ -55,6 +55,10 @@ pub(super) struct PreparedDesktop {
     pub(super) geo_update_error: Option<(String, Option<i32>)>,
     pub(super) ranking_preferences_error: Option<std::io::Error>,
 }
+#[expect(
+    clippy::too_many_lines,
+    reason = "startup restores preferences and constructs dependent owners in lifetime order"
+)]
 pub(super) fn prepare(
     data: &UserData,
     run_log: &Rc<RefCell<RunLog>>,
@@ -533,12 +537,12 @@ pub(super) fn prepare(
             network_details: RefCell::new(None),
         },
         preferences: DesktopPreferences {
-            skin_store: skin_store,
+            skin_store,
             skin: RefCell::new(skin_settings),
             skin_theme: RefCell::new(skin_theme),
-            skin_theme_store: skin_theme_store,
-            floating_store: floating_store,
-            host_settings_store: host_settings_store,
+            skin_theme_store,
+            floating_store,
+            host_settings_store,
             display: RefCell::new(display_settings),
             taskbar_appearance: Rc::new(RefCell::new(taskbar_appearance)),
             display_store: settings_store,
@@ -601,8 +605,8 @@ pub(super) fn prepare(
         shell_revision: Cell::new(0),
         failure: RefCell::new(None),
         popup: popup.0,
-        icon: icon,
-        taskbar_created: taskbar_created,
+        icon,
+        taskbar_created,
     });
     Ok(PreparedDesktop {
         state,

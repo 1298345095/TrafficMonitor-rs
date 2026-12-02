@@ -89,18 +89,18 @@ impl Form {
             Ok(draft) => (draft, String::new(), false),
             Err(error) => (Draft::Invalid, error, true),
         };
-        if snapshot.root.is_some() {
-            if let Draft::Login(settings) = &draft {
-                status = std::env::current_exe()
-                    .and_then(|executable| {
-                        traffic_monitor_rs::login::LoginStartup::default()
-                            .status(*settings, &executable)
-                    })
-                    .map_or_else(
-                        |error| error.to_string(),
-                        |status| status.description().to_owned(),
-                    );
-            }
+        if snapshot.root.is_some()
+            && let Draft::Login(settings) = &draft
+        {
+            status = std::env::current_exe()
+                .and_then(|executable| {
+                    traffic_monitor_rs::login::LoginStartup::default()
+                        .status(*settings, &executable)
+                })
+                .map_or_else(
+                    |error| error.to_string(),
+                    |status| status.description().to_owned(),
+                );
         }
         Self {
             draft,
@@ -231,18 +231,19 @@ impl Form {
                     Draft::Ranking(settings) => Some(Command::Ranking(settings.clone())),
                     _ => None,
                 };
-                if self.pending.is_none() && self.invalid.is_empty() {
-                    if let Some(command) = command {
-                        self.pending = Some(request(input, command));
-                    }
+                if self.pending.is_none()
+                    && self.invalid.is_empty()
+                    && let Some(command) = command
+                {
+                    self.pending = Some(request(input, command));
                 }
             }
             Message::Shortcut(host) => {
-                if self.pending.is_none() {
-                    if let Draft::Shortcuts(choices) = &self.draft {
-                        let choice = choices[usize::from(host == Host::Taskbar)].clone();
-                        self.pending = Some(request(input, Command::Shortcut(host, choice)));
-                    }
+                if self.pending.is_none()
+                    && let Draft::Shortcuts(choices) = &self.draft
+                {
+                    let choice = choices[usize::from(host == Host::Taskbar)].clone();
+                    self.pending = Some(request(input, Command::Shortcut(host, choice)));
                 }
             }
             Message::Select(_, None) => {}

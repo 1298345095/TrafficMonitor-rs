@@ -527,10 +527,10 @@ unsafe fn collect_menu_commands(menu: HMENU, commands: &mut Vec<u16>) {
         for position in 0..GetMenuItemCount(Some(menu)) {
             let child = GetSubMenu(menu, position);
             if child.is_invalid() {
-                if let Ok(id) = u16::try_from(GetMenuItemID(menu, position)) {
-                    if id != 0 {
-                        commands.push(id);
-                    }
+                if let Ok(id) = u16::try_from(GetMenuItemID(menu, position))
+                    && id != 0
+                {
+                    commands.push(id);
                 }
             } else {
                 collect_menu_commands(child, commands);
@@ -1258,7 +1258,9 @@ fn native_cpu_method_can_be_selected_and_survives_other_settings_edits() {
         controls.set_settings(&edited);
         assert_eq!(
             controls.read().unwrap(),
-            edited.with_taskbar_target(Some(Default::default()))
+            edited.with_taskbar_target(Some(
+                traffic_monitor_rs::taskbar_target::TaskbarTargetPreference::default()
+            ))
         );
     });
 }
@@ -1625,15 +1627,15 @@ fn menu_exit_succeeds_after_notification_icon_recovers() {
 
 #[test]
 fn tray_submenu_attachment_failure_releases_its_native_menu_resource() {
+    use windows::Win32::System::{
+        StationsAndDesktops::{CloseDesktop, GetThreadDesktop},
+        Threading::{GR_USEROBJECTS, GetCurrentProcess, GetGuiResources},
+    };
     // USER counts are process-wide; other native tests must not affect this measurement.
     if std::env::var_os("TM_EXIT_CHILD").is_none() {
         run_hidden_fixture(thread::current().name().unwrap());
         return;
     }
-    use windows::Win32::System::{
-        StationsAndDesktops::{CloseDesktop, GetThreadDesktop},
-        Threading::{GR_USEROBJECTS, GetCurrentProcess, GetGuiResources},
-    };
     // SAFETY: this fresh test thread owns no HWND. It joins only its own invisible desktop,
     // restores its original desktop, and never registers an icon or displays a popup.
     let (before, after, failed) = unsafe {

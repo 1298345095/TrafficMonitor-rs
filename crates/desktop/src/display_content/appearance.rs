@@ -80,21 +80,20 @@ impl Appearance {
             if matches!(
                 value.item,
                 MonitorItem::Upload | MonitorItem::Download | MonitorItem::TotalSpeed
-            ) {
-                if let Some(Reading::Available(rate)) = snapshot.map(|s| &s.network) {
-                    let bytes = if value.item == MonitorItem::TotalSpeed {
-                        rate.total_bytes_per_second()
-                    } else if value.item == MonitorItem::Upload {
-                        Some(rate.upload_bytes_per_second)
-                    } else {
-                        Some(rate.download_bytes_per_second)
-                    };
-                    if let Some(bytes) = bytes {
-                        value.value = self.format.speed.map_or_else(
-                            || self.format.native_network_value(network_unit, bytes),
-                            |unit| self.format.network_value(unit, bytes),
-                        );
-                    }
+            ) && let Some(Reading::Available(rate)) = snapshot.map(|s| &s.network)
+            {
+                let bytes = if value.item == MonitorItem::TotalSpeed {
+                    rate.total_bytes_per_second()
+                } else if value.item == MonitorItem::Upload {
+                    Some(rate.upload_bytes_per_second)
+                } else {
+                    Some(rate.download_bytes_per_second)
+                };
+                if let Some(bytes) = bytes {
+                    value.value = self.format.speed.map_or_else(
+                        || self.format.native_network_value(network_unit, bytes),
+                        |unit| self.format.network_value(unit, bytes),
+                    );
                 }
             }
             if value.item == MonitorItem::Memory

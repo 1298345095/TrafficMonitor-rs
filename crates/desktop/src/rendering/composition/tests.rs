@@ -39,7 +39,7 @@ fn hardware_and_warp_surfaces_preserve_premultiplied_alpha_and_commit_opacity() 
                     true,
                 )
                 .unwrap();
-            assert!(output.pixels.chunks_exact(4).all(|p| p[0] == 0
+            assert!(output.pixels.as_chunks::<4>().0.iter().all(|p| p[0] == 0
                 && p[1] == 0
                 && (127..=128).contains(&p[2])
                 && (127..=128).contains(&p[3])));
@@ -104,14 +104,18 @@ fn png_skin_keeps_premultiplied_alpha_and_input_coverage_on_hardware_and_warp() 
             assert!(
                 output
                     .pixels
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .all(|p| p[..3].iter().all(|v| *v <= p[3]))
             );
-            assert!(output.pixels.chunks_exact(4).any(|p| p[3] == 204));
+            assert!(output.pixels.as_chunks::<4>().0.iter().any(|p| p[3] == 204));
             assert!(
                 output
                     .pixels
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .zip(&mask.pixels)
                     .all(|(p, hit)| p[3] == 0 || *hit != 0),
                 "driver={driver:?}, dpi={dpi}"
@@ -194,8 +198,10 @@ fn device_loss_hresult_recreates_and_retries_once() {
     assert!(
         surface
             .pixels()
-            .chunks_exact(4)
-            .all(|p| p == [0, 255, 0, 255])
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|p| *p == [0, 255, 0, 255])
     );
     calls.set(0);
     // SAFETY: the same HWND remains live while the fixture repeatedly reports device removal.

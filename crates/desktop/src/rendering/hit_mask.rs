@@ -35,7 +35,7 @@ use windows::{
 const GLYPH_FRINGE_PIXELS: i32 = 1;
 const REGION_HEADER_RECTS: usize = size_of::<RGNDATAHEADER>() / size_of::<RECT>();
 const _: () = {
-    assert!(size_of::<RGNDATAHEADER>() % size_of::<RECT>() == 0);
+    assert!(size_of::<RGNDATAHEADER>().is_multiple_of(size_of::<RECT>()));
     assert!(align_of::<RECT>() >= align_of::<RGNDATAHEADER>());
 };
 
@@ -64,7 +64,7 @@ impl Mask {
             self.pixels[index] = 1;
         }
     }
-    /// Rows are sorted, disjoint RECT runs as required by ExtCreateRegion.
+    /// Rows are sorted, disjoint RECT runs as required by `ExtCreateRegion`.
     pub fn region(&self) -> Result<Region> {
         let mut runs = Vec::new();
         for (y, row) in self

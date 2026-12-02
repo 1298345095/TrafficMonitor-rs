@@ -1,4 +1,4 @@
-//! Runs the production settings editing rules without starting a WinUI application.
+//! Runs the production settings editing rules without starting a `WinUI` application.
 
 #[allow(
     dead_code,

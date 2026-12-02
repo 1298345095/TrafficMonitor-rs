@@ -36,7 +36,10 @@ fn selection_acknowledged_before_acquiring_a_lease_keeps_its_crossing_fence() {
     assert!(fenced);
     assert_eq!(crossing.state, CaptureState::Starting);
     assert_eq!(crossing.interval_ns, 0);
-    assert!(crossing.processes.is_empty());
+    assert_eq!(
+        crossing.processes,
+        [] as [crate::process_monitor::ProcessTraffic; 0]
+    );
     let (fresh, fenced) = lease.projection(&snapshot(12), None, false);
     assert!(!fenced);
     assert_eq!(fresh.state, CaptureState::Available);
@@ -69,7 +72,10 @@ fn releasing_one_lease_clears_its_intervals_and_preserves_another_lease() {
     }
     first.request_collection(false, &snapshot(11), None);
     assert!(!first.requested());
-    assert!(batch(&first).snapshots.is_empty());
+    assert_eq!(
+        batch(&first).snapshots,
+        [] as [crate::process_monitor::ProcessSnapshot; 0]
+    );
     assert_eq!(
         first.projection(&snapshot(11), None, false).0.state,
         CaptureState::Idle
@@ -92,7 +98,10 @@ fn selection_replaces_pending_intervals_with_a_fenced_projection() {
     assert_eq!(batch.snapshots.len(), 1);
     assert_eq!(batch.snapshots[0].state, CaptureState::Starting);
     assert_eq!(batch.snapshots[0].selection, NetworkSelection::Interface(8));
-    assert!(batch.snapshots[0].processes.is_empty());
+    assert_eq!(
+        batch.snapshots[0].processes,
+        [] as [crate::process_monitor::ProcessTraffic; 0]
+    );
     assert_eq!(batch.lost_intervals, 0);
 }
 

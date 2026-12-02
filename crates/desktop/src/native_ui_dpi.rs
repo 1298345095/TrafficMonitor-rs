@@ -156,8 +156,10 @@ pub unsafe fn create_window<P1: Param<PCWSTR>, P2: Param<PCWSTR>>(
                 let _ = DestroyWindow(window);
                 return Err(error);
             }
-            if actual_dpi != dpi && width != CW_USEDEFAULT && height != CW_USEDEFAULT {
-                if let Err(error) = SetWindowPos(
+            if actual_dpi != dpi
+                && width != CW_USEDEFAULT
+                && height != CW_USEDEFAULT
+                && let Err(error) = SetWindowPos(
                     window,
                     None,
                     0,
@@ -165,10 +167,10 @@ pub unsafe fn create_window<P1: Param<PCWSTR>, P2: Param<PCWSTR>>(
                     scaled(width, actual_dpi, 96),
                     scaled(height, actual_dpi, 96),
                     SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
-                ) {
-                    let _ = DestroyWindow(window);
-                    return Err(error);
-                }
+                )
+            {
+                let _ = DestroyWindow(window);
+                return Err(error);
             }
         }
         Ok(window)

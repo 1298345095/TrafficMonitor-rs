@@ -94,10 +94,10 @@ impl ProcessIconCache {
     pub fn poll(&mut self) {
         while let Ok((identity, icon)) = self.replies.try_recv() {
             self.pending.remove(&identity);
-            if self.icons.len() >= 64 {
-                if let Some(key) = self.icons.keys().next().cloned() {
-                    self.icons.remove(&key);
-                }
+            if self.icons.len() >= 64
+                && let Some(key) = self.icons.keys().next().cloned()
+            {
+                self.icons.remove(&key);
             }
             self.icons.insert(identity, icon);
         }

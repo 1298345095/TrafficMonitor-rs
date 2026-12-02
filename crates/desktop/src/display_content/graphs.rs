@@ -21,22 +21,22 @@ impl TaskbarFrame {
     ) -> Self {
         let mut values = [None; 11];
         if let Some(snapshot) = snapshot {
-            if appearance.graph.network {
-                if let Reading::Available(rate) = snapshot.network {
-                    let maximum = f64::from(appearance.graph.network_max)
-                        * if appearance.graph.network_mib {
-                            1_048_576.0
-                        } else {
-                            1024.0
-                        };
-                    values[item_index(MonitorItem::Upload)] =
-                        ratio(rate.upload_bytes_per_second / maximum * 100.0);
-                    values[item_index(MonitorItem::Download)] =
-                        ratio(rate.download_bytes_per_second / maximum * 100.0);
-                    values[item_index(MonitorItem::TotalSpeed)] = rate
-                        .total_bytes_per_second()
-                        .and_then(|bytes| ratio(bytes / maximum * 100.0));
-                }
+            if appearance.graph.network
+                && let Reading::Available(rate) = snapshot.network
+            {
+                let maximum = f64::from(appearance.graph.network_max)
+                    * if appearance.graph.network_mib {
+                        1_048_576.0
+                    } else {
+                        1024.0
+                    };
+                values[item_index(MonitorItem::Upload)] =
+                    ratio(rate.upload_bytes_per_second / maximum * 100.0);
+                values[item_index(MonitorItem::Download)] =
+                    ratio(rate.download_bytes_per_second / maximum * 100.0);
+                values[item_index(MonitorItem::TotalSpeed)] = rate
+                    .total_bytes_per_second()
+                    .and_then(|bytes| ratio(bytes / maximum * 100.0));
             }
             if appearance.graph.utilization {
                 for (item, reading) in [
@@ -52,11 +52,9 @@ impl TaskbarFrame {
                     used_bytes,
                     total_bytes,
                 } = snapshot.memory
+                    && total_bytes > 0
                 {
-                    if total_bytes > 0 {
-                        values[item_index(MonitorItem::Memory)] =
-                            memory_ratio(used_bytes, total_bytes);
-                    }
+                    values[item_index(MonitorItem::Memory)] = memory_ratio(used_bytes, total_bytes);
                 }
             }
         }

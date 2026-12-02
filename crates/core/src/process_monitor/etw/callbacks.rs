@@ -129,32 +129,31 @@ pub(super) unsafe fn on_event_with_identity(
         {
             // Extra schemas are inspected only for an explicit configured PID, and never enter the sampler.
             // SAFETY: original native schema/record are unchanged and live for these TDH reads.
-            if let Ok(pid) = unsafe { property(record, w!("PID")) } {
-                if state
+            if let Ok(pid) = unsafe { property(record, w!("PID")) }
+                && state
                     .fixture
                     .as_ref()
                     .is_some_and(|fixture| fixture.wants_pid(pid, record.EventHeader.TimeStamp))
-                {
-                    // SAFETY: exact original event schema supplies all field widths.
-                    match unsafe { decode_network_fields(record, Protocol::Tcp) } {
-                        Ok(event) => {
-                            let identity = resolve_identity(pid, record.EventHeader.TimeStamp);
-                            if let Some(projection) = state.fixture_projection(
-                                record.EventHeader.TimeStamp,
-                                event,
-                                &identity,
-                                Accounting::ExcludedCopyOrRetransmit,
-                            ) {
-                                // SAFETY: same owned callback storage; recorder retains scalars only.
-                                unsafe {
-                                    capture_fixture(record, projection);
-                                }
+            {
+                // SAFETY: exact original event schema supplies all field widths.
+                match unsafe { decode_network_fields(record, Protocol::Tcp) } {
+                    Ok(event) => {
+                        let identity = resolve_identity(pid, record.EventHeader.TimeStamp);
+                        if let Some(projection) = state.fixture_projection(
+                            record.EventHeader.TimeStamp,
+                            event,
+                            &identity,
+                            Accounting::ExcludedCopyOrRetransmit,
+                        ) {
+                            // SAFETY: same owned callback storage; recorder retains scalars only.
+                            unsafe {
+                                capture_fixture(record, projection);
                             }
                         }
-                        Err(error) => {
-                            if let Some(fixture) = &state.fixture {
-                                fixture.schema_unavailable(error.raw_os_error());
-                            }
+                    }
+                    Err(error) => {
+                        if let Some(fixture) = &state.fixture {
+                            fixture.schema_unavailable(error.raw_os_error());
                         }
                     }
                 }

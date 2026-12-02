@@ -69,13 +69,13 @@ impl WindowState {
                 }
             }
         }
-        if let Some(window) = self.windows.shortcuts.borrow().as_ref() {
-            if let Err(error) = window.show() {
-                show_error(&localization::format(
-                    "ui.cannot_read_double_click_actions_the_original_file_is_preserved",
-                    &[&error.to_string()],
-                ));
-            }
+        if let Some(window) = self.windows.shortcuts.borrow().as_ref()
+            && let Err(error) = window.show()
+        {
+            show_error(&localization::format(
+                "ui.cannot_read_double_click_actions_the_original_file_is_preserved",
+                &[&error.to_string()],
+            ));
         }
     }
 

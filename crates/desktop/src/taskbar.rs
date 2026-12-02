@@ -477,10 +477,10 @@ impl TaskbarDisplay {
                 if changed {
                     set_rect(window, self.parent, bounds)?;
                 }
-                if let Some(area) = self.ranking_area.as_ref() {
-                    if changed || !area.valid() {
-                        area.present()?;
-                    }
+                if let Some(area) = self.ranking_area.as_ref()
+                    && (changed || !area.valid())
+                {
+                    area.present()?;
                 }
                 return Ok(changed);
             }
@@ -1070,10 +1070,10 @@ unsafe extern "system" fn view_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                 unsafe {
                     let mut paint = PAINTSTRUCT::default();
                     BeginPaint(hwnd, &raw mut paint);
-                    if !state.surface.borrow().is_valid() {
-                        if let Err(error) = state.present(hwnd) {
-                            tracing::error!(%error, "taskbar composition recovery failed");
-                        }
+                    if !state.surface.borrow().is_valid()
+                        && let Err(error) = state.present(hwnd)
+                    {
+                        tracing::error!(%error, "taskbar composition recovery failed");
                     }
                     let _ = EndPaint(hwnd, &raw const paint);
                 }

@@ -171,6 +171,10 @@ impl ProcessDetailsWindow {
         }
     }
     #[cfg(test)]
+    #[allow(
+        dead_code,
+        reason = "the shared window module is included by fixtures that do not exercise pixel rendering"
+    )]
     pub(crate) fn disable_process_lookups_for_test(&self) {
         self.state.signatures.cache.replace(None);
     }

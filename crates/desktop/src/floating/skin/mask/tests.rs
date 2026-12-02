@@ -5,12 +5,12 @@ fn image(name: &str, pixels: &[[u8; 4]]) -> MaskImage {
     const V4_HEADER: usize = 108;
     let offset = FILE_HEADER + V4_HEADER;
     let mut bmp = vec![0; offset + pixels.len() * 4];
-    let size = bmp.len() as u32;
+    let size = u32::try_from(bmp.len()).unwrap();
     bmp[..2].copy_from_slice(b"BM");
     bmp[2..6].copy_from_slice(&size.to_le_bytes());
-    bmp[10..14].copy_from_slice(&(offset as u32).to_le_bytes());
-    bmp[14..18].copy_from_slice(&(V4_HEADER as u32).to_le_bytes());
-    bmp[18..22].copy_from_slice(&(pixels.len() as i32).to_le_bytes());
+    bmp[10..14].copy_from_slice(&u32::try_from(offset).unwrap().to_le_bytes());
+    bmp[14..18].copy_from_slice(&u32::try_from(V4_HEADER).unwrap().to_le_bytes());
+    bmp[18..22].copy_from_slice(&i32::try_from(pixels.len()).unwrap().to_le_bytes());
     bmp[22..26].copy_from_slice(&1_i32.to_le_bytes());
     bmp[26..28].copy_from_slice(&1_u16.to_le_bytes());
     bmp[28..30].copy_from_slice(&32_u16.to_le_bytes());
@@ -23,7 +23,7 @@ fn image(name: &str, pixels: &[[u8; 4]]) -> MaskImage {
     ] {
         bmp[offset..offset + 4].copy_from_slice(&mask.to_le_bytes());
     }
-    for (target, pixel) in bmp[offset..].chunks_exact_mut(4).zip(pixels) {
+    for (target, pixel) in bmp[offset..].as_chunks_mut::<4>().0.iter_mut().zip(pixels) {
         target.copy_from_slice(pixel);
     }
     let path = std::env::temp_dir().join(format!("tm-wic-mask-{}-{name}.bmp", std::process::id()));
@@ -57,7 +57,7 @@ fn scaling_retains_mask_sides_at_fractional_and_integer_dpi_and_downsamples() {
         let width = 8 * dpi / 96;
         let height = 4 * dpi / 96;
         let mask = image.coverage(width, height).unwrap();
-        for row in mask.pixels.chunks_exact(width as usize) {
+        for row in mask.pixels.chunks_exact(usize::try_from(width).unwrap()) {
             assert_eq!(row[0], 0);
             assert_eq!(row[row.len() - 1], 1);
             assert!(row.windows(2).all(|pair| pair[0] <= pair[1]));

@@ -101,7 +101,7 @@ impl Image {
             converter.CopyPixels(std::ptr::null(), width * 4, &mut pixels)?;
             if !preserve_alpha {
                 // BMP backgrounds historically use opaque RGB; their unused alpha byte is not transparency.
-                for pixel in pixels.chunks_exact_mut(4) {
+                for pixel in pixels.as_chunks_mut::<4>().0 {
                     pixel[3] = 255;
                 }
             }

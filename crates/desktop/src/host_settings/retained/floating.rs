@@ -108,17 +108,17 @@ impl HostSettingsStore {
         let bounds = import
             .get("config", "alow_out_of_border")
             .and_then(parse_bool);
-        if candidate.opacity.is_none() {
-            if let Some(v) = opacity {
-                candidate.opacity = Some(v);
-                keys.push("transparency");
-            }
+        if candidate.opacity.is_none()
+            && let Some(v) = opacity
+        {
+            candidate.opacity = Some(v);
+            keys.push("transparency");
         }
-        if candidate.allow_outside.is_none() {
-            if let Some(v) = bounds {
-                candidate.allow_outside = Some(v);
-                keys.push("alow_out_of_border");
-            }
+        if candidate.allow_outside.is_none()
+            && let Some(v) = bounds
+        {
+            candidate.allow_outside = Some(v);
+            keys.push("alow_out_of_border");
         }
         if !keys.is_empty() {
             store.save(&candidate).map_err(|error| {

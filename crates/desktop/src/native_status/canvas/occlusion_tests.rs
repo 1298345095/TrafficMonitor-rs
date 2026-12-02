@@ -3,6 +3,10 @@ use crate::rendering::composition::test_window::Window;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one native z-order scenario compares both GPU drivers using shared fixtures"
+)]
 fn labels_draw_over_lower_group_boxes_and_leave_higher_edit_controls_uncovered() {
     let parent = Window::new();
     // SAFETY: all standard controls belong to this hidden fixture; no user desktop is activated.

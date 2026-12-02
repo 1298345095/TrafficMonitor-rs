@@ -67,7 +67,7 @@ fn shell_failures_keep_observed_registration_and_reconstruction_never_duplicates
         Ok(())
     })
     .unwrap();
-    assert!(observed.is_empty());
+    assert_eq!(observed, [] as [traffic_monitor_rs::tray::TrayOperation; 0]);
     assert!(
         tray.reconcile(5, true, |_| Err("modify failed".into()))
             .is_err()

@@ -169,13 +169,9 @@ fn connection_payload_fits_with_maximum_traffic_and_stays_unavailable_after_rele
     );
     client.request_intervals().unwrap();
     server.poll().unwrap();
-    assert!(
-        client
-            .receive_intervals()
-            .unwrap()
-            .unwrap()
-            .snapshots
-            .is_empty()
+    assert_eq!(
+        client.receive_intervals().unwrap().unwrap().snapshots,
+        [] as [traffic_monitor_core::process_monitor::ProcessSnapshot; 0]
     );
     println!(
         "maximum traffic plus degraded connection payload delivered in {bytes} bytes; release cleared payload"

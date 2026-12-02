@@ -61,6 +61,10 @@ pub(super) struct Controls {
 impl Controls {
     /// The top-level window owner is already installed, so every partial creation failure
     /// destroys the created children before dropping callback state or theme resources.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "child controls are created together under the same parent HWND"
+    )]
     pub fn create(&self, hwnd: HWND, geo_enabled: bool) -> windows::core::Result<Option<String>> {
         let mut theme_error = None;
         let status = Rc::new(traffic_monitor_rs::native_status::StatusLabel::create(

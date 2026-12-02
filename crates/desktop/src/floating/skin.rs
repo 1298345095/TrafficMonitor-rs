@@ -13,78 +13,6 @@ use windows::Win32::Graphics::Gdi::CreateRectRgn;
 mod mask;
 use mask::MaskImage;
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{display_settings::MonitorItem, skins::SkinFont};
-
-    fn pixels(skin: &NativeSkin, content: &DisplayContent, dpi: u32) -> Vec<u32> {
-        let window = crate::rendering::composition::test_window::Window::new();
-        let mut surface = crate::rendering::composition::Surface::new();
-        surface.capture_frames();
-        let (width, height) = skin.pixel_size(dpi).unwrap();
-        // SAFETY: this fixture retains its hidden HWND through the complete GPU update and readback.
-        unsafe {
-            surface
-                .render(
-                    window.0,
-                    (
-                        u32::try_from(width).unwrap(),
-                        u32::try_from(height).unwrap(),
-                    ),
-                    dpi,
-                    255,
-                    |target, generation| skin.draw_gpu(target, generation, content, dpi),
-                )
-                .unwrap();
-        }
-        surface
-            .pixels()
-            .chunks_exact(4)
-            .map(|p| u32::from_le_bytes(p.try_into().unwrap()))
-            .collect()
-    }
-
-    #[test]
-    fn bmp_rate_precision_depends_on_the_measured_width_with_the_rendered_font_and_dpi() {
-        let mut model =
-            LegacySkin::read(std::path::Path::new("tests/fixtures/skins/legacy03")).unwrap();
-        model
-            .small
-            .items
-            .retain(|p| p.item == Some(MonitorItem::Download));
-        model.small.items[0].x = 4;
-        let settings = SkinSettings {
-            font: Some(SkinFont {
-                name: "Consolas".into(),
-                points: 10,
-                style: 0,
-            }),
-            labels: Some([String::new(), "RX ".into(), String::new(), String::new()]),
-            ..Default::default()
-        };
-        let mut skin = NativeSkin::load(model, settings).unwrap();
-        let precise = DisplayContent::for_render_test(MonitorItem::Download, "104.1 KiB/s");
-        let integer = DisplayContent::for_render_test(MonitorItem::Download, "104 KiB/s");
-        for dpi in [96, 144, 192] {
-            for align in 0..=3 {
-                skin.model.small.items[0].align = align;
-                skin.model.small.items[0].width = 94;
-                assert!(
-                    pixels(&skin, &precise, dpi) == pixels(&skin, &integer, dpi),
-                    "overflow must render the integer rate: dpi={dpi}, align={align}"
-                );
-                skin.model.small.items[0].width = 200;
-                assert!(
-                    pixels(&skin, &precise, dpi) != pixels(&skin, &integer, dpi),
-                    "a fitting rate must retain its decimal: dpi={dpi}, align={align}"
-                );
-            }
-        }
-        assert_eq!(precise.items()[0].value, "104.1 KiB/s");
-    }
-}
-
 pub(super) struct NativeSkin {
     pub model: LegacySkin,
     pub settings: SkinSettings,
@@ -189,5 +117,79 @@ impl NativeSkin {
         region.install(hwnd)?;
         self.last_hit.replace(Some(mask));
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{display_settings::MonitorItem, skins::SkinFont};
+
+    fn pixels(skin: &NativeSkin, content: &DisplayContent, dpi: u32) -> Vec<u32> {
+        let window = crate::rendering::composition::test_window::Window::new();
+        let mut surface = crate::rendering::composition::Surface::new();
+        surface.capture_frames();
+        let (width, height) = skin.pixel_size(dpi).unwrap();
+        // SAFETY: this fixture retains its hidden HWND through the complete GPU update and readback.
+        unsafe {
+            surface
+                .render(
+                    window.0,
+                    (
+                        u32::try_from(width).unwrap(),
+                        u32::try_from(height).unwrap(),
+                    ),
+                    dpi,
+                    255,
+                    |target, generation| skin.draw_gpu(target, generation, content, dpi),
+                )
+                .unwrap();
+        }
+        surface
+            .pixels()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| u32::from_le_bytes(*p))
+            .collect()
+    }
+
+    #[test]
+    fn bmp_rate_precision_depends_on_the_measured_width_with_the_rendered_font_and_dpi() {
+        let mut model =
+            LegacySkin::read(std::path::Path::new("tests/fixtures/skins/legacy03")).unwrap();
+        model
+            .small
+            .items
+            .retain(|p| p.item == Some(MonitorItem::Download));
+        model.small.items[0].x = 4;
+        let settings = SkinSettings {
+            font: Some(SkinFont {
+                name: "Consolas".into(),
+                points: 10,
+                style: 0,
+            }),
+            labels: Some([String::new(), "RX ".into(), String::new(), String::new()]),
+            ..Default::default()
+        };
+        let mut skin = NativeSkin::load(model, settings).unwrap();
+        let precise = DisplayContent::for_render_test(MonitorItem::Download, "104.1 KiB/s");
+        let integer = DisplayContent::for_render_test(MonitorItem::Download, "104 KiB/s");
+        for dpi in [96, 144, 192] {
+            for align in 0..=3 {
+                skin.model.small.items[0].align = align;
+                skin.model.small.items[0].width = 94;
+                assert!(
+                    pixels(&skin, &precise, dpi) == pixels(&skin, &integer, dpi),
+                    "overflow must render the integer rate: dpi={dpi}, align={align}"
+                );
+                skin.model.small.items[0].width = 200;
+                assert!(
+                    pixels(&skin, &precise, dpi) != pixels(&skin, &integer, dpi),
+                    "a fitting rate must retain its decimal: dpi={dpi}, align={align}"
+                );
+            }
+        }
+        assert_eq!(precise.items()[0].value, "104.1 KiB/s");
     }
 }

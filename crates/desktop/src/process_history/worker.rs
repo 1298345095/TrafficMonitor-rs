@@ -172,31 +172,31 @@ impl ProcessHistoryHandle {
             .commands
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(commands) = commands.as_ref() {
-            if let Err(error) = commands.try_send(command) {
-                let (mpsc::TrySendError::Full(command) | mpsc::TrySendError::Disconnected(command)) =
-                    error;
-                if matches!(&command, Command::Import(_)) {
-                    self.import_results
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .push_back(Err(
-                            "history worker queue full or closed; import not admitted".into(),
-                        ));
-                }
-                let mut diagnostics = self
-                    .diagnostics
+        if let Some(commands) = commands.as_ref()
+            && let Err(error) = commands.try_send(command)
+        {
+            let (mpsc::TrySendError::Full(command) | mpsc::TrySendError::Disconnected(command)) =
+                error;
+            if matches!(&command, Command::Import(_)) {
+                self.import_results
                     .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                diagnostics.push_back(HistoryDiagnostic {
-                    operation: "admission",
-                    result: "failed",
-                    message: "bounded history queue full or closed; operation not admitted".into(),
-                    windows_error: None,
-                });
-                while diagnostics.len() > 32 {
-                    diagnostics.pop_front();
-                }
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push_back(Err(
+                        "history worker queue full or closed; import not admitted".into(),
+                    ));
+            }
+            let mut diagnostics = self
+                .diagnostics
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            diagnostics.push_back(HistoryDiagnostic {
+                operation: "admission",
+                result: "failed",
+                message: "bounded history queue full or closed; operation not admitted".into(),
+                windows_error: None,
+            });
+            while diagnostics.len() > 32 {
+                diagnostics.pop_front();
             }
         }
     }

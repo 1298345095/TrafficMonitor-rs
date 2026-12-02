@@ -34,6 +34,10 @@ use windows::{
     core::{PCWSTR, w},
 };
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "initial native views share one prepared state and ordered error recovery"
+)]
 pub(super) fn initialize(
     state: &WindowState,
     hwnd: HWND,
@@ -61,7 +65,7 @@ pub(super) fn initialize(
     state.windows.login.replace(Some(LoginWindow::create(
         hwnd,
         login_settings,
-        &login_status,
+        login_status,
     )?));
     state
         .floating

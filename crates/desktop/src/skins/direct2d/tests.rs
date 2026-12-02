@@ -60,7 +60,7 @@ fn gpu_backgrounds_reuse_textures_across_updates_sizes_and_font_changes() {
         96,
     );
     assert_eq!(&first[..4], &renderer.images[0].pixels[..4]);
-    assert!(first.chunks_exact(4).all(|p| p[3] == 255));
+    assert!(first.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
     assert_eq!(renderer.uploads.get(), 1);
     let second = capture(
         &mut surface,
@@ -264,7 +264,9 @@ fn bmp_background_discards_source_alpha_without_darkening_rgb() {
 
 fn assert_coverage(pixels: &[u8], mask: &Mask, context: &str) {
     let missing: Vec<_> = pixels
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .zip(&mask.pixels)
         .enumerate()
         .filter(|(_, (p, hit))| p[3] != 0 && **hit == 0)
@@ -326,7 +328,13 @@ fn png_background_coverage_preserves_alpha_and_center_crop_at_each_dpi() {
                 &mask,
                 &format!("background large={large}, dpi={dpi}"),
             );
-            assert!(pixels.chunks_exact(4).any(|p| p[3] > 0 && p[3] < 255));
+            assert!(
+                pixels
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .any(|p| p[3] > 0 && p[3] < 255)
+            );
             assert!(mask.pixels.contains(&0));
             assert!(
                 renderer.frame.borrow().is_none(),

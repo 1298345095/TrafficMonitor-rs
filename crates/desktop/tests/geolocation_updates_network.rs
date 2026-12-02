@@ -176,10 +176,10 @@ impl Server {
                     }
                     Err(error) => panic!("{error}"),
                 };
-                if let Mode::Socks { username, password } = &mode {
-                    if !socks(&mut stream, &send, username, password) {
-                        continue;
-                    }
+                if let Mode::Socks { username, password } = &mode
+                    && !socks(&mut stream, &send, username, password)
+                {
+                    continue;
                 }
                 let mut request = headers(&mut stream);
                 if matches!(mode, Mode::Connect) {
@@ -657,7 +657,7 @@ fn seven_day_boundary_is_not_due_until_exceeded_and_manual_update_refreshes_both
                 .as_secs(),
         );
     for (path, modified) in [
-        (&paths.ipv4, now - Duration::from_secs(7 * 86400)),
+        (&paths.ipv4, now - Duration::from_hours(168)),
         (&paths.ipv6, now),
     ] {
         std::fs::File::options()
@@ -751,7 +751,7 @@ fn disabling_an_inflight_download_prevents_fallback_install_and_late_activation_
     assert_eq!(manager.status().ipv4.phase, UpdatePhase::Disabled);
     assert!(manager.is_cancelling());
     assert!(!manager.request_update(SystemTime::now()));
-    manager.tick(SystemTime::now() + Duration::from_secs(86400));
+    manager.tick(SystemTime::now() + Duration::from_hours(24));
     release.send(()).unwrap();
     worker.join().unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);

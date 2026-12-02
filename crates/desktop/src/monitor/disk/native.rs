@@ -202,7 +202,7 @@ impl Query {
                 let start = item.szName.0 as usize;
                 let base = storage.as_ptr() as usize;
                 let end = base + storage.len() * size_of::<u64>();
-                if start < base || start >= end || start % 2 != 0 {
+                if start < base || start >= end || !start.is_multiple_of(2) {
                     return Err("磁盘计数器名称超出缓冲区".into());
                 }
                 // SAFETY: validated aligned pointer lies within the live allocation.

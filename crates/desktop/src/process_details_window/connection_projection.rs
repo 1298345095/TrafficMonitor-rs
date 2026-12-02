@@ -88,8 +88,7 @@ pub(super) fn connection_cells(
                 row.state_text().into(),
                 locations
                     .get(index)
-                    .map(|result| result.text(language))
-                    .unwrap_or_default(),
+                    .map_or_default(|result| result.text(language)),
             ]
         })
         .collect()
