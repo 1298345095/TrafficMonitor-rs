@@ -92,8 +92,6 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
                 "--test-threads=1",
             ])
             .env("TM_FLOATING_CHILD", "1")
-            // Temporary CI diagnostics; remove after the click-through style transition is verified.
-            .env("TM_FLOATING_STYLE_TRACE", "1")
             .output()
             .unwrap();
         assert!(
@@ -141,6 +139,18 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
         let caller = GetThreadDpiAwarenessContext();
         let view =
             FloatingWindow::create(parent, FloatingSettings::default(), content.clone()).unwrap();
+        let assert_presenter_styles = |mode: WINDOW_EX_STYLE| {
+            let actual =
+                u32::from_ne_bytes(GetWindowLongW(view.hwnd(), GWL_EXSTYLE).to_ne_bytes());
+            let mask = WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED | WS_EX_TRANSPARENT;
+            assert_eq!(
+                actual & mask.0,
+                WS_EX_NOREDIRECTIONBITMAP.0 | mode.0,
+                "floating presenter styles: exstyle={actual:#010x}, settings={:?}",
+                view.settings()
+            );
+        };
+        assert_presenter_styles(WINDOW_EX_STYLE(0));
         // The desktop can still be restoring settings before it starts pumping messages.
         // The first visible frame must be committed without pumping messages in the test.
         {
@@ -395,6 +405,7 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
                     view.uses_layered_presentation(),
                     "PNG pixel-alpha hit testing is retained"
                 );
+                assert_presenter_styles(WS_EX_LAYERED);
                 assert!(view.submitted_revision() > 0);
                 eprintln!(
                     "ticket50 native PNG UpdateLayeredWindow succeeded: opacity={percent} dpi={} source-alpha=204",
@@ -407,7 +418,9 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
             view.set_skin(Some(skin), SkinSettings::default()).unwrap();
             assert_eq!(view.presentation_alpha(), 102);
             assert!(!view.uses_layered_presentation());
+            assert_presenter_styles(WINDOW_EX_STYLE(0));
             view.set_skin(None, SkinSettings::default()).unwrap();
+            assert_presenter_styles(WINDOW_EX_STYLE(0));
         }
         let mut text = [0u16; 512];
         let count = GetWindowTextW(view.hwnd(), &mut text);
@@ -423,13 +436,8 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
         settings.locked = true;
         settings.click_through = true;
         settings.hide_fullscreen = true;
-        eprintln!("floating-style click-through request: settings={settings:?}");
         view.apply(settings).unwrap();
-        eprintln!(
-            "floating-style after_apply: exstyle={:#010x}, settings={:?}",
-            u32::from_ne_bytes(GetWindowLongW(view.hwnd(), GWL_EXSTYLE).to_ne_bytes()),
-            view.settings()
-        );
+        assert_presenter_styles(WS_EX_LAYERED | WS_EX_TRANSPARENT);
         assert_eq!(
             SendMessageW(view.hwnd(), WM_NCHITTEST, None, None).0,
             isize::try_from(HTCLIENT).unwrap()
@@ -442,6 +450,7 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
         view.observe_fullscreen(true);
         assert!(!IsWindowVisible(view.hwnd()).as_bool());
         view.recover().unwrap();
+        assert_presenter_styles(WINDOW_EX_STYLE(0));
         assert!(IsWindowVisible(view.hwnd()).as_bool());
         view.observe_fullscreen(false);
         assert!(IsWindowVisible(view.hwnd()).as_bool());

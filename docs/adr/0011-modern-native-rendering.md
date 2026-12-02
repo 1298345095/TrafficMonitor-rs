@@ -25,6 +25,8 @@ BMP 皮肤沿用原有 SRCCOPY 的不透明背景语义，透明形状由独立 
 
 PNG 和穿透模式保留 layered 呈现，以维持零 alpha 像素的命中孔洞及跨进程鼠标穿透。该兼容路径仍有 GPU 读回与 CPU 拷贝；后续直接 Composition 呈现须以真实桌面输入验证为依据。普通 Composition 路径的整体透明度通过 visual opacity 设置。任务栏透明空白区继续由现有 alpha=1 输入 sibling 接收 hover、右键与双击。
 
+浮窗在整个 HWND 生命周期保留创建时的 `WS_EX_NOREDIRECTIONBITMAP`。两种 presenter 都由应用显式提供画面，切换时只增减 `WS_EX_LAYERED`，输入设置独立控制 `WS_EX_TRANSPARENT`。`SetWindowLongPtrW` 使用返回值与 LastError 联合检查，切换失败进入既有回滚路径；回归测试覆盖普通、PNG、BMP、穿透及恢复时的样式位。
+
 ## 帧、DPI 与恢复
 
 布局和 DirectWrite 使用 DIP；HWND、surface 和根 visual 使用物理像素。每次绘制显式设置 D2D 96 DPI、DIP 单位和灰度文字抗锯齿，由绘制入口应用一次 dpi/96 缩放，canvas session 继续组合本次 atlas offset。图片和目标使用预乘 BGRA，画刷颜色保持 straight RGBA。
