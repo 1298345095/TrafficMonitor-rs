@@ -8,7 +8,7 @@ use windows::Win32::{
     },
 };
 
-struct Icon(HICON);
+pub(crate) struct Icon(pub(crate) HICON);
 impl Drop for Icon {
     fn drop(&mut self) {
         // SAFETY: these test icons are owned; the shared system icon is never wrapped here.
@@ -48,7 +48,7 @@ fn decode(bytes: &[u8]) -> (u32, u32, Vec<u8>) {
         (width, height, pixels)
     }
 }
-fn icon(bits: u16, width: i32, pixels: &[u8], mask: [u8; 4]) -> Icon {
+pub(crate) fn icon(bits: u16, width: i32, pixels: &[u8], mask: [u8; 4]) -> Icon {
     // One-row icon resource: BITMAPINFOHEADER, padded bottom-up XOR row, then 1bpp AND row.
     const BITMAP_HEADER: usize = 40;
     const ICON_RESOURCE_VERSION: u32 = 0x0003_0000;

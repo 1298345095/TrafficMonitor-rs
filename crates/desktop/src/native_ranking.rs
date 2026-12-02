@@ -10,25 +10,22 @@ use crate::{
 };
 use std::{cell::RefCell, collections::BTreeMap};
 use windows::Win32::{
-    Foundation::HWND,
+    Foundation::{E_INVALIDARG, HWND},
     Graphics::{
-        Direct2D::{
-            Common::D2D_RECT_F, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, D2D1_DRAW_TEXT_OPTIONS_CLIP,
-            ID2D1Bitmap, ID2D1DeviceContext, ID2D1RenderTarget,
-        },
+        Direct2D::D2D1_DRAW_TEXT_OPTIONS_CLIP,
         DirectWrite::{
             DWRITE_TEXT_ALIGNMENT, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING,
         },
         Imaging::{
-            CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, IWICImagingFactory,
-            WICBitmapDitherTypeNone, WICBitmapPaletteTypeCustom,
+            CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, IWICFormatConverter,
+            IWICImagingFactory, WICBitmapDitherTypeNone, WICBitmapPaletteTypeCustom,
         },
     },
     UI::WindowsAndMessaging::HICON,
 };
-use windows_canvas::DrawingSession;
+use windows_canvas::{Bitmap, DrawingSession, Rect};
 use windows_numerics::Vector2;
-use windows_result::Result;
+use windows_result::{Error, Result};
 
 #[cfg(test)]
 mod tests;
@@ -83,7 +80,7 @@ struct Icons {
 }
 struct Icon {
     handle: HICON,
-    bitmap: ID2D1Bitmap,
+    bitmap: Bitmap,
 }
 
 impl Renderer {
@@ -239,22 +236,11 @@ impl Painter {
         {
             let icons = self.icons.borrow();
             if let Some(icon) = icons.entries.get(&row.identity) {
-                // SAFETY: bitmap belongs to the current Surface generation and remains borrowed through drawing.
-                unsafe {
-                    ID2D1RenderTarget::DrawBitmap(
-                        target.as_interface::<ID2D1DeviceContext>(),
-                        &icon.bitmap,
-                        Some(&D2D_RECT_F {
-                            left: 18.0,
-                            top: y + 6.0,
-                            right: 36.0,
-                            bottom: y + 24.0,
-                        }),
-                        1.0,
-                        D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
-                        None,
-                    );
-                }
+                target.draw_bitmap(
+                    &icon.bitmap,
+                    &Rect::from_xywh(18.0, y + 6.0, 18.0, 18.0),
+                    1.0,
+                );
             }
         }
         let rate_width = self
@@ -280,8 +266,8 @@ impl Painter {
             false,
         )
     }
-    fn icon_bitmap(&self, target: &ID2D1RenderTarget, icon: HICON) -> Result<ID2D1Bitmap> {
-        // SAFETY: the scene retains its borrowed icons through this synchronous copy into a GPU texture.
+    fn icon_source(&self, icon: HICON) -> Result<IWICFormatConverter> {
+        // SAFETY: the scene retains this borrowed icon through its synchronous WIC decode.
         unsafe {
             let source = self.wic.CreateBitmapFromHICON(icon)?;
             let converter = self.wic.CreateFormatConverter()?;
@@ -293,12 +279,26 @@ impl Painter {
                 0.0,
                 WICBitmapPaletteTypeCustom,
             )?;
-            target.CreateBitmapFromWicBitmap(&converter, None)
+            Ok(converter)
         }
     }
+    fn icon_bitmap(&self, target: &DrawingSession<'_>, icon: HICON) -> Result<Bitmap> {
+        const BGRA_BYTES_PER_PIXEL: u32 = 4;
+        let source = self.icon_source(icon)?;
+        let (mut width, mut height) = (0, 0);
+        // SAFETY: the owned converter writes into two distinct initialized dimension outputs.
+        unsafe { source.GetSize(&raw mut width, &raw mut height)? };
+        let invalid_size = || Error::from_hresult(E_INVALIDARG);
+        let stride = width
+            .checked_mul(BGRA_BYTES_PER_PIXEL)
+            .ok_or_else(invalid_size)?;
+        let bytes = stride.checked_mul(height).ok_or_else(invalid_size)?;
+        let mut pixels = vec![0; usize::try_from(bytes).expect("u32 icon buffer fits usize")];
+        // SAFETY: the tightly packed buffer covers every converted premultiplied BGRA row.
+        unsafe { source.CopyPixels(std::ptr::null(), stride, &mut pixels)? };
+        target.create_bitmap(&pixels, width, height)
+    }
     fn prepare_icons(&self, target: &DrawingSession<'_>, generation: u64, scene: &Scene) {
-        let target = target.as_interface::<ID2D1DeviceContext>();
-        let target: &ID2D1RenderTarget = target;
         let mut icons = self.icons.borrow_mut();
         // A renderer has one Surface whose generation increases across every device replacement.
         if icons.generation != generation {

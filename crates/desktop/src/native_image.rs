@@ -16,7 +16,7 @@ use windows::Win32::{
 use windows_result::{Error, Result};
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// Copy an icon into a PNG without taking ownership of the input HICON.
 /// # Errors

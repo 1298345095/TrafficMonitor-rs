@@ -22,6 +22,8 @@ core 的构建脚本经 build_support/provenance.rs 生成全局 Build ID，并�
 
 皮肤 GPU 路径直接接收 DrawingSession，用 Canvas Bitmap 缓存已解码的预乘 BGRA 背景，并通过 Canvas 完成纹理上传、缩放、中心裁剪和画刷绘制。缓存仍同时验证 Surface generation 与设备的 canonical COM identity，DPI、布局和字体变化不重复上传背景。该路径只为设备身份查询和已有 fallible DirectWrite layout 绘制保留原生接口；离屏兼容路径继续使用原生 WIC render target。原 GPU 绘制方式作为回归对照，验证硬件/WARP 在多种 DPI 下的采样和透明度。
 
+排行图标也缓存为 Canvas Bitmap。`windows-canvas` 0.101 没有 HICON 构造入口，薄适配继续用 WIC 解码为 32bppPBGRA，通过一次 CopyPixels 临时缓冲完成 Canvas 上传。成功缓存后，数字、文字和 DPI 更新不重新转换或上传；HICON 句柄或 Surface generation 变化时缓存失效，离开的进程行释放纹理。原始 HICON 始终借用，解码失败仍只省略图标，保留进程名与速率。
+
 进程身份与归属查询、同步消息管道、服务安装、桌面进程操作及磁盘查询中的句柄使用 `windows-core::Owned` 释放。创建和访问仍经过各领域的薄适配，保留原有最小权限、PID/创建时间校验、管道对端验证和安装目录在操作完成前禁止删除共享的规则。借用的句柄与伪句柄不交给 Owned；需要跨线程传递的图标和崩溃处理器的事件仍保留专用所有权边界。
 
 下列行为仍使用窄范围的原生互操作：
