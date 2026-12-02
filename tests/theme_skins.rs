@@ -350,11 +350,11 @@ fn run_private_theme_fixture() -> usize {
         );
         let view_hwnd = view.hwnd();
         drop(view);
-        assert!(!IsWindow(view_hwnd).as_bool());
+        assert!(!IsWindow(Some(view_hwnd)).as_bool());
         drop(settings_window);
-        assert!(!IsWindow(hwnd).as_bool());
+        assert!(!IsWindow(Some(hwnd)).as_bool());
         DestroyWindow(parent).unwrap();
-        assert!(!IsWindow(parent).as_bool());
+        assert!(!IsWindow(Some(parent)).as_bool());
         desktop.0 as usize
     }
 }
