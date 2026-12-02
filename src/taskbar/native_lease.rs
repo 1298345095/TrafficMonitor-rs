@@ -3,9 +3,8 @@ use super::{
     DestroyWindow, DetachOutcome, DisplayContent, DpiContext, FindWindowExW, GW_CHILD, GW_HWNDNEXT,
     GetClientRect, GetDpiForWindow, GetParent, GetWindow, GetWindowDpiAwarenessContext, HWND,
     InvalidateRect, IsWindowVisible, PCWSTR, POINT, RECT, ReconcileOutcome, Reservation,
-    SW_SHOWNOACTIVATE, SetLayeredWindowAttributes, ShowWindow, TaskbarDisplay, TaskbarFont,
-    create_child, create_font, failure, measure, opacity, pid, rect, register_view_class, set_rect,
-    view_state, w, wide,
+    SW_SHOWNOACTIVATE, ShowWindow, TaskbarDisplay, TaskbarFont, create_child, create_font, failure,
+    measure, pid, rect, register_view_class, set_rect, view_state, w, wide,
 };
 use windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT;
 use windows::Win32::{
@@ -109,7 +108,7 @@ impl NativeLease {
             if !lease.same_host() {
                 return Err("native taskbar bridge identity changed".into());
             }
-            lease.exclusive(None, None, None)?;
+            lease.exclusive(None, None)?;
             Ok(Some(lease))
         }
     }
@@ -152,19 +151,13 @@ impl NativeLease {
         ))
     }
 
-    pub fn exclusive(
-        &self,
-        own: Option<HWND>,
-        area: Option<HWND>,
-        input: Option<HWND>,
-    ) -> Result<(), String> {
+    pub fn exclusive(&self, own: Option<HWND>, area: Option<HWND>) -> Result<(), String> {
         // SAFETY: inspect direct-child metadata only, allowing the observed shell skeleton.
         unsafe {
             let mut next = GetWindow(self.root, GW_CHILD).ok();
             while let Some(window) = next {
                 if Some(window) != own
                     && Some(window) != area
-                    && Some(window) != input
                     && window != self.bridge
                     && IsWindowVisible(window).as_bool()
                     && (pid(window) != self.pid
@@ -268,10 +261,9 @@ impl TaskbarDisplay {
         let font_spec = content
             .taskbar_frame()
             .map_or_else(TaskbarFont::default, |frame| frame.appearance.font.clone());
-        let font = create_font(lease.dpi, &font_spec)?;
+        let font = create_font(&font_spec)?;
         let columns = measure(
-            lease.root,
-            font.0,
+            &font.0,
             lease.dpi,
             &content,
             lease.axis,
@@ -297,11 +289,8 @@ impl TaskbarDisplay {
             target_device: super::targets::monitor_identity(lease.root),
         };
         display.layout_ranking_area(area)?;
-        let (key, flags) = opacity(&display.state.content.borrow());
-        // SAFETY: only the owned hidden view is changed, with no content borrow held across call.
-        unsafe { SetLayeredWindowAttributes(window, key, 255, flags) }
-            .map_err(|e| failure("set native taskbar opacity", e))?;
-        lease.exclusive(Some(window), display.ranking_area(), display.input_window())?;
+        display.state.present(window)?;
+        lease.exclusive(Some(window), display.ranking_area())?;
         if let Reservation::Native(lease) = &mut display.reservation {
             lease.apply(reserved)?;
         }
@@ -328,7 +317,6 @@ impl TaskbarDisplay {
         if let Err(error) = lease.exclusive(
             self.owns_window().then_some(self.window),
             self.ranking_area(),
-            self.input_window(),
         ) {
             self.show_owned(false);
             return Err(error);
@@ -339,11 +327,10 @@ impl TaskbarDisplay {
             .taskbar_frame()
             .map_or_else(TaskbarFont::default, |frame| frame.appearance.font.clone());
         let font = (font_spec != self.state.font_spec)
-            .then(|| create_font(lease.dpi, &font_spec))
+            .then(|| create_font(&font_spec))
             .transpose()?;
         let columns = match measure(
-            self.parent,
-            font.as_ref().unwrap_or(&self.state.font).0,
+            &font.as_ref().unwrap_or(&self.state.font).0,
             lease.dpi,
             &content,
             lease.axis,
@@ -385,6 +372,9 @@ impl TaskbarDisplay {
             && rect(self.window)? == view
             && unsafe { IsWindowVisible(self.window).as_bool() }
         {
+            if !self.state.surface.borrow().is_valid() {
+                self.state.present(self.window)?;
+            }
             return Ok(if self.sync_input()? {
                 ReconcileOutcome::LayoutChanged
             } else {
@@ -403,10 +393,6 @@ impl TaskbarDisplay {
                     .map_err(|e| failure("destroy reparented native view", e))?;
             }
             self.window = create_child(self.parent, view, &self.state, &wide(&content.text()))?;
-            let (key, flags) = opacity(&content);
-            // SAFETY: newly created owned view, no RefCell borrow across synchronous calls.
-            unsafe { SetLayeredWindowAttributes(self.window, key, 255, flags) }
-                .map_err(|e| failure("recovered native taskbar opacity", e))?;
         }
         self.layout_ranking_area(area)?;
         if reserved != lease.applied_bounds()? {
@@ -416,6 +402,7 @@ impl TaskbarDisplay {
         }
         set_rect(self.window, self.parent, view)?;
         self.verify_native(view, area)?;
+        self.state.present(self.window)?;
         self.show_owned(true);
         self.sync_input()?;
         Ok(if recreate {
@@ -465,11 +452,6 @@ impl TaskbarDisplay {
             if let Some(window) = self.ranking_area() {
                 let _ = ShowWindow(window, command);
             }
-            if !show {
-                if let Some(window) = self.input_window() {
-                    let _ = ShowWindow(window, command);
-                }
-            }
         }
     }
 
@@ -493,7 +475,6 @@ impl TaskbarDisplay {
             // Retain the original live witness and active lease across a failed retarget retry.
             return restoration;
         }
-        self.destroy_input()?;
         self.ranking_area = None;
         if self.owns_window() {
             // SAFETY: restore while witness is live, then destroy before freeing ViewState.

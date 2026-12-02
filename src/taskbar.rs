@@ -7,8 +7,10 @@ use crate::taskbar_appearance::{GraphHistory, TaskbarFont};
 mod native_lease;
 mod paint;
 mod pointer;
+mod preview;
 mod ranking_area;
 mod targets;
+use crate::rendering::{Font as TextFont, TextEngine, composition::Surface};
 use native_lease::NativeLease;
 use std::cell::{Cell, RefCell};
 pub use targets::{TaskbarTargets, discover_targets};
@@ -84,19 +86,10 @@ impl Axis {
 }
 use windows::{
     Win32::{
-        Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
-        Graphics::Gdi::{
-            ANTIALIASED_QUALITY, BeginPaint, CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET,
-            DeleteObject, EndPaint, FillRect, GetDC, GetStockObject, HBRUSH, HDC, HFONT,
-            InvalidateRect, OUT_DEFAULT_PRECIS, PAINTSTRUCT, ReleaseDC, ScreenToClient,
-            SelectObject,
-        },
+        Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+        Graphics::Gdi::{BeginPaint, EndPaint, InvalidateRect, PAINTSTRUCT, ScreenToClient},
         System::LibraryLoader::GetModuleHandleW,
         UI::{
-            Controls::{
-                BPBF_COMPATIBLEBITMAP, BeginBufferedPaint, BufferedPaintInit, BufferedPaintUnInit,
-                EndBufferedPaint,
-            },
             HiDpi::{
                 DPI_AWARENESS_CONTEXT, GetDpiForWindow, GetWindowDpiAwarenessContext,
                 SetThreadDpiAwarenessContext,
@@ -106,12 +99,11 @@ use windows::{
                 FindWindowExW, FindWindowW, GW_CHILD, GW_HWNDNEXT, GWLP_USERDATA, GetClientRect,
                 GetParent, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
                 GetWindowThreadProcessId, HTCLIENT, IDC_ARROW, IsChild, IsWindow, IsWindowVisible,
-                LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, LWA_COLORKEY, LoadCursorW,
-                PostMessageW, RegisterClassW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER,
-                SetCursor, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos,
-                SetWindowTextW, ShowWindow, WM_APP, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP,
-                WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WM_SETCURSOR, WNDCLASSW, WS_CHILD,
-                WS_EX_LAYERED, WS_EX_NOACTIVATE,
+                LoadCursorW, PostMessageW, RegisterClassW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
+                SWP_NOZORDER, SetCursor, SetWindowLongPtrW, SetWindowPos, SetWindowTextW,
+                ShowWindow, WM_APP, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NCCREATE,
+                WM_NCDESTROY, WM_PAINT, WM_SETCURSOR, WNDCLASSW, WS_CHILD, WS_EX_NOACTIVATE,
+                WS_EX_NOREDIRECTIONBITMAP,
             },
         },
     },
@@ -155,14 +147,7 @@ pub enum DetachOutcome {
     LayoutChanged,
 }
 
-struct Font(HFONT);
-
-impl Drop for Font {
-    fn drop(&mut self) {
-        // SAFETY: the owned font is no longer selected into a DC or used by a window.
-        let _ = unsafe { DeleteObject(self.0.into()) };
-    }
-}
+struct Font(TextEngine);
 
 struct DpiContext(DPI_AWARENESS_CONTEXT);
 
@@ -189,12 +174,50 @@ impl Drop for DpiContext {
 
 struct ViewState {
     controller: HWND,
-    input: Cell<HWND>,
+    surface: RefCell<Surface>,
     font: Font,
     font_spec: TaskbarFont,
     content: RefCell<DisplayContent>,
     graphs: RefCell<GraphHistory>,
     layout: Cell<paint::MeasuredLayout>,
+}
+impl ViewState {
+    fn present(&self, hwnd: HWND) -> Result<(), String> {
+        // SAFETY: this owner retains its HWND on the window thread throughout GPU submission.
+        unsafe {
+            let _context = DpiContext::enter(GetWindowDpiAwarenessContext(hwnd))?;
+            let mut client = RECT::default();
+            GetClientRect(hwnd, &raw mut client)
+                .map_err(|e| failure("taskbar client bounds", e))?;
+            let dpi = GetDpiForWindow(hwnd);
+            let content = self.content.borrow();
+            let history = self.graphs.borrow();
+            self.surface
+                .borrow_mut()
+                .render(
+                    hwnd,
+                    (
+                        u32::try_from(client.right.max(0)).unwrap(),
+                        u32::try_from(client.bottom.max(0)).unwrap(),
+                    ),
+                    dpi,
+                    255,
+                    |target, _| {
+                        paint::draw(
+                            target,
+                            client,
+                            &self.font.0,
+                            dpi,
+                            self.layout.get(),
+                            &content,
+                            &history,
+                            false,
+                        )
+                    },
+                )
+                .map_err(|e| failure("present taskbar composition", e))
+        }
+    }
 }
 
 /// This UI-thread-owned view never owns Explorer or its windows.
@@ -318,21 +341,14 @@ impl TaskbarDisplay {
         {
             return Err("task buttons have unsupported or empty geometry".into());
         }
-        // SAFETY: DPI query reads a live discovered window. GDI creates a separately owned font.
+        // SAFETY: DPI query reads a live discovered window; DirectWrite owns the text format.
         let dpi = unsafe { GetDpiForWindow(parent) };
         let font_spec = content
             .taskbar_frame()
             .map_or_else(TaskbarFont::default, |frame| frame.appearance.font.clone());
-        let font = create_font(dpi, &font_spec)?;
+        let font = create_font(&font_spec)?;
         let axis = Axis::from_bounds(rect(root)?)?;
-        let layout = measure(
-            parent,
-            font.0,
-            dpi,
-            &content,
-            axis,
-            axis.cross(original_buttons),
-        )?;
+        let layout = measure(&font.0, dpi, &content, axis, axis.cross(original_buttons))?;
         let area_width =
             i32::from(content.ranking_area_width()) * i32::try_from(dpi).unwrap_or(96) / 96;
         let (view_rect, area, reserved_buttons) =
@@ -363,14 +379,9 @@ impl TaskbarDisplay {
         };
         let mut display = display;
         display.layout_ranking_area(area)?;
-        // SAFETY: the owned layered surface keeps GDI foreground opaque; only the configured
-        // background is keyed out. This does not change the shell's composition policy.
-        let (key, flags) = opacity(&display.state.content.borrow());
-        unsafe { SetLayeredWindowAttributes(window, key, 255, flags) }
-            .map_err(|e| failure("set taskbar opacity", e))?;
+        display.state.present(window)?;
         set_rect(buttons, parent, reserved_buttons)?;
-        // SAFETY: showing our own child does not activate or reposition Explorer.
-        let _ = unsafe { ShowWindow(window, SW_SHOWNOACTIVATE) };
+        display.show_owned(true);
         display.sync_input()?;
         let status = display.status()?;
         if !status.is_child
@@ -389,7 +400,6 @@ impl TaskbarDisplay {
     /// Returns an error when the owned child is gone or Win32 cannot update its content.
     pub fn update(&self, content: DisplayContent) -> Result<(), String> {
         let text = wide(&content.text());
-        let (key, flags) = opacity(&content);
         if let Some(frame) = content.taskbar_frame() {
             self.state.graphs.borrow_mut().observe(frame);
         }
@@ -399,14 +409,13 @@ impl TaskbarDisplay {
         }
         // SAFETY: only this owner's child is updated; the text buffer lasts through the call.
         unsafe {
-            SetLayeredWindowAttributes(self.window, key, 255, flags)
-                .map_err(|error| failure("apply taskbar colors", error))?;
             SetWindowTextW(self.window, PCWSTR(text.as_ptr()))
                 .map_err(|e| failure("update taskbar text", e))?;
             InvalidateRect(Some(self.window), None, false)
                 .ok()
                 .map_err(|e| failure("invalidate taskbar", e))?;
         }
+        self.state.present(self.window)?;
         self.sync_input()?;
         Ok(())
     }
@@ -459,7 +468,14 @@ impl TaskbarDisplay {
             // SAFETY: metadata query verifies the owned child's original parent.
             if unsafe { GetParent(window).ok() } == Some(self.parent) {
                 let changed = rect(window)? != bounds;
-                set_rect(window, self.parent, bounds)?;
+                if changed {
+                    set_rect(window, self.parent, bounds)?;
+                }
+                if let Some(area) = self.ranking_area.as_ref() {
+                    if changed || !area.valid() {
+                        area.present()?;
+                    }
+                }
                 return Ok(changed);
             }
         }
@@ -468,7 +484,7 @@ impl TaskbarDisplay {
             self.parent,
             self.state.controller,
             bounds,
-            matches!(self.reservation, Reservation::Classic(_)),
+            false,
         )?);
         Ok(true)
     }
@@ -552,6 +568,7 @@ impl TaskbarDisplay {
         next.state
             .graphs
             .replace(self.state.graphs.borrow().clone());
+        next.state.present(next.window)?;
         *self = next;
         Ok(ReconcileOutcome::Recovered)
     }
@@ -597,11 +614,10 @@ impl TaskbarDisplay {
         let font = if dpi == self.dpi && font_spec == self.state.font_spec {
             None
         } else {
-            Some(create_font(dpi, &font_spec)?)
+            Some(create_font(&font_spec)?)
         };
         let layout = match measure(
-            self.parent,
-            font.as_ref().unwrap_or(&self.state.font).0,
+            &font.as_ref().unwrap_or(&self.state.font).0,
             dpi,
             &self.state.content.borrow(),
             lease.axis,
@@ -637,7 +653,6 @@ impl TaskbarDisplay {
             lease.buttons,
             self.owns_window().then_some(self.window),
             self.ranking_area(),
-            self.input_window(),
         )?;
         let area_changed = self.layout_ranking_area(area)?;
         if recreate {
@@ -648,10 +663,6 @@ impl TaskbarDisplay {
             }
             let text = wide(&self.state.content.borrow().text());
             self.window = create_child(self.parent, view, &self.state, &text)?;
-            // SAFETY: the new owned child receives the same layered surface policy as attach.
-            let (key, flags) = opacity(&self.state.content.borrow());
-            unsafe { SetLayeredWindowAttributes(self.window, key, 255, flags) }
-                .map_err(|e| failure("set recovered taskbar opacity", e))?;
         }
         if parent_rect == lease.parent_rect
             && !area_changed
@@ -662,6 +673,9 @@ impl TaskbarDisplay {
             // SAFETY: the owned child identity and host generation were checked above.
             && unsafe { IsWindowVisible(self.window).as_bool() }
         {
+            if !self.state.surface.borrow().is_valid() {
+                self.state.present(self.window)?;
+            }
             return Ok(if self.sync_input()? {
                 ReconcileOutcome::LayoutChanged
             } else {
@@ -682,6 +696,7 @@ impl TaskbarDisplay {
             set_rect(lease.buttons, self.parent, reserved)?;
         }
         set_rect(self.window, self.parent, view)?;
+        self.state.present(self.window)?;
         // SAFETY: our live owned view is shown without activating Explorer and then repainted.
         unsafe {
             self.show_owned(true);
@@ -777,7 +792,6 @@ impl TaskbarDisplay {
         }
         lease.reservation_active = false;
         self.reservation = Reservation::Classic(lease);
-        self.destroy_input()?;
         self.ranking_area = None;
         if self.owns_window() {
             // SAFETY: destroy our own state-bearing child even if an external actor reparented it.
@@ -831,24 +845,13 @@ fn view_state(
     }
     Box::new(ViewState {
         controller,
-        input: Cell::new(HWND::default()),
+        surface: RefCell::new(Surface::new()),
         font,
         font_spec,
         content: RefCell::new(content),
         graphs: RefCell::new(graphs),
         layout: Cell::new(layout),
     })
-}
-fn opacity(content: &DisplayContent) -> (COLORREF, LAYERED_WINDOW_ATTRIBUTES_FLAGS) {
-    let Some(frame) = content.taskbar_frame() else {
-        return (COLORREF(0), LWA_ALPHA);
-    };
-    let colors = frame.appearance.resolved_colors(frame.theme);
-    if colors.is_background_transparent() {
-        (COLORREF(colors.background), LWA_ALPHA | LWA_COLORKEY)
-    } else {
-        (COLORREF(0), LWA_ALPHA)
-    }
 }
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(Some(0)).collect()
@@ -906,11 +909,12 @@ fn set_rect(window: HWND, parent: HWND, value: RECT) -> Result<(), String> {
 }
 fn create_child(parent: HWND, view: RECT, state: &ViewState, text: &[u16]) -> Result<HWND, String> {
     let origin = client_origin(parent, view.left, view.top)?;
+    state.surface.borrow_mut().detach();
     // SAFETY: the module remains loaded, state is boxed by the caller, and text is copied by Win32.
     unsafe {
         let instance = HINSTANCE(GetModuleHandleW(None).map_err(|e| failure("module", e))?.0);
         CreateWindowExW(
-            WS_EX_NOACTIVATE | WS_EX_LAYERED,
+            WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
             CLASS,
             PCWSTR(text.as_ptr()),
             WS_CHILD,
@@ -931,7 +935,6 @@ fn ensure_exclusive(
     buttons: HWND,
     own: Option<HWND>,
     area: Option<HWND>,
-    input: Option<HWND>,
 ) -> Result<(), String> {
     // SAFETY: only direct-child metadata is inspected; no foreign pointers are dereferenced.
     unsafe {
@@ -940,7 +943,6 @@ fn ensure_exclusive(
             if window != buttons
                 && Some(window) != own
                 && Some(window) != area
-                && Some(window) != input
                 && IsWindowVisible(window).as_bool()
             {
                 return Err(format!(
@@ -952,56 +954,26 @@ fn ensure_exclusive(
     }
     Ok(())
 }
-fn create_font(dpi: u32, description: &TaskbarFont) -> Result<Font, String> {
-    let face = wide(&description.face);
-    // SAFETY: GDI returns an independently owned font; it is never selected across this call.
-    let font = Font(unsafe {
-        CreateFontW(
-            description.height(dpi),
-            0,
-            0,
-            0,
-            if description.style & 1 != 0 { 700 } else { 400 },
-            u32::from(description.style & 2 != 0),
-            u32::from(description.style & 4 != 0),
-            u32::from(description.style & 8 != 0),
-            DEFAULT_CHARSET,
-            OUT_DEFAULT_PRECIS,
-            CLIP_DEFAULT_PRECIS,
-            // Grayscale smoothing avoids RGB subpixel fringes in the color-keyed layer.
-            ANTIALIASED_QUALITY,
-            0,
-            PCWSTR(face.as_ptr()),
-        )
-    });
-    if font.0.is_invalid() {
-        return Err(failure(
-            "create taskbar font",
-            windows::core::Error::from_thread(),
-        ));
-    }
-    Ok(font)
+fn create_font(description: &TaskbarFont) -> Result<Font, String> {
+    TextEngine::new(TextFont {
+        name: description.face.clone(),
+        size: f32::from(description.points) * 96.0 / 72.0,
+        bold: description.style & 1 != 0,
+        italic: description.style & 2 != 0,
+        underline: description.style & 4 != 0,
+        strike: description.style & 8 != 0,
+    })
+    .map(Font)
+    .map_err(|e| failure("create taskbar text format", e))
 }
 fn measure(
-    parent: HWND,
-    font: HFONT,
+    engine: &TextEngine,
     dpi: u32,
     content: &DisplayContent,
     axis: Axis,
     cross: i32,
 ) -> Result<paint::MeasuredLayout, String> {
-    // SAFETY: DC belongs to the live parent; selection is restored before releasing it.
-    unsafe {
-        let dc = GetDC(Some(parent));
-        if dc.is_invalid() {
-            return Err("get taskbar measurement DC failed".into());
-        }
-        let previous = SelectObject(dc, font.into());
-        let columns = paint::measure_layout(dc, dpi, content, axis, cross);
-        SelectObject(dc, previous);
-        ReleaseDC(Some(parent), dc);
-        columns
-    }
+    paint::measure_layout(engine, dpi, content, axis, cross)
 }
 
 /// Renders the same taskbar frame into a native settings preview DC without sampling or attachment.
@@ -1017,26 +989,14 @@ pub fn draw_preview(
     let description = content
         .taskbar_frame()
         .map_or_else(TaskbarFont::default, |frame| frame.appearance.font.clone());
-    let font = create_font(dpi, &description)?;
-    // SAFETY: caller owns this drawing DC; the previous selection is restored before font drop.
-    let columns = unsafe {
-        let previous = SelectObject(dc, font.0.into());
-        let measured = paint::measure_layout(
-            dc,
-            dpi,
-            content,
-            Axis::Horizontal,
-            bounds.bottom - bounds.top,
-        );
-        SelectObject(dc, previous);
-        measured?
-    };
-    paint::draw(dc, bounds, font.0, dpi, columns, content, history)
+    let font = create_font(&description)?;
+    preview::draw(dc, bounds, dpi, content, history, &font.0)
+        .map_err(|e| failure("render taskbar preview", e))
 }
 
 #[allow(
     clippy::too_many_lines,
-    reason = "keep child mouse dispatch and GDI paint lifetime together"
+    reason = "keep child mouse dispatch and composition lifetime together"
 )]
 unsafe extern "system" fn view_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if set_client_cursor(message, lp) {
@@ -1050,7 +1010,7 @@ unsafe extern "system" fn view_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
     // SAFETY: this pointer is only populated while its Box owner remains alive.
     let pointer = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const ViewState;
     if !pointer.is_null() {
-        // SAFETY: immutable state contains only the controller handle and owned font.
+        // SAFETY: this UI-thread owner retains state through window destruction.
         let state = unsafe { &*pointer };
         match message {
             WM_LBUTTONUP | WM_LBUTTONDBLCLK => {
@@ -1106,45 +1066,21 @@ unsafe extern "system" fn view_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                 return LRESULT(0);
             }
             WM_PAINT => {
-                // SAFETY: paint buffers and UTF-16 text are local, font selection is restored, and
-                // BeginPaint/EndPaint are paired. There are no retained borrows across a modal loop.
+                // SAFETY: validate this HWND; the retained composition surface supplies its pixels.
                 unsafe {
                     let mut paint = PAINTSTRUCT::default();
-                    let dc = BeginPaint(hwnd, &raw mut paint);
-                    let mut client = RECT::default();
-                    let _ = GetClientRect(hwnd, &raw mut client);
-                    // Compose the background and glyphs away from the visible client. A failed
-                    // composition keeps the previous frame; normal metric updates invalidate again.
-                    if BufferedPaintInit().is_ok() {
-                        let mut buffered_dc = HDC::default();
-                        let buffer = BeginBufferedPaint(
-                            dc,
-                            &raw const client,
-                            BPBF_COMPATIBLEBITMAP,
-                            None,
-                            &raw mut buffered_dc,
-                        );
-                        if buffer != 0 {
-                            let content = state.content.borrow();
-                            let result = paint::draw(
-                                buffered_dc,
-                                client,
-                                state.font.0,
-                                GetDpiForWindow(hwnd),
-                                state.layout.get(),
-                                &content,
-                                &state.graphs.borrow(),
-                            );
-                            let _ = EndBufferedPaint(buffer, result.is_ok());
+                    BeginPaint(hwnd, &raw mut paint);
+                    if !state.surface.borrow().is_valid() {
+                        if let Err(error) = state.present(hwnd) {
+                            tracing::error!(%error, "taskbar composition recovery failed");
                         }
-                        let _ = BufferedPaintUnInit();
                     }
                     let _ = EndPaint(hwnd, &raw const paint);
                 }
                 return LRESULT(0);
             }
             WM_NCDESTROY => {
-                pointer::view_destroyed(state, hwnd);
+                state.surface.borrow_mut().detach();
                 // SAFETY: clear ownership identity before the HWND can be recycled.
                 unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0) };
             }

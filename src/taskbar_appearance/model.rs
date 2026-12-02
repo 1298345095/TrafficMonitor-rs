@@ -45,7 +45,7 @@ impl Default for Colors {
     }
 }
 impl Colors {
-    /// The background is keyed out while text and graphs remain opaque.
+    /// The persisted color pair selects a transparent background; text and graphs keep their Alpha.
     #[must_use]
     pub const fn is_background_transparent(&self) -> bool {
         self.background == self.transparent
@@ -56,7 +56,7 @@ impl Colors {
             self.transparent = self.background;
         } else if self.is_background_transparent() {
             // Keep the persisted color pair compatible with the original INI model.
-            // The renderer disables color keying for an opaque background.
+            // The renderer maps this pair to opaque or transparent GPU background Alpha.
             const OPAQUE_COLOR_KEY: u32 = 0xff_00_ff;
             self.transparent = if self.background == OPAQUE_COLOR_KEY {
                 OPAQUE_COLOR_KEY ^ 1

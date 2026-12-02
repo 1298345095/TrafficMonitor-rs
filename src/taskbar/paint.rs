@@ -1,13 +1,29 @@
-//! Shared native taskbar/preview renderer. Painting only reads completed graph observations.
-#![allow(
-    unsafe_code,
-    reason = "UI-owned GDI handles and synchronous initialized buffers"
-)]
+//! Shared DirectWrite layout and Direct2D scenes for the live view and offscreen preview.
 use super::{Axis, DISPLAY_COLUMNS};
 use crate::{
     display_settings::{DisplayContent, MonitorItem},
+    rendering::{TextEngine, colorref},
     taskbar_appearance::{Colors, GraphHistory, TaskbarLayout},
 };
+use windows::{
+    Win32::{
+        Foundation::{RECT, SIZE},
+        Graphics::{
+            Direct2D::{
+                Common::D2D_RECT_F, D2D1_ANTIALIAS_MODE_ALIASED,
+                D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, ID2D1RenderTarget,
+            },
+            DirectWrite::{
+                DWRITE_TEXT_ALIGNMENT, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
+                DWRITE_TEXT_ALIGNMENT_TRAILING,
+            },
+        },
+    },
+    core::Result,
+};
+use windows_numerics::Vector2;
+#[cfg(test)]
+mod tests;
 
 #[derive(Clone, Copy)]
 pub(super) struct MeasuredLayout {
@@ -18,12 +34,12 @@ pub(super) struct MeasuredLayout {
 }
 
 pub(super) fn measure_layout(
-    dc: HDC,
+    engine: &TextEngine,
     dpi: u32,
     content: &DisplayContent,
     axis: Axis,
     cross: i32,
-) -> Result<MeasuredLayout, String> {
+) -> std::result::Result<MeasuredLayout, String> {
     if cross <= 0 {
         return Err("taskbar content thickness is empty".into());
     }
@@ -39,7 +55,7 @@ pub(super) fn measure_layout(
     if axis == Axis::Vertical {
         let default_layout = TaskbarLayout::default();
         let settings = layout.unwrap_or(&default_layout);
-        let line = text_size(dc, "Mg")?.cy
+        let line = text_size(engine, dpi, "Mg")?.cy
             + 2 * scale(
                 i32::from(settings.vertical_margin).abs()
                     + i32::from(settings.offset_top).abs()
@@ -55,8 +71,8 @@ pub(super) fn measure_layout(
             return Err("taskbar thickness cannot fit the selected text".into());
         }
         for (index, value) in content.items().iter().enumerate() {
-            let label = text_size(dc, &value.label)?.cx;
-            let numeric = text_size(dc, &value.value)?.cx;
+            let label = text_size(engine, dpi, &value.label)?.cx;
+            let numeric = text_size(engine, dpi, &value.value)?.cx;
             if numeric > cross - padding {
                 return Err(
                     "vertical taskbar thickness cannot fit the selected numeric value".into(),
@@ -77,7 +93,7 @@ pub(super) fn measure_layout(
             }
         }
     } else {
-        let columns = measure(dc, dpi, content)?;
+        let columns = measure(engine, dpi, content)?;
         result.extent = columns.iter().sum();
         let horizontal = layout.is_some_and(|layout| layout.horizontal);
         for index in 0..content.items().len() {
@@ -111,21 +127,11 @@ pub(super) fn measure_layout(
     }
     Ok(result)
 }
-use windows::Win32::{
-    Foundation::{COLORREF, RECT, SIZE},
-    Graphics::Gdi::{
-        CreatePen, CreateSolidBrush, DRAW_TEXT_FORMAT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT,
-        DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW, FillRect,
-        GetTextExtentPoint32W, HDC, HFONT, LineTo, MoveToEx, PS_DASH, PS_SOLID, SelectObject,
-        SetBkMode, SetPixelV, SetTextColor, TRANSPARENT,
-    },
-};
-
 pub(super) fn measure(
-    dc: HDC,
+    engine: &TextEngine,
     dpi: u32,
     content: &DisplayContent,
-) -> Result<[i32; DISPLAY_COLUMNS], String> {
+) -> std::result::Result<[i32; DISPLAY_COLUMNS], String> {
     let mut columns = [0; DISPLAY_COLUMNS];
     let mut labels = [0; DISPLAY_COLUMNS];
     let mut values = [0; DISPLAY_COLUMNS];
@@ -145,12 +151,12 @@ pub(super) fn measure(
         };
         if layout.is_some() && content.process_parts(index).is_none() {
             let value = &content.items()[index];
-            labels[column] = labels[column].max(text_size(dc, &value.label)?.cx);
+            labels[column] = labels[column].max(text_size(engine, dpi, &value.label)?.cx);
             for text in [
                 value.value.as_str(),
                 hint.strip_prefix(&value.label).unwrap_or(hint),
             ] {
-                values[column] = values[column].max(text_size(dc, text)?.cx);
+                values[column] = values[column].max(text_size(engine, dpi, text)?.cx);
             }
             columns[column] = columns[column].max(labels[column] + values[column]);
             continue;
@@ -159,7 +165,7 @@ pub(super) fn measure(
             .process_parts(index)
             .map(|(_, rate)| format!("{rate}    "));
         for text in [numeric.as_ref().unwrap_or(text), hint] {
-            let size = text_size(dc, text)?;
+            let size = text_size(engine, dpi, text)?;
             columns[column] = columns[column].max(size.cx);
         }
     }
@@ -179,161 +185,203 @@ pub(super) fn measure(
     }
     Ok(columns)
 }
-fn text_size(dc: HDC, text: &str) -> Result<SIZE, String> {
-    let mut size = SIZE::default();
-    // SAFETY: the GDI DC is caller-owned and the UTF-16 buffer/output are live for this call.
-    if unsafe { GetTextExtentPoint32W(dc, &text.encode_utf16().collect::<Vec<_>>(), &raw mut size) }
-        .as_bool()
-    {
-        Ok(size)
-    } else {
-        Err("measure taskbar content failed".into())
-    }
+
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    reason = "DirectWrite DIP measurements round up to physical taskbar pixels"
+)]
+fn text_size(engine: &TextEngine, dpi: u32, text: &str) -> std::result::Result<SIZE, String> {
+    let metrics = engine
+        .measure(text)
+        .map_err(|e| super::failure("measure taskbar text", e))?;
+    let ratio = dpi as f32 / 96.0;
+    Ok(SIZE {
+        cx: (metrics.widthIncludingTrailingWhitespace * ratio).ceil() as i32,
+        cy: (metrics.height * ratio).ceil() as i32,
+    })
 }
 fn scale(value: i32, dpi: u32) -> i32 {
     value * i32::try_from(dpi).unwrap_or(96) / 96
 }
 
 #[allow(
+    clippy::too_many_arguments,
     clippy::too_many_lines,
-    reason = "one frame keeps GDI font selection, background, ordered graphs/text and restoration together"
+    reason = "one completed taskbar scene retains the existing cell layout and paint order"
 )]
 pub(super) fn draw(
-    dc: HDC,
+    target: &ID2D1RenderTarget,
     client: RECT,
-    font: HFONT,
+    engine: &TextEngine,
     dpi: u32,
     geometry: MeasuredLayout,
     content: &DisplayContent,
     history: &GraphHistory,
-) -> Result<(), String> {
+    preview: bool,
+) -> Result<()> {
     let palette = content
         .taskbar_frame()
         .map_or_else(Colors::default, |frame| {
             frame.appearance.resolved_colors(frame.theme)
         });
-    // SAFETY: each temporary brush/font selection is released or restored before returning.
+    // SAFETY: caller owns this active Direct2D draw scope. Alpha applies only to the background;
+    // matching foreground/graph RGB values are still drawn and retain their antialiased edges.
     unsafe {
-        let background = CreateSolidBrush(COLORREF(palette.background));
-        if background.is_invalid() {
-            return Err("create taskbar background brush failed".into());
-        }
-        FillRect(dc, &raw const client, background);
-        let _ = DeleteObject(background.into());
-        SetBkMode(dc, TRANSPARENT);
-        let previous = SelectObject(dc, font.into());
-        let layout = content
-            .taskbar_frame()
-            .map(|frame| &frame.appearance.layout);
-        for (index, value) in content.items().iter().enumerate() {
-            let horizontal =
-                geometry.axis == Axis::Vertical || layout.is_some_and(|layout| layout.horizontal);
-            let column = if horizontal { index } else { index / 2 };
-            let split = geometry.split[index];
-            let item = geometry.items[index];
-            let area = RECT {
-                left: client.left + item.left,
-                right: client.left + item.right,
-                top: client.top + item.top,
-                bottom: client.top + item.bottom,
-            };
-            if let Some(frame) = content.taskbar_frame() {
-                let enabled = if matches!(
-                    value.item,
-                    MonitorItem::Upload | MonitorItem::Download | MonitorItem::TotalSpeed
-                ) {
-                    frame.appearance.graph.network
-                } else {
-                    frame.appearance.graph.utilization
-                        && matches!(
-                            value.item,
-                            MonitorItem::Cpu
-                                | MonitorItem::Memory
-                                | MonitorItem::Gpu
-                                | MonitorItem::Disk
-                        )
-                };
-                if enabled {
-                    draw_graph(
-                        dc,
-                        area,
-                        frame.value(value.item),
-                        &history.series(value.item),
-                        frame.appearance.graph.scrolling,
-                        frame.appearance.graph.dashed_box,
-                        palette.graph,
-                    );
-                }
-            }
-            let colors = palette.for_item(value.item);
-            if let Some(layout) = layout {
-                let label_width = content
-                    .items()
-                    .iter()
-                    .enumerate()
-                    .filter(|(other, _)| {
-                        content.process_parts(*other).is_none()
-                            && if horizontal {
-                                *other == index
-                            } else {
-                                *other / 2 == column
-                            }
-                    })
-                    .filter_map(|(_, item)| text_size(dc, &item.label).ok())
-                    .map(|size| size.cx)
-                    .max()
-                    .unwrap_or(0);
-                draw_value(
-                    dc,
-                    area,
-                    dpi,
-                    layout,
-                    &value.label,
-                    &value.value,
-                    colors,
-                    split,
-                    content.process_parts(index).is_some(),
-                    label_width,
-                );
-            } else if geometry.axis == Axis::Vertical || content.process_parts(index).is_some() {
-                draw_value(
-                    dc,
-                    area,
-                    dpi,
-                    &TaskbarLayout::default(),
-                    &value.label,
-                    &value.value,
-                    colors,
-                    split,
-                    content.process_parts(index).is_some(),
-                    text_size(dc, &value.label).map_or(0, |size| size.cx),
-                );
+        target.Clear(if !preview && palette.is_background_transparent() {
+            None
+        } else {
+            Some(&colorref(palette.background))
+        });
+        target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+        target.SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
+    }
+    let layout = content
+        .taskbar_frame()
+        .map(|frame| &frame.appearance.layout);
+    for (index, value) in content.items().iter().enumerate() {
+        let horizontal = geometry.axis == Axis::Vertical || layout.is_some_and(|v| v.horizontal);
+        let column = if horizontal { index } else { index / 2 };
+        let item = geometry.items[index];
+        let area = RECT {
+            left: client.left + item.left,
+            right: client.left + item.right,
+            top: client.top + item.top,
+            bottom: client.top + item.bottom,
+        };
+        if let Some(frame) = content.taskbar_frame() {
+            let enabled = if matches!(
+                value.item,
+                MonitorItem::Upload | MonitorItem::Download | MonitorItem::TotalSpeed
+            ) {
+                frame.appearance.graph.network
             } else {
-                SetTextColor(dc, COLORREF(colors[0]));
-                draw_text(dc, &content.lines()[index], area, DT_CENTER);
+                frame.appearance.graph.utilization
+                    && matches!(
+                        value.item,
+                        MonitorItem::Cpu
+                            | MonitorItem::Memory
+                            | MonitorItem::Gpu
+                            | MonitorItem::Disk
+                    )
+            };
+            if enabled {
+                draw_graph(
+                    target,
+                    area,
+                    dpi,
+                    frame.value(value.item),
+                    &history.series(value.item),
+                    &frame.appearance.graph,
+                    palette.graph,
+                )?;
             }
         }
-        SelectObject(dc, previous);
+        let colors = palette.for_item(value.item);
+        if let Some(layout) = layout {
+            let label_width = content
+                .items()
+                .iter()
+                .enumerate()
+                .filter(|(other, _)| {
+                    content.process_parts(*other).is_none()
+                        && if horizontal {
+                            *other == index
+                        } else {
+                            *other / 2 == column
+                        }
+                })
+                .filter_map(|(_, item)| text_size(engine, dpi, &item.label).ok())
+                .map(|size| size.cx)
+                .max()
+                .unwrap_or(0);
+            draw_value(
+                target,
+                engine,
+                area,
+                dpi,
+                layout,
+                &value.label,
+                &value.value,
+                colors,
+                geometry.split[index],
+                content.process_parts(index).is_some(),
+                label_width,
+            )?;
+        } else if geometry.axis == Axis::Vertical || content.process_parts(index).is_some() {
+            draw_value(
+                target,
+                engine,
+                area,
+                dpi,
+                &TaskbarLayout::default(),
+                &value.label,
+                &value.value,
+                colors,
+                geometry.split[index],
+                content.process_parts(index).is_some(),
+                text_size(engine, dpi, &value.label).map_or(0, |size| size.cx),
+            )?;
+        } else {
+            draw_text(
+                target,
+                engine,
+                &content.lines()[index],
+                area,
+                dpi,
+                DWRITE_TEXT_ALIGNMENT_CENTER,
+                colors[0],
+                false,
+            )?;
+        }
     }
     Ok(())
 }
-fn draw_text(dc: HDC, text: &str, mut bounds: RECT, alignment: DRAW_TEXT_FORMAT) {
-    // SAFETY: caller owns this DC and synchronous DrawText reads the live initialized text/RECT.
-    unsafe {
-        DrawTextW(
-            dc,
-            &mut text.encode_utf16().collect::<Vec<_>>(),
-            &raw mut bounds,
-            alignment | DT_VCENTER | DT_SINGLELINE,
-        );
+
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "physical taskbar cell coordinates become DIPs"
+)]
+fn dip(rect: RECT, dpi: u32) -> D2D_RECT_F {
+    let ratio = dpi as f32 / 96.0;
+    D2D_RECT_F {
+        left: rect.left as f32 / ratio,
+        top: rect.top as f32 / ratio,
+        right: rect.right as f32 / ratio,
+        bottom: rect.bottom as f32 / ratio,
     }
 }
 #[allow(
     clippy::too_many_arguments,
-    reason = "one typed label/value cell and its concrete native layout"
+    reason = "a single cell's text style and physical clip"
+)]
+fn draw_text(
+    target: &ID2D1RenderTarget,
+    engine: &TextEngine,
+    text: &str,
+    bounds: RECT,
+    dpi: u32,
+    align: DWRITE_TEXT_ALIGNMENT,
+    color: u32,
+    ellipsis: bool,
+) -> Result<()> {
+    if bounds.right <= bounds.left || bounds.bottom <= bounds.top {
+        return Ok(());
+    }
+    let rect = dip(bounds, dpi);
+    let layout = engine.layout(text, rect.right - rect.left, rect.bottom - rect.top, align)?;
+    if ellipsis {
+        engine.ellipsize(&layout)?;
+    }
+    TextEngine::draw_layout(target, &layout, rect, color)
+}
+#[allow(
+    clippy::too_many_arguments,
+    reason = "existing label/value cell compatibility settings"
 )]
 fn draw_value(
-    dc: HDC,
+    target: &ID2D1RenderTarget,
+    engine: &TextEngine,
     mut area: RECT,
     dpi: u32,
     layout: &TaskbarLayout,
@@ -343,7 +391,7 @@ fn draw_value(
     split: bool,
     ellipsis: bool,
     label_width: i32,
-) {
+) -> Result<()> {
     let padding = i32::from(layout.item_space);
     let offset = i32::from(layout.offset_left);
     area.left += scale(padding + offset.abs() + offset, dpi);
@@ -362,106 +410,137 @@ fn draw_value(
         label_bounds.bottom = (area.top + area.bottom) / 2;
         value_bounds.top = label_bounds.bottom;
     } else if ellipsis {
-        let width = text_size(dc, value).map_or(0, |size| size.cx);
+        let width = text_size(engine, dpi, value).map_or(0, |size| size.cx);
         value_bounds.left = (area.right - width).max(area.left);
         label_bounds.right = (value_bounds.left - scale(4, dpi)).max(area.left);
     } else {
         label_bounds.right = (area.left + label_width).min(area.right);
         value_bounds.left = label_bounds.right;
     }
-    // SAFETY: this caller-owned DC and color values contain no borrowed native resources.
-    unsafe {
-        SetTextColor(dc, COLORREF(colors[0]));
-    }
     draw_text(
-        dc,
+        target,
+        engine,
         label,
         label_bounds,
+        dpi,
         if split {
-            if ellipsis {
-                DT_CENTER | DT_END_ELLIPSIS
-            } else {
-                DT_CENTER
-            }
-        } else if ellipsis {
-            DT_LEFT | DT_END_ELLIPSIS
+            DWRITE_TEXT_ALIGNMENT_CENTER
         } else {
-            DT_LEFT
+            DWRITE_TEXT_ALIGNMENT_LEADING
         },
-    );
-    unsafe {
-        SetTextColor(dc, COLORREF(colors[1]));
-    }
+        colors[0],
+        ellipsis,
+    )?;
     draw_text(
-        dc,
+        target,
+        engine,
         value,
         value_bounds,
+        dpi,
         if split {
-            DT_CENTER
+            DWRITE_TEXT_ALIGNMENT_CENTER
         } else if layout.right_align {
-            DT_RIGHT
+            DWRITE_TEXT_ALIGNMENT_TRAILING
         } else {
-            DT_LEFT
+            DWRITE_TEXT_ALIGNMENT_LEADING
         },
-    );
+        colors[1],
+        false,
+    )
 }
+
+#[allow(
+    clippy::too_many_arguments,
+    clippy::cast_precision_loss,
+    reason = "graph coordinates retain one-physical-pixel strokes at the target DPI"
+)]
 fn draw_graph(
-    dc: HDC,
+    target: &ID2D1RenderTarget,
     bounds: RECT,
+    dpi: u32,
     current: Option<u16>,
     series: &[Option<u16>],
-    scrolling: bool,
-    dashed: bool,
+    settings: &crate::taskbar_appearance::GraphSettings,
     color: u32,
-) {
-    // SAFETY: all GDI objects are local, all selections are restored, and every coordinate is numeric.
+) -> Result<()> {
+    let width = bounds.right - bounds.left;
+    let height = bounds.bottom - bounds.top;
+    if width <= 0 || height <= 0 {
+        return Ok(());
+    }
+    let ratio = dpi as f32 / 96.0;
+    let point = |x, y| Vector2::new((x as f32 + 0.5) / ratio, (y as f32 + 0.5) / ratio);
+    // SAFETY: target/brush are live throughout the caller's draw scope; numeric coordinates only.
     unsafe {
-        if scrolling {
-            let pen = CreatePen(PS_SOLID, 1, COLORREF(color));
-            let previous = SelectObject(dc, pen.into());
+        let brush = target.CreateSolidColorBrush(&colorref(color), None)?;
+        if settings.scrolling {
             let mut last = None;
             for (column, value) in series
                 .iter()
                 .rev()
-                .take(usize::try_from((bounds.right - bounds.left).max(0)).unwrap_or(0))
+                .take(usize::try_from(width).unwrap())
                 .enumerate()
             {
                 if let Some(value) = value {
-                    let x = bounds.right - 1 - i32::try_from(column).unwrap_or(0);
-                    let y = bounds.bottom
-                        - 1
-                        - (bounds.bottom - bounds.top - 1) * i32::from(*value) / 10_000;
-                    let _ = SetPixelV(dc, x, y, COLORREF(color));
-                    if let Some((old_x, old_y)) = last {
-                        let _ = MoveToEx(dc, old_x, old_y, None);
-                        let _ = LineTo(dc, x, y);
+                    let x = bounds.right - 1 - i32::try_from(column).unwrap();
+                    let y = bounds.bottom - 1 - (height - 1) * i32::from(*value) / 10_000;
+                    target.FillRectangle(
+                        &dip(
+                            RECT {
+                                left: x,
+                                top: y,
+                                right: x + 1,
+                                bottom: y + 1,
+                            },
+                            dpi,
+                        ),
+                        &brush,
+                    );
+                    if let Some((px, py)) = last {
+                        target.DrawLine(point(px, py), point(x, y), &brush, 1.0 / ratio, None);
                     }
                     last = Some((x, y));
                 } else {
                     last = None;
                 }
             }
-            SelectObject(dc, previous);
-            let _ = DeleteObject(pen.into());
         } else if let Some(value) = current {
-            let bar = RECT {
-                right: bounds.left + (bounds.right - bounds.left) * i32::from(value) / 10_000,
-                ..bounds
-            };
-            let brush = CreateSolidBrush(COLORREF(color));
-            FillRect(dc, &raw const bar, brush);
-            let _ = DeleteObject(brush.into());
+            target.FillRectangle(
+                &dip(
+                    RECT {
+                        right: bounds.left + width * i32::from(value) / 10_000,
+                        ..bounds
+                    },
+                    dpi,
+                ),
+                &brush,
+            );
         }
-        if dashed {
-            let pen = CreatePen(PS_DASH, 1, COLORREF(color));
-            let old = SelectObject(dc, pen.into());
-            let _ = MoveToEx(dc, bounds.left, bounds.top, None);
-            let _ = LineTo(dc, bounds.right - 1, bounds.top);
-            let _ = LineTo(dc, bounds.right - 1, bounds.bottom - 1);
-            let _ = LineTo(dc, bounds.left, bounds.bottom - 1);
-            let _ = LineTo(dc, bounds.left, bounds.top);
-            SelectObject(dc, old);
-            let _ = DeleteObject(pen.into());
+        if settings.dashed_box {
+            use windows::Win32::Graphics::Direct2D::{
+                D2D1_DASH_STYLE_DASH, D2D1_STROKE_STYLE_PROPERTIES,
+            };
+            let style = target.GetFactory()?.CreateStrokeStyle(
+                &D2D1_STROKE_STYLE_PROPERTIES {
+                    dashStyle: D2D1_DASH_STYLE_DASH,
+                    ..Default::default()
+                },
+                None,
+            )?;
+            let from = point(bounds.left, bounds.top);
+            let to = point(bounds.right - 1, bounds.bottom - 1);
+            target.DrawRectangle(
+                &D2D_RECT_F {
+                    left: from.X,
+                    top: from.Y,
+                    right: to.X,
+                    bottom: to.Y,
+                },
+                &brush,
+                1.0 / ratio,
+                &style,
+            );
         }
     }
+    Ok(())
 }

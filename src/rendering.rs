@@ -155,6 +155,22 @@ impl TextEngine {
         }
         Ok(metrics)
     }
+    pub fn ellipsize(&self, layout: &IDWriteTextLayout) -> Result<()> {
+        use windows::Win32::Graphics::DirectWrite::{
+            DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+        };
+        // SAFETY: the owned trimming sign retains the same format as this live layout.
+        unsafe {
+            let sign = self.factory.CreateEllipsisTrimmingSign(&self.format)?;
+            layout.SetTrimming(
+                &DWRITE_TRIMMING {
+                    granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+                    ..Default::default()
+                },
+                &sign,
+            )
+        }
+    }
     pub fn draw(
         &self,
         target: &ID2D1RenderTarget,

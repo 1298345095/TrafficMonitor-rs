@@ -460,16 +460,16 @@ mod tests {
                 .unwrap();
             }
             // This is an already-attached resolver fixture. A regular owned child supplies the
-            // real live state witness; the resolver does not depend on layered-window painting.
-            // Integration tests cover the public layered attachment path with its test manifest.
+            // real live state witness; the resolver does not depend on the graphics backend.
+            // Integration tests cover the public composition attachment path.
             let native_lease = native.then(|| NativeLease::discover(root).unwrap().unwrap());
             let view_parent = if native { root } else { parent };
             let dpi_context = GetWindowDpiAwarenessContext(view_parent);
             let dpi = GetDpiForWindow(view_parent);
             let font_spec = TaskbarFont::default();
-            let font = create_font(dpi, &font_spec).unwrap();
+            let font = create_font(&font_spec).unwrap();
             let content = DisplaySettings::default().content(None);
-            let layout = measure(view_parent, font.0, dpi, &content, Axis::Horizontal, 60).unwrap();
+            let layout = measure(&font.0, dpi, &content, Axis::Horizontal, 60).unwrap();
             let state = view_state(primary, font, font_spec, content, layout);
             let window = CreateWindowExW(
                 WINDOW_EX_STYLE::default(),

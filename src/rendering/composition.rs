@@ -69,6 +69,28 @@ struct DrawOutput {
     pixels: Vec<u8>,
 }
 impl Surface {
+    #[cfg(test)]
+    /// # Safety
+    /// The test retains this hidden HWND on the calling thread until the surface is dropped.
+    pub(crate) unsafe fn with_driver(hwnd: HWND, driver: D3D_DRIVER_TYPE) -> Result<Self> {
+        let apartment = Apartment::new()?;
+        let device = create_device(driver)?;
+        // SAFETY: the test owner retains the same-thread hidden HWND until after this surface.
+        let resources = unsafe {
+            Resources::from_device(
+                hwnd,
+                (1, 1),
+                device,
+                driver == D3D_DRIVER_TYPE_HARDWARE,
+                apartment,
+            )?
+        };
+        Ok(Self {
+            resources: Some(resources),
+            generation: 1,
+            ..Self::new()
+        })
+    }
     pub const fn new() -> Self {
         Self {
             resources: None,

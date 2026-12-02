@@ -19,7 +19,9 @@
 
 硬件优先，D3D11 设备创建失败时使用 WARP。普通模式的透明度由合成效果控制，纹理采用预乘 BGRA，窗口使用 `WS_EX_NOREDIRECTIONBITMAP`。鼠标穿透模式保留 Win32 layered / transparent 输入语义及整窗透明度；此时合成效果保持 opacity=1，避免双重淡化。GPU 提交后重新应用输入标志，画面继续由 `IDCompositionSurface` 绘制，没有应用侧 CPU 位图帧复制。
 
-WIC 用于图像解码和离屏预览。普通窗口、BMP 与 PNG 皮肤已使用相同的实时 GPU 后端；PNG 的实现与验证见 [issue 03](issues/03-png-skins.md)，任务栏由 issue 04 继续迁移。PNG 输入 region 合并缓存的背景 Alpha 与 DirectWrite 字形覆盖，并与可选 BMP 遮罩取交集。字形保留一个物理像素的保守命中边缘，避免抗锯齿与基线舍入差异裁掉可见笔画；全透明 PNG 使用空 region。实时绘制不分配整帧 CPU 色彩图或读取 GPU 纹理。
+WIC 用于图像解码和离屏预览。普通窗口、BMP、PNG 皮肤与任务栏均已使用同一实时 GPU 后端；实现及验证见 [issue 03](issues/03-png-skins.md) 与 [issue 04](issues/04-taskbar.md)。PNG 输入 region 合并缓存的背景 Alpha 与 DirectWrite 字形覆盖，并与可选 BMP 遮罩取交集。字形保留一个物理像素的保守命中边缘，避免抗锯齿与基线舍入差异裁掉可见笔画；全透明 PNG 使用空 region。实时绘制不分配整帧 CPU 色彩图或读取 GPU 纹理。
+
+任务栏保留经典/原生桥接 HWND 的布局与空间租约。透明背景保存格式保持兼容，绘制时转换成背景 Alpha=0，前景不再受颜色键影响。监控与排行入口使用非 layered 的 composition 子窗口，透明空白处保留矩形原生命中，不再需要近透明输入覆盖窗口。任务栏 HDC 预览是 WIC 离屏适配，背景显示所选 RGB；它不参与实时提交。宿主代际替换/重建已经由私有桌面 fixture 覆盖，真实 Explorer 重启及桌面视觉观察仍留待人工验收。
 
 ## 已提交的早期 DC 过渡阶段
 
