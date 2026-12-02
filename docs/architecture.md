@@ -120,6 +120,13 @@ core 的构建脚本经 build_support/provenance.rs 生成全局 Build ID，并�
 
 ## 原生排行窗口
 
+任务栏原生外观编辑器的预览由 `taskbar/preview.rs` 中的 `AppearancePreview`
+拥有：独立的非交互子 HWND、冻结快照、图表历史、按字体设置复用的 DirectWrite
+格式和共享 composition Surface。它复用真实任务栏的布局/绘制，预览中保持 RGB
+背景展示。隐藏的回退页面不初始化 GPU，显示前准备首帧；父窗口仅协调草稿、保存
+和 DPI 布局，原生控件继续由系统绘制。旧 HDC 预览入口已经删除，其原位图回归
+移入 `taskbar/preview/tests.rs`，使用 GPU 纹理读回验证同一组行为。
+
 `process_ranking_window.rs` 保留回退窗口、悬停与固定、原生按钮、主题和 DPI 适配。
 它先冻结 `native_ranking::Scene`，随后由 `native_ranking::Renderer` 使用共享
 DirectComposition Surface 绘制背景、两组 Top 5、WIC 图标与 DirectWrite 文字。

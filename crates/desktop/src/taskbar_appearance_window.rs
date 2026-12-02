@@ -1,7 +1,7 @@
 //! Native taskbar appearance editor and a preview of the same effective metric snapshot.
 #![allow(
     unsafe_code,
-    reason = "UI-thread window/control ownership and synchronous GDI drawing"
+    reason = "UI-thread native controls and owned GPU preview child"
 )]
 #![deny(unsafe_op_in_unsafe_fn)]
 use std::{
@@ -14,7 +14,7 @@ use traffic_monitor_rs::{
     display_settings::{DisplayContent, DisplaySettings, MonitorItem},
     localization as l10n,
     monitor::BaseSnapshot,
-    taskbar::draw_preview,
+    taskbar::AppearancePreview,
     taskbar_appearance::{
         Appearance, AppearanceStore, GraphHistory, MemoryFormat, SpeedUnit, ThemeState,
     },
@@ -22,10 +22,7 @@ use traffic_monitor_rs::{
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
-        Graphics::Gdi::{
-            BeginPaint, COLOR_WINDOW, DeleteObject, EndPaint, HBRUSH, HFONT, InvalidateRect,
-            PAINTSTRUCT,
-        },
+        Graphics::Gdi::{COLOR_WINDOW, DeleteObject, HBRUSH, HFONT},
         UI::{
             HiDpi::{
                 DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
@@ -40,8 +37,8 @@ use windows::{
                 PostMessageW, RegisterClassW, SW_HIDE, SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE,
                 SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
                 SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
-                WM_DPICHANGED, WM_GETMINMAXINFO, WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WM_SETFONT,
-                WM_SIZE, WNDCLASSW, WS_BORDER, WS_CHILD, WS_OVERLAPPEDWINDOW, WS_TABSTOP,
+                WM_DPICHANGED, WM_GETMINMAXINFO, WM_NCCREATE, WM_NCDESTROY, WM_SETFONT, WM_SIZE,
+                WNDCLASSW, WS_BORDER, WS_CHILD, WS_CLIPCHILDREN, WS_OVERLAPPEDWINDOW, WS_TABSTOP,
                 WS_VISIBLE, WS_VSCROLL,
             },
         },
@@ -54,6 +51,13 @@ pub const APPEARANCE_CHANGED: u16 = 42701;
 const APPLY: usize = 32090;
 const CLOSE: usize = 32091;
 const STATUS: i32 = 32092;
+const PREVIEW: u16 = 32093;
+const PREVIEW_BOUNDS_DIP: RECT = RECT {
+    left: 12,
+    top: 466,
+    right: 970,
+    bottom: 590,
+};
 const ITEM: usize = 32010;
 const PRESET_APPLY: usize = 32021;
 const PRESET_SAVE: usize = 32022;
@@ -113,6 +117,9 @@ struct State {
     observation: Cell<u64>,
     theme: Cell<ThemeState>,
     history: RefCell<GraphHistory>,
+    preview_window: RefCell<Option<Rc<AppearancePreview>>>,
+    #[cfg(test)]
+    preview_commits: Cell<u64>,
     log: RefCell<Option<Rc<RefCell<RunLog>>>>,
 }
 pub struct AppearanceWindow {
@@ -145,6 +152,9 @@ impl AppearanceWindow {
             observation: Cell::new(0),
             theme: Cell::new(ThemeState::default()),
             history: RefCell::new(GraphHistory::default()),
+            preview_window: RefCell::new(None),
+            #[cfg(test)]
+            preview_commits: Cell::new(0),
             log: RefCell::new(None),
         });
         let class = WNDCLASSW {
@@ -160,7 +170,7 @@ impl AppearanceWindow {
                 WINDOW_EX_STYLE::default(),
                 class.lpszClassName,
                 PCWSTR(wide(l10n::text("ui.taskbar_appearance_and_graphs")).as_ptr()),
-                WS_OVERLAPPEDWINDOW,
+                WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
                 1020,
@@ -344,13 +354,17 @@ impl AppearanceWindow {
             432,
             958,
         )?;
+        s.preview_window
+            .replace(Some(Rc::new(AppearancePreview::create(hwnd, PREVIEW)?)));
         s.write_all(hwnd);
         s.layout(hwnd);
+        s.refresh_preview(false);
         traffic_monitor_rs::native_ui_font::apply(hwnd)?;
         Ok(view)
     }
     pub fn show(&self) {
         self.state.layout(self.hwnd);
+        self.state.refresh_preview(true);
         // SAFETY: this wrapper still owns the live HWND on its UI thread.
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_RESTORE);
@@ -381,14 +395,20 @@ impl AppearanceWindow {
         if let Some(frame) = frame.taskbar_frame() {
             self.state.history.borrow_mut().observe(frame);
         }
-        // SAFETY: invalidation posts paint work and retains no model pointers.
-        unsafe {
-            let _ = InvalidateRect(Some(self.hwnd), None, false);
-        }
+        self.state.refresh_preview(false);
     }
     pub fn set_settings(&self) {
         self.state.draft.replace(self.state.saved.borrow().clone());
         self.state.write_all(self.hwnd);
+        self.state.refresh_preview(false);
+    }
+    #[cfg(test)]
+    #[allow(
+        dead_code,
+        reason = "focused native editor fixture checks committed preview updates"
+    )]
+    pub fn preview_commits_for_test(&self) -> u64 {
+        self.state.preview_commits.get()
     }
     pub fn set_log(&self, log: Rc<RefCell<RunLog>>) {
         self.state.log.replace(Some(log));
@@ -662,6 +682,28 @@ impl State {
             self.theme.get(),
         )
     }
+    fn refresh_preview(&self, prepare_hidden: bool) {
+        let content = self.preview();
+        let history = self.history.borrow().clone();
+        let preview = self.preview_window.borrow().clone();
+        let Some(preview) = preview else {
+            return;
+        };
+        let result = preview.update(content, history).and_then(|presented| {
+            if prepare_hidden && !presented {
+                preview.prepare_frame().map(|()| true)
+            } else {
+                Ok(presented)
+            }
+        });
+        #[cfg(test)]
+        if result.as_ref().is_ok_and(|presented| *presented) {
+            self.preview_commits.set(self.preview_commits.get() + 1);
+        }
+        if let Err(error) = result {
+            tracing::warn!(%error, "native appearance preview update failed");
+        }
+    }
     fn write_item(&self, hwnd: HWND) {
         let value = self.draft.borrow().clone();
         let index = self.selected.get();
@@ -883,10 +925,7 @@ impl State {
             if let Some(frame) = preview.taskbar_frame() {
                 self.history.borrow_mut().observe(frame);
             }
-            // SAFETY: schedule a preview repaint after releasing all mutable model borrows.
-            unsafe {
-                let _ = InvalidateRect(Some(hwnd), None, false);
-            }
+            self.refresh_preview(false);
             Ok(())
         })();
         if let Err(error) = result {
@@ -934,6 +973,21 @@ impl State {
                         Some(LPARAM(1)),
                     );
                 }
+            }
+        }
+        let preview = self.preview_window.borrow().clone();
+        if let Some(preview) = preview {
+            let bounds = PREVIEW_BOUNDS_DIP;
+            if let Err(error) = preview.set_bounds(
+                RECT {
+                    left: scale(bounds.left),
+                    top: scale(bounds.top),
+                    right: scale(bounds.right),
+                    bottom: scale(bounds.bottom),
+                },
+                dpi,
+            ) {
+                tracing::warn!(%error, "native appearance preview layout failed");
             }
         }
         if !font.is_invalid() {
@@ -1009,23 +1063,8 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                 state.layout(hwnd);
                 LRESULT(0)
             }
-            WM_PAINT => {
-                let mut paint = PAINTSTRUCT::default();
-                let dc = BeginPaint(hwnd, &raw mut paint);
-                let dpi = GetDpiForWindow(hwnd).max(96);
-                let scale = |value: i32| value * i32::try_from(dpi).unwrap_or(96) / 96;
-                let bounds = RECT {
-                    left: scale(12),
-                    top: scale(466),
-                    right: scale(970),
-                    bottom: scale(590),
-                };
-                let content = state.preview();
-                let _ = draw_preview(dc, bounds, dpi, &content, &state.history.borrow());
-                let _ = EndPaint(hwnd, &raw const paint);
-                LRESULT(0)
-            }
             WM_NCDESTROY => {
+                state.preview_window.borrow_mut().take();
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
                 DefWindowProcW(hwnd, message, wp, lp)
             }

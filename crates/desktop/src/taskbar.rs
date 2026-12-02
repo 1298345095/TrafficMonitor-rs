@@ -9,6 +9,7 @@ mod native_lease;
 mod paint;
 mod pointer;
 mod preview;
+pub use preview::AppearancePreview;
 mod ranking_area;
 mod targets;
 use crate::rendering::{Font as TextFont, TextEngine, composition::Surface};
@@ -985,24 +986,6 @@ fn measure(
     cross: i32,
 ) -> Result<paint::MeasuredLayout, String> {
     paint::measure_layout(engine, dpi, content, axis, cross)
-}
-
-/// Renders the same taskbar frame into a native settings preview DC without sampling or attachment.
-/// # Errors
-/// Reports native font allocation or measurement failure.
-pub fn draw_preview(
-    dc: windows::Win32::Graphics::Gdi::HDC,
-    bounds: RECT,
-    dpi: u32,
-    content: &DisplayContent,
-    history: &GraphHistory,
-) -> Result<(), String> {
-    let description = content
-        .taskbar_frame()
-        .map_or_else(TaskbarFont::default, |frame| frame.appearance.font.clone());
-    let font = create_font(&description)?;
-    preview::draw(dc, bounds, dpi, content, history, &font.0)
-        .map_err(|e| failure("render taskbar preview", e))
 }
 
 #[allow(

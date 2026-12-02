@@ -27,6 +27,13 @@ Scene 冻结排行文字与图标输入，DirectWrite 同时负责速率宽度�
 破坏子控件的 GDI 绘制。普通浮窗与任务栏继续使用原有 above-children 层及各自
 窗口样式。排行首次显示前提交 GPU 帧，HWND 销毁前解除合成绑定。
 
+[issue 13](issues/13-appearance-preview.md) 将任务栏原生外观预览也改为独立 GPU
+子 HWND，复用 taskbar::paint 的测量、背景、文字和图表。删除旧 draw_preview
+HDC 入口及 WIC→CopyPixels→SetDIBitsToDevice 提交；下文关于该 HDC 适配的说明
+仅记录早期实现。子窗口不参与真实任务栏空间租约或采样；父窗口保留原生控件和
+系统重定向，预览自身使用无重定向的 composition 窗口。隐藏页面延迟初始化 GPU，
+显示父窗口前提交首帧，父/子窗口销毁时解除合成绑定。
+
 ## 正式后端（用户已确认）
 
 使用 D3D11 + DXGI + DirectComposition，配合 Direct2D DeviceContext 与 DirectWrite。针对小面积、低频更新窗口，实时绘制目标采用 `IDCompositionSurface`，不使用交换链或 `HwndRenderTarget`。更新内容时调用 Surface `BeginDraw`，取得临时 `ID2D1DeviceContext`，处理返回的像素偏移、DPI 和更新区域裁剪，再 Surface `EndDraw`、设备 `Commit`。

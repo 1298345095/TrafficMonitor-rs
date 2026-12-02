@@ -1,16 +1,57 @@
-#![allow(
-    unsafe_code,
-    reason = "GDI rendering fixture uses only its own memory bitmap"
-)]
-use traffic_monitor_rs::{
+use super::*;
+use crate::rendering::composition::test_window::Window;
+use crate::{
     display_settings::{DisplayContent, DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit},
     monitor::{BaseSnapshot, MemoryReading, NetworkSelection, Reading},
     process_monitor::{CaptureState, ProcessIdentity, ProcessSnapshot, ProcessTraffic},
     process_ranking::ProcessRanking,
-    taskbar::draw_preview,
     taskbar_appearance::{Appearance, GraphHistory, ThemeState},
 };
-use windows::Win32::{Foundation::RECT, Graphics::Gdi::*};
+use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
+
+struct Gpu {
+    renderer: Renderer,
+    window: Window,
+}
+impl Gpu {
+    fn new(warp: bool) -> Self {
+        let window = Window::new();
+        let mut renderer = Renderer::new();
+        // SAFETY: the hidden HWND remains on this thread and is dropped after the renderer.
+        renderer.surface = unsafe {
+            Surface::with_driver(
+                window.0,
+                if warp {
+                    D3D_DRIVER_TYPE_WARP
+                } else {
+                    D3D_DRIVER_TYPE_HARDWARE
+                },
+            )
+            .unwrap()
+        };
+        renderer.surface.capture_frames();
+        Self { renderer, window }
+    }
+    fn pixels(
+        &mut self,
+        width: u32,
+        height: u32,
+        dpi: u32,
+        content: &DisplayContent,
+        history: &GraphHistory,
+    ) -> Vec<u8> {
+        // SAFETY: the fixture owns the hidden composition HWND and immutable scene inputs.
+        unsafe {
+            self.renderer
+                .render(self.window.0, (width, height), dpi, content, history)
+                .unwrap();
+        }
+        self.renderer.surface.pixels().to_vec()
+    }
+}
+fn color(pixel: &[u8]) -> u32 {
+    u32::from(pixel[2]) | (u32::from(pixel[1]) << 8) | (u32::from(pixel[0]) << 16)
+}
 
 fn process_content(items: Vec<MonitorItem>, name: &str, appearance: &Appearance) -> DisplayContent {
     let display =
@@ -51,55 +92,30 @@ fn colored_pixels(
 
 fn colored_pixels_at_dpi(
     content: &DisplayContent,
-    color: u32,
+    color_value: u32,
     rows: std::ops::Range<i32>,
     dpi: u32,
 ) -> Vec<(i32, i32)> {
-    let height = 80 * i32::try_from(dpi).unwrap() / 96;
-    // SAFETY: this fixture owns its memory DC/bitmap and restores the selection before deletion.
-    unsafe {
-        let dc = CreateCompatibleDC(None);
-        let bitmap = CreateBitmap(1200, height, 1, 32, None);
-        assert!(!dc.is_invalid() && !bitmap.is_invalid());
-        let old = SelectObject(dc, bitmap.into());
-        draw_preview(
-            dc,
-            RECT {
-                left: 0,
-                top: 0,
-                right: 1200,
-                bottom: height,
-            },
-            dpi,
-            content,
-            &GraphHistory::default(),
-        )
-        .unwrap();
-        let mut pixels = Vec::new();
-        for y in rows {
-            for x in 0..1200 {
-                if GetPixel(dc, x, y).0 == color {
-                    pixels.push((x, y));
-                }
+    let height = 80 * dpi / 96;
+    let pixels = Gpu::new(false).pixels(1200, height, dpi, content, &GraphHistory::default());
+    let mut found = Vec::new();
+    for y in rows {
+        for x in 0..1200 {
+            let index = usize::try_from((y * 1200 + x) * 4).unwrap();
+            if color(&pixels[index..index + 4]) == color_value {
+                found.push((x, y));
             }
         }
-        SelectObject(dc, old);
-        assert!(DeleteObject(bitmap.into()).as_bool());
-        assert!(DeleteDC(dc).as_bool());
-        pixels
     }
+    found
 }
 
 #[test]
 fn transparent_monochrome_text_does_not_produce_colored_subpixel_edges() {
-    // SAFETY: all drawing stays in the fixture's owned memory bitmap and DC.
-    unsafe {
-        let dc = CreateCompatibleDC(None);
-        let bitmap = CreateBitmap(320, 64, 1, 32, None);
-        assert!(!dc.is_invalid() && !bitmap.is_invalid());
-        let old = SelectObject(dc, bitmap.into());
-        let mut colored_edges = 0;
-        let mut smoothed_edges = 0;
+    let mut colored_edges = 0;
+    let mut smoothed_edges = 0;
+    for warp in [false, true] {
+        let mut gpu = Gpu::new(warp);
         for (background, foreground) in [(0, 0xff_ff_ff), (0xff_ff_ff, 0)] {
             let mut appearance = Appearance::default();
             appearance.colors.background = background;
@@ -111,47 +127,31 @@ fn transparent_monochrome_text_does_not_produce_colored_subpixel_edges() {
                 1,
                 ThemeState::default(),
             );
-            draw_preview(
-                dc,
-                RECT {
-                    left: 0,
-                    top: 0,
-                    right: 320,
-                    bottom: 64,
-                },
-                96,
-                &content,
-                &GraphHistory::default(),
-            )
-            .unwrap();
-            for y in 0..64 {
-                for x in 0..320 {
-                    let pixel = GetPixel(dc, x, y).0;
-                    let red = pixel & 255;
-                    let green = (pixel >> 8) & 255;
-                    let blue = (pixel >> 16) & 255;
-                    colored_edges += usize::from(red != green || green != blue);
-                    smoothed_edges +=
-                        usize::from(red == green && green == blue && red > 0 && red < 255);
-                }
+            let pixels = gpu.pixels(320, 64, 96, &content, &GraphHistory::default());
+            for pixel in pixels.as_chunks::<4>().0 {
+                let [blue, green, red, alpha] = *pixel;
+                assert_eq!(
+                    alpha, 255,
+                    "previews show RGB backgrounds even for transparent presets"
+                );
+                colored_edges += usize::from(red != green || green != blue);
+                smoothed_edges +=
+                    usize::from(red == green && green == blue && red > 0 && red < 255);
             }
         }
-        SelectObject(dc, old);
-        assert!(DeleteObject(bitmap.into()).as_bool());
-        assert!(DeleteDC(dc).as_bool());
-        assert_eq!(
-            colored_edges, 0,
-            "color-keyed monochrome taskbar glyphs acquired colored fringes"
-        );
-        assert!(
-            smoothed_edges > 0,
-            "glyphs must retain grayscale antialiasing"
-        );
     }
+    assert_eq!(
+        colored_edges, 0,
+        "monochrome preview glyphs acquired colored fringes"
+    );
+    assert!(
+        smoothed_edges > 0,
+        "glyphs must retain grayscale antialiasing"
+    );
 }
 
 #[test]
-fn transparent_palettes_paint_the_color_key_and_keep_foreground_text() {
+fn transparent_palettes_preview_rgb_backgrounds_and_keep_foreground_text() {
     let mut appearance = Appearance::default();
     for preset in [None, Some(0), Some(3)] {
         if let Some(preset) = preset {
@@ -170,6 +170,68 @@ fn transparent_palettes_paint_the_color_key_and_keep_foreground_text() {
         assert_ne!(foreground, colors.transparent);
         assert!(!colored_pixels(&content, foreground, 0..80).is_empty());
     }
+}
+
+#[test]
+fn preview_font_changes_and_device_recreation_preserve_the_shared_scene() {
+    for warp in [false, true] {
+        let mut gpu = Gpu::new(warp);
+        let display = DisplaySettings::default();
+        let mut appearance = Appearance::default();
+        let content = appearance.content(display.content(None), None, 1, ThemeState::default());
+        let first = gpu.pixels(1200, 120, 96, &content, &GraphHistory::default());
+        appearance.font.face = "Consolas".into();
+        appearance.font.points = 18;
+        let content = appearance.content(display.content(None), None, 1, ThemeState::default());
+        let changed = gpu.pixels(1200, 120, 96, &content, &GraphHistory::default());
+        assert_ne!(
+            first, changed,
+            "font editing must update actual preview pixels"
+        );
+        gpu.renderer.surface.detach();
+        let recreated = gpu.pixels(1200, 120, 96, &content, &GraphHistory::default());
+        assert_eq!(changed, recreated);
+    }
+}
+
+#[test]
+fn hidden_child_defers_gpu_initialization_and_teardown_destroys_its_hwnd() {
+    use windows::Win32::{
+        Foundation::{LPARAM, WPARAM},
+        UI::WindowsAndMessaging::{IsWindow, SendMessageW, WM_PAINT},
+    };
+    let parent = Window::new();
+    let preview = AppearancePreview::create(parent.0, 42).unwrap();
+    let child = preview.hwnd;
+    preview
+        .set_bounds(
+            RECT {
+                left: 12,
+                top: 20,
+                right: 612,
+                bottom: 100,
+            },
+            96,
+        )
+        .unwrap();
+    let content = Appearance::default().content(
+        DisplaySettings::default().content(None),
+        None,
+        1,
+        ThemeState::default(),
+    );
+    assert!(!preview.update(content, GraphHistory::default()).unwrap());
+    assert!(!preview.state.renderer.borrow().surface.is_valid());
+    // SAFETY: the fixture owns this hidden child and performs synchronous paint validation only.
+    unsafe {
+        SendMessageW(child, WM_PAINT, Some(WPARAM(0)), Some(LPARAM(0)));
+    }
+    assert!(!preview.state.renderer.borrow().surface.is_valid());
+    preview.prepare_frame().unwrap();
+    assert!(preview.state.renderer.borrow().surface.is_valid());
+    drop(preview);
+    // SAFETY: IsWindow accepts a previously owned handle and never dereferences Rust storage.
+    assert!(!unsafe { IsWindow(Some(child)) }.as_bool());
 }
 
 #[test]
@@ -276,45 +338,31 @@ fn native_frame_paints_graph_before_text_and_does_not_turn_missing_metrics_into_
         effective_interfaces: vec![],
         interval: None,
     };
-    // SAFETY: all objects are owned by this fixture; the selected bitmap is restored before delete.
-    unsafe {
-        let dc = CreateCompatibleDC(None);
-        let bitmap = CreateBitmap(600, 80, 1, 32, None);
-        assert!(!dc.is_invalid() && !bitmap.is_invalid());
-        let previous = SelectObject(dc, bitmap.into());
-        let bounds = RECT {
-            left: 0,
-            top: 0,
-            right: 600,
-            bottom: 80,
-        };
-        let first = appearance.content(
-            display.content(Some(&snapshot)),
-            Some(&snapshot),
-            1,
-            ThemeState::default(),
-        );
-        draw_preview(dc, bounds, 96, &first, &GraphHistory::default()).unwrap();
-        assert_eq!(GetPixel(dc, 4, 4).0, 0x00_00_ff);
-        snapshot.cpu_percent = Reading::Unavailable("fixture gap".into());
-        let gap = appearance.content(
-            display.content(Some(&snapshot)),
-            Some(&snapshot),
-            2,
-            ThemeState::default(),
-        );
-        draw_preview(dc, bounds, 96, &gap, &GraphHistory::default()).unwrap();
-        assert_eq!(GetPixel(dc, 4, 4).0, 0xff_ff_ff);
-        assert_eq!(gap.taskbar_frame().unwrap().value(MonitorItem::Cpu), None);
-        SelectObject(dc, previous);
-        assert!(DeleteObject(bitmap.into()).as_bool());
-        assert!(DeleteDC(dc).as_bool());
-    }
+    let mut gpu = Gpu::new(false);
+    let first = appearance.content(
+        display.content(Some(&snapshot)),
+        Some(&snapshot),
+        1,
+        ThemeState::default(),
+    );
+    let pixels = gpu.pixels(600, 80, 96, &first, &GraphHistory::default());
+    let index = (4 * 600 + 4) * 4;
+    assert_eq!(color(&pixels[index..index + 4]), 0x00_00_ff);
+    snapshot.cpu_percent = Reading::Unavailable("fixture gap".into());
+    let gap = appearance.content(
+        display.content(Some(&snapshot)),
+        Some(&snapshot),
+        2,
+        ThemeState::default(),
+    );
+    let pixels = gpu.pixels(600, 80, 96, &gap, &GraphHistory::default());
+    assert_eq!(color(&pixels[index..index + 4]), 0xff_ff_ff);
+    assert_eq!(gap.taskbar_frame().unwrap().value(MonitorItem::Cpu), None);
 }
 
 #[test]
 fn total_rate_gets_a_native_speed_graph_but_daily_traffic_never_does() {
-    use traffic_monitor_rs::monitor::NetworkRate;
+    use crate::monitor::NetworkRate;
     let settings = DisplaySettings::new(
         vec![MonitorItem::TotalSpeed, MonitorItem::TodayTraffic],
         NetworkUnit::Kibibytes,
