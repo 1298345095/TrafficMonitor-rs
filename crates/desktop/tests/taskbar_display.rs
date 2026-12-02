@@ -11,98 +11,39 @@ use traffic_monitor_rs::{
         TASKBAR_PROCESS_MESSAGE, TaskbarDisplay,
     },
 };
-#[path = "../src/settings_controls.rs"]
-#[allow(
-    dead_code,
-    reason = "this fixture tests target selection; other widgets have their own checks"
-)]
-mod settings_controls;
 
 #[test]
-fn native_target_combo_retains_missing_choice_and_accepts_explicit_primary() {
-    use traffic_monitor_rs::taskbar_target::{TaskbarTarget, TaskbarTargetPreference as Choice};
-    on_host(|host| {
-        let settings =
-            DisplaySettings::default().with_taskbar_target(Some(Choice::Device("device-B".into())));
-        let controls = settings_controls::SettingsControls::create(
-            host.root,
-            &settings,
-            "private target fixture",
-        )
-        .unwrap();
-        controls.update_taskbar_targets_with_primary(
-            &[TaskbarTarget {
-                device: "DEVICE-B".into(),
-                label: "Display 2".into(),
-            }],
-            None,
-        );
-        assert_eq!(
-            controls.read().unwrap().taskbar_target(),
-            Some(&Choice::Device("DEVICE-B".into()))
-        );
-        controls.update_taskbar_targets_with_primary(
-            &[],
-            Some(&TaskbarTarget {
-                device: "DEVICE-B".into(),
-                label: "Display 1".into(),
-            }),
-        );
-        assert_eq!(
-            controls.read().unwrap().taskbar_target(),
-            Some(&Choice::Device("DEVICE-B".into()))
-        );
-        let mut title = [0_u16; 256];
-        // SAFETY: read the selected label from our own private combo.
-        let count =
-            unsafe { GetWindowTextW(GetDlgItem(Some(host.root), 3501).unwrap(), &mut title) };
-        assert_eq!(
-            String::from_utf16_lossy(&title[..usize::try_from(count).unwrap()]),
-            "主显示器 — Display 1"
-        );
-        controls.update_taskbar_targets_with_primary(
-            &[TaskbarTarget {
-                device: "device-A".into(),
-                label: "Display 2".into(),
-            }],
-            None,
-        );
-        assert_eq!(
-            controls.read().unwrap().taskbar_target(),
-            Some(&Choice::Device("DEVICE-B".into()))
-        );
-        // SAFETY: synchronous selection on our private fixture's own combo.
-        unsafe {
-            SendMessageW(
-                GetDlgItem(Some(host.root), 3501).unwrap(),
-                CB_SETCURSEL,
-                Some(WPARAM(1)),
-                None,
-            );
-        }
-        controls.update_taskbar_targets_with_primary(&[], None);
-        assert_eq!(
-            controls.read().unwrap().taskbar_target(),
-            Some(&Choice::Device("device-A".into()))
-        );
-        unsafe {
-            SendMessageW(
-                GetDlgItem(Some(host.root), 3501).unwrap(),
-                CB_SETCURSEL,
-                Some(WPARAM(0)),
-                None,
-            );
-        }
-        assert_eq!(
-            controls.read().unwrap().taskbar_target(),
-            Some(&Choice::Primary)
-        );
-        controls.set_settings(&settings);
-        assert_eq!(
-            controls.read().unwrap().taskbar_target(),
-            settings.taskbar_target()
-        );
-    });
+fn taskbar_choices_retain_missing_and_primary_device_selections_without_native_controls() {
+    use traffic_monitor_rs::taskbar_target::{
+        TaskbarTarget, TaskbarTargetPreference as Choice, choice_labels,
+    };
+    let requested = Choice::Device("device-B".into());
+    let target = TaskbarTarget {
+        device: "DEVICE-B".into(),
+        label: "Display 2".into(),
+    };
+    let choices = choice_labels(std::slice::from_ref(&target), None, &requested);
+    assert_eq!(choices.len(), 2);
+    assert_eq!(choices[0].0, Choice::Primary);
+    assert_eq!(choices[1].0, Choice::Device("DEVICE-B".into()));
+    assert_eq!(
+        choices
+            .iter()
+            .position(|(choice, _)| choice.same_target(&requested)),
+        Some(1)
+    );
+    let choices = choice_labels(&[], Some(&target), &requested);
+    assert_eq!(choices[1].0, requested);
+    assert!(choices[1].1.contains("Display 2"));
+    let other = TaskbarTarget {
+        device: "device-A".into(),
+        label: "Display 3".into(),
+    };
+    let choices = choice_labels(&[other], None, &requested);
+    assert_eq!(choices.last().unwrap().0, requested);
+    let choices = choice_labels(&[], None, &Choice::Primary);
+    assert_eq!(choices.len(), 1);
+    assert_eq!(choices[0].0, Choice::Primary);
 }
 
 fn memory_content(memory: MemoryReading) -> traffic_monitor_rs::display_settings::DisplayContent {

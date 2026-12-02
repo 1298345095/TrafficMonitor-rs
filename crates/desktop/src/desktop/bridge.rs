@@ -7,7 +7,6 @@ use super::{
     state::WindowState,
     ui_protocol::{Action, DeviceChoice, FloatingPreference, Snapshot},
 };
-use crate::settings_controls::SettingsControls;
 use traffic_monitor_rs::{
     diagnostics::BUILD_ID,
     floating::{
@@ -19,7 +18,7 @@ use traffic_monitor_rs::{
 };
 use windows::Win32::{
     Foundation::{HWND, LPARAM, WPARAM},
-    UI::WindowsAndMessaging::{BM_SETCHECK, PostMessageW, SendMessageW, WM_COMMAND},
+    UI::WindowsAndMessaging::{PostMessageW, WM_COMMAND},
 };
 
 impl WindowState {
@@ -142,19 +141,10 @@ impl WindowState {
             collection: self.preferences.login.get().process_monitoring_enabled,
             debug: self.run_log.borrow().debug_enabled(),
             gpu_session: self.sampling.worker.gpu_current_luid(),
-            taskbars: self
-                .windows
-                .settings
-                .borrow()
-                .as_ref()
-                .map_or_else(Vec::new, SettingsControls::taskbar_choices),
+            taskbars: self.taskbar.choices.borrow().clone(),
         }
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one ordered drain applies typed UI actions to the existing desktop owners"
-    )]
     pub(super) fn modern_actions(&self, hwnd: HWND) {
         // Release the endpoint borrow before commands that can run a nested native message loop.
         let actions = self
@@ -235,18 +225,7 @@ impl WindowState {
                         self.floating_command(hwnd, native_command);
                     }
                 }
-                Action::Debug(enabled) => {
-                    // SAFETY: the existing logging command reads this owned native checkbox.
-                    unsafe {
-                        SendMessageW(
-                            self.controls.debug.get(),
-                            BM_SETCHECK,
-                            Some(WPARAM(usize::from(enabled))),
-                            None,
-                        );
-                    }
-                    self.toggle_debug(hwnd);
-                }
+                Action::Debug(enabled) => self.set_debug(hwnd, enabled),
                 Action::Command(command) => {
                     let Some(command) = desktop_command_id(command) else {
                         continue;

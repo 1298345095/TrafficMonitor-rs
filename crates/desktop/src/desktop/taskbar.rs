@@ -3,7 +3,7 @@
 use super::state::WindowState;
 use traffic_monitor_rs::{
     diagnostics::{Event, Level},
-    taskbar::{ReconcileOutcome, TaskbarDisplay},
+    taskbar::{ReconcileOutcome, TaskbarDisplay, TaskbarTargets},
 };
 use windows::Win32::Foundation::HWND;
 
@@ -12,24 +12,24 @@ impl WindowState {
         &self,
         previous: Option<&TaskbarDisplay>,
     ) -> Result<HWND, String> {
-        let targets = traffic_monitor_rs::taskbar::discover_targets()?;
-        let choices = targets.choices();
-        if matches!(
-            self.preferences.display.borrow().taskbar_target(),
-            Some(traffic_monitor_rs::taskbar_target::TaskbarTargetPreference::LegacySecondary(_))
-        ) && let Some(settings) = self
-            .preferences
-            .host_settings_store
-            .bind_taskbar_target(&choices)
-            .map_err(|error| error.to_string())?
+        let targets = traffic_monitor_rs::taskbar::discover_targets();
+        let choices = targets
+            .as_ref()
+            .map_or_else(|_| Vec::new(), TaskbarTargets::choices);
+        if targets.is_ok()
+            && matches!(
+                self.preferences.display.borrow().taskbar_target(),
+                Some(
+                    traffic_monitor_rs::taskbar_target::TaskbarTargetPreference::LegacySecondary(_)
+                )
+            )
+            && let Some(settings) = self
+                .preferences
+                .host_settings_store
+                .bind_taskbar_target(&choices)
+                .map_err(|error| error.to_string())?
         {
-            if let Some(controls) = self.windows.settings.borrow().as_ref() {
-                controls.set_settings(&settings);
-            }
             self.preferences.display.replace(settings);
-        }
-        if let Some(controls) = self.windows.settings.borrow().as_ref() {
-            controls.update_taskbar_targets_with_primary(&choices, targets.primary_device());
         }
         let preference = self
             .preferences
@@ -38,6 +38,17 @@ impl WindowState {
             .taskbar_target()
             .cloned()
             .unwrap_or_default();
+        self.taskbar
+            .choices
+            .replace(traffic_monitor_rs::taskbar_target::choice_labels(
+                &choices,
+                targets
+                    .as_ref()
+                    .ok()
+                    .and_then(|targets| targets.primary_device()),
+                &preference,
+            ));
+        let targets = targets?;
         Ok(previous.map_or_else(
             || targets.root_for(&preference),
             |view| view.resolve_root(&targets, &preference),
@@ -55,6 +66,8 @@ impl WindowState {
                 .as_ref()
                 .is_some_and(|view| !view.settings().taskbar_visible)
             {
+                // The settings page still needs current choices while its native display is hidden.
+                let _ = self.selected_taskbar_root(None);
                 let released = slot
                     .as_mut()
                     .map_or(Ok(()), |taskbar| taskbar.try_detach().map(|_| ()));

@@ -8,8 +8,6 @@ mod layout_watch;
 mod native_lease;
 mod paint;
 mod pointer;
-mod preview;
-pub use preview::AppearancePreview;
 mod ranking_area;
 mod targets;
 use crate::rendering::{Font as TextFont, TextEngine, composition::Surface};

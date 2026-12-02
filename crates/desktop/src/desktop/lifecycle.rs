@@ -11,13 +11,13 @@ use traffic_monitor_rs::{
     crashes::{self, CrashConfig},
     diagnostics::{Event, Level},
     localization,
-    native_ui_dpi::create_window,
     user_data::{RunLog, UserData},
 };
 use windows::Win32::{
     Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
     UI::WindowsAndMessaging::{
-        CW_USEDEFAULT, RegisterClassW, WINDOW_EX_STYLE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+        CW_USEDEFAULT, CreateWindowExW, RegisterClassW, WINDOW_EX_STYLE, WNDCLASSW,
+        WS_OVERLAPPEDWINDOW,
     },
 };
 use windows_strings::PCWSTR;
@@ -109,7 +109,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     }
     // SAFETY: Box keeps state at a stable address until after window destruction; WM_NCDESTROY clears it.
     let window = DesktopWindow(unsafe {
-        create_window(
+        CreateWindowExW(
             WINDOW_EX_STYLE::default(),
             CLASS_NAME,
             PCWSTR(wide(localization::text("ui.trafficmonitor_options")).as_ptr()),
@@ -124,7 +124,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             Some(std::ptr::from_ref::<WindowState>(state).cast()),
         )?
     });
-    super::views::initialize(state, window.0, &prepared, data)?;
+    super::views::initialize(state, window.0, &prepared)?;
     super::message_loop::run(state, window.0)?;
     // Join WinUI before releasing the controller HWND and its collection/history owners.
     state.modern.ui.borrow_mut().take();

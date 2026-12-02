@@ -42,16 +42,10 @@ mod tests;
 pub(crate) struct Surface {
     resources: Option<Resources>,
     generation: u64,
-    layer: Layer,
     #[cfg(test)]
     capture: bool,
     #[cfg(test)]
     captured: Vec<u8>,
-}
-#[derive(Clone, Copy)]
-pub(crate) enum Layer {
-    AboveChildren,
-    BelowChildren,
 }
 struct Resources {
     composition_target: IDCompositionTarget,
@@ -78,15 +72,6 @@ impl Surface {
     /// # Safety
     /// The test retains this hidden HWND on the calling thread until the surface is dropped.
     pub(crate) unsafe fn with_driver(hwnd: HWND, driver: D3D_DRIVER_TYPE) -> Result<Self> {
-        // SAFETY: forwarded fixture HWND has the same thread and lifetime requirements.
-        unsafe { Self::with_driver_at_layer(hwnd, driver, Layer::AboveChildren) }
-    }
-    #[cfg(test)]
-    pub(crate) unsafe fn with_driver_at_layer(
-        hwnd: HWND,
-        driver: D3D_DRIVER_TYPE,
-        layer: Layer,
-    ) -> Result<Self> {
         let apartment = Apartment::new()?;
         let device = create_device(driver)?;
         // SAFETY: the test owner retains the same-thread hidden HWND until after this surface.
@@ -97,13 +82,11 @@ impl Surface {
                 device,
                 driver == D3D_DRIVER_TYPE_HARDWARE,
                 apartment,
-                layer,
             )?
         };
         Ok(Self {
             resources: Some(resources),
             generation: 1,
-            layer,
             ..Self::new()
         })
     }
@@ -111,17 +94,10 @@ impl Surface {
         Self {
             resources: None,
             generation: 0,
-            layer: Layer::AboveChildren,
             #[cfg(test)]
             capture: false,
             #[cfg(test)]
             captured: Vec::new(),
-        }
-    }
-    pub fn below_children() -> Self {
-        Self {
-            layer: Layer::BelowChildren,
-            ..Self::new()
         }
     }
     /// # Safety
@@ -159,7 +135,7 @@ impl Surface {
     ) -> Result<()> {
         if self.resources.is_none() {
             // SAFETY: the owner retains its live HWND until after composition detachment.
-            let resources = unsafe { Resources::new(hwnd, size, self.layer)? };
+            let resources = unsafe { Resources::new(hwnd, size)? };
             self.generation += 1;
             self.resources = Some(resources);
         }
@@ -212,7 +188,7 @@ impl Surface {
     }
 }
 impl Resources {
-    unsafe fn new(hwnd: HWND, size: (u32, u32), layer: Layer) -> Result<Self> {
+    unsafe fn new(hwnd: HWND, size: (u32, u32)) -> Result<Self> {
         let apartment = Apartment::new()?;
         let (d3d, hardware) = match create_device(D3D_DRIVER_TYPE_HARDWARE) {
             Ok(device) => (device, true),
@@ -222,7 +198,7 @@ impl Resources {
             }
         };
         // SAFETY: all resources and this live HWND remain on the creating thread.
-        unsafe { Self::from_device(hwnd, size, d3d, hardware, apartment, layer) }
+        unsafe { Self::from_device(hwnd, size, d3d, hardware, apartment) }
     }
     unsafe fn from_device(
         hwnd: HWND,
@@ -230,7 +206,6 @@ impl Resources {
         d3d: ID3D11Device,
         hardware: bool,
         apartment: Apartment,
-        layer: Layer,
     ) -> Result<Self> {
         // SAFETY: one DXGI device backs the D2D device and every composition surface.
         unsafe {
@@ -241,8 +216,7 @@ impl Resources {
             // Passing ID2D1Device enables BeginDraw<ID2D1DeviceContext> for its surfaces.
             let composition: IDCompositionDesktopDevice = DCompositionCreateDevice2(&d2d)?;
             let device_status = composition.cast()?;
-            let composition_target =
-                composition.CreateTargetForHwnd(hwnd, matches!(layer, Layer::AboveChildren))?;
+            let composition_target = composition.CreateTargetForHwnd(hwnd, true)?;
             let visual = composition.CreateVisual()?;
             let opacity = composition.CreateEffectGroup()?;
             let surface = composition.CreateSurface(

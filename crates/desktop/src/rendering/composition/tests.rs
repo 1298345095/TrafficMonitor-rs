@@ -15,7 +15,6 @@ fn canvas_transforms_and_nested_clips_preserve_surface_local_coordinates_at_each
                 d3d,
                 driver == D3D_DRIVER_TYPE_HARDWARE,
                 apartment,
-                Layer::AboveChildren,
             )
             .unwrap()
         };
@@ -68,7 +67,6 @@ fn hardware_and_warp_surfaces_preserve_premultiplied_alpha_and_commit_opacity() 
                 d3d,
                 driver == D3D_DRIVER_TYPE_HARDWARE,
                 apartment,
-                Layer::AboveChildren,
             )
             .unwrap()
         };
@@ -126,7 +124,6 @@ fn png_skin_keeps_premultiplied_alpha_and_input_coverage_on_hardware_and_warp() 
                 d3d,
                 driver == D3D_DRIVER_TYPE_HARDWARE,
                 apartment,
-                Layer::AboveChildren,
             )
             .unwrap()
         };

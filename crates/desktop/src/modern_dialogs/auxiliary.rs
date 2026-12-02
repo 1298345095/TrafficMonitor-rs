@@ -186,7 +186,7 @@ impl Auxiliary {
                 rows.push(
                     super::super::card(
                         TextBlock::new()
-                            .text(crate::geolocation_settings_window::status_text(status))
+                            .text(traffic_monitor_rs::status_text::geo_status(status))
                             .text_wrapping(TextWrapping::Wrap)
                             .is_text_selection_enabled(true),
                     )

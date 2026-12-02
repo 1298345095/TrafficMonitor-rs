@@ -30,7 +30,6 @@ use windows_strings::{PCWSTR, w};
 mod apartment_tests;
 pub(crate) mod composition;
 pub(crate) mod hit_mask;
-pub(crate) mod logfont;
 
 /// Balances only this adapter's initialization, while allowing an existing MTA.
 pub(crate) struct Apartment {

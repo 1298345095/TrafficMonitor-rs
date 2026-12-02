@@ -207,10 +207,10 @@ impl Service {
                 super::super::card(
                     StackPanel::new().spacing(12.0).children((
                         TextBlock::new()
-                            .text(crate::service_panel::refresh_text(monitor))
+                            .text(traffic_monitor_rs::status_text::refresh_text(monitor))
                             .text_wrapping(TextWrapping::Wrap),
                         TextBlock::new()
-                            .text(crate::service_panel::traffic_text(
+                            .text(traffic_monitor_rs::status_text::traffic_text(
                                 monitor.tcp.as_deref(),
                                 &monitor.text,
                             ))

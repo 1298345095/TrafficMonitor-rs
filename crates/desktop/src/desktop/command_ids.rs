@@ -1,0 +1,19 @@
+//! Native menu command numbers; the destinations are `WinUI` features.
+pub(super) const OPEN_APPEARANCE: u16 = 42700;
+pub(super) const OPEN_GEO_DATABASE: u16 = 42600;
+pub(super) const OPEN_HELP: u16 = 40100;
+pub(super) const OPEN_HISTORY: u16 = 40500;
+pub(super) const OPEN_HISTORY_IMPORT: u16 = 40700;
+pub(super) const OPEN_HOST_SETTINGS_IMPORT: u16 = 41100;
+pub(super) const OPEN_LANGUAGE: u16 = 40920;
+pub(super) const OPEN_LOGIN_SETTINGS: u16 = 42100;
+pub(super) const OPEN_NETWORK_DETAILS: u16 = 40600;
+pub(super) const OPEN_NOTIFICATIONS: u16 = 40900;
+pub(super) const OPEN_PROCESS_DETAILS: u16 = 41700;
+pub(super) const OPEN_PROCESS_IMPORT: u16 = 42800;
+pub(super) const OPEN_PROCESS_RANKING: u16 = 41800;
+pub(super) const OPEN_RANKING_OPTIONS: u16 = 42400;
+pub(super) const OPEN_SERVICE: u16 = 40300;
+pub(super) const OPEN_SHORTCUTS: u16 = 45100;
+pub(super) const ENABLE_COLLECTION: u16 = 42102;
+pub(super) const DISABLE_COLLECTION: u16 = 42103;

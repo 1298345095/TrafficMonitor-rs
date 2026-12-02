@@ -1,8 +1,6 @@
 //! Projects display content and commits display preferences.
 
-use super::{modern_ui, state::WindowState, taskbar_appearance_window::AppearanceWindow};
-use crate::settings_controls::SettingsControls;
-use std::rc::Rc;
+use super::state::WindowState;
 use traffic_monitor_rs::{
     diagnostics::{Event, Level},
     display_settings::{DisplayContent, DisplaySettings},
@@ -21,7 +19,7 @@ impl WindowState {
             .borrow()
             .content_with_processes(
                 self.sampling.snapshot.borrow().as_ref(),
-                &self.process.ranking.borrow(),
+                &self.process.monitor.handle().snapshot().ranking,
                 preferences.show_process_name,
             )
             .with_today_traffic(self.today_bytes(LocalDate::now()))
@@ -36,79 +34,6 @@ impl WindowState {
             self.sampling.observation.get(),
             ThemeState::read(),
         )
-    }
-
-    pub(super) fn open_appearance(&self, hwnd: HWND) {
-        if let Some(ui) = self.modern.ui.borrow().as_ref() {
-            ui.open(modern_ui::dialogs::Feature::Appearance);
-            return;
-        }
-        if self.windows.appearance.borrow().is_none() {
-            match AppearanceWindow::create(
-                hwnd,
-                self.data_root.clone(),
-                Rc::clone(&self.preferences.taskbar_appearance),
-            ) {
-                Ok(window) => {
-                    window.set_log(Rc::clone(&self.run_log));
-                    self.windows.appearance.replace(Some(window));
-                }
-                Err(error) => {
-                    self.windows_failure("open_taskbar_appearance", &error);
-                    return;
-                }
-            }
-        }
-        if let Some(window) = self.windows.appearance.borrow().as_ref() {
-            window.refresh(
-                &self.preferences.display.borrow(),
-                self.sampling.snapshot.borrow().as_ref(),
-                self.today_bytes(LocalDate::now()),
-                self.sampling.observation.get(),
-                ThemeState::read(),
-            );
-            window.show();
-        }
-    }
-
-    pub(super) fn apply_display_settings(&self, hwnd: HWND) {
-        let candidate = self
-            .windows
-            .settings
-            .borrow()
-            .as_ref()
-            .expect("settings controls created")
-            .read();
-        let candidate = match candidate {
-            Ok(settings) => settings,
-            Err(error) => {
-                self.windows
-                    .settings
-                    .borrow()
-                    .as_ref()
-                    .expect("settings controls created")
-                    .status(&error);
-                self.record_event(Event {
-                    level: Level::Warning,
-                    module: "settings",
-                    operation: "validate_display",
-                    result: "rejected",
-                    windows_error: None,
-                    details: &error,
-                });
-                return;
-            }
-        };
-        let gpu_session = self
-            .windows
-            .settings
-            .borrow()
-            .as_ref()
-            .and_then(SettingsControls::gpu_current_luid);
-        let result = self.commit_display_settings(hwnd, candidate, gpu_session);
-        if let Some(controls) = self.windows.settings.borrow().as_ref() {
-            controls.status(&result.unwrap_or_else(|error| error));
-        }
     }
 
     pub(super) fn commit_display_settings(
@@ -157,9 +82,6 @@ impl WindowState {
         self.sampling
             .worker
             .select_disk(candidate.disk_device().map(str::to_owned));
-        if let Some(controls) = self.windows.settings.borrow().as_ref() {
-            controls.set_settings(&candidate);
-        }
         self.preferences.display.replace(candidate);
         self.record_event(Event {
             level: Level::Info,

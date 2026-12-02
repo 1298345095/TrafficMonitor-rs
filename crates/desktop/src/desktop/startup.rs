@@ -4,8 +4,8 @@ use super::{
     menus::{PopupMenu, create_desktop_menu},
     native::show_error,
     state::{
-        DesktopPreferences, FloatingState, GeolocationState, ModernSession, NativeControls,
-        NativeWindows, ProcessState, SamplingState, TaskbarState, TrayState, WindowState,
+        DesktopPreferences, FloatingState, GeolocationState, ModernSession, ProcessState,
+        SamplingState, TaskbarState, TrayState, WindowState,
     },
 };
 use std::{
@@ -22,14 +22,14 @@ use traffic_monitor_rs::{
     localization::{self, LanguageSession, LanguageStore},
     login::{LoginSettings, LoginStartup},
     monitor::{MemoryReading, MonitorWorker, NetworkSelection},
-    process_ranking::{ProcessRanking, ProcessRankingSettings},
+    process_ranking::ProcessRankingSettings,
     skins::{SkinSettings, SkinSettingsStore, SkinThemeSettings, SkinThemeStore},
     taskbar_appearance::{Appearance, AppearanceStore},
     tray::{TrayRegistration, TraySettings, TrayStore, native::TrayIcons},
     user_data::{RunLog, UserData},
 };
 use windows::Win32::{
-    Foundation::{HINSTANCE, HWND},
+    Foundation::HINSTANCE,
     System::LibraryLoader::GetModuleHandleW,
     UI::WindowsAndMessaging::{HICON, IDC_ARROW, LoadCursorW, RegisterWindowMessageW},
 };
@@ -43,7 +43,6 @@ pub(super) struct PreparedDesktop {
     pub(super) icon: HICON,
     pub(super) cursor: windows::Win32::UI::WindowsAndMessaging::HCURSOR,
     pub(super) login_settings: LoginSettings,
-    pub(super) login_status: String,
     pub(super) floating_settings: traffic_monitor_rs::floating::FloatingSettings,
     pub(super) skin_initial_error: Option<String>,
     pub(super) geo_update_error: Option<(String, Option<i32>)>,
@@ -157,9 +156,19 @@ pub(super) fn prepare(
             details: &error.to_string(),
         })?;
     }
-    let (login_settings,mut login_status) = match LoginSettings::load(data.root()) {
-        Ok(settings)=>(settings,localization::text("ui.settings_loaded_only_apply_and_save_changes_the_current_user_s_sign_in_entry_save_again").to_owned()),
-        Err(error)=>{run_log.borrow_mut().record(Event {level:Level::Error,module:"login",operation:"load_settings",result:"failed",windows_error:error.raw_os_error(),details:&error.to_string()})?;(LoginSettings::default(),localization::format("ui.read_failed_process_monitoring_stays_off_and_the_original_file_is_retained", &[&error.to_string()]))}
+    let login_settings = match LoginSettings::load(data.root()) {
+        Ok(settings) => settings,
+        Err(error) => {
+            run_log.borrow_mut().record(Event {
+                level: Level::Error,
+                module: "login",
+                operation: "load_settings",
+                result: "failed",
+                windows_error: error.raw_os_error(),
+                details: &error.to_string(),
+            })?;
+            LoginSettings::default()
+        }
     };
     let registration = std::env::current_exe()
         .and_then(|executable| LoginStartup::default().status(login_settings, &executable));
@@ -182,8 +191,6 @@ pub(super) fn prepare(
             details: &error.to_string(),
         })?;
     }
-    login_status.push_str("\r\n");
-    login_status.push_str(&actual);
     run_log.borrow_mut().record(Event {level:Level::Info,module:"login",operation:"startup_preferences",result:"loaded",windows_error:None,details:&format!("login_launch={} collection_enabled={} desired_startup={} actual_registration={actual}; login registration is changed only by explicit settings or confirmed import",std::env::args_os().any(|arg|arg=="--login-startup"),login_settings.process_monitoring_enabled,login_settings.login_startup_enabled)})?;
     let promotion = HostSettingsStore::new(data).promote_retained_disk_display();
     run_log.borrow_mut().record(Event {
@@ -486,7 +493,38 @@ pub(super) fn prepare(
             &[&error.to_string()],
         ));
     }
+    let notification_settings =
+        traffic_monitor_rs::notifications::NotificationSettings::load(data.root());
+    if let Err(error) = &notification_settings {
+        run_log.borrow_mut().record(Event {
+            level: Level::Error,
+            module: "notifications",
+            operation: "load",
+            result: "failed",
+            windows_error: error.raw_os_error(),
+            details: &error.to_string(),
+        })?;
+    }
+    let notifications = traffic_monitor_rs::notifications::NotificationEngine::new(
+        notification_settings.unwrap_or_default(),
+    )?;
+    let updates = match traffic_monitor_rs::updates::UpdateSettings::load(data.root()) {
+        Ok(settings) => traffic_monitor_rs::updates::UpdateCheck::at_startup(&settings),
+        Err(error) => {
+            run_log.borrow_mut().record(Event {
+                level: Level::Warning,
+                module: "updates",
+                operation: "load",
+                result: "failed",
+                windows_error: error.raw_os_error(),
+                details: &error.to_string(),
+            })?;
+            None
+        }
+    };
     let state = Box::new(WindowState {
+        notifications: RefCell::new(notifications),
+        updates: RefCell::new(updates),
         modern: ModernSession {
             ui: RefCell::new(None),
             history_import: RefCell::new(None),
@@ -495,25 +533,6 @@ pub(super) fn prepare(
             ),
             process_import: RefCell::new(None),
             exit_after_import: Cell::new(false),
-        },
-        windows: NativeWindows {
-            shortcuts: RefCell::new(None),
-            skin: RefCell::new(None),
-            process_ranking: RefCell::new(None),
-            process_details: RefCell::new(None),
-            geolocation: RefCell::new(None),
-            login: RefCell::new(None),
-            language: RefCell::new(None),
-            notifications: RefCell::new(None),
-            history_import: RefCell::new(None),
-            process_import: RefCell::new(None),
-            host_settings_import: RefCell::new(None),
-            appearance: RefCell::new(None),
-            settings: RefCell::new(None),
-            options: RefCell::new(None),
-            history: RefCell::new(None),
-            help: RefCell::new(None),
-            network_details: RefCell::new(None),
         },
         preferences: DesktopPreferences {
             skin_store,
@@ -529,17 +548,12 @@ pub(super) fn prepare(
             login: Cell::new(login_settings),
         },
         process: ProcessState {
+            hover: RefCell::new(None),
             monitor:
                 traffic_monitor_rs::process_monitor::ProcessMonitorController::start_with_history(
                     data.root().to_path_buf(),
                 )?,
-            ranking: Rc::new(RefCell::new(ProcessRanking::default())),
             ranking_preferences: Rc::new(RefCell::new(ranking_preferences)),
-            ranking_revision: Cell::new(u64::MAX),
-            details: Rc::new(RefCell::new(
-                traffic_monitor_rs::process_details::ProcessDetailsModel::default(),
-            )),
-            details_revision: Cell::new(u64::MAX),
             base_selection: Cell::new(NetworkSelection::Automatic),
         },
         geolocation: GeolocationState {
@@ -559,13 +573,6 @@ pub(super) fn prepare(
             connections: RefCell::new(Vec::new()),
             history_error: RefCell::new(None),
         },
-        controls: NativeControls {
-            canvas: RefCell::new(None),
-            debug: Cell::new(HWND::default()),
-            memory: Cell::new(HWND::default()),
-            connection: Cell::new(HWND::default()),
-            metrics: Cell::new([HWND::default(); 4]),
-        },
         tray: TrayState {
             registration: Cell::new(TrayRegistration::default()),
             settings: Cell::new(tray_settings),
@@ -574,6 +581,10 @@ pub(super) fn prepare(
             error: RefCell::new(None),
         },
         taskbar: TaskbarState {
+            choices: RefCell::new(vec![(
+                traffic_monitor_rs::taskbar_target::TaskbarTargetPreference::Primary,
+                localization::text("ui.primary_display").into(),
+            )]),
             display: RefCell::new(None),
             result: RefCell::new(String::new()),
             unavailable_since: Cell::new(None),
@@ -594,7 +605,6 @@ pub(super) fn prepare(
         icon,
         cursor,
         login_settings,
-        login_status,
         floating_settings,
         skin_initial_error,
         geo_update_error,

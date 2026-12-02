@@ -16,14 +16,6 @@ impl WindowState {
         let handle = self.process.monitor.handle();
         if let Some(result) = handle.take_history_import_result() {
             self.complete_modern_process_import(&result);
-            if let Some(window) = self.windows.process_import.borrow().as_ref() {
-                let summary = result.as_ref().map_or_else(
-                    |error| localization::format("ui.history_import_failed", &[error]),
-                    Clone::clone,
-                );
-                window.append_result(&summary);
-                window.finish_operation();
-            }
             self.record_event(Event {
                 level: if result.is_ok() {
                     Level::Info
@@ -53,186 +45,6 @@ impl WindowState {
                 windows_error: diagnostic.windows_error,
                 details: &diagnostic.message,
             });
-        }
-    }
-
-    pub(super) fn import_process_data(&self, _hwnd: HWND) {
-        let owner = self.windows.process_import.borrow();
-        let Some(window) = owner.as_ref() else {
-            return;
-        };
-        let dpi = self
-            .windows
-            .process_details
-            .borrow()
-            .as_ref()
-            .map_or(96, |window| window.dpi());
-        if let Err(error) = window.begin_preview(&self.data_root, dpi) {
-            window.set_result(&error.to_string());
-            self.record_event(Event {
-                level: Level::Error,
-                module: "process_import",
-                operation: "preview_or_apply",
-                result: "failed",
-                windows_error: error.raw_os_error(),
-                details: &error.to_string(),
-            });
-        }
-    }
-
-    pub(super) fn poll_process_import(&self, hwnd: HWND) {
-        use traffic_monitor_rs::process_import::ImportReply;
-        if self.ending.get() {
-            return;
-        }
-        let owner = self.windows.process_import.borrow();
-        let Some(window) = owner.as_ref() else {
-            return;
-        };
-        let result = (|| -> std::io::Result<()> {
-            match window.poll()? {
-                Some(ImportReply::Prepared(prepared)) => {
-                    let errors = [
-                        prepared.import.settings.as_ref().err(),
-                        prepared.import.history.as_ref().err(),
-                    ]
-                    .into_iter()
-                    .flatten()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>();
-                    if !errors.is_empty() {
-                        self.record_event(Event {
-                            level: Level::Warning,
-                            module: "process_import",
-                            operation: "prepare",
-                            result: "source_errors",
-                            windows_error: None,
-                            details: &errors.join("; "),
-                        });
-                    }
-                    window.confirm_prepared(*prepared)?;
-                }
-                Some(ImportReply::Committed(result)) => {
-                    self.process.monitor.handle().reload_refresh_settings();
-                    let mut summary = result.summary;
-                    if let Some(settings) = result.ranking {
-                        self.process.ranking_preferences.replace(settings);
-                        if let Err(error) = self.apply_process_theme() {
-                            summary.push('\n');
-                            summary.push_str(&error);
-                        }
-                    }
-                    if let Some(settings) = result.details
-                        && let Some(details) = self.windows.process_details.borrow().as_ref()
-                        && let Err(error) = details.apply_settings(&settings)
-                    {
-                        summary.push_str(&localization::format(
-                            "ui.details_runtime_apply_failed",
-                            &[&error.to_string()],
-                        ));
-                    }
-                    self.refresh_memory(hwnd);
-                    self.reconcile_taskbar(hwnd);
-                    match result.history {
-                        Ok(history) => {
-                            self.process.monitor.handle().import_history(history);
-                            summary.push_str(localization::text(
-                                "ui.history_queued_for_independent_persistence_result_follows",
-                            ));
-                        }
-                        Err(error) => {
-                            window.finish_operation();
-                            summary.push_str(&localization::format(
-                                "ui.history_not_imported",
-                                &[&error.to_string()],
-                            ));
-                        }
-                    }
-                    window.set_result(&summary);
-                    self.record_event(Event{level:Level::Info,module:"process_import",operation:"confirmed_import",result:"settings_processed",windows_error:None,details:"Confirmed settings worker returned per-file outcomes; history result follows independently"});
-                }
-                Some(ImportReply::Failed(error)) => {
-                    window.set_result(&error);
-                    self.record_event(Event {
-                        level: Level::Error,
-                        module: "process_import",
-                        operation: "prepare",
-                        result: "failed",
-                        windows_error: None,
-                        details: &error,
-                    });
-                }
-                None => {}
-            }
-            Ok(())
-        })();
-        if let Err(error) = result {
-            window.set_result(&error.to_string());
-            self.record_event(Event {
-                level: Level::Error,
-                module: "process_import",
-                operation: "worker_prepare_or_apply",
-                result: "failed",
-                windows_error: error.raw_os_error(),
-                details: &error.to_string(),
-            });
-        }
-    }
-
-    #[allow(
-        clippy::too_many_lines,
-        reason = "one confirmed import applies concrete feature groups and reports their combined runtime result"
-    )]
-    pub(super) fn import_host_settings(&self, hwnd: HWND) {
-        let import_window = self.windows.host_settings_import.borrow();
-        let Some(window) = import_window.as_ref() else {
-            return;
-        };
-        let result = (|| -> std::io::Result<Option<traffic_monitor_rs::host_settings::SettingsImportResult>> {
-            let Some((import, policy)) = window.confirmed_snapshot(&self.preferences.host_settings_store)?
-            else {
-                return Ok(None);
-            };
-            self.commit_host_import(hwnd, &import, policy).map(Some)
-        })();
-        match result {
-            Ok(Some(imported)) => {
-                window.set_result(&imported.summary);
-                self.record_event(Event {
-                    level: if imported.has_failures {
-                        Level::Warning
-                    } else {
-                        Level::Info
-                    },
-                    module: "host_settings",
-                    operation: "import",
-                    result: if imported.has_failures {
-                        "partial_failure"
-                    } else {
-                        "completed"
-                    },
-                    windows_error: imported.windows_error,
-                    details: &imported.summary,
-                });
-            }
-            Ok(None) => window.set_result(localization::text(
-                "ui.cancelled_this_configuration_snapshot_was_not_committed",
-            )),
-            Err(error) => {
-                let message = localization::format(
-                    "ui.configuration_import_failed_the_original_files_stay_unchanged",
-                    &[&error.to_string()],
-                );
-                window.set_result(&message);
-                self.record_event(Event {
-                    level: Level::Error,
-                    module: "host_settings",
-                    operation: "import",
-                    result: "failed",
-                    windows_error: traffic_monitor_rs::host_settings::windows_error(&error),
-                    details: &message,
-                });
-            }
         }
     }
 
@@ -286,9 +98,6 @@ impl WindowState {
             self.preferences
                 .taskbar_appearance
                 .replace(AppearanceStore::new(&self.data_root).load()?);
-            if let Some(window) = self.windows.appearance.borrow().as_ref() {
-                window.set_settings();
-            }
         }
         if imported.ranking_options_applied {
             self.process
@@ -300,24 +109,6 @@ impl WindowState {
         if imported.login_applied {
             let settings = LoginSettings::load(&self.data_root)?;
             self.preferences.login.set(settings);
-            if let Some(window) = self.windows.login.borrow().as_ref() {
-                window.set_settings(settings);
-                let actual = LoginStartup::default()
-                    .status(settings, &executable)
-                    .map_or_else(
-                        |error| {
-                            localization::format(
-                                "ui.could_not_read_actual_registration_status",
-                                &[&error.to_string()],
-                            )
-                        },
-                        |status| status.description().to_owned(),
-                    );
-                window.status(&localization::format(
-                    "ui.imported_sign_in_choice_applied",
-                    &[&actual],
-                ));
-            }
         }
         if imported.skins_applied {
             match self
@@ -391,36 +182,18 @@ impl WindowState {
                 .worker
                 .select_disk(settings.disk_device().map(str::to_owned));
             self.preferences.display.replace(settings.clone());
-            if let Some(controls) = self.windows.settings.borrow().as_ref() {
-                controls.set_settings(&settings);
-                controls.status(localization::text(
-                    "ui.imported_display_settings_applied_and_saved",
-                ));
-            }
             self.refresh_memory(hwnd);
             self.reconcile_taskbar(hwnd);
         }
         if imported.notifications_applied
-            && let Some(notifications) = self.windows.notifications.borrow().as_ref()
-            && let Err(error) = notifications.reload()
+            && let Err(error) = self.reload_notifications()
         {
             imported.has_failures = true;
             imported.windows_error = imported.windows_error.or_else(|| error.raw_os_error());
-            imported.summary.push_str(&localization::format(
-                "ui.alert_settings_saved_but_could_not_read_them_now",
-                &[&error.to_string()],
-            ));
+            imported.summary.push_str(&error.to_string());
         }
-        if imported.updates_applied
-            && let Some(help) = self.windows.help.borrow().as_ref()
-            && let Err(error) = help.reload()
-        {
-            imported.has_failures = true;
-            imported.windows_error = imported.windows_error.or_else(|| error.raw_os_error());
-            imported.summary.push_str(&localization::format(
-                "ui.update_settings_saved_but_could_not_read_them_now",
-                &[&error.to_string()],
-            ));
+        if imported.updates_applied {
+            self.updates.borrow_mut().take();
         }
         Ok(imported)
     }

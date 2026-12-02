@@ -34,21 +34,29 @@ impl WindowState {
             windows_error: None,
             details: error,
         });
-        let ranking = self.windows.process_ranking.borrow().clone();
-        if let Some(ranking) = ranking {
-            ranking.set_hover_card(None);
+        if let Some(hover) = self.process.hover.borrow_mut().take() {
+            hover.dismiss();
         }
         self.modern.ui.borrow_mut().take();
-        // SAFETY: preserve a usable settings entry if WinUI cannot initialize.
+        self.failure.replace(Some(localization::format(
+            "ui.winui_start_failed",
+            &[error],
+        )));
+        // The application entry point reports this error once, after orderly teardown.
+        // SAFETY: exit follows the controller's normal pending-import and teardown path.
         unsafe {
-            let _ = windows::Win32::UI::WindowsAndMessaging::ShowWindow(hwnd, SW_SHOWNORMAL);
+            let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+                Some(hwnd),
+                windows::Win32::UI::WindowsAndMessaging::WM_COMMAND,
+                windows::Win32::Foundation::WPARAM(usize::from(super::EXIT_COMMAND)),
+                windows::Win32::Foundation::LPARAM(0),
+            );
         }
-        super::show_error(&localization::format("ui.winui_start_failed", &[error]));
     }
 
     pub(super) fn modern_hover_action(&self, action: modern_ui::HoverAction) {
-        let ranking = self.windows.process_ranking.borrow().clone();
-        if let Some(ranking) = ranking {
+        let ranking = self.process.hover.borrow();
+        if let Some(ranking) = ranking.as_ref() {
             match action {
                 modern_ui::HoverAction::Pin(pinned) => ranking.set_pinned(pinned),
                 modern_ui::HoverAction::Close | modern_ui::HoverAction::Details => {
@@ -227,9 +235,7 @@ impl WindowState {
                 }
                 Command::Update(settings) => {
                     settings.save(&self.data_root).map_err(|e| e.to_string())?;
-                    if let Some(window) = self.windows.help.borrow().as_ref() {
-                        window.reload().map_err(|e| e.to_string())?;
-                    }
+                    self.updates.borrow_mut().take();
                 }
                 Command::ServiceLogs => {
                     let location = traffic_monitor_rs::service::ServiceLocation::resolve()
@@ -284,9 +290,6 @@ impl WindowState {
                         .monitor
                         .handle()
                         .request_collection(candidate.process_monitoring_enabled);
-                    if let Some(window) = self.windows.login.borrow().as_ref() {
-                        window.set_settings(candidate);
-                    }
                     let actual = LoginStartup::default()
                         .status(candidate, &executable)
                         .map_err(|error| error.to_string())?;
@@ -303,16 +306,16 @@ impl WindowState {
                     settings
                         .save(&self.data_root)
                         .map_err(|error| error.to_string())?;
-                    if let Some(window) = self.windows.notifications.borrow().as_ref() {
-                        window.reload().map_err(|error| error.to_string())?;
-                    }
+                    self.notifications
+                        .borrow_mut()
+                        .apply_settings(settings)
+                        .map_err(|error| error.to_string())?;
                 }
                 Command::Ranking(settings) => {
                     settings
                         .save(&self.data_root)
                         .map_err(|error| error.to_string())?;
                     *self.process.ranking_preferences.borrow_mut() = settings;
-                    self.apply_process_theme()?;
                     self.refresh_memory(hwnd);
                     self.reconcile_taskbar(hwnd);
                 }
@@ -327,7 +330,7 @@ impl WindowState {
                         .save(&self.data_root)
                         .map_err(|error| error.to_string())?;
                     self.process.ranking_preferences.replace(settings);
-                    if let Some(ranking) = self.windows.process_ranking.borrow().as_ref() {
+                    if let Some(ranking) = self.process.hover.borrow().as_ref() {
                         ranking.dismiss();
                     }
                 }
@@ -372,19 +375,9 @@ impl WindowState {
                 let mut summary = result.summary;
                 if let Some(settings) = result.ranking {
                     self.process.ranking_preferences.replace(settings);
-                    if let Err(error) = self.apply_process_theme() {
-                        summary.push('\n');
-                        summary.push_str(&error);
-                    }
                 }
                 if let Some(settings) = result.details {
                     self.modern.details_settings.replace(Some(settings.clone()));
-                    if let Some(window) = self.windows.process_details.borrow().as_ref()
-                        && let Err(error) = window.apply_settings(&settings)
-                    {
-                        summary.push('\n');
-                        summary.push_str(&error.to_string());
-                    }
                 }
                 self.refresh_memory(hwnd);
                 self.reconcile_taskbar(hwnd);

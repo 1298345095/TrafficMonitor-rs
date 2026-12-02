@@ -1,20 +1,14 @@
 //! Publishes fresh monitoring observations to the native presentations.
 
-use super::{native::wide, state::WindowState};
+use super::state::WindowState;
 use traffic_monitor_rs::{
     diagnostics::{Event, Level},
-    history::LocalDate,
     localization,
     monitor::NetworkSelection,
-    native_metric_label::update as update_metric_label,
-    taskbar_appearance::ThemeState,
 };
 use windows::Win32::{
-    Foundation::{HWND, LPARAM, WPARAM},
-    UI::{
-        Shell::{NIM_MODIFY, Shell_NotifyIconW},
-        WindowsAndMessaging::{CB_ADDSTRING, CB_RESETCONTENT, CB_SETCURSEL, SendMessageW},
-    },
+    Foundation::HWND,
+    UI::Shell::{NIM_MODIFY, Shell_NotifyIconW},
 };
 
 impl WindowState {
@@ -25,7 +19,7 @@ impl WindowState {
     pub(super) fn refresh_memory(&self, hwnd: HWND) {
         self.poll_modern_import(hwnd);
         self.refresh_geo_updates();
-        self.refresh_process_ranking();
+        self.record_process_history_events();
         self.refresh_history();
         let Some((publication, snapshot)) = self.sampling.worker.snapshot_observation() else {
             return;
@@ -44,43 +38,8 @@ impl WindowState {
                 .select_network(snapshot.selection);
         }
         self.record_metric_changes(&snapshot);
-        if let Some(settings) = self.windows.settings.borrow().as_ref() {
-            settings.update_gpu(&snapshot.gpu);
-            settings.update_disk(&snapshot.disk);
-        }
-        if let Some(details) = self.windows.network_details.borrow().as_ref() {
-            details.update(&snapshot);
-            for error in details.diagnostics() {
-                self.record_event(Event {
-                    level: Level::Warning,
-                    module: "network_details",
-                    operation: "read",
-                    result: "unavailable",
-                    windows_error: error.windows_error,
-                    details: &error.message,
-                });
-            }
-        }
         self.sampling.memory.set(snapshot.memory);
         self.refresh_notifications(hwnd);
-        let texts = [
-            snapshot.network_text(),
-            snapshot.cpu_text(),
-            snapshot.selection_text(),
-            localization::format(
-                "ui.target_interval_ms_current_interval_1_kib_1024_bytes",
-                &[
-                    &self.preferences.display.borrow().refresh_ms().to_string(),
-                    &snapshot.interval.map_or_else(
-                        || localization::text("ui.waiting_for_the_next_sample").into(),
-                        |d| localization::format("ui.s", &[&format!("{:.2}", d.as_secs_f64())]),
-                    ),
-                ],
-            ),
-        ];
-        for (label, text) in self.controls.metrics.get().into_iter().zip(texts) {
-            let _ = update_metric_label(label, &text);
-        }
         let mut items = vec![
             (
                 NetworkSelection::Automatic,
@@ -116,42 +75,8 @@ impl WindowState {
                 localization::format("ui.removed_interface", &[&id.to_string()]),
             ));
         }
-        if *self.sampling.connections.borrow() != items {
-            // SAFETY: combo is this thread's live child; SendMessage copies each string synchronously.
-            unsafe {
-                SendMessageW(self.controls.connection.get(), CB_RESETCONTENT, None, None);
-                for (_, name) in &items {
-                    let name = wide(name);
-                    SendMessageW(
-                        self.controls.connection.get(),
-                        CB_ADDSTRING,
-                        None,
-                        Some(LPARAM(name.as_ptr() as isize)),
-                    );
-                }
-                let selected = items
-                    .iter()
-                    .position(|(selection, _)| *selection == snapshot.selection)
-                    .unwrap_or(0);
-                SendMessageW(
-                    self.controls.connection.get(),
-                    CB_SETCURSEL,
-                    Some(WPARAM(selected)),
-                    None,
-                );
-            }
-            self.sampling.connections.replace(items);
-        }
+        self.sampling.connections.replace(items);
         self.sampling.snapshot.replace(Some(snapshot));
-        if let Some(window) = self.windows.appearance.borrow().as_ref() {
-            window.refresh(
-                &self.preferences.display.borrow(),
-                self.sampling.snapshot.borrow().as_ref(),
-                self.today_bytes(LocalDate::now()),
-                self.sampling.observation.get(),
-                ThemeState::read(),
-            );
-        }
         if let Some(view) = self.floating.window.borrow().as_ref()
             && let Err(error) = view.update(self.floating_content())
         {
@@ -185,12 +110,6 @@ impl WindowState {
             windows_error: None,
             details: &self.sampling.memory.get().display_text(),
         });
-        if let Err(error) = update_metric_label(
-            self.controls.memory.get(),
-            &self.sampling.memory.get().display_text(),
-        ) {
-            self.windows_failure("SetWindowTextW", &error);
-        }
         if self.tray.registration.get().present() {
             let data = self.tray_data(hwnd);
             // SAFETY: updates only this window's registered icon with an owned UTF-16 tooltip.

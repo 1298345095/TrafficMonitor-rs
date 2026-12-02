@@ -1,13 +1,11 @@
 //! Dispatches Win32 messages without owning application state.
 
 use super::{
-    MODERN_MESSAGE, PROCESS_DATA_TIMER, RANKING_TIMER, SAMPLE_TIMER, TASKBAR_TIMER, TRAY_ID,
-    TRAY_MESSAGE,
+    MODERN_MESSAGE, RANKING_TIMER, SAMPLE_TIMER, TASKBAR_TIMER, TRAY_ID, TRAY_MESSAGE,
     commands::dispatch_command,
-    native::{create_metric_controls, restore, show_popup},
+    native::{restore, show_popup},
     state::WindowState,
 };
-use crate::settings_controls::SettingsControls;
 use traffic_monitor_rs::{
     diagnostics::{Event, Level},
     floating::{FLOATING_CHANGED, FloatingWindow},
@@ -25,9 +23,9 @@ use windows::Win32::{
         WindowsAndMessaging::{
             CREATESTRUCTW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW,
             KillTimer, PostQuitMessage, SW_HIDE, SetWindowLongPtrW, ShowWindow, WM_CLOSE,
-            WM_COMMAND, WM_CONTEXTMENU, WM_CREATE, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED,
-            WM_ENDSESSION, WM_NCCREATE, WM_NCDESTROY, WM_POWERBROADCAST, WM_QUERYENDSESSION,
-            WM_SETTINGCHANGE, WM_THEMECHANGED, WM_TIMER,
+            WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION,
+            WM_NCCREATE, WM_NCDESTROY, WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_SETTINGCHANGE,
+            WM_THEMECHANGED, WM_TIMER,
         },
     },
 };
@@ -86,7 +84,6 @@ pub(super) unsafe extern "system" fn window_proc(
                 return LRESULT(0);
             }
             TASKBAR_PROCESS_MESSAGE => {
-                state.refresh_process_ranking();
                 let anchor = state.taskbar.display.borrow().as_ref().and_then(|display| {
                     if wp.0 == 2 {
                         display.ranking_area()
@@ -95,7 +92,7 @@ pub(super) unsafe extern "system" fn window_proc(
                     }
                 });
                 if let (Some(anchor), Some(window)) =
-                    (anchor, state.windows.process_ranking.borrow().as_ref())
+                    (anchor, state.process.hover.borrow().as_ref())
                     && let Err(error) = window.taskbar_click(anchor)
                 {
                     state.windows_failure("ranking_taskbar_click", &error);
@@ -111,7 +108,7 @@ pub(super) unsafe extern "system" fn window_proc(
                 return LRESULT(0);
             }
             TASKBAR_MENU_MESSAGE => {
-                if let Some(window) = state.windows.process_ranking.borrow().as_ref() {
+                if let Some(window) = state.process.hover.borrow().as_ref() {
                     window.dismiss();
                 }
                 state.floating_menu();
@@ -127,29 +124,8 @@ pub(super) unsafe extern "system" fn window_proc(
                 show_popup(hwnd, state.popup, position);
                 return LRESULT(0);
             }
-            WM_CREATE => {
-                if let Err(error) = create_metric_controls(hwnd, state) {
-                    state.windows_failure("create metric controls", &error);
-                    return LRESULT(-1);
-                }
-                match SettingsControls::create(
-                    hwnd,
-                    &state.preferences.display.borrow(),
-                    &state.preferences.status,
-                ) {
-                    Ok(controls) => {
-                        state.windows.settings.replace(Some(controls));
-                    }
-                    Err(error) => {
-                        state.windows_failure("create display settings", &error);
-                        return LRESULT(-1);
-                    }
-                }
-                state.refresh_memory(hwnd);
-                return LRESULT(0);
-            }
+
             WM_TIMER if wp.0 == SAMPLE_TIMER => {
-                state.poll_process_import(hwnd);
                 for update in state.process.monitor.events() {
                     state.record_event(Event {
                         level: if update.windows_error.is_some() {
@@ -180,11 +156,7 @@ pub(super) unsafe extern "system" fn window_proc(
                 }
                 return LRESULT(0);
             }
-            WM_TIMER if wp.0 == PROCESS_DATA_TIMER => {
-                state.refresh_process_details(false);
-                state.refresh_process_ranking();
-                return LRESULT(0);
-            }
+
             WM_TIMER if wp.0 == RANKING_TIMER => {
                 let floating = state
                     .floating
@@ -198,7 +170,7 @@ pub(super) unsafe extern "system" fn window_proc(
                         .ok()
                         .map(|_| (display.interaction_window(), display.ranking_area()))
                 });
-                if let Some(window) = state.windows.process_ranking.borrow().as_ref()
+                if let Some(window) = state.process.hover.borrow().as_ref()
                     && let Err(error) = window.observe_anchors(
                         floating,
                         taskbar.map(|(window, _)| window),
@@ -259,32 +231,7 @@ pub(super) unsafe extern "system" fn window_proc(
                 }
                 return LRESULT(1);
             }
-            windows::Win32::UI::WindowsAndMessaging::WM_NOTIFY => {
-                if state
-                    .windows
-                    .options
-                    .borrow()
-                    .as_ref()
-                    .is_some_and(|options| options.notify(lp))
-                {
-                    return LRESULT(0);
-                }
-            }
-            windows::Win32::UI::WindowsAndMessaging::WM_SIZE => {
-                if let Some(options) = state.windows.options.borrow().as_ref() {
-                    options.resize();
-                }
-            }
-            windows::Win32::UI::WindowsAndMessaging::WM_GETMINMAXINFO if lp.0 != 0 => {
-                // SAFETY: Win32 supplies the writable limits for this synchronous message.
-                unsafe {
-                    let info =
-                        &mut *(lp.0 as *mut windows::Win32::UI::WindowsAndMessaging::MINMAXINFO);
-                    info.ptMinTrackSize.x = traffic_monitor_rs::native_ui_dpi::pixels(hwnd, 760);
-                    info.ptMinTrackSize.y = traffic_monitor_rs::native_ui_dpi::pixels(hwnd, 640);
-                }
-                return LRESULT(0);
-            }
+
             MODERN_MESSAGE => {
                 state.modern_actions(hwnd);
                 return LRESULT(0);
@@ -366,7 +313,6 @@ pub(super) unsafe extern "system" fn window_proc(
                     let _ = KillTimer(Some(hwnd), SAMPLE_TIMER);
                     let _ = KillTimer(Some(hwnd), TASKBAR_TIMER);
                     let _ = KillTimer(Some(hwnd), RANKING_TIMER);
-                    let _ = KillTimer(Some(hwnd), PROCESS_DATA_TIMER);
                     PostQuitMessage(0);
                 }
                 return LRESULT(0);

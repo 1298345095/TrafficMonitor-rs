@@ -135,7 +135,9 @@ impl SettingsWindow {
                                 )
                                 .selected_index(self.snapshot.taskbars.iter().position(
                                     |(target, _)| {
-                                        *target == self.draft.taskbar.clone().unwrap_or_default()
+                                        target.same_target(
+                                            &self.draft.taskbar.clone().unwrap_or_default(),
+                                        )
                                     },
                                 ))
                                 .on_selection_changed(context.callback(Message::Taskbar))

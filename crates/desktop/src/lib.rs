@@ -16,15 +16,8 @@ mod legacy_ini;
 pub mod localization;
 pub mod login;
 pub mod monitor;
-pub mod native_background;
 pub mod native_image;
-#[path = "desktop_metric_label.rs"]
-pub mod native_metric_label;
-pub mod native_ranking;
-pub mod native_status;
-pub mod native_tooltip;
 pub mod native_ui_dpi;
-pub mod native_ui_font;
 pub mod network_details;
 pub mod notifications;
 pub mod process_actions;
@@ -42,6 +35,7 @@ mod registry;
 mod rendering;
 pub mod service;
 pub mod skins;
+pub mod status_text;
 pub mod taskbar;
 pub mod taskbar_appearance;
 pub mod taskbar_target;
@@ -51,5 +45,3 @@ pub mod user_data;
 
 #[cfg(test)]
 extern crate self as traffic_monitor_rs;
-#[cfg(test)]
-mod process_details_paint_test;

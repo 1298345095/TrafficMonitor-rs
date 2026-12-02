@@ -5,30 +5,30 @@ use super::{
     native::{show_error, wide},
     state::WindowState,
 };
-use crate::help_window::HelpWindow;
 use traffic_monitor_rs::{
-    diagnostics::{BUILD_ID, Event, Level},
+    diagnostics::{Event, Level},
     localization,
     monitor::{BaseSnapshot, Reading},
     updates::UpdateStatus,
 };
 use windows::Win32::{
-    Foundation::{HWND, WPARAM},
+    Foundation::HWND,
     UI::{
         Shell::ShellExecuteW,
-        WindowsAndMessaging::{
-            BM_GETCHECK, BM_SETCHECK, MB_ICONERROR, MB_OK, MessageBoxW, SW_SHOWNORMAL, SendMessageW,
-        },
+        WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW, SW_SHOWNORMAL},
     },
 };
 use windows_strings::{PCWSTR, w};
 
 impl WindowState {
     pub(super) fn poll_updates(&self) {
-        let Some(help) = self.windows.help.borrow().as_ref().map(HelpWindow::poll) else {
-            return;
-        };
-        for status in help {
+        let result = self
+            .updates
+            .borrow()
+            .as_ref()
+            .and_then(traffic_monitor_rs::updates::UpdateCheck::poll);
+        if let Some(status) = result {
+            self.updates.borrow_mut().take();
             let (level, result) = match &status {
                 UpdateStatus::SourceUnconfigured => (Level::Info, "source_unconfigured"),
                 UpdateStatus::Latest => (Level::Info, "latest"),
@@ -45,7 +45,6 @@ impl WindowState {
             });
         }
     }
-
     pub(super) fn windows_failure(&self, operation: &str, error: &windows_result::Error) {
         self.record_event(Event {
             level: Level::Error,
@@ -194,38 +193,24 @@ impl WindowState {
         );
     }
 
-    pub(super) fn toggle_debug(&self, hwnd: HWND) {
-        // SAFETY: the checkbox is owned by this UI thread, and BM_GETCHECK has no pointers.
-        let enabled =
-            unsafe { SendMessageW(self.controls.debug.get(), BM_GETCHECK, None, None) }.0 == 1;
+    pub(super) fn set_debug(&self, hwnd: HWND, enabled: bool) {
         let result = self.run_log.borrow_mut().set_debug(enabled);
         if let Err(error) = result {
-            let previous = self.run_log.borrow().debug_enabled();
-            // SAFETY: same live checkbox; BM_SETCHECK takes an integer state only.
-            unsafe {
-                SendMessageW(
-                    self.controls.debug.get(),
-                    BM_SETCHECK,
-                    Some(WPARAM(usize::from(previous))),
-                    None,
-                )
-            };
-            let message = wide(&localization::format(
+            let text = wide(&localization::format(
                 "ui.could_not_save_detailed_debugging_settings",
                 &[&error.to_string()],
             ));
-            // SAFETY: no state borrow crosses the modal message box.
+            // SAFETY: the controller and UTF-16 buffer remain live across the modal error report.
             unsafe {
                 MessageBoxW(
                     Some(hwnd),
-                    PCWSTR(message.as_ptr()),
+                    PCWSTR(text.as_ptr()),
                     TITLE,
                     MB_OK | MB_ICONERROR,
-                )
-            };
+                );
+            }
         }
     }
-
     pub(super) fn open_logs(&self, hwnd: HWND) {
         let directory = self
             .run_log
@@ -264,29 +249,6 @@ impl WindowState {
             show_error(localization::text(
                 "ui.could_not_open_the_log_folder_copy_the_current_log_path_to_locate_it",
             ));
-        }
-    }
-
-    pub(super) fn show_crash_details(&self, hwnd: HWND) {
-        let log = self.run_log.borrow();
-        let directory = log
-            .path()
-            .parent()
-            .expect("log has a directory")
-            .join("crashes");
-        let message = wide(&localization::format(
-            "ui.current_run_build_current_log_crash_artifacts_up_to_16_events_and_matching_dumps_are_ret",
-            &[
-                log.run_id(),
-                BUILD_ID,
-                &log.path().display().to_string(),
-                &directory.display().to_string(),
-            ],
-        ));
-        drop(log);
-        // SAFETY: owned UTF-16 message lives across the synchronous dialog; no state borrow crosses it.
-        unsafe {
-            MessageBoxW(Some(hwnd), PCWSTR(message.as_ptr()), TITLE, MB_OK);
         }
     }
 }

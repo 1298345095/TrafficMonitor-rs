@@ -268,40 +268,22 @@ impl WindowState {
         }
     }
 
+    pub(super) fn reload_notifications(&self) -> std::io::Result<()> {
+        self.notifications.borrow_mut().apply_settings(
+            traffic_monitor_rs::notifications::NotificationSettings::load(&self.data_root)?,
+        )
+    }
     pub(super) fn refresh_notifications(&self, hwnd: HWND) {
-        let Some(window) = self.windows.notifications.borrow().as_ref().map(|window| {
-            for event in window.events() {
-                self.record_event(Event {
-                    level: if event.error.is_some() {
-                        Level::Error
-                    } else {
-                        Level::Info
-                    },
-                    module: "notifications",
-                    operation: event.operation,
-                    result: if event.error.is_some() {
-                        "failed"
-                    } else {
-                        "ok"
-                    },
-                    windows_error: event.windows_error,
-                    details: event
-                        .error
-                        .as_deref()
-                        .unwrap_or("reminder settings applied"),
-                });
-            }
-            let date = LocalDate::now();
-            let total = self.today_bytes(date);
-            window.evaluate(date, total, self.sampling.memory.get())
-        }) else {
-            return;
-        };
-        for notification in window {
+        let date = LocalDate::now();
+        let notifications = self.notifications.borrow_mut().evaluate(
+            date,
+            self.today_bytes(date),
+            self.sampling.memory.get(),
+        );
+        for notification in notifications {
             self.deliver_notification(hwnd, &notification);
         }
     }
-
     pub(super) fn deliver_notification(&self, hwnd: HWND, notification: &Notification) {
         let result = if self.tray.registration.get().present() {
             traffic_monitor_rs::notifications::submit_to_tray(hwnd, TRAY_ID, notification)

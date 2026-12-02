@@ -22,6 +22,15 @@ pub struct TaskbarTarget {
 }
 
 impl TaskbarTargetPreference {
+    /// Windows device interface names are case-insensitive; persisted spelling is retained.
+    #[must_use]
+    pub fn same_target(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Device(a), Self::Device(b)) => a.eq_ignore_ascii_case(b),
+            _ => self == other,
+        }
+    }
+
     /// A missing or ambiguous device always means effective primary, never another secondary.
     #[must_use]
     pub fn secondary_index(&self, targets: &[TaskbarTarget]) -> Option<usize> {
@@ -69,4 +78,45 @@ impl TaskbarTargetPreference {
         }
         Ok(())
     }
+}
+
+/// Builds display choices while retaining a missing or explicitly selected primary device.
+#[must_use]
+pub fn choice_labels(
+    targets: &[TaskbarTarget],
+    primary: Option<&TaskbarTarget>,
+    requested: &TaskbarTargetPreference,
+) -> Vec<(TaskbarTargetPreference, String)> {
+    use crate::localization::text;
+    let mut choices = vec![(
+        TaskbarTargetPreference::Primary,
+        text("ui.primary_display").into(),
+    )];
+    if let Some(primary)=primary.filter(|primary|matches!(requested,TaskbarTargetPreference::Device(device) if device.eq_ignore_ascii_case(&primary.device))) {
+        choices.push((requested.clone(),format!("{} — {}",text("ui.primary_display"),primary.label)));
+    }
+    for (index, target) in targets.iter().enumerate() {
+        let preference = TaskbarTargetPreference::Device(target.device.clone());
+        if preference.secondary_index(targets).is_some() {
+            choices.push((
+                preference,
+                format!(
+                    "{} {} — {}",
+                    text("ui.secondary_display"),
+                    index + 1,
+                    target.label
+                ),
+            ));
+        }
+    }
+    if !choices
+        .iter()
+        .any(|(candidate, _)| candidate.same_target(requested))
+    {
+        choices.push((
+            requested.clone(),
+            text("ui.selected_display_unavailable_using_primary_selection_retained").into(),
+        ));
+    }
+    choices
 }

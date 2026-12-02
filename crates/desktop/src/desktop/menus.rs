@@ -1,20 +1,13 @@
 //! Owns native popup menus and builds their command hierarchy.
 
+use super::command_ids::{
+    OPEN_GEO_DATABASE, OPEN_HELP, OPEN_HISTORY, OPEN_HISTORY_IMPORT, OPEN_HOST_SETTINGS_IMPORT,
+    OPEN_NETWORK_DETAILS, OPEN_NOTIFICATIONS, OPEN_PROCESS_DETAILS, OPEN_PROCESS_IMPORT,
+    OPEN_PROCESS_RANKING, OPEN_RANKING_OPTIONS, OPEN_SERVICE,
+};
 use super::{
     CRASHES_CONTROL, EXIT_COMMAND, LOGS_CONTROL, OPEN_COMMAND, OPEN_TASK_MANAGER, TRAY_AUTO,
     TRAY_ICON_FIRST, TRAY_SHOW, native::wide,
-};
-use crate::{
-    geolocation_settings_window::OPEN_GEO_DATABASE,
-    help_window::OPEN_HELP,
-    history_import_window::OPEN_HISTORY_IMPORT,
-    history_window::OPEN_HISTORY,
-    host_settings_window::OPEN_HOST_SETTINGS_IMPORT,
-    network_details_window::OPEN_NETWORK_DETAILS,
-    notification_window::OPEN_NOTIFICATIONS,
-    process_details_window::OPEN_PROCESS_DETAILS,
-    process_import_window::OPEN_PROCESS_IMPORT,
-    process_ranking_window::{OPEN_PROCESS_RANKING, OPEN_RANKING_OPTIONS},
 };
 use traffic_monitor_rs::{
     floating::{
@@ -116,7 +109,7 @@ pub(crate) fn create_desktop_menu() -> windows_result::Result<(PopupMenu, HMENU)
                 OPEN_RANKING_OPTIONS,
                 "ui.ranking_and_transparent_area_options",
             ),
-            (crate::service_panel::OPEN, "可选采集服务…"),
+            (OPEN_SERVICE, "可选采集服务…"),
         ],
     )?;
     // SAFETY: separators carry no command or borrowed data.

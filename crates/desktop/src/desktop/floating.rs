@@ -35,7 +35,7 @@ impl WindowState {
             let content = host_shortcuts::floating_content(
                 &settings,
                 self.sampling.snapshot.borrow().as_ref(),
-                &self.process.ranking.borrow(),
+                &self.process.monitor.handle().snapshot().ranking,
                 preferences.show_process_name,
                 self.preferences.skin.borrow().large,
             )
@@ -160,9 +160,6 @@ impl WindowState {
         };
         if let Some(view) = self.floating.window.borrow().as_ref() {
             let s = view.settings();
-            if let Some(options) = self.windows.options.borrow().as_ref() {
-                options.update_window(&s);
-            }
             for (command, checked) in [
                 (SHOW_FLOATING, s.visible),
                 (TOPMOST_FLOATING, s.always_on_top),

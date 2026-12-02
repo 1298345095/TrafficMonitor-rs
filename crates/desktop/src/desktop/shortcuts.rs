@@ -1,10 +1,7 @@
 //! Routes host shortcuts and language navigation on the desktop thread.
 
-use super::{OPEN_COMMAND, modern_ui, native::show_error, state::WindowState};
-use crate::{
-    history_window::OPEN_HISTORY, language_window::LanguageWindow,
-    network_details_window::OPEN_NETWORK_DETAILS, shortcut_window::ShortcutWindow,
-};
+use super::command_ids::{OPEN_HISTORY, OPEN_NETWORK_DETAILS};
+use super::{OPEN_COMMAND, native::show_error, state::WindowState};
 use traffic_monitor_rs::{
     diagnostics::{Event, Level},
     host_shortcuts::{self, ExistingWindow, Host as ShortcutHost, ShortcutStore, ShortcutTargets},
@@ -13,7 +10,7 @@ use traffic_monitor_rs::{
 };
 use windows::Win32::{
     Foundation::{HWND, WPARAM},
-    UI::WindowsAndMessaging::{MSG, SendMessageW, WM_COMMAND},
+    UI::WindowsAndMessaging::{SendMessageW, WM_COMMAND},
 };
 
 struct DesktopShortcutTargets<'a> {
@@ -53,64 +50,6 @@ impl ShortcutTargets for DesktopShortcutTargets<'_> {
     }
 }
 impl WindowState {
-    pub(super) fn open_shortcuts(&self, hwnd: HWND) {
-        if let Some(ui) = self.modern.ui.borrow().as_ref() {
-            ui.open(modern_ui::dialogs::Feature::Shortcuts);
-            return;
-        }
-        if self.windows.shortcuts.borrow().is_none() {
-            match ShortcutWindow::create(hwnd, self.data_root.clone()) {
-                Ok(window) => {
-                    self.windows.shortcuts.replace(Some(window));
-                }
-                Err(error) => {
-                    self.windows_failure("shortcut_settings", &error);
-                    return;
-                }
-            }
-        }
-        if let Some(window) = self.windows.shortcuts.borrow().as_ref()
-            && let Err(error) = window.show()
-        {
-            show_error(&localization::format(
-                "ui.cannot_read_double_click_actions_the_original_file_is_preserved",
-                &[&error.to_string()],
-            ));
-        }
-    }
-
-    pub(super) fn apply_shortcut(&self, host: ShortcutHost) {
-        if let Some(window) = self.windows.shortcuts.borrow().as_ref() {
-            let result = window.apply(host);
-            self.record_event(Event {
-                level: if result.is_ok() {
-                    Level::Info
-                } else {
-                    Level::Error
-                },
-                module: "host_shortcuts",
-                operation: "save",
-                result: if result.is_ok() { "saved" } else { "failed" },
-                windows_error: result.as_ref().err().and_then(std::io::Error::raw_os_error),
-                details: &result.as_ref().map_or_else(ToString::to_string, |()| {
-                    ShortcutStore::new(&self.data_root)
-                        .path(host)
-                        .display()
-                        .to_string()
-                }),
-            });
-            match result {
-                Ok(()) => window.result(localization::text(
-                    "ui.applied_and_saved_for_the_next_double_click_the_other_host_s_choice_is_unchanged",
-                )),
-                Err(error) => window.result(&localization::format(
-                    "ui.save_failed_the_previous_choice_remains_and_no_action_ran",
-                    &[&error.to_string()],
-                )),
-            }
-        }
-    }
-
     pub(super) fn launch_shortcut_program(&self, program: &std::path::Path) {
         match host_shortcuts::launch_program(program) {
             Ok(mut child) => {
@@ -190,9 +129,6 @@ impl WindowState {
         });
         match result {
             Ok(candidate) => {
-                if let Some(controls) = self.windows.settings.borrow().as_ref() {
-                    controls.set_settings(&candidate);
-                }
                 self.preferences.display.replace(candidate);
                 self.refresh_memory(hwnd);
                 self.reconcile_taskbar(hwnd);
@@ -202,30 +138,5 @@ impl WindowState {
                 &[&error],
             )),
         }
-    }
-
-    pub(super) fn open_language(&self, hwnd: HWND) {
-        if let Some(ui) = self.modern.ui.borrow().as_ref() {
-            ui.show_general();
-            return;
-        }
-        let existing = self.windows.language.borrow_mut().take();
-        let result = existing.map_or_else(|| LanguageWindow::create(hwnd, &self.data_root), Ok);
-        match result {
-            Ok(window) => {
-                window.show();
-                self.windows.language.replace(Some(window));
-            }
-            Err(error) => self.windows_failure("open_language_settings", &error),
-        }
-    }
-
-    pub(super) fn language_navigation(&self, message: &MSG) -> bool {
-        let window = self.windows.language.borrow_mut().take();
-        let handled = window
-            .as_ref()
-            .is_some_and(|window| window.navigate(message));
-        self.windows.language.replace(window);
-        handled
     }
 }
