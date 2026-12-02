@@ -118,6 +118,18 @@ core 的构建脚本经 build_support/provenance.rs 生成全局 Build ID，并�
 
 `geometry.rs` 统一最小客户区预算与控件摆放。连接面板展开时，按状态文字的实际换行高度，为两张列表各保留至少 60 DIP，并将标题栏、边框计入最小外窗尺寸。较小的关闭视图打开连接后会补足高度；同步 `WM_SIZE` 用重入标记限制为一次调整。关闭视图继续使用既有的 640 × 360 DIP 最小尺寸。
 
+## 原生排行窗口
+
+`process_ranking_window.rs` 保留回退窗口、悬停与固定、原生按钮、主题和 DPI 适配。
+它先冻结 `native_ranking::Scene`，随后由 `native_ranking::Renderer` 使用共享
+DirectComposition Surface 绘制背景、两组 Top 5、WIC 图标与 DirectWrite 文字。
+图标纹理按进程身份、源句柄和 Surface generation 复用，仅保留当前榜单条目。
+
+共享 Surface 显式区分子窗口上下两种合成层。排行使用下层，并保留宿主的系统
+重定向表面供原生 GDI 子控件绘制；浮窗和任务栏的后端与窗口样式不变。排行显示前
+先提交首帧，在 WM_NCDESTROY 中解绑合成资源。模型、图标缓存和偏好借用不跨越
+图形初始化；窗口可见性仍不拥有采集请求。
+
 ## ETW 原生边界
 
 `crates/core/src/process_monitor/etw.rs` 保留采集器与解码器公开入口。`collector.rs` 协调会话、consumer 和采样；`session.rs` 区分 Owned 控制权限与 Attached 只读身份；`consumer.rs` 同时拥有 OpenTrace handle、回调上下文、logger name、logfile 和线程。

@@ -237,9 +237,11 @@ fn saved_shared_mode_colors_new_details_without_changing_details_settings() {
             );
             assert!(pair.ranking.apply_theme().is_err());
             let _ = UpdateWindow(ranking);
-            let dc = GetDC(Some(ranking));
-            assert_eq!(GetPixel(dc, 4, 4).0, GetSysColor(COLOR_WINDOW));
-            ReleaseDC(Some(ranking), dc);
+            assert_eq!(
+                pair.ranking.rendered_palette_for_test(),
+                Some((GetSysColor(COLOR_WINDOW), GetSysColor(COLOR_WINDOWTEXT))),
+                "GPU frame must commit the native system palette when custom brushes fail",
+            );
             let checkbox = GetDlgItem(Some(ranking), 41801).unwrap();
             let dc = GetDC(Some(checkbox));
             assert_ne!(
@@ -491,13 +493,14 @@ fn saved_shared_mode_colors_new_details_without_changing_details_settings() {
             );
             assert_eq!(SendMessageW(list, LVM_GETITEMCOUNT, None, None).0, 3);
             let _ = UpdateWindow(ranking);
-            let dc = GetDC(Some(ranking));
             assert_eq!(
-                GetPixel(dc, 4, 4).0,
-                u32::try_from(background).unwrap(),
-                "Options must repaint ranking without a sampling refresh"
+                pair.ranking.rendered_palette_for_test(),
+                Some((
+                    u32::try_from(background).unwrap(),
+                    u32::try_from(text).unwrap()
+                )),
+                "Options must commit a ranking GPU frame without a sampling refresh",
             );
-            ReleaseDC(Some(ranking), dc);
             for id in [2801, 2805, 2807] {
                 let control = GetDlgItem(Some(pair.details.hwnd()), id).unwrap();
                 let dc = GetDC(Some(control));

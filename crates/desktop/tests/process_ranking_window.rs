@@ -125,6 +125,8 @@ fn top_five_window_keeps_width_closes_and_saves_its_name_preference() {
             DestroyWindow(list).unwrap();
             window.show();
             let hwnd = FindWindowW(w!("TrafficMonitorRs.ProcessRanking.v1"), None).unwrap();
+            assert_eq!(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & isize::try_from(WS_EX_NOREDIRECTIONBITMAP.0).unwrap(), 0);
+            assert!(window.rendered_palette_for_test().is_some(), "the first GPU frame is committed before show returns");
             let mut before = RECT::default();
             GetWindowRect(hwnd, &raw mut before).unwrap();
             let mut snapshot = ProcessSnapshot::idle();
@@ -227,22 +229,12 @@ fn top_five_window_keeps_width_closes_and_saves_its_name_preference() {
                 traffic_monitor_rs::process_ranking::RankingColorMode::Dark;
             window.refresh(NetworkUnit::Kibibytes, "深色");
             let _ = windows::Win32::Graphics::Gdi::UpdateWindow(hwnd);
-            let dc = windows::Win32::Graphics::Gdi::GetDC(Some(hwnd));
-            assert_eq!(
-                windows::Win32::Graphics::Gdi::GetPixel(dc, 4, 4).0,
-                0x0020_2020
-            );
-            windows::Win32::Graphics::Gdi::ReleaseDC(Some(hwnd), dc);
+            assert_eq!(window.rendered_palette_for_test(), Some((0x0020_2020, 0x00f0_f0f0)));
             preferences.borrow_mut().color_mode =
                 traffic_monitor_rs::process_ranking::RankingColorMode::Light;
             window.refresh(NetworkUnit::Kibibytes, "浅色");
             let _ = windows::Win32::Graphics::Gdi::UpdateWindow(hwnd);
-            let dc = windows::Win32::Graphics::Gdi::GetDC(Some(hwnd));
-            assert_eq!(
-                windows::Win32::Graphics::Gdi::GetPixel(dc, 4, 4).0,
-                0x00f9_f9f9
-            );
-            windows::Win32::Graphics::Gdi::ReleaseDC(Some(hwnd), dc);
+            assert_eq!(window.rendered_palette_for_test(), Some((0x00f9_f9f9, 0x001e_1e1e)));
             SendMessageW(
                 hwnd,
                 WM_DPICHANGED,

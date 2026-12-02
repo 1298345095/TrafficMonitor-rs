@@ -18,6 +18,7 @@ pub mod monitor;
 pub mod native_image;
 #[path = "desktop_metric_label.rs"]
 pub mod native_metric_label;
+pub mod native_ranking;
 pub mod native_ui_dpi;
 pub mod native_ui_font;
 pub mod network_details;

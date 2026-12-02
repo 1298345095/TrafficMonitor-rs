@@ -9,6 +9,7 @@ use std::{
 use traffic_monitor_rs::localization as l10n;
 use traffic_monitor_rs::{
     display_settings::NetworkUnit,
+    native_ranking::{Renderer, Row, Scene, Section},
     process_icons::ProcessIconCache,
     process_monitor::{CaptureState, Direction},
     process_ranking::{ProcessRanking, ProcessRankingSettings, RankingColorMode},
@@ -18,16 +19,13 @@ use traffic_monitor_rs::{
 };
 use windows::{
     Win32::{
-        Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, SIZE, WPARAM},
+        Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM},
         Graphics::Gdi::{
-            BeginPaint, BitBlt, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, COLOR_WINDOW,
-            COLOR_WINDOWTEXT, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW,
-            CreateSolidBrush, DEFAULT_CHARSET, DT_END_ELLIPSIS, DT_LEFT, DT_RIGHT, DT_SINGLELINE,
-            DT_VCENTER, DeleteDC, DeleteObject, DrawTextW, EndPaint, FillRect, GetMonitorInfoW,
-            GetSysColor, GetSysColorBrush, GetTextExtentPoint32W, HBRUSH, HDC, HFONT,
-            InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect,
-            MonitorFromWindow, OUT_DEFAULT_PRECIS, PAINTSTRUCT, SRCCOPY, SelectObject, SetBkColor,
-            SetBkMode, SetTextColor, TRANSPARENT,
+            BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, COLOR_WINDOW, COLOR_WINDOWTEXT,
+            CreateFontW, CreateSolidBrush, DEFAULT_CHARSET, DeleteObject, EndPaint,
+            GetMonitorInfoW, GetSysColor, GetSysColorBrush, HBRUSH, HDC, HFONT, InvalidateRect,
+            MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect, MonitorFromWindow,
+            OUT_DEFAULT_PRECIS, PAINTSTRUCT, SetBkColor, SetTextColor,
         },
         UI::{
             HiDpi::{
@@ -36,17 +34,16 @@ use windows::{
             },
             WindowsAndMessaging::{
                 BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CREATESTRUCTW, CW_USEDEFAULT,
-                CreateWindowExW, DI_NORMAL, DefWindowProcW, DestroyWindow, DrawIconEx,
-                GWLP_USERDATA, GetClientRect, GetDlgItem, GetWindowLongPtrW, GetWindowRect, HICON,
-                HMENU, HWND_TOPMOST, IDC_ARROW, IDI_APPLICATION, IsDialogMessageW, IsWindow,
-                LoadCursorW, LoadIconW, MSG, PostMessageW, RegisterClassW, SW_HIDE,
-                SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-                SendMessageW, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
-                WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU,
-                WM_CTLCOLORBTN, WM_DPICHANGED, WM_ERASEBKGND, WM_NCCREATE, WM_NCDESTROY, WM_PAINT,
-                WM_SETFONT, WM_SETTINGCHANGE, WM_THEMECHANGED, WNDCLASSW, WS_CHILD,
-                WS_CLIPCHILDREN, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP, WS_TABSTOP,
-                WS_VISIBLE,
+                CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetClientRect,
+                GetDlgItem, GetWindowLongPtrW, GetWindowRect, HICON, HMENU, HWND_TOPMOST,
+                IDC_ARROW, IDI_APPLICATION, IsDialogMessageW, IsWindow, LoadCursorW, LoadIconW,
+                MSG, PostMessageW, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
+                SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetWindowLongPtrW,
+                SetWindowPos, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE,
+                WM_COMMAND, WM_CONTEXTMENU, WM_CTLCOLORBTN, WM_DPICHANGED, WM_ERASEBKGND,
+                WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WM_SETFONT, WM_SETTINGCHANGE, WM_THEMECHANGED,
+                WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+                WS_TABSTOP, WS_VISIBLE,
             },
         },
     },
@@ -161,6 +158,9 @@ struct State {
     native_tip: RefCell<Option<interactions::NativeTip>>,
     options: RefCell<Option<options::RankingOptionsWindow>>,
     hover_card: RefCell<Option<HoverCardBridge>>,
+    renderer: RefCell<Option<Renderer>>,
+    #[cfg(test)]
+    rendered_palette: Cell<Option<(u32, u32)>>,
 }
 pub struct ProcessRankingWindow {
     hwnd: HWND,
@@ -229,6 +229,9 @@ impl ProcessRankingWindow {
             native_tip: RefCell::new(None),
             options: RefCell::new(None),
             hover_card: RefCell::new(None),
+            renderer: RefCell::new(None),
+            #[cfg(test)]
+            rendered_palette: Cell::new(None),
         });
         let class = WNDCLASSW {
             lpfnWndProc: Some(window_proc),
@@ -242,6 +245,8 @@ impl ProcessRankingWindow {
         // SAFETY: Box address remains stable until the owned HWND is destroyed.
         let hwnd = unsafe {
             CreateWindowExW(
+                // Keep the system redirection surface for the standard GDI child controls.
+                // The ranking body uses the composition layer below those children.
                 WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                 CLASS,
                 PCWSTR(
@@ -341,6 +346,14 @@ impl ProcessRankingWindow {
             self.state.interaction.borrow_mut().click(true);
         }
         self.state.update_icons();
+        // Prepare the first composition frame before making the native fallback visible.
+        let mut bounds = RECT::default();
+        // SAFETY: the retained same-thread HWND fills this initialized client rectangle.
+        let result = unsafe { GetClientRect(self.hwnd, &raw mut bounds) }
+            .and_then(|()| self.state.paint(self.hwnd, bounds));
+        if let Err(error) = result {
+            tracing::warn!(%error, "native ranking first frame failed");
+        }
         // SAFETY: retained window belongs to this thread; no mutable borrow crosses these calls.
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
@@ -449,6 +462,14 @@ impl ProcessRankingWindow {
         }
         // SAFETY: same-thread live window and message obtained from its message queue.
         self.state.visible.get() && unsafe { IsDialogMessageW(self.hwnd, message) }.as_bool()
+    }
+    #[cfg(test)]
+    #[allow(
+        dead_code,
+        reason = "only the shared-theme fixture inspects GPU commit receipts"
+    )]
+    pub fn rendered_palette_for_test(&self) -> Option<(u32, u32)> {
+        self.state.rendered_palette.get()
     }
     pub fn show_options(&self) -> windows::core::Result<()> {
         self.state.show_options()
@@ -688,181 +709,99 @@ impl State {
             }
         }
     }
-    #[allow(
-        clippy::too_many_lines,
-        reason = "draw both Top 5 sections under one model/cache borrow and matched font selection"
-    )]
-    fn paint(&self, dc: HDC, bounds: RECT) {
-        // SAFETY: caller provides a paint DC/bitmap, and all object selections are restored.
-        unsafe {
-            let background = self.theme_brush();
-            FillRect(dc, &raw const bounds, background);
-            let previous = SelectObject(dc, self.font.borrow().0.into());
-            SetBkMode(dc, TRANSPARENT);
-            SetTextColor(dc, COLORREF(self.theme_colors().1));
-            let model = self.model.borrow();
-            let state_text = match model.state() {
-                CaptureState::Available => {
-                    "ui.valid_current_sample_recently_idle_processes_show_zero_rates"
-                }
-                CaptureState::Interrupted => "ui.sampling_interrupted_current_rates_unavailable",
-                CaptureState::Partial => "ui.partial_network_attribution",
-                CaptureState::Starting => "ui.starting_process_sampling",
-                CaptureState::Idle => {
-                    "ui.process_monitoring_is_disabled_enable_it_in_the_collection_service"
-                }
-                CaptureState::Failed => {
-                    "ui.collection_service_unavailable_current_rates_unavailable"
-                }
-            };
-            text(
-                dc,
-                l10n::text(state_text),
-                [18, 12, 612, 25],
-                self.dpi.get(),
-                DT_LEFT | DT_END_ELLIPSIS,
-            );
-            text(
-                dc,
-                &self.status.borrow(),
-                [18, 40, 612, 24],
-                self.dpi.get(),
-                DT_LEFT | DT_END_ELLIPSIS,
-            );
-            let icons = self.icons.borrow();
-            for (direction, y) in [(Direction::Upload, 76), (Direction::Download, 282)] {
-                text(
-                    dc,
-                    l10n::text(if direction == Direction::Upload {
-                        "ui.top_5_uploads_2"
-                    } else {
-                        "ui.top_5_downloads_2"
-                    }),
-                    [18, y, 612, 28],
-                    self.dpi.get(),
-                    DT_LEFT,
-                );
-                let rows = model.top(direction);
-                if rows.is_empty() {
-                    let empty = if model.state() == CaptureState::Available {
-                        l10n::format(
-                            "ui.no_recently_active_processes",
-                            &[&self.unit.get().format(0.0)],
-                        )
-                    } else {
-                        l10n::text("ui.no_current_valid_rate").to_owned()
-                    };
-                    text(dc, &empty, [45, y + 34, 565, 28], self.dpi.get(), DT_LEFT);
-                }
-                for (index, row) in rows.iter().enumerate() {
-                    let row_y = y + 32 + i32::try_from(index).expect("Top 5 row") * 32;
-                    let icon = icons
+    fn scene(&self) -> Scene {
+        let model = self.model.borrow();
+        let icons = self.icons.borrow();
+        let state_key = match model.state() {
+            CaptureState::Available => {
+                "ui.valid_current_sample_recently_idle_processes_show_zero_rates"
+            }
+            CaptureState::Interrupted => "ui.sampling_interrupted_current_rates_unavailable",
+            CaptureState::Partial => "ui.partial_network_attribution",
+            CaptureState::Starting => "ui.starting_process_sampling",
+            CaptureState::Idle => {
+                "ui.process_monitoring_is_disabled_enable_it_in_the_collection_service"
+            }
+            CaptureState::Failed => "ui.collection_service_unavailable_current_rates_unavailable",
+        };
+        let sections = [Direction::Upload, Direction::Download].map(|direction| Section {
+            title: l10n::text(if direction == Direction::Upload {
+                "ui.top_5_uploads_2"
+            } else {
+                "ui.top_5_downloads_2"
+            })
+            .to_owned(),
+            empty: if model.state() == CaptureState::Available {
+                l10n::format(
+                    "ui.no_recently_active_processes",
+                    &[&self.unit.get().format(0.0)],
+                )
+            } else {
+                l10n::text("ui.no_current_valid_rate").to_owned()
+            },
+            rows: model
+                .top(direction)
+                .iter()
+                .map(|row| Row {
+                    identity: row.identity.clone(),
+                    name: format!("[{}] {}", row.identity.pid, row.identity.name),
+                    rate: self.unit.get().format(row.rate(direction)),
+                    icon: icons
                         .as_ref()
                         .and_then(|cache| cache.icon(&row.identity))
-                        .unwrap_or(self.default_icon);
-                    let _ = DrawIconEx(
-                        dc,
-                        scale(18, self.dpi.get()),
-                        scale(row_y + 6, self.dpi.get()),
-                        icon,
-                        scale(18, self.dpi.get()),
-                        scale(18, self.dpi.get()),
-                        0,
-                        None,
-                        DI_NORMAL,
-                    );
-                    let rate = self.unit.get().format(row.rate(direction));
-                    let mut size = SIZE::default();
-                    let _ = GetTextExtentPoint32W(
-                        dc,
-                        &rate.encode_utf16().collect::<Vec<_>>(),
-                        &raw mut size,
-                    );
-                    let right = scale(610, self.dpi.get());
-                    let name_right = (right - size.cx - scale(12, self.dpi.get()))
-                        .max(scale(46, self.dpi.get()));
-                    let mut name_bounds = RECT {
-                        left: scale(46, self.dpi.get()),
-                        top: scale(row_y, self.dpi.get()),
-                        right: name_right,
-                        bottom: scale(row_y + 30, self.dpi.get()),
-                    };
-                    let name = format!("[{}] {}", row.identity.pid, row.identity.name);
-                    DrawTextW(
-                        dc,
-                        &mut name.encode_utf16().collect::<Vec<_>>(),
-                        &raw mut name_bounds,
-                        DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
-                    );
-                    let mut rate_bounds = RECT {
-                        left: (right - size.cx).max(scale(18, self.dpi.get())),
-                        top: name_bounds.top,
-                        right,
-                        bottom: name_bounds.bottom,
-                    };
-                    DrawTextW(
-                        dc,
-                        &mut rate.encode_utf16().collect::<Vec<_>>(),
-                        &raw mut rate_bounds,
-                        DT_RIGHT | DT_SINGLELINE | DT_VCENTER,
-                    );
-                }
-            }
-            text(
-                dc,
-                &self.preference_error.borrow(),
-                [18, 548, 595, 24],
-                self.dpi.get(),
-                DT_LEFT | DT_END_ELLIPSIS,
-            );
-            if let Some(error) = &self.theme_error {
-                text(
-                    dc,
-                    &l10n::format(
-                        "ui.process_theme_not_applied_using_native_colors_for_now",
-                        &[error],
-                    ),
-                    [18, 576, 595, 24],
-                    self.dpi.get(),
-                    DT_LEFT | DT_END_ELLIPSIS,
-                );
-            }
-            SelectObject(dc, previous);
+                        .unwrap_or(self.default_icon),
+                })
+                .collect(),
+        });
+        let (background, foreground) = self.theme_colors();
+        Scene {
+            background,
+            foreground,
+            state: l10n::text(state_key).to_owned(),
+            status: self.status.borrow().clone(),
+            sections,
+            preference_error: self.preference_error.borrow().clone(),
+            theme_error: self.theme_error.as_ref().map_or_else(String::new, |error| {
+                l10n::format(
+                    "ui.process_theme_not_applied_using_native_colors_for_now",
+                    &[error],
+                )
+            }),
         }
+    }
+    fn paint(&self, hwnd: HWND, bounds: RECT) -> windows::core::Result<()> {
+        // Freeze the projection before graphics initialization; model/cache borrows do not cross it.
+        let scene = self.scene();
+        let mut renderer = self.renderer.borrow_mut();
+        if renderer.is_none() {
+            *renderer = Some(Renderer::new()?);
+        }
+        #[cfg(test)]
+        self.rendered_palette.set(None);
+        // SAFETY: the owned composition HWND and cached/shared icons remain alive for this call.
+        unsafe {
+            renderer
+                .as_mut()
+                .expect("ranking renderer initialized")
+                .present(
+                    hwnd,
+                    (
+                        u32::try_from(bounds.right.max(0)).unwrap(),
+                        u32::try_from(bounds.bottom.max(0)).unwrap(),
+                    ),
+                    self.dpi.get(),
+                    &scene,
+                )?;
+        }
+        #[cfg(test)]
+        self.rendered_palette
+            .set(Some((scene.background, scene.foreground)));
+        Ok(())
     }
 }
 
 fn scale(value: i32, dpi: u32) -> i32 {
     value * i32::try_from(dpi).unwrap_or(96) / 96
-}
-fn text(
-    dc: HDC,
-    value: &str,
-    rect: [i32; 4],
-    dpi: u32,
-    align: windows::Win32::Graphics::Gdi::DRAW_TEXT_FORMAT,
-) {
-    // DrawTextW's ellipsis path reads the buffer even for count zero. Rust's
-    // empty Vec has a dangling non-null pointer, so omit an empty label.
-    if value.is_empty() {
-        return;
-    }
-    let [x, y, width, height] = rect;
-    let mut bounds = RECT {
-        left: scale(x, dpi),
-        top: scale(y, dpi),
-        right: scale(x + width, dpi),
-        bottom: scale(y + height, dpi),
-    };
-    // SAFETY: writable text/rectangle buffers live for this synchronous paint call.
-    unsafe {
-        DrawTextW(
-            dc,
-            &mut value.encode_utf16().collect::<Vec<_>>(),
-            &raw mut bounds,
-            align | DT_SINGLELINE | DT_VCENTER,
-        );
-    }
 }
 fn child(
     parent: HWND,
@@ -1013,44 +952,24 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 return LRESULT(0);
             }
             WM_PAINT => {
-                // SAFETY: BeginPaint/EndPaint pair; bitmap/DC selections are restored before deletion.
+                // SAFETY: validate the native paint region; pixels are submitted by composition.
                 unsafe {
                     let mut paint = PAINTSTRUCT::default();
-                    let dc = BeginPaint(hwnd, &raw mut paint);
+                    BeginPaint(hwnd, &raw mut paint);
                     let mut bounds = RECT::default();
-                    let _ = GetClientRect(hwnd, &raw mut bounds);
-                    let memory = CreateCompatibleDC(Some(dc));
-                    let bitmap =
-                        CreateCompatibleBitmap(dc, bounds.right.max(1), bounds.bottom.max(1));
-                    if !memory.is_invalid() && !bitmap.is_invalid() {
-                        let previous = SelectObject(memory, bitmap.into());
-                        state.paint(memory, bounds);
-                        let _ = BitBlt(
-                            dc,
-                            0,
-                            0,
-                            bounds.right,
-                            bounds.bottom,
-                            Some(memory),
-                            0,
-                            0,
-                            SRCCOPY,
-                        );
-                        SelectObject(memory, previous);
-                    } else {
-                        state.paint(dc, bounds);
-                    }
-                    if !bitmap.is_invalid() {
-                        let _ = DeleteObject(bitmap.into());
-                    }
-                    if !memory.is_invalid() {
-                        let _ = DeleteDC(memory);
-                    }
+                    let result = GetClientRect(hwnd, &raw mut bounds)
+                        .and_then(|()| state.paint(hwnd, bounds));
                     let _ = EndPaint(hwnd, &raw const paint);
+                    if let Err(error) = result {
+                        tracing::warn!(%error, "native ranking GPU paint failed");
+                    }
                 }
                 return LRESULT(0);
             }
             WM_NCDESTROY => {
+                if let Some(mut renderer) = state.renderer.borrow_mut().take() {
+                    renderer.detach();
+                }
                 unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0) };
             }
             _ => {}

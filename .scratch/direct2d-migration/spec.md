@@ -20,6 +20,13 @@
 桌面包的 GDI+ feature。不改变 DirectComposition 实时后端；旧原生回退界面的
 文字绘制、原生控件及 Win32 区域管理仍然保留。
 
+[issue 12](issues/12-native-ranking.md) 继续将原生 Top 5 正文迁入同一 GPU 后端。
+Scene 冻结排行文字与图标输入，DirectWrite 同时负责速率宽度、对齐、省略与文字
+绘制；WIC 图标上传为预乘 BGRA，纹理随 Surface generation 失效并按当前榜单裁剪。
+含原生 BUTTON 的排行窗口保留系统重定向表面，使用 below-children 合成层，避免
+破坏子控件的 GDI 绘制。普通浮窗与任务栏继续使用原有 above-children 层及各自
+窗口样式。排行首次显示前提交 GPU 帧，HWND 销毁前解除合成绑定。
+
 ## 正式后端（用户已确认）
 
 使用 D3D11 + DXGI + DirectComposition，配合 Direct2D DeviceContext 与 DirectWrite。针对小面积、低频更新窗口，实时绘制目标采用 `IDCompositionSurface`，不使用交换链或 `HwndRenderTarget`。更新内容时调用 Surface `BeginDraw`，取得临时 `ID2D1DeviceContext`，处理返回的像素偏移、DPI 和更新区域裁剪，再 Surface `EndDraw`、设备 `Commit`。
