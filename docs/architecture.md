@@ -8,7 +8,7 @@ TrafficMonitor-rs 由普通权限桌面进程和可选采集服务组成。桌�
 
 共享能力在 core 中只有一份实现。桌面通过重导出保留现有公共模块路径；CaptureDescription 扩展 trait 在桌面上为共享状态生成本地化描述。日志使用标准 AsRef<Path> 输入，不依赖桌面 UserData。原生句柄仍由原有 RAII owner 持有，跨包接口不暴露其内部指针。
 
-根 Cargo.toml 统一版本、lint 和依赖版本，保留原有 release profile；Cargo.lock 和 target 缓存共用。根目录的默认成员是 desktop，正式构建显式选择两个产品 package，不依赖 desktop feature 开关。
+根 Cargo.toml 统一版本、lint 和依赖版本，保留原有 release profile；Cargo.lock 和 target 缓存共用。`windows` features 由各 package 按自己的原生调用声明，根依赖只统一版本；桌面测试专用的私有 desktop、窗口像素采样和诊断绑定放在 dev-dependencies。core、collector 和 desktop 分别编译检查，避免 workspace 的 feature 合并掩盖缺项。根目录的默认成员是 desktop，正式构建显式选择两个产品 package，不依赖 desktop feature 开关。
 
 core 的构建脚本经 build_support/provenance.rs 生成全局 Build ID，并跟踪三个 package 的源文件及 Git ref。两个 EXE 从 core 引用同一常量；打包指定一个共同 ID，并从两个产品构建的 Cargo 消息验证 core 身份来源，再检查两个 EXE。
 

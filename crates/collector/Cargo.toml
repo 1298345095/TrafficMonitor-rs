@@ -12,7 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 traffic-monitor-core.workspace = true
-windows.workspace = true
+windows = { workspace = true, features = ["Win32_System_Services"] }
 windows-result.workspace = true
 windows-strings.workspace = true
 
