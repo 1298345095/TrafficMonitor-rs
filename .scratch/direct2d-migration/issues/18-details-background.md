@@ -1,6 +1,6 @@
 # 迁移原生进程详情的父窗口背景
 
-Status: claimed
+Status: resolved
 Type: task
 
 将实时进程详情父窗口的 FillRect 背景绘制迁至共享 D3D11/DXGI/
@@ -51,3 +51,22 @@ Clippy 完成，新增生产模块无告警，其他模块既有告警保留。�
 `source-audit.json` 记录编译和源码边界。
 
 未启动真实产品进行人工观察，未修改日常用户数据、系统服务、网络或 TUN。
+
+## Answer
+
+已在 `codex/direct2d-details-background` 完成，冻结实现提交为
+`db505a2b9eb17974acfb7f38aa0b7b29dbcb21fc`。正式包为
+`package-db505a2/TrafficMonitor-rs-0.1.0-db505a2b9eb1-1796235438180-windows-x64.zip`，
+两个产品共用 core Build ID `0.1.0-db505a2b9eb1-1796235438180`。
+
+52 文件的 ZIP/解压清单与哈希、两个 Cargo JSON 中的 core Build ID 来源、
+EXE/PDB GUID+age 和外置符号哈希核验通过；两个产品继续直接导入动态
+VCRUNTIME140.dll，没有 gdiplus.dll 直接导入或静态 CRT 参数。桌面 EXE
+12,794,368 B，服务 EXE 1,616,384 B，ZIP 5,913,958 B。
+ZIP SHA256：747F1C1BF1D02B3D8B8C5B84C36EDEE730CE82735BBDC2957163E70A40FC0391。
+
+回执位于 `package-db505a2/receipt.json`；notes 根目录保留
+`verification-summary.json`、`source-audit.json`、`verify-development.sh`、
+`verify-remaining.sh` 与 `verify_package.py`。本阶段完成自动验证与打包，
+未启动真实产品做人工观察。原生 EDIT/特殊 STATIC 缓冲、系统控件及字体/主题刷/
+输入区域的兼容 API 仍保留。收尾提交仅更新记录，不改变冻结包的产品代码。
