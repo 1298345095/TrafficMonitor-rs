@@ -20,40 +20,27 @@ use windows::{
                 IDWriteFactory, IDWriteTextFormat, IDWriteTextLayout,
             },
         },
-        System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
     },
     core::{PCWSTR, Result, w},
 };
 use windows_numerics::Vector2;
+#[cfg(test)]
+mod apartment_tests;
 pub(crate) mod composition;
 pub(crate) mod hit_mask;
 
 /// Balances only this adapter's initialization, while allowing an existing MTA.
 pub(crate) struct Apartment {
-    initialized: bool,
-    _thread: std::marker::PhantomData<std::rc::Rc<()>>,
+    _sta: Option<windows_core::StaApartment>,
 }
 impl Apartment {
     pub fn new() -> Result<Self> {
-        // SAFETY: initialize only the calling thread and retain its balancing guard on that thread.
-        let result = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-        if result.is_err() && result != RPC_E_CHANGED_MODE {
-            result.ok()?;
-        }
-        Ok(Self {
-            initialized: result.is_ok(),
-            _thread: std::marker::PhantomData,
-        })
-    }
-}
-impl Drop for Apartment {
-    fn drop(&mut self) {
-        if self.initialized {
-            // SAFETY: this guard never leaves its thread, and balances one successful initialization.
-            unsafe {
-                CoUninitialize();
-            }
-        }
+        let sta = match windows_core::init_sta() {
+            Ok(sta) => Some(sta),
+            Err(error) if error.code() == RPC_E_CHANGED_MODE => None,
+            Err(error) => return Err(error),
+        };
+        Ok(Self { _sta: sta })
     }
 }
 

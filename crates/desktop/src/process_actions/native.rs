@@ -9,7 +9,7 @@ use std::{fs::File, mem::size_of, os::windows::ffi::OsStrExt};
 use windows::Win32::{
     Foundation::{CloseHandle, FILETIME, HANDLE, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT},
     System::{
-        Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize},
+        Com::CoTaskMemFree,
         Threading::{
             GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
             PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
@@ -40,13 +40,6 @@ fn failure(operation: &str, error: &windows::core::Error) -> ActionOutcome {
     }
 }
 
-struct Apartment;
-impl Drop for Apartment {
-    fn drop(&mut self) {
-        // SAFETY: this guard is created only after successful CoInitializeEx on this same thread.
-        unsafe { CoUninitialize() };
-    }
-}
 struct Pidl(*mut ITEMIDLIST);
 impl Drop for Pidl {
     fn drop(&mut self) {
@@ -100,11 +93,10 @@ fn file_action_with(
         };
     }
     wide.push(0);
-    // SAFETY: background thread initializes its own STA; guard balances success including S_FALSE.
-    if let Err(error) = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.ok() {
-        return failure("CoInitializeEx", &error);
-    }
-    let _apartment = Apartment;
+    let _apartment = match windows_core::init_sta() {
+        Ok(apartment) => apartment,
+        Err(error) => return failure("CoInitializeEx", &error),
+    };
     let mut pidl = std::ptr::null_mut();
     // SAFETY: owned NUL-terminated absolute path and writable PIDL pointer live through call.
     if let Err(error) =

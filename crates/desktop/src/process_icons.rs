@@ -14,12 +14,9 @@ use windows::{
     Win32::{
         Foundation::{CloseHandle, FILETIME, HANDLE},
         Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES,
-        System::{
-            Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
-            Threading::{
-                GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32,
-                PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
-            },
+        System::Threading::{
+            GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+            QueryFullProcessImageNameW,
         },
         UI::{
             Shell::{SHFILEINFOW, SHGFI_ICON, SHGFI_SMALLICON, SHGetFileInfoW},
@@ -62,17 +59,13 @@ impl ProcessIconCache {
         thread::Builder::new()
             .name("process-icons".into())
             .spawn(move || {
-                // SAFETY: COM is initialized/uninitialized exclusively on this worker thread.
-                let initialized = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
-                if initialized {
+                if let Ok(_apartment) = windows_core::init_sta() {
                     while let Ok(identity) = requests.recv() {
                         let icon = load(&identity);
                         if reply.send((identity, icon)).is_err() {
                             break;
                         }
                     }
-                    // SAFETY: balances this thread's successful CoInitializeEx.
-                    unsafe { CoUninitialize() };
                 }
             })?;
         Ok(Self {
