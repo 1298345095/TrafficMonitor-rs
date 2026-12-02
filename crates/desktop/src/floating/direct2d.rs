@@ -11,13 +11,11 @@ use crate::{
 use windows::{
     Win32::{
         Foundation::{HWND, RECT},
-        Graphics::{
-            Direct2D::{Common::D2D_RECT_F, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, ID2D1RenderTarget},
-            DirectWrite::DWRITE_TEXT_ALIGNMENT_LEADING,
-        },
+        Graphics::{Direct2D::ID2D1DeviceContext, DirectWrite::DWRITE_TEXT_ALIGNMENT_LEADING},
     },
     core::Result,
 };
+use windows_canvas::{ColorF, DrawingSession, Rect};
 const BASE_DPI: f32 = 96.0;
 const FONT_SIZE_DIP: f32 = 16.0;
 const MIN_COLUMN_DIP: i32 = 80;
@@ -87,11 +85,16 @@ impl Renderer {
         // SAFETY: inherited same-thread live HWND contract; inputs are immutable through submission.
         unsafe {
             self.surface
-                .render(hwnd, size, dpi, alpha, |target, generation| match scene {
+                .render(hwnd, size, dpi, alpha, |canvas, generation| match scene {
                     Scene::Plain(content, columns) => {
-                        draw_scene(text, target, dpi, content, columns)
+                        draw_scene(text, canvas, dpi, content, columns)
                     }
-                    Scene::Skin(skin, content) => skin.draw_gpu(target, generation, content, dpi),
+                    Scene::Skin(skin, content) => skin.draw_gpu(
+                        canvas.as_interface::<ID2D1DeviceContext>(),
+                        generation,
+                        content,
+                        dpi,
+                    ),
                 })
         }
     }
@@ -108,22 +111,18 @@ impl Renderer {
 )]
 fn draw_scene(
     text: &TextEngine,
-    target: &ID2D1RenderTarget,
+    target: &DrawingSession<'_>,
     dpi: u32,
     content: &DisplayContent,
     columns: &[i32],
 ) -> Result<()> {
     let scale = dpi as f32 / BASE_DPI;
-    // SAFETY: the caller owns the drawing scope and all target resources for this frame.
-    unsafe {
-        target.Clear(Some(&crate::rendering::colorref(0x00ff_ffff)));
-        target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-    }
+    target.clear(ColorF::WHITE);
     for (i, value) in content.lines().iter().enumerate() {
         let column = i / 2;
         let row = i32::try_from(i % 2).expect("one or two rows");
         let x: i32 = columns[..column].iter().sum();
-        let bounds = D2D_RECT_F {
+        let bounds = Rect {
             left: (x + scaled(TEXT_INSET_DIP, dpi)) as f32 / scale,
             top: scaled(TOP_INSET_DIP + ROW_HEIGHT_DIP * row, dpi) as f32 / scale,
             right: (x + columns[column]) as f32 / scale,

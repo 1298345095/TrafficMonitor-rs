@@ -4,7 +4,7 @@
     reason = "same-thread composition submission to an owned HWND"
 )]
 #![deny(unsafe_op_in_unsafe_fn)]
-use crate::rendering::{colorref, composition::Surface};
+use crate::rendering::{canvas_color, composition::Surface};
 use windows::{Win32::Foundation::HWND, core::Result};
 
 #[cfg(test)]
@@ -51,11 +51,11 @@ impl Renderer {
         if self.last == Some(frame) && self.surface.is_valid() {
             return Ok(false);
         }
-        let background = colorref(color);
+        let background = canvas_color(color);
         // SAFETY: the owner retains the HWND and this frozen color through device-loss retries.
         unsafe {
-            self.surface.render(hwnd, size, dpi, 255, |target, _| {
-                target.Clear(Some(&raw const background));
+            self.surface.render(hwnd, size, dpi, 255, |canvas, _| {
+                canvas.clear(background);
                 Ok(())
             })?;
         }

@@ -27,7 +27,9 @@ fn capture(
                 ),
                 dpi,
                 255,
-                |target, generation| {
+                |canvas, generation| {
+                    let target = canvas
+                        .as_interface::<windows::Win32::Graphics::Direct2D::ID2D1DeviceContext>();
                     renderer.draw_gpu(target, generation, model, settings, content, dpi)
                 },
             )

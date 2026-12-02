@@ -1,5 +1,58 @@
 use super::*;
-use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
+use windows_canvas::{ColorF, DrawingSession};
+
+#[test]
+fn canvas_transforms_and_nested_clips_preserve_surface_local_coordinates_at_each_dpi() {
+    for driver in [D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP] {
+        let window = test_window::Window::new();
+        let apartment = Apartment::new().unwrap();
+        let d3d = create_device(driver).unwrap();
+        // SAFETY: the fixture retains its hidden HWND until after the graphics resources.
+        let mut resources = unsafe {
+            Resources::from_device(
+                window.0,
+                (40, 24),
+                d3d,
+                driver == D3D_DRIVER_TYPE_HARDWARE,
+                apartment,
+                Layer::AboveChildren,
+            )
+            .unwrap()
+        };
+        for dpi in [96, 120, 144, 192] {
+            let width = 40 * dpi / 96;
+            resources.resize((width, 24 * dpi / 96)).unwrap();
+            let output = resources
+                .draw(
+                    dpi,
+                    |canvas| {
+                        canvas.clear(ColorF::BLACK);
+                        let red = canvas.create_solid_brush(ColorF::RED)?;
+                        canvas.with_transform(&Matrix3x2::translation(4.0, 4.0), || {
+                            canvas.fill_rect(&Rect::from_xywh(0.0, 0.0, 8.0, 8.0), &red);
+                        });
+                        assert_eq!(canvas.transform(), Matrix3x2::translation(0.0, 0.0));
+                        canvas.with_clip(&Rect::from_xywh(24.0, 12.0, 8.0, 8.0), || {
+                            canvas.clear(ColorF::GREEN);
+                        });
+                        let blue = canvas.create_solid_brush(ColorF::BLUE)?;
+                        canvas.fill_rect(&Rect::from_xywh(0.0, 0.0, 2.0, 2.0), &blue);
+                        Ok(())
+                    },
+                    true,
+                )
+                .unwrap();
+            let pixel = |x, y| {
+                let offset = usize::try_from(((y * dpi / 96) * width + x * dpi / 96) * 4).unwrap();
+                &output.pixels[offset..offset + 4]
+            };
+            assert_eq!(pixel(1, 1), [255, 0, 0, 255], "clip restoration: dpi={dpi}");
+            assert_eq!(pixel(8, 8), [0, 0, 255, 255], "local transform: dpi={dpi}");
+            assert_eq!(pixel(28, 16), [0, 255, 0, 255], "nested clip: dpi={dpi}");
+            assert_eq!(pixel(38, 22), [0, 0, 0, 255], "outside clip: dpi={dpi}");
+        }
+    }
+}
 
 #[test]
 fn hardware_and_warp_surfaces_preserve_premultiplied_alpha_and_commit_opacity() {
@@ -24,16 +77,8 @@ fn hardware_and_warp_surfaces_preserve_premultiplied_alpha_and_commit_opacity() 
             let output = resources
                 .draw(
                     96,
-                    |context| {
-                        // SAFETY: this context is inside the active composition update scope.
-                        unsafe {
-                            context.Clear(Some(&D2D1_COLOR_F {
-                                r: 1.0,
-                                g: 0.0,
-                                b: 0.0,
-                                a: 0.5,
-                            }));
-                        }
+                    |canvas| {
+                        canvas.clear(ColorF::new(1.0, 0.0, 0.0, 0.5));
                         Ok(())
                     },
                     true,
@@ -96,7 +141,16 @@ fn png_skin_keeps_premultiplied_alpha_and_input_coverage_on_hardware_and_warp() 
             let output = resources
                 .draw(
                     dpi,
-                    |context| renderer.draw_gpu(context, 1, &model, &settings, &content, dpi),
+                    |canvas| {
+                        renderer.draw_gpu(
+                            canvas.as_interface::<ID2D1DeviceContext>(),
+                            1,
+                            &model,
+                            &settings,
+                            &content,
+                            dpi,
+                        )
+                    },
                     true,
                 )
                 .unwrap();
@@ -131,19 +185,11 @@ fn failed_gpu_scene_discards_the_chain_and_next_frame_recreates_it() {
     let mut surface = Surface::new();
     surface.capture_frames();
     let fail = std::cell::Cell::new(false);
-    let draw = |context: &ID2D1DeviceContext, _| {
+    let draw = |canvas: &DrawingSession<'_>, _| {
         if fail.get() {
             return Err(Error::new(E_FAIL, "fixture draw failure"));
         }
-        // SAFETY: the context is inside Surface's exclusive drawing scope.
-        unsafe {
-            context.Clear(Some(&D2D1_COLOR_F {
-                r: 0.2,
-                g: 0.4,
-                b: 0.6,
-                a: 1.0,
-            }));
-        }
+        canvas.clear(ColorF::rgb(0.2, 0.4, 0.6));
         Ok(())
     };
     // SAFETY: this test retains the hidden HWND until after Surface is destroyed.
@@ -178,17 +224,12 @@ fn device_loss_hresult_recreates_and_retries_once() {
     // SAFETY: hidden fixture HWND is retained through the complete retry sequence.
     unsafe {
         surface
-            .render(window.0, (20, 10), 96, 255, |context, _| {
+            .render(window.0, (20, 10), 96, 255, |canvas, _| {
                 calls.set(calls.get() + 1);
                 if calls.get() == 1 {
                     return Err(Error::from_hresult(D2DERR_RECREATE_TARGET));
                 }
-                context.Clear(Some(&D2D1_COLOR_F {
-                    r: 0.0,
-                    g: 1.0,
-                    b: 0.0,
-                    a: 1.0,
-                }));
+                canvas.clear(ColorF::GREEN);
                 Ok(())
             })
             .unwrap();

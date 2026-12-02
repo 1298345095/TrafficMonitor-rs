@@ -1,12 +1,9 @@
-use crate::rendering::{colorref, composition::Surface};
+use crate::rendering::{TextEngine, canvas_color, composition::Surface};
 use windows::{
     Win32::{
         Foundation::{E_INVALIDARG, HWND, RECT},
         Graphics::{
-            Direct2D::{
-                Common::D2D_RECT_F, D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_DRAW_TEXT_OPTIONS_NO_SNAP,
-                D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
-            },
+            Direct2D::{D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_DRAW_TEXT_OPTIONS_NO_SNAP},
             DirectWrite::{
                 DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_METRICS, DWRITE_FONT_STRETCH_NORMAL,
                 DWRITE_FONT_STYLE_ITALIC, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT,
@@ -22,6 +19,7 @@ use windows::{
     },
     core::{Error, PCWSTR, Result, w},
 };
+use windows_canvas::Rect;
 
 const BASE_DPI: f32 = 96.0;
 const MAX_WIDTH_DIP: f32 = 480.0;
@@ -174,27 +172,27 @@ impl Renderer {
                 size.0.clamp(1, snapshot.work_size.0),
                 size.1.clamp(1, snapshot.work_size.1),
             );
-            let background = colorref(snapshot.colors[0]);
-            let foreground = colorref(snapshot.colors[1]);
-            let border = colorref(snapshot.colors[2]);
+            let background = canvas_color(snapshot.colors[0]);
+            let foreground = canvas_color(snapshot.colors[1]);
+            let border = canvas_color(snapshot.colors[2]);
             self.surface.render(
                 hwnd,
                 (size.0.cast_unsigned(), size.1.cast_unsigned()),
                 snapshot.dpi,
                 255,
-                |target, _| {
-                    target.Clear(Some(&raw const background));
-                    target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-                    let brush = target.CreateSolidColorBrush(&raw const foreground, None)?;
-                    target.DrawTextLayout(
-                        windows_numerics::Vector2::new(pad_x, pad_y),
+                |canvas, _| {
+                    canvas.clear(background);
+                    let brush = canvas.create_solid_brush(foreground)?;
+                    TextEngine::draw_canvas_layout(
+                        canvas,
                         &layout,
+                        windows_numerics::Vector2::new(pad_x, pad_y),
                         &brush,
                         D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_NO_SNAP,
                     );
-                    let brush = target.CreateSolidColorBrush(&raw const border, None)?;
-                    target.DrawRectangle(
-                        &D2D_RECT_F {
+                    let brush = canvas.create_solid_brush(border)?;
+                    canvas.draw_rect(
+                        &Rect {
                             left: ratio / 2.0,
                             top: ratio / 2.0,
                             right: size.0 as f32 * ratio - ratio / 2.0,
@@ -202,7 +200,6 @@ impl Renderer {
                         },
                         &brush,
                         ratio,
-                        None,
                     );
                     Ok(())
                 },

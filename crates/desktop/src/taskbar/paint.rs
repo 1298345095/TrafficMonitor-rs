@@ -2,7 +2,7 @@
 use super::{Axis, DISPLAY_COLUMNS};
 use crate::{
     display_settings::{DisplayContent, MonitorItem},
-    rendering::{TextEngine, colorref},
+    rendering::{TextEngine, canvas_color},
     taskbar_appearance::{Colors, GraphHistory, TaskbarLayout},
 };
 use windows::{
@@ -10,8 +10,8 @@ use windows::{
         Foundation::{RECT, SIZE},
         Graphics::{
             Direct2D::{
-                Common::D2D_RECT_F, D2D1_ANTIALIAS_MODE_ALIASED,
-                D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, ID2D1RenderTarget,
+                Common::D2D_RECT_F, D2D1_ANTIALIAS_MODE_ALIASED, D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                ID2D1Brush, ID2D1DeviceContext,
             },
             DirectWrite::{
                 DWRITE_TEXT_ALIGNMENT, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
@@ -19,8 +19,9 @@ use windows::{
             },
         },
     },
-    core::Result,
+    core::{Interface, Result},
 };
+use windows_canvas::{ColorF, DrawingSession, Paint, Rect};
 use windows_numerics::Vector2;
 #[cfg(test)]
 mod tests;
@@ -208,7 +209,7 @@ fn scale(value: i32, dpi: u32) -> i32 {
     reason = "one completed taskbar scene retains the existing cell layout and paint order"
 )]
 pub(super) fn draw(
-    target: &ID2D1RenderTarget,
+    target: &DrawingSession<'_>,
     client: RECT,
     engine: &TextEngine,
     dpi: u32,
@@ -222,16 +223,18 @@ pub(super) fn draw(
         .map_or_else(Colors::default, |frame| {
             frame.appearance.resolved_colors(frame.theme)
         });
-    // Clear takes Option<*const COLOR_F>. Own the value across the native call: constructing a
-    // reference to a temporary inside an if-branch would return a pointer after that block ends.
-    let background =
-        (preview || !palette.is_background_transparent()).then(|| colorref(palette.background));
-    // SAFETY: caller owns the draw scope; the optional color stays alive through Clear. Alpha
-    // applies only to the background; matching foreground and graph RGB values remain visible.
+    let background = if preview || !palette.is_background_transparent() {
+        canvas_color(palette.background)
+    } else {
+        ColorF::TRANSPARENT
+    };
+    target.clear(background);
+    // SAFETY: this active Canvas session borrows its caller-owned device context. Graph strokes
+    // deliberately retain aliased, one-physical-pixel coverage at every taskbar DPI.
     unsafe {
-        target.Clear(background.as_ref().map(std::ptr::from_ref));
-        target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-        target.SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
+        target
+            .as_interface::<ID2D1DeviceContext>()
+            .SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
     }
     let layout = content
         .taskbar_frame()
@@ -339,9 +342,9 @@ pub(super) fn draw(
     clippy::cast_precision_loss,
     reason = "physical taskbar cell coordinates become DIPs"
 )]
-fn dip(rect: RECT, dpi: u32) -> D2D_RECT_F {
+fn dip(rect: RECT, dpi: u32) -> Rect {
     let ratio = dpi as f32 / 96.0;
-    D2D_RECT_F {
+    Rect {
         left: rect.left as f32 / ratio,
         top: rect.top as f32 / ratio,
         right: rect.right as f32 / ratio,
@@ -353,7 +356,7 @@ fn dip(rect: RECT, dpi: u32) -> D2D_RECT_F {
     reason = "a single cell's text style and physical clip"
 )]
 fn draw_text(
-    target: &ID2D1RenderTarget,
+    target: &DrawingSession<'_>,
     engine: &TextEngine,
     text: &str,
     bounds: RECT,
@@ -370,14 +373,22 @@ fn draw_text(
     if ellipsis {
         engine.ellipsize(&layout)?;
     }
-    TextEngine::draw_layout(target, &layout, rect, color)
+    let brush = target.create_solid_brush(canvas_color(color))?;
+    TextEngine::draw_canvas_layout(
+        target,
+        &layout,
+        Vector2::new(rect.left, rect.top),
+        &brush,
+        D2D1_DRAW_TEXT_OPTIONS_CLIP,
+    );
+    Ok(())
 }
 #[allow(
     clippy::too_many_arguments,
     reason = "existing label/value cell compatibility settings"
 )]
 fn draw_value(
-    target: &ID2D1RenderTarget,
+    target: &DrawingSession<'_>,
     engine: &TextEngine,
     mut area: RECT,
     dpi: u32,
@@ -452,7 +463,7 @@ fn draw_value(
     reason = "graph coordinates retain one-physical-pixel strokes at the target DPI"
 )]
 fn draw_graph(
-    target: &ID2D1RenderTarget,
+    target: &DrawingSession<'_>,
     bounds: RECT,
     dpi: u32,
     current: Option<u16>,
@@ -467,56 +478,60 @@ fn draw_graph(
     }
     let ratio = dpi as f32 / 96.0;
     let point = |x, y| Vector2::new((x as f32 + 0.5) / ratio, (y as f32 + 0.5) / ratio);
-    // SAFETY: target/brush are live throughout the caller's draw scope; numeric coordinates only.
-    unsafe {
-        let brush = target.CreateSolidColorBrush(&colorref(color), None)?;
-        if settings.scrolling {
-            let mut last = None;
-            for (column, value) in series
-                .iter()
-                .rev()
-                .take(usize::try_from(width).unwrap())
-                .enumerate()
-            {
-                if let Some(value) = value {
-                    let x = bounds.right - 1 - i32::try_from(column).unwrap();
-                    let y = bounds.bottom - 1 - (height - 1) * i32::from(*value) / 10_000;
-                    target.FillRectangle(
-                        &dip(
-                            RECT {
-                                left: x,
-                                top: y,
-                                right: x + 1,
-                                bottom: y + 1,
-                            },
-                            dpi,
-                        ),
-                        &brush,
-                    );
-                    if let Some((px, py)) = last {
-                        target.DrawLine(point(px, py), point(x, y), &brush, 1.0 / ratio, None);
-                    }
-                    last = Some((x, y));
-                } else {
-                    last = None;
+    let brush = target.create_solid_brush(canvas_color(color))?;
+    if settings.scrolling {
+        let mut last = None;
+        for (column, value) in series
+            .iter()
+            .rev()
+            .take(usize::try_from(width).unwrap())
+            .enumerate()
+        {
+            if let Some(value) = value {
+                let x = bounds.right - 1 - i32::try_from(column).unwrap();
+                let y = bounds.bottom - 1 - (height - 1) * i32::from(*value) / 10_000;
+                target.fill_rect(
+                    &dip(
+                        RECT {
+                            left: x,
+                            top: y,
+                            right: x + 1,
+                            bottom: y + 1,
+                        },
+                        dpi,
+                    ),
+                    &brush,
+                );
+                if let Some((px, py)) = last {
+                    target.draw_line(point(px, py), point(x, y), &brush, 1.0 / ratio);
                 }
+                last = Some((x, y));
+            } else {
+                last = None;
             }
-        } else if let Some(value) = current {
-            target.FillRectangle(
-                &dip(
-                    RECT {
-                        right: bounds.left + width * i32::from(value) / 10_000,
-                        ..bounds
-                    },
-                    dpi,
-                ),
-                &brush,
-            );
         }
-        if settings.dashed_box {
-            use windows::Win32::Graphics::Direct2D::{
-                D2D1_DASH_STYLE_DASH, D2D1_STROKE_STYLE_PROPERTIES,
-            };
+    } else if let Some(value) = current {
+        target.fill_rect(
+            &dip(
+                RECT {
+                    right: bounds.left + width * i32::from(value) / 10_000,
+                    ..bounds
+                },
+                dpi,
+            ),
+            &brush,
+        );
+    }
+    if settings.dashed_box {
+        use windows::Win32::Graphics::Direct2D::{
+            D2D1_DASH_STYLE_DASH, D2D1_STROKE_STYLE_PROPERTIES,
+        };
+        // Borrowed Canvas sessions do not create stroke styles from their current factory.
+        // Keep this factory's original dash defaults without allocating another GPU device.
+        let target = target.as_interface::<ID2D1DeviceContext>();
+        let brush = brush.as_raw_brush().as_interface::<ID2D1Brush>();
+        // SAFETY: the caller's draw scope retains the context, brush and stroke factory.
+        unsafe {
             let style = target.GetFactory()?.CreateStrokeStyle(
                 &D2D1_STROKE_STYLE_PROPERTIES {
                     dashStyle: D2D1_DASH_STYLE_DASH,
@@ -533,7 +548,7 @@ fn draw_graph(
                     right: to.x,
                     bottom: to.y,
                 },
-                &brush,
+                brush,
                 1.0 / ratio,
                 &style,
             );

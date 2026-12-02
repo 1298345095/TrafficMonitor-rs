@@ -16,6 +16,7 @@ dependencies = [
  "traffic-monitor-core",
  "ureq",
  "windows",
+ "windows-canvas",
  "windows-core",
  "windows-numerics",
  "windows-reactor",
@@ -1146,6 +1147,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "windows-canvas"
+version = "0.101.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c54d9ce4c0f760ed6895cb1d1b3bb68759302bed57385a802a9ace8d869be0fd"
+dependencies = [
+ "windows-core",
+ "windows-numerics",
+ "windows-text",
+]
+
+[[package]]
 name = "windows-collections"
 version = "0.101.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1313,6 +1325,16 @@ dependencies = [
  "windows_x86_64_gnu",
  "windows_x86_64_gnullvm",
  "windows_x86_64_msvc",
+]
+
+[[package]]
+name = "windows-text"
+version = "0.101.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "051e974f103f1be4e3d6dedbb616e594d7729125ecb34034e6cd69023c72e7a0"
+dependencies = [
+ "windows-core",
+ "windows-numerics",
 ]
 
 [[package]]

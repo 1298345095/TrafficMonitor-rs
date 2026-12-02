@@ -1,15 +1,11 @@
 //! One DirectWrite layout supplies both wrapped height and `DirectComposition` glyphs.
 use super::Snapshot;
-use crate::rendering::{colorref, composition::Surface};
+use crate::rendering::{TextEngine, canvas_color, composition::Surface};
 use windows::{
     Win32::{
         Foundation::{E_INVALIDARG, HWND},
         Graphics::{
-            Direct2D::{
-                Common::{D2D_RECT_F, D2D1_COLOR_F},
-                D2D1_ANTIALIAS_MODE_ALIASED, D2D1_DRAW_TEXT_OPTIONS_CLIP,
-                D2D1_DRAW_TEXT_OPTIONS_NO_SNAP, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
-            },
+            Direct2D::{D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_DRAW_TEXT_OPTIONS_NO_SNAP},
             DirectWrite::{
                 DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_METRICS, DWRITE_FONT_STRETCH_NORMAL,
                 DWRITE_FONT_STYLE_ITALIC, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT,
@@ -23,6 +19,7 @@ use windows::{
     },
     core::{Error, PCWSTR, Result, w},
 };
+use windows_canvas::{ColorF, Rect};
 const BASE_DPI: f32 = 96.0;
 const MAX_LAYOUT_HEIGHT_DIP: f32 = 1_000_000.0;
 const BOTTOM_ROUNDING_PIXELS: i32 = 1;
@@ -188,22 +185,21 @@ impl Renderer {
                 i32::try_from(size.0).map_err(|_| Error::from_hresult(E_INVALIDARG))?,
             )?)
         };
-        let background = colorref(colors.0);
+        let background = canvas_color(colors.0);
         // SAFETY: HWND and immutable scene inputs remain live for the backend's device-loss retry.
         unsafe {
             self.surface
-                .render(hwnd, size, snapshot.dpi, 255, |target, _| {
-                    target.Clear(Some(&raw const background));
-                    target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+                .render(hwnd, size, snapshot.dpi, 255, |canvas, _| {
+                    canvas.clear(background);
                     if let Some(layout) = &layout {
-                        let foreground = colorref(colors.1);
-                        let brush = target.CreateSolidColorBrush(&raw const foreground, None)?;
+                        let brush = canvas.create_solid_brush(canvas_color(colors.1))?;
                         // The composition atlas offset can change between frames. Keep
                         // DirectWrite's fractional baseline in label-local coordinates
                         // instead of snapping it against the temporary atlas origin.
-                        target.DrawTextLayout(
-                            windows_numerics::Vector2::new(0.0, 0.0),
+                        TextEngine::draw_canvas_layout(
+                            canvas,
                             layout,
+                            windows_numerics::Vector2::new(0.0, 0.0),
                             &brush,
                             D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_NO_SNAP,
                         );
@@ -229,28 +225,23 @@ impl Renderer {
             layouts.push(self.layout(&row.snapshot, row.bounds.right - row.bounds.left)?);
         }
         let ratio = BASE_DPI / scene.dpi as f32;
-        let transparent = D2D1_COLOR_F::default();
         // SAFETY: every layout and scalar input outlives the backend's synchronous update/retry.
         unsafe {
             self.surface
-                .render(hwnd, scene.size, scene.dpi, 255, |target, _| {
-                    target.Clear(Some(&raw const transparent));
-                    target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+                .render(hwnd, scene.size, scene.dpi, 255, |canvas, _| {
+                    canvas.clear(ColorF::TRANSPARENT);
                     for (row, layout) in scene.rows.iter().zip(&layouts) {
                         let palette = row.palette.unwrap_or(super::adopt::Palette {
                             background: Some(scene.colors.0),
                             text: scene.colors.1,
                         });
-                        let foreground_color = colorref(palette.text);
-                        let foreground =
-                            target.CreateSolidColorBrush(&raw const foreground_color, None)?;
+                        let foreground = canvas.create_solid_brush(canvas_color(palette.text))?;
                         let background = if let Some(color) = palette.background {
-                            let color = colorref(color);
-                            Some(target.CreateSolidColorBrush(&raw const color, None)?)
+                            Some(canvas.create_solid_brush(canvas_color(color))?)
                         } else {
                             None
                         };
-                        let rect = D2D_RECT_F {
+                        let rect = Rect {
                             left: row.bounds.left as f32 * ratio,
                             top: row.bounds.top as f32 * ratio,
                             right: row.bounds.right as f32 * ratio,
@@ -262,24 +253,24 @@ impl Renderer {
                         let bounds = [row.bounds];
                         let clips = row.clips.as_deref().unwrap_or(&bounds);
                         for clip in clips {
-                            let clip = D2D_RECT_F {
+                            let clip = Rect {
                                 left: clip.left as f32 * ratio,
                                 top: clip.top as f32 * ratio,
                                 right: clip.right as f32 * ratio,
                                 bottom: clip.bottom as f32 * ratio,
                             };
-                            target
-                                .PushAxisAlignedClip(&raw const clip, D2D1_ANTIALIAS_MODE_ALIASED);
-                            if let Some(background) = &background {
-                                target.FillRectangle(&raw const rect, background);
-                            }
-                            target.DrawTextLayout(
-                                windows_numerics::Vector2::new(rect.left, rect.top),
-                                layout,
-                                &foreground,
-                                D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_NO_SNAP,
-                            );
-                            target.PopAxisAlignedClip();
+                            canvas.with_clip(&clip, || {
+                                if let Some(background) = &background {
+                                    canvas.fill_rect(&rect, background);
+                                }
+                                TextEngine::draw_canvas_layout(
+                                    canvas,
+                                    layout,
+                                    windows_numerics::Vector2::new(rect.left, rect.top),
+                                    &foreground,
+                                    D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_NO_SNAP,
+                                );
+                            });
                         }
                     }
                     Ok(())

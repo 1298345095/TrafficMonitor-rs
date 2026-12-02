@@ -141,7 +141,7 @@ mod tests {
                     ),
                     dpi,
                     255,
-                    |target, generation| skin.draw_gpu(target, generation, content, dpi),
+                    |canvas, generation| skin.draw_gpu(canvas.as_interface::<windows::Win32::Graphics::Direct2D::ID2D1DeviceContext>(), generation, content, dpi),
                 )
                 .unwrap();
         }

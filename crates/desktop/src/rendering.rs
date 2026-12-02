@@ -10,7 +10,8 @@ use windows::{
         Graphics::{
             Direct2D::{
                 Common::{D2D_RECT_F, D2D1_COLOR_F},
-                D2D1_DRAW_TEXT_OPTIONS_CLIP, ID2D1RenderTarget,
+                D2D1_DRAW_TEXT_OPTIONS, D2D1_DRAW_TEXT_OPTIONS_CLIP, ID2D1Brush,
+                ID2D1DeviceContext, ID2D1RenderTarget,
             },
             DirectWrite::{
                 DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_ITALIC,
@@ -21,8 +22,9 @@ use windows::{
             },
         },
     },
-    core::{PCWSTR, Result, w},
+    core::{Interface, PCWSTR, Result, w},
 };
+use windows_canvas::{ColorF, DrawingSession, Paint};
 use windows_numerics::Vector2;
 #[cfg(test)]
 mod apartment_tests;
@@ -160,14 +162,22 @@ impl TextEngine {
     }
     pub fn draw(
         &self,
-        target: &ID2D1RenderTarget,
+        canvas: &DrawingSession<'_>,
         text: &str,
-        rect: D2D_RECT_F,
+        rect: windows_canvas::Rect,
         align: DWRITE_TEXT_ALIGNMENT,
         color: u32,
     ) -> Result<()> {
         let layout = self.layout(text, rect.right - rect.left, rect.bottom - rect.top, align)?;
-        Self::draw_layout(target, &layout, rect, color)
+        let brush = canvas.create_solid_brush(canvas_color(color))?;
+        Self::draw_canvas_layout(
+            canvas,
+            &layout,
+            Vector2::new(rect.left, rect.top),
+            &brush,
+            D2D1_DRAW_TEXT_OPTIONS_CLIP,
+        );
+        Ok(())
     }
     pub fn draw_layout(
         target: &ID2D1RenderTarget,
@@ -187,6 +197,27 @@ impl TextEngine {
         }
         Ok(())
     }
+    /// Draws an existing fallible `DirectWrite` layout through a Canvas brush.
+    /// `windows-text` constructors panic on native failures, so layout creation stays fallible.
+    pub fn draw_canvas_layout(
+        canvas: &DrawingSession<'_>,
+        layout: &IDWriteTextLayout,
+        origin: Vector2,
+        brush: &impl Paint,
+        options: D2D1_DRAW_TEXT_OPTIONS,
+    ) {
+        let brush = brush.as_raw_brush().as_interface::<ID2D1Brush>();
+        // SAFETY: the borrowed context, owned brush and layout live through the synchronous draw.
+        unsafe {
+            canvas
+                .as_interface::<ID2D1DeviceContext>()
+                .DrawTextLayout(origin, layout, brush, options);
+        }
+    }
+}
+pub(crate) fn canvas_color(color: u32) -> ColorF {
+    let [red, green, blue, _] = color.to_le_bytes();
+    ColorF::from_rgb8(red, green, blue)
 }
 pub(crate) fn colorref(color: u32) -> D2D1_COLOR_F {
     let [red, green, blue, _] = color.to_le_bytes();

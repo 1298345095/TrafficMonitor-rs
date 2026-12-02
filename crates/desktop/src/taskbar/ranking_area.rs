@@ -183,8 +183,8 @@ impl State {
                     ),
                     GetDpiForWindow(hwnd),
                     255,
-                    |target, _| {
-                        target.Clear(None);
+                    |canvas, _| {
+                        canvas.clear(windows_canvas::ColorF::TRANSPARENT);
                         Ok(())
                     },
                 )

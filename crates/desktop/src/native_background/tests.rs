@@ -124,9 +124,8 @@ fn background_target_coexists_with_the_upper_label_target_and_releases_its_own_l
             .present(window.0, (100, 80), 96, 0x0020_2020)
             .unwrap();
         upper
-            .render(window.0, (100, 80), 96, 255, |target, _| {
-                let clear = windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F::default();
-                target.Clear(Some(&raw const clear));
+            .render(window.0, (100, 80), 96, 255, |canvas, _| {
+                canvas.clear(windows_canvas::ColorF::TRANSPARENT);
                 Ok(())
             })
             .unwrap();

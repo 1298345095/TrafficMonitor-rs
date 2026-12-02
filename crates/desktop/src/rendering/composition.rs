@@ -10,7 +10,7 @@ use windows::{
         Foundation::{D2DERR_RECREATE_TARGET, E_FAIL, HMODULE, HWND, POINT},
         Graphics::{
             Direct2D::{
-                Common::D2D_RECT_F, D2D1_ANTIALIAS_MODE_ALIASED, D2D1_FACTORY_TYPE_SINGLE_THREADED,
+                D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
                 D2D1CreateFactory, ID2D1Device, ID2D1DeviceContext, ID2D1Factory1,
             },
             Direct3D::{D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP},
@@ -31,6 +31,7 @@ use windows::{
     },
     core::{Error, Interface, Result},
 };
+use windows_canvas::{DrawingSession, Rect};
 use windows_numerics::Matrix3x2;
 
 #[cfg(test)]
@@ -133,7 +134,7 @@ impl Surface {
         size: (u32, u32),
         dpi: u32,
         alpha: u8,
-        draw: impl Fn(&ID2D1DeviceContext, u64) -> Result<()>,
+        draw: impl Fn(&DrawingSession<'_>, u64) -> Result<()>,
     ) -> Result<()> {
         if size.0 == 0 || size.1 == 0 {
             return Ok(());
@@ -156,7 +157,7 @@ impl Surface {
         size: (u32, u32),
         dpi: u32,
         alpha: u8,
-        draw: &impl Fn(&ID2D1DeviceContext, u64) -> Result<()>,
+        draw: &impl Fn(&DrawingSession<'_>, u64) -> Result<()>,
     ) -> Result<()> {
         if self.resources.is_none() {
             // SAFETY: the owner retains its live HWND until after composition detachment.
@@ -301,36 +302,35 @@ impl Resources {
     fn draw(
         &self,
         dpi: u32,
-        draw: impl FnOnce(&ID2D1DeviceContext) -> Result<()>,
+        draw: impl FnOnce(&DrawingSession<'_>) -> Result<()>,
         #[cfg(test)] capture: bool,
     ) -> Result<DrawOutput> {
         let mut offset = POINT::default();
         // SAFETY: one full update starts an exclusive composition drawing scope on this thread.
         let context: ID2D1DeviceContext = unsafe { self.surface.BeginDraw(None, &raw mut offset)? };
+        // SAFETY: text on these premultiplied composition surfaces uses grayscale antialiasing.
+        unsafe { context.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE) };
         let ratio = dpi as f32 / 96.0;
-        // SAFETY: composition already selected the target and began its Direct2D drawing scope.
-        // The atlas offset applies even to full updates. Clip Clear and all primitives to our update.
-        unsafe {
-            context.SetDpi(dpi as f32, dpi as f32);
-            context.SetTransform(&Matrix3x2::translation(
-                offset.x as f32 / ratio,
-                offset.y as f32 / ratio,
-            ));
-            context.PushAxisAlignedClip(
-                &D2D_RECT_F {
-                    left: 0.0,
-                    top: 0.0,
-                    right: self.size.0 as f32 / ratio,
-                    bottom: self.size.1 as f32 / ratio,
-                },
-                D2D1_ANTIALIAS_MODE_ALIASED,
+        // DirectComposition already owns the drawing bracket. The borrowed Canvas session
+        // preserves its atlas offset and balances clipping without a second EndDraw.
+        let result = {
+            let canvas = DrawingSession::from_borrowed_context_with_dpi(
+                &context,
+                Matrix3x2::translation(offset.x as f32 / ratio, offset.y as f32 / ratio),
+                dpi as f32,
             );
-        }
-        let result = draw(&context);
-        // SAFETY: balance the local clip even when scene preparation or drawing fails.
-        unsafe {
-            context.PopAxisAlignedClip();
-        }
+            let mut result = Ok(());
+            canvas.with_clip(
+                &Rect::from_xywh(
+                    0.0,
+                    0.0,
+                    self.size.0 as f32 / ratio,
+                    self.size.1 as f32 / ratio,
+                ),
+                || result = draw(&canvas),
+            );
+            result
+        };
         let result = result.map(|()| DrawOutput::default());
         #[cfg(test)]
         let result = result.and_then(|output| {

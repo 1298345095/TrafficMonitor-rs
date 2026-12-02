@@ -6,7 +6,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 use crate::{
     process_monitor::ProcessIdentity,
-    rendering::{Apartment, Font, TextEngine, colorref, composition::Surface},
+    rendering::{Apartment, Font, TextEngine, canvas_color, composition::Surface},
 };
 use std::{cell::RefCell, collections::BTreeMap};
 use windows::{
@@ -15,8 +15,7 @@ use windows::{
         Graphics::{
             Direct2D::{
                 Common::D2D_RECT_F, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
-                D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, ID2D1Bitmap, ID2D1DeviceContext,
-                ID2D1RenderTarget,
+                D2D1_DRAW_TEXT_OPTIONS_CLIP, ID2D1Bitmap, ID2D1DeviceContext, ID2D1RenderTarget,
             },
             DirectWrite::{
                 DWRITE_TEXT_ALIGNMENT, DWRITE_TEXT_ALIGNMENT_LEADING,
@@ -32,6 +31,8 @@ use windows::{
     },
     core::Result,
 };
+use windows_canvas::DrawingSession;
+use windows_numerics::Vector2;
 
 #[cfg(test)]
 mod tests;
@@ -129,8 +130,8 @@ impl Renderer {
         // SAFETY: forwarded HWND and icon borrows remain valid for the complete synchronous update.
         unsafe {
             self.surface
-                .render(hwnd, size, dpi, 255, |target, generation| {
-                    painter.draw(target, generation, scene)
+                .render(hwnd, size, dpi, 255, |canvas, generation| {
+                    painter.draw(canvas, generation, scene)
                 })
         }
     }
@@ -143,7 +144,7 @@ impl Renderer {
 impl Painter {
     fn label(
         &self,
-        target: &ID2D1RenderTarget,
+        target: &DrawingSession<'_>,
         value: &str,
         r: [f32; 4],
         align: DWRITE_TEXT_ALIGNMENT,
@@ -158,25 +159,18 @@ impl Painter {
         if ellipsis {
             self.text.ellipsize(&layout)?;
         }
-        TextEngine::draw_layout(
+        let brush = target.create_solid_brush(canvas_color(color))?;
+        TextEngine::draw_canvas_layout(
             target,
             &layout,
-            D2D_RECT_F {
-                left: x,
-                top: y,
-                right: x + width,
-                bottom: y + height,
-            },
-            color,
-        )
+            Vector2::new(x, y),
+            &brush,
+            D2D1_DRAW_TEXT_OPTIONS_CLIP,
+        );
+        Ok(())
     }
-    fn draw(&self, target: &ID2D1DeviceContext, generation: u64, scene: &Scene) -> Result<()> {
-        let background = colorref(scene.background);
-        // SAFETY: this is the active composition scope; the Clear color outlives the FFI call.
-        unsafe {
-            target.Clear(Some(&raw const background));
-            target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-        }
+    fn draw(&self, target: &DrawingSession<'_>, generation: u64, scene: &Scene) -> Result<()> {
+        target.clear(canvas_color(scene.background));
         self.prepare_icons(target, generation, scene);
         let left = DWRITE_TEXT_ALIGNMENT_LEADING;
         self.label(
@@ -217,7 +211,7 @@ impl Painter {
     }
     fn draw_section(
         &self,
-        target: &ID2D1DeviceContext,
+        target: &DrawingSession<'_>,
         section: &Section,
         y: f32,
         color: u32,
@@ -246,14 +240,14 @@ impl Painter {
         }
         Ok(())
     }
-    fn draw_row(&self, target: &ID2D1DeviceContext, row: &Row, y: f32, color: u32) -> Result<()> {
+    fn draw_row(&self, target: &DrawingSession<'_>, row: &Row, y: f32, color: u32) -> Result<()> {
         {
             let icons = self.icons.borrow();
             if let Some(icon) = icons.entries.get(&row.identity) {
                 // SAFETY: bitmap belongs to the current Surface generation and remains borrowed through drawing.
                 unsafe {
                     ID2D1RenderTarget::DrawBitmap(
-                        target,
+                        target.as_interface::<ID2D1DeviceContext>(),
                         &icon.bitmap,
                         Some(&D2D_RECT_F {
                             left: 18.0,
@@ -307,7 +301,8 @@ impl Painter {
             target.CreateBitmapFromWicBitmap(&converter, None)
         }
     }
-    fn prepare_icons(&self, target: &ID2D1DeviceContext, generation: u64, scene: &Scene) {
+    fn prepare_icons(&self, target: &DrawingSession<'_>, generation: u64, scene: &Scene) {
+        let target = target.as_interface::<ID2D1DeviceContext>();
         let target: &ID2D1RenderTarget = target;
         let mut icons = self.icons.borrow_mut();
         // A renderer has one Surface whose generation increases across every device replacement.
