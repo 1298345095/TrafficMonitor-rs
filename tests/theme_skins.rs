@@ -275,8 +275,12 @@ fn native_skin_settings_and_synthetic_theme_targets_use_existing_bmp_and_png_ren
             );
         }
         let before = view.bounds().unwrap();
-        let mut alpha = 0;
-        GetLayeredWindowAttributes(view.hwnd(), None, Some(&raw mut alpha), None).unwrap();
+        let alpha = view.settings().alpha();
+        let mut legacy_alpha = 0;
+        assert!(
+            GetLayeredWindowAttributes(view.hwnd(), None, Some(&raw mut legacy_alpha), None)
+                .is_err()
+        );
         assert_eq!(alpha, 153);
         let mut invalid_render =
             LegacySkin::read(Path::new("tests/fixtures/skins/xml_test")).unwrap();
@@ -286,8 +290,11 @@ fn native_skin_settings_and_synthetic_theme_targets_use_existing_bmp_and_png_ren
             .unwrap_err();
         assert_eq!(view.settings(), choices);
         assert_eq!(view.bounds().unwrap(), before);
-        GetLayeredWindowAttributes(view.hwnd(), None, Some(&raw mut alpha), None).unwrap();
-        assert_eq!(alpha, 153);
+        assert!(
+            GetLayeredWindowAttributes(view.hwnd(), None, Some(&raw mut legacy_alpha), None)
+                .is_err()
+        );
+        assert_eq!(view.settings().alpha(), 153);
         println!(
             "joint rollback failure: {failure}; restored alpha={alpha}; settings={:?}; bounds={before:?}",
             view.settings()
@@ -313,8 +320,11 @@ fn native_skin_settings_and_synthetic_theme_targets_use_existing_bmp_and_png_ren
         assert!(
             recovered.right <= monitor.rcWork.right && recovered.bottom <= monitor.rcWork.bottom
         );
-        GetLayeredWindowAttributes(view.hwnd(), None, Some(&raw mut alpha), None).unwrap();
-        assert_eq!(alpha, 153);
+        assert!(
+            GetLayeredWindowAttributes(view.hwnd(), None, Some(&raw mut legacy_alpha), None)
+                .is_err()
+        );
+        assert_eq!(view.settings().alpha(), 153);
         println!(
             "joint rollback recovered: dpi={dpi}; alpha={alpha}; settings={:?}; bounds={recovered:?}; work={:?}",
             view.settings(),

@@ -1,0 +1,263 @@
+use super::*;
+use crate::{
+    display_settings::{DisplaySettings, MonitorItem},
+    rendering::composition::{Surface, test_window::Window},
+    skins::SkinFont,
+};
+
+fn capture(
+    surface: &mut Surface,
+    window: &Window,
+    renderer: &Renderer,
+    model: &LegacySkin,
+    settings: &SkinSettings,
+    content: &DisplayContent,
+    dpi: u32,
+) -> Vec<u8> {
+    let (width, height) = pixel_size(model, settings, dpi).unwrap();
+    surface.capture_frames();
+    // SAFETY: the fixture retains its hidden HWND through the entire GPU draw and texture readback.
+    unsafe {
+        surface
+            .render(
+                window.0,
+                (
+                    u32::try_from(width).unwrap(),
+                    u32::try_from(height).unwrap(),
+                ),
+                dpi,
+                255,
+                |target, generation| {
+                    renderer.draw_gpu(target, generation, model, settings, content, dpi)
+                },
+            )
+            .unwrap();
+    }
+    surface.pixels().to_vec()
+}
+fn background_model() -> LegacySkin {
+    let mut model = LegacySkin::read(Path::new("tests/fixtures/skins/legacy03")).unwrap();
+    model.small.items.clear();
+    model.large.items.clear();
+    model
+}
+
+#[test]
+fn gpu_backgrounds_reuse_textures_across_updates_sizes_and_font_changes() {
+    let window = Window::new();
+    let mut surface = Surface::new();
+    let mut model = background_model();
+    let renderer = Renderer::new(&model).unwrap();
+    let mut settings = SkinSettings::default();
+    let content = DisplaySettings::default().content(None);
+    let first = capture(
+        &mut surface,
+        &window,
+        &renderer,
+        &model,
+        &settings,
+        &content,
+        96,
+    );
+    assert_eq!(&first[..4], &renderer.images[0].pixels[..4]);
+    assert!(first.chunks_exact(4).all(|p| p[3] == 255));
+    assert_eq!(renderer.uploads.get(), 1);
+    let second = capture(
+        &mut surface,
+        &window,
+        &renderer,
+        &model,
+        &settings,
+        &content,
+        96,
+    );
+    assert_eq!(first, second);
+    for dpi in [144, 192] {
+        let pixels = capture(
+            &mut surface,
+            &window,
+            &renderer,
+            &model,
+            &settings,
+            &content,
+            dpi,
+        );
+        assert_eq!(&pixels[..4], &renderer.images[0].pixels[..4]);
+    }
+    settings.large = true;
+    let large = capture(
+        &mut surface,
+        &window,
+        &renderer,
+        &model,
+        &settings,
+        &content,
+        144,
+    );
+    assert_eq!(&large[..4], &renderer.images[1].pixels[..4]);
+    model.large.items = model.small.items.clone();
+    settings.font = Some(SkinFont {
+        name: "Consolas".into(),
+        points: 12,
+        style: 15,
+    });
+    capture(
+        &mut surface,
+        &window,
+        &renderer,
+        &model,
+        &settings,
+        &content,
+        144,
+    );
+    assert_eq!(
+        renderer.uploads.get(),
+        1,
+        "DPI, size, and font changes must reuse this device's frozen background pair"
+    );
+    assert!(
+        renderer.frame.borrow().is_none(),
+        "live GPU draws must not allocate an offscreen CPU frame"
+    );
+    settings.large = false;
+    surface.detach();
+    let recreated = capture(
+        &mut surface,
+        &window,
+        &renderer,
+        &model,
+        &settings,
+        &content,
+        96,
+    );
+    assert_eq!(first, recreated);
+    assert_eq!(
+        renderer.uploads.get(),
+        2,
+        "a recreated device must upload compatible textures"
+    );
+}
+
+#[test]
+fn distinct_composition_devices_with_equal_generations_never_share_gpu_bitmaps() {
+    let window = Window::new();
+    let mut first_surface = Surface::new();
+    let mut second_surface = Surface::new();
+    let model = background_model();
+    let renderer = Renderer::new(&model).unwrap();
+    let settings = SkinSettings::default();
+    let content = DisplaySettings::default().content(None);
+    let first = capture(
+        &mut first_surface,
+        &window,
+        &renderer,
+        &model,
+        &settings,
+        &content,
+        96,
+    );
+    // Detach the first HWND target before binding a second composition device to this HWND.
+    first_surface.detach();
+    let second = capture(
+        &mut second_surface,
+        &window,
+        &renderer,
+        &model,
+        &settings,
+        &content,
+        96,
+    );
+    assert_eq!(first, second);
+    assert_eq!(
+        renderer.uploads.get(),
+        2,
+        "the canonical device identity must distinguish both generation-1 domains"
+    );
+}
+
+#[test]
+fn gpu_skin_text_preserves_font_style_flags_without_reuploading_backgrounds() {
+    let window = Window::new();
+    let mut surface = Surface::new();
+    let mut model = LegacySkin::read(Path::new("tests/fixtures/skins/legacy03")).unwrap();
+    model
+        .small
+        .items
+        .retain(|item| item.item == Some(MonitorItem::Download));
+    model.small.items[0].width = 200;
+    model.small.items[0].x = 2;
+    let renderer = Renderer::new(&model).unwrap();
+    let mut settings = SkinSettings {
+        font: Some(SkinFont {
+            name: "Consolas".into(),
+            points: 10,
+            style: 0,
+        }),
+        ..Default::default()
+    };
+    let content = DisplayContent::for_render_test(MonitorItem::Download, "104.1 KiB/s");
+    let normal = capture(
+        &mut surface,
+        &window,
+        &renderer,
+        &model,
+        &settings,
+        &content,
+        144,
+    );
+    for style in [1, 2, 4, 8, 15] {
+        settings.font.as_mut().unwrap().style = style;
+        let styled = capture(
+            &mut surface,
+            &window,
+            &renderer,
+            &model,
+            &settings,
+            &content,
+            144,
+        );
+        assert_ne!(normal, styled, "skin font style {style} was not applied");
+    }
+    assert_eq!(renderer.uploads.get(), 1);
+}
+
+#[test]
+fn bmp_background_discards_source_alpha_without_darkening_rgb() {
+    const FILE_HEADER_BYTES: usize = 14;
+    const DIB_HEADER_BYTES: usize = 108;
+    const PIXEL_BYTES: usize = 8;
+    const PIXEL_OFFSET: usize = FILE_HEADER_BYTES + DIB_HEADER_BYTES;
+    const FILE_BYTES: usize = PIXEL_OFFSET + PIXEL_BYTES;
+    let apartment = Apartment::new().unwrap();
+    // SAFETY: this thread owns the factory until before its apartment guard is released.
+    let wic: IWICImagingFactory =
+        unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).unwrap() };
+    let path = std::env::temp_dir().join(format!("tm-bmp-opaque-{}.bmp", std::process::id()));
+    // BITMAPV4HEADER with explicit BGRA masks: transparent and quarter-opaque source pixels.
+    let mut bytes = vec![0u8; FILE_BYTES];
+    bytes[..2].copy_from_slice(b"BM");
+    bytes[2..6].copy_from_slice(&u32::try_from(FILE_BYTES).unwrap().to_le_bytes());
+    bytes[10..14].copy_from_slice(&u32::try_from(PIXEL_OFFSET).unwrap().to_le_bytes());
+    bytes[14..18].copy_from_slice(&u32::try_from(DIB_HEADER_BYTES).unwrap().to_le_bytes());
+    bytes[18..22].copy_from_slice(&2i32.to_le_bytes());
+    bytes[22..26].copy_from_slice(&1i32.to_le_bytes());
+    bytes[26..28].copy_from_slice(&1u16.to_le_bytes());
+    bytes[28..30].copy_from_slice(&32u16.to_le_bytes());
+    bytes[30..34].copy_from_slice(&3u32.to_le_bytes());
+    for (offset, mask) in [
+        (54, 0x00ff_0000u32),
+        (58, 0x0000_ff00),
+        (62, 0x0000_00ff),
+        (66, 0xff00_0000),
+    ] {
+        bytes[offset..offset + 4].copy_from_slice(&mask.to_le_bytes());
+    }
+    bytes[70..74].copy_from_slice(&0x7352_4742u32.to_le_bytes());
+    bytes[PIXEL_OFFSET..].copy_from_slice(&[16, 32, 240, 0, 200, 64, 32, 64]);
+    std::fs::write(&path, bytes).unwrap();
+    let image = Image::load(&wic, &path, false);
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(image.unwrap().pixels, [16, 32, 240, 255, 200, 64, 32, 255]);
+    drop(wic);
+    drop(apartment);
+}

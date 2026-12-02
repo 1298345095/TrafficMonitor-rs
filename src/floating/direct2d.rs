@@ -1,8 +1,9 @@
-//! DirectWrite text and GPU composition for the unskinned floating window.
+//! DirectWrite text and GPU composition for the floating window and its migrated skins.
 #![allow(
     unsafe_code,
     reason = "window-thread-owned Direct2D drawing and composition"
 )]
+use super::skin::NativeSkin;
 use crate::{
     display_settings::DisplayContent,
     rendering::{Font, TextEngine, composition::Surface},
@@ -29,6 +30,11 @@ pub(super) const VERTICAL_PADDING_DIP: i32 = 12;
 pub(super) struct Renderer {
     text: TextEngine,
     surface: Surface,
+}
+#[derive(Clone, Copy)]
+pub(super) enum Scene<'a> {
+    Plain(&'a DisplayContent, &'a [i32]),
+    Skin(&'a NativeSkin, &'a DisplayContent),
 }
 impl Renderer {
     pub fn new() -> Result<Self> {
@@ -68,19 +74,25 @@ impl Renderer {
         client: RECT,
         dpi: u32,
         alpha: u8,
-        content: &DisplayContent,
-        columns: &[i32],
+        scene: Scene<'_>,
     ) -> Result<()> {
         let size = (
             u32::try_from((client.right - client.left).max(0)).unwrap(),
             u32::try_from((client.bottom - client.top).max(0)).unwrap(),
         );
+        if let Scene::Skin(skin, _) = scene {
+            skin.pixel_size(dpi)?;
+        }
         let text = &self.text;
         // SAFETY: inherited same-thread live HWND contract; inputs are immutable through submission.
         unsafe {
-            self.surface.render(hwnd, size, dpi, alpha, |target, _| {
-                draw_scene(text, target, dpi, content, columns)
-            })
+            self.surface
+                .render(hwnd, size, dpi, alpha, |target, generation| match scene {
+                    Scene::Plain(content, columns) => {
+                        draw_scene(text, target, dpi, content, columns)
+                    }
+                    Scene::Skin(skin, content) => skin.draw_gpu(target, generation, content, dpi),
+                })
         }
     }
     pub fn detach(&mut self) {
@@ -157,7 +169,7 @@ mod tests {
         // SAFETY: the hidden fixture HWND and its GPU owner share this thread and lifetime.
         unsafe {
             renderer
-                .present(hwnd, client, dpi, 255, content, &columns)
+                .present(hwnd, client, dpi, 255, Scene::Plain(content, &columns))
                 .unwrap();
         }
         assert!(

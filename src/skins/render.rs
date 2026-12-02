@@ -55,7 +55,10 @@ impl LegacySkin {
         settings: &SkinSettings,
         dpi: u32,
     ) -> windows::core::Result<RenderedSkin> {
-        PngRenderer::new(self)?.render(self, settings, content, dpi)
+        if !self.png {
+            return Err(Error::new(E_INVALIDARG, "皮肤未使用 PNG 背景"));
+        }
+        super::direct2d::Renderer::new(self)?.render(self, settings, content, dpi)
     }
 }
 impl PngRenderer {

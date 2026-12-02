@@ -11,8 +11,8 @@ use windows::{
     Win32::{
         Foundation::RECT,
         Graphics::Gdi::{
-            CreateCompatibleDC, DeleteDC, DeleteObject, HALFTONE, HBITMAP, HDC, SRCCOPY,
-            SelectObject, SetBrushOrgEx, SetStretchBltMode, StretchBlt,
+            CreateCompatibleDC, DeleteDC, DeleteObject, HALFTONE, HBITMAP, SRCCOPY, SelectObject,
+            SetBrushOrgEx, SetStretchBltMode, StretchBlt,
         },
         UI::WindowsAndMessaging::{IMAGE_BITMAP, LR_CREATEDIBSECTION, LR_LOADFROMFILE, LoadImageW},
     },
@@ -23,19 +23,32 @@ use windows::{
 mod tests {
     use super::*;
     use crate::{display_settings::MonitorItem, skins::SkinFont};
-    use windows::Win32::Graphics::Gdi::GetPixel;
 
     fn pixels(skin: &NativeSkin, content: &DisplayContent, dpi: u32) -> Vec<u32> {
-        let scale = i32::try_from(dpi).unwrap();
-        let layout = skin.model.layout(false);
-        let surface = Surface::new(layout.width * scale / 96, layout.height * scale / 96).unwrap();
-        // SAFETY: this fixture owns the destination memory DC throughout rendering and pixel reads.
+        let window = crate::rendering::composition::test_window::Window::new();
+        let mut surface = crate::rendering::composition::Surface::new();
+        surface.capture_frames();
+        let (width, height) = skin.pixel_size(dpi).unwrap();
+        // SAFETY: this fixture retains its hidden HWND through the complete GPU update and readback.
         unsafe {
-            skin.paint(surface.dc, content, dpi).unwrap();
-            (0..surface.height)
-                .flat_map(|y| (0..surface.width).map(move |x| GetPixel(surface.dc, x, y).0))
-                .collect()
+            surface
+                .render(
+                    window.0,
+                    (
+                        u32::try_from(width).unwrap(),
+                        u32::try_from(height).unwrap(),
+                    ),
+                    dpi,
+                    255,
+                    |target, generation| skin.draw_gpu(target, generation, content, dpi),
+                )
+                .unwrap();
         }
+        surface
+            .pixels()
+            .chunks_exact(4)
+            .map(|p| u32::from_le_bytes(p.try_into().unwrap()))
+            .collect()
     }
 
     #[test]
@@ -138,6 +151,31 @@ impl Drop for Bitmap {
     }
 }
 impl NativeSkin {
+    pub fn pixel_size(&self, dpi: u32) -> windows::core::Result<(i32, i32)> {
+        crate::skins::direct2d::pixel_size(&self.model, &self.settings, dpi)
+    }
+    pub fn draw_gpu(
+        &self,
+        target: &windows::Win32::Graphics::Direct2D::ID2D1DeviceContext,
+        generation: u64,
+        content: &DisplayContent,
+        dpi: u32,
+    ) -> windows::core::Result<()> {
+        let renderer = self.bmp.as_ref().ok_or_else(|| {
+            windows::core::Error::new(
+                windows::Win32::Foundation::E_INVALIDARG,
+                "当前皮肤不使用 GPU 绘制路径",
+            )
+        })?;
+        renderer.draw_gpu(
+            target,
+            generation,
+            &self.model,
+            &self.settings,
+            content,
+            dpi,
+        )
+    }
     pub fn load(model: LegacySkin, settings: SkinSettings) -> windows::core::Result<Self> {
         Ok(Self {
             bmp: if model.png {
@@ -267,36 +305,6 @@ impl NativeSkin {
                 let _ = DeleteObject(region.into());
                 return Err(windows::core::Error::from_thread());
             }
-        }
-        Ok(())
-    }
-    /// # Safety
-    /// The destination DC must remain live and exclusive throughout this synchronous frame copy.
-    pub unsafe fn paint(
-        &self,
-        dc: HDC,
-        content: &DisplayContent,
-        dpi: u32,
-    ) -> windows::core::Result<()> {
-        let Some(renderer) = &self.bmp else {
-            return Ok(());
-        };
-        let frame = renderer.render(&self.model, &self.settings, content, dpi)?;
-        let mut surface = Surface::new(frame.width, frame.height)?;
-        surface.copy(&frame.pixels);
-        // SAFETY: caller retains the destination; the source DIB/DC is owned until the copy completes.
-        unsafe {
-            windows::Win32::Graphics::Gdi::BitBlt(
-                dc,
-                0,
-                0,
-                frame.width,
-                frame.height,
-                Some(surface.dc),
-                0,
-                0,
-                SRCCOPY,
-            )?;
         }
         Ok(())
     }

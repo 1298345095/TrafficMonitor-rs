@@ -356,8 +356,11 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
                 let mut settings = view.settings();
                 settings.opacity = Some(percent);
                 view.apply(settings).unwrap();
-                GetLayeredWindowAttributes(view.hwnd(), None, Some(&raw mut alpha), None).unwrap();
-                assert_eq!(alpha, expected);
+                assert!(
+                    GetLayeredWindowAttributes(view.hwnd(), None, Some(&raw mut alpha), None)
+                        .is_err()
+                );
+                assert_eq!(view.settings().alpha(), expected);
                 assert!(IsWindowVisible(view.hwnd()).as_bool());
             }
             let region = CreateRectRgn(0, 0, 0, 0);
@@ -365,6 +368,17 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
             assert!(!PtInRegion(region, 2, 10).as_bool());
             assert!(PtInRegion(region, 80, 10).as_bool());
             let _ = DeleteObject(region.into());
+            let previous_bounds = view.bounds().unwrap();
+            let previous_settings = view.settings();
+            let mut invalid = LegacySkin::read(&root).unwrap();
+            invalid.small.width = 0;
+            assert!(
+                view.set_skin(Some(invalid), SkinSettings::default())
+                    .is_err()
+            );
+            assert_eq!(view.bounds().unwrap(), previous_bounds);
+            assert_eq!(view.settings(), previous_settings);
+            assert!(view.has_skin());
             // Force the synchronous repaint that native style changes can cause before layout.
             // Ordinary-view geometry must already be valid when leaving a skin.
             {
@@ -438,8 +452,10 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
             let skin =
                 LegacySkin::read(std::path::Path::new("tests/fixtures/skins/legacy11")).unwrap();
             view.set_skin(Some(skin), SkinSettings::default()).unwrap();
-            GetLayeredWindowAttributes(view.hwnd(), None, Some(&raw mut alpha), None).unwrap();
-            assert_eq!(alpha, 102);
+            assert!(
+                GetLayeredWindowAttributes(view.hwnd(), None, Some(&raw mut alpha), None).is_err()
+            );
+            assert_eq!(view.settings().alpha(), 102);
             view.set_skin(None, SkinSettings::default()).unwrap();
         }
         let mut text = [0u16; 512];

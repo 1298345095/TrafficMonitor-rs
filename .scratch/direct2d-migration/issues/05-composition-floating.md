@@ -29,3 +29,7 @@ Type: task
 - `cargo check --all-targets --locked` 通过；未修改的进程详情 fixture 仍有 `disable_process_lookups_for_test` 未使用警告。
 
 未启动真实产品进程，没有修改真实用户设置、服务、网络或 TUN。已有 WinUI 页面不变。皮肤已完成 WIC 资产和离屏绘制准备，其实时 GPU 呈现及任务栏迁移继续由 issue 02–04 跟踪。
+
+## Comments
+
+后续 BMP 实时 GPU 呈现已完成，见 issue 02；PNG 和任务栏仍由 issue 03–04 跟踪。

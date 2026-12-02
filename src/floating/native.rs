@@ -3,7 +3,7 @@
     reason = "UI-thread Win32 floating view owns its HWND and rendering resources"
 )]
 #![deny(unsafe_op_in_unsafe_fn)]
-use super::direct2d::{ROW_HEIGHT_DIP, Renderer, VERTICAL_PADDING_DIP};
+use super::direct2d::{ROW_HEIGHT_DIP, Renderer, Scene, VERTICAL_PADDING_DIP};
 use super::skin::NativeSkin;
 use super::{FLOATING_CHANGED, FloatingSettings, SHOW_FLOATING, fit_position};
 use crate::skins::{LegacySkin, SkinSettings};
@@ -16,15 +16,11 @@ use windows::{
     Win32::{
         Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM},
         Graphics::Gdi::{
-            BeginPaint, EndPaint, GetMonitorInfoW, HDC, InvalidateRect, MONITOR_DEFAULTTONEAREST,
+            BeginPaint, EndPaint, GetMonitorInfoW, InvalidateRect, MONITOR_DEFAULTTONEAREST,
             MONITORINFO, MonitorFromRect, MonitorFromWindow, UpdateWindow,
         },
         System::LibraryLoader::GetModuleHandleW,
         UI::{
-            Controls::{
-                BPBF_COMPATIBLEBITMAP, BeginBufferedPaint, BufferedPaintInit, BufferedPaintUnInit,
-                EndBufferedPaint,
-            },
             HiDpi::{
                 DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
                 SetThreadDpiAwarenessContext,
@@ -276,8 +272,7 @@ impl FloatingWindow {
     pub fn update(&self, content: DisplayContent) -> windows::core::Result<()> {
         let _dpi = DpiContext::enter()?;
         if *self.state.content.borrow() == content {
-            let rebuild =
-                self.state.skin.borrow().is_none() && !self.state.renderer.borrow().is_valid();
+            let rebuild = self.state.uses_composition() && !self.state.renderer.borrow().is_valid();
             if rebuild {
                 self.state.text(self.hwnd)?;
             }
@@ -348,6 +343,12 @@ impl Drop for FloatingWindow {
     }
 }
 impl State {
+    fn uses_composition(&self) -> bool {
+        self.skin
+            .borrow()
+            .as_ref()
+            .is_none_or(|skin| !skin.model.png)
+    }
     fn visibility(&self, hwnd: HWND) {
         let visible = {
             let s = self.settings.borrow();
@@ -367,7 +368,7 @@ impl State {
     }
     fn styles(&self, hwnd: HWND) -> windows::core::Result<()> {
         let s = self.settings.borrow();
-        let composition = self.skin.borrow().is_none();
+        let composition = self.uses_composition();
         if self.composition_mode.replace(composition) != composition {
             self.renderer.borrow_mut().detach();
         }
@@ -437,18 +438,14 @@ impl State {
                 .columns(&self.content.borrow(), dpi)?;
             let count = self.content.borrow().lines().len();
             let rows = i32::try_from(count.clamp(1, 2)).expect("one or two rows");
-            let size = skin.as_ref().map_or_else(
-                || {
-                    (
-                        columns.iter().sum(),
-                        scaled(ROW_HEIGHT_DIP) * rows + scaled(VERTICAL_PADDING_DIP),
-                    )
-                },
-                |s| {
-                    let l = s.model.layout(s.settings.large);
-                    (scaled(l.width), scaled(l.height))
-                },
-            );
+            let size = if let Some(skin) = skin.as_ref() {
+                skin.pixel_size(dpi)?
+            } else {
+                (
+                    columns.iter().sum(),
+                    scaled(ROW_HEIGHT_DIP) * rows + scaled(VERTICAL_PADDING_DIP),
+                )
+            };
             self.columns.replace(columns);
             let p = settings.position.unwrap_or((20, 20));
             let candidate = RECT {
@@ -495,7 +492,8 @@ impl State {
         self.text(hwnd)
     }
     fn text(&self, hwnd: HWND) -> windows::core::Result<()> {
-        if let Some(skin) = self.skin.borrow().as_ref() {
+        let skin = self.skin.borrow();
+        if let Some(skin) = skin.as_ref().filter(|skin| skin.model.png) {
             let settings = self.settings.borrow();
             skin.update_layer(hwnd, &self.content.borrow(), settings.dpi, settings.alpha())?;
         } else {
@@ -504,6 +502,13 @@ impl State {
             unsafe {
                 GetClientRect(hwnd, &raw mut client)?;
                 let settings = self.settings.borrow();
+                let content = self.content.borrow();
+                let columns = self.columns.borrow();
+                let scene = skin
+                    .as_ref()
+                    .map_or(Scene::Plain(&content, &columns), |skin| {
+                        Scene::Skin(skin, &content)
+                    });
                 self.renderer.borrow_mut().present(
                     hwnd,
                     client,
@@ -513,8 +518,7 @@ impl State {
                     } else {
                         settings.alpha()
                     },
-                    &self.content.borrow(),
-                    &self.columns.borrow(),
+                    scene,
                 )?;
                 if settings.click_through {
                     // Composition submission can refresh HWND redirection flags. Apply the
@@ -690,61 +694,13 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 return LRESULT(0);
             }
             WM_PAINT => {
-                let (composition, per_pixel) = {
-                    let skin = s.skin.borrow();
-                    (
-                        skin.is_none(),
-                        skin.as_ref().is_some_and(|skin| skin.model.png),
-                    )
-                };
-                if composition || per_pixel {
-                    // SAFETY: DWM retains composition/ULW frames; only a lost GPU device needs rebuilding.
-                    unsafe {
-                        let mut paint = windows::Win32::Graphics::Gdi::PAINTSTRUCT::default();
-                        BeginPaint(hwnd, &raw mut paint);
-                        let rebuild = composition && !s.renderer.borrow().is_valid();
-                        if rebuild && let Err(error) = s.text(hwnd) {
-                            tracing::error!(%error,"floating composition recovery failed");
-                        }
-                        let _ = EndPaint(hwnd, &raw const paint);
-                    }
-                    return LRESULT(0);
-                }
-                // SAFETY: Begin/EndPaint are paired; frame borrows end before native presentation.
+                // SAFETY: composition and ULW retain complete frames; validation never copies a CPU frame.
                 unsafe {
                     let mut paint = windows::Win32::Graphics::Gdi::PAINTSTRUCT::default();
-                    let dc = BeginPaint(hwnd, &raw mut paint);
-                    let mut client = RECT::default();
-                    let _ = GetClientRect(hwnd, &raw mut client);
-                    // Compose the complete background and text before exposing the next frame.
-                    // Native allocation failure falls back to the current complete frame.
-                    let initialized = BufferedPaintInit().is_ok();
-                    let mut buffered_dc = HDC::default();
-                    let buffer = if initialized {
-                        BeginBufferedPaint(
-                            dc,
-                            &raw const client,
-                            BPBF_COMPATIBLEBITMAP,
-                            None,
-                            &raw mut buffered_dc,
-                        )
-                    } else {
-                        0
-                    };
-                    let dc = if buffer != 0 { buffered_dc } else { dc };
-                    let result = s.skin.borrow().as_ref().expect("skin paint branch").paint(
-                        dc,
-                        &s.content.borrow(),
-                        s.settings.borrow().dpi,
-                    );
-                    if let Err(error) = &result {
-                        tracing::error!(%error, "floating Direct2D paint failed");
-                    }
-                    if buffer != 0 {
-                        let _ = EndBufferedPaint(buffer, result.is_ok());
-                    }
-                    if initialized {
-                        let _ = BufferedPaintUnInit();
+                    BeginPaint(hwnd, &raw mut paint);
+                    let rebuild = s.uses_composition() && !s.renderer.borrow().is_valid();
+                    if rebuild && let Err(error) = s.text(hwnd) {
+                        tracing::error!(%error,"floating composition recovery failed");
                     }
                     let _ = EndPaint(hwnd, &raw const paint);
                 }
