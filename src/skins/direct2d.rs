@@ -7,12 +7,12 @@
 use super::{LegacySkin, RenderedSkin, SkinSettings};
 use crate::{
     display_settings::DisplayContent,
-    rendering::{Apartment, Font, TextEngine, draw_frame},
+    rendering::{Apartment, Font, TextEngine, draw_frame, hit_mask::Mask},
 };
 use std::{cell::RefCell, os::windows::ffi::OsStrExt, path::Path};
 use windows::{
     Win32::{
-        Foundation::{D2DERR_RECREATE_TARGET, E_INVALIDARG, GENERIC_READ},
+        Foundation::{D2DERR_RECREATE_TARGET, E_INVALIDARG, GENERIC_READ, RECT},
         Graphics::{
             Direct2D::{
                 Common::{
@@ -25,7 +25,7 @@ use windows::{
             },
             DirectWrite::{
                 DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
-                DWRITE_TEXT_ALIGNMENT_TRAILING,
+                DWRITE_TEXT_ALIGNMENT_TRAILING, IDWriteTextLayout,
             },
             Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
             Imaging::{
@@ -47,8 +47,25 @@ struct Image {
     height: u32,
     pixels: Vec<u8>,
 }
+pub(super) fn validate_pngs(large: &Path, small: &Path) -> Result<()> {
+    let _apartment = Apartment::new()?;
+    // SAFETY: the factory and decoded buffers are released before the calling thread's guard.
+    let wic: IWICImagingFactory =
+        unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)? };
+    Image::load(&wic, large, true)?;
+    Image::load(&wic, small, true)?;
+    Ok(())
+}
 impl Image {
     fn load(wic: &IWICImagingFactory, path: &Path, preserve_alpha: bool) -> Result<Self> {
+        Self::decode(wic, path, preserve_alpha).map_err(|error| {
+            Error::new(
+                error.code(),
+                format!("无法读取 {}：{error}", path.display()),
+            )
+        })
+    }
+    fn decode(wic: &IWICImagingFactory, path: &Path, preserve_alpha: bool) -> Result<Self> {
         let path_w: Vec<_> = path.as_os_str().encode_wide().chain(Some(0)).collect();
         // SAFETY: WIC copies the file into an owned initialized byte buffer before releasing COM inputs.
         unsafe {
@@ -99,6 +116,7 @@ impl Image {
 
 pub(crate) struct Renderer {
     frame: RefCell<Option<Frame>>,
+    hit_background: RefCell<Option<BackgroundCoverage>>,
     gpu: RefCell<Option<GpuImages>>,
     #[cfg(test)]
     uploads: std::cell::Cell<usize>,
@@ -108,6 +126,10 @@ pub(crate) struct Renderer {
     wic: IWICImagingFactory,
     // COM interfaces above are released before this thread's apartment guard.
     _apartment: Apartment,
+}
+struct BackgroundCoverage {
+    key: (i32, i32, u32, bool),
+    mask: Mask,
 }
 struct GpuImages {
     backgrounds: [ID2D1Bitmap; 2],
@@ -135,6 +157,7 @@ impl Renderer {
             ];
             Ok(Self {
                 frame: RefCell::new(None),
+                hit_background: RefCell::new(None),
                 gpu: RefCell::new(None),
                 #[cfg(test)]
                 uploads: std::cell::Cell::new(0),
@@ -145,6 +168,42 @@ impl Renderer {
                 _apartment: apartment,
             })
         }
+    }
+    /// Static background coverage is reused; changing numbers rasterize only their glyph runs.
+    pub fn hit_mask(
+        &self,
+        model: &LegacySkin,
+        settings: &SkinSettings,
+        content: &DisplayContent,
+        dpi: u32,
+    ) -> Result<Mask> {
+        let (width, height) = pixel_size(model, settings, dpi)?;
+        let key = (width, height, dpi, settings.large);
+        if self
+            .hit_background
+            .borrow()
+            .as_ref()
+            .is_none_or(|old| old.key != key)
+        {
+            let image = &self.images[usize::from(settings.large)];
+            let rect = background_rect(image, (width, height), model.png);
+            self.hit_background.replace(Some(BackgroundCoverage {
+                key,
+                mask: image.coverage(width, height, rect),
+            }));
+        }
+        let mut mask = self.hit_background.borrow().as_ref().unwrap().mask.clone();
+        self.prepare_text(model, settings)?;
+        let text = self.text.borrow();
+        visit_labels(
+            text.as_ref().unwrap(),
+            model,
+            settings,
+            content,
+            dpi,
+            |layout, rect, _| mask.add_text(&layout, rect, dpi),
+        )?;
+        Ok(mask)
     }
     /// Draws into an already active composition update, without allocating a CPU frame.
     pub fn draw_gpu(
@@ -313,25 +372,12 @@ impl Renderer {
             target.Clear(None);
             target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             let image = &self.images[usize::from(settings.large)];
-            let (mut x, mut y, mut width, mut height) = (0, 0, size.0, size.1);
-            if png {
-                let (iw, ih) = (
-                    i32::try_from(image.width).unwrap(),
-                    i32::try_from(image.height).unwrap(),
-                );
-                if iw * height > ih * width {
-                    width = iw * height / ih;
-                    x -= (width - size.0) / 2;
-                } else {
-                    height = ih * width / iw;
-                    y -= (height - size.1) / 2;
-                }
-            }
+            let geometry = background_rect(image, (size.0, size.1), png);
             let rect = D2D_RECT_F {
-                left: x as f32 / ratio,
-                top: y as f32 / ratio,
-                right: (x + width) as f32 / ratio,
-                bottom: (y + height) as f32 / ratio,
+                left: geometry.left as f32 / ratio,
+                top: geometry.top as f32 / ratio,
+                right: geometry.right as f32 / ratio,
+                bottom: geometry.bottom as f32 / ratio,
             };
             target.DrawBitmap(
                 &backgrounds[usize::from(settings.large)],
@@ -432,6 +478,28 @@ fn draw_labels(
     content: &DisplayContent,
     dpi: u32,
 ) -> Result<()> {
+    visit_labels(
+        text,
+        model,
+        settings,
+        content,
+        dpi,
+        |layout, rect, color| TextEngine::draw_layout(target, &layout, rect, color),
+    )
+}
+
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "bounded skin text geometry becomes DIPs"
+)]
+fn visit_labels(
+    text: &TextEngine,
+    model: &LegacySkin,
+    settings: &SkinSettings,
+    content: &DisplayContent,
+    dpi: u32,
+    mut visit: impl FnMut(IDWriteTextLayout, D2D_RECT_F, u32) -> Result<()>,
+) -> Result<()> {
     let ratio = dpi as f32 / 96.0;
     let physical_dip = |n: i32| (n * i32::try_from(dpi).unwrap() / 96) as f32 / ratio;
     for mut item in model.text(content, settings) {
@@ -452,33 +520,96 @@ fn draw_labels(
             width = text.measure(&value)?.widthIncludingTrailingWhitespace;
         }
         if p.align == 3 && width < rect.right - rect.left {
-            text.draw(
-                target,
-                &item.label,
+            visit(
+                text.layout(
+                    &item.label,
+                    rect.right - rect.left,
+                    rect.bottom - rect.top,
+                    DWRITE_TEXT_ALIGNMENT_LEADING,
+                )?,
                 rect,
-                DWRITE_TEXT_ALIGNMENT_LEADING,
                 item.color,
             )?;
-            text.draw(
-                target,
-                &item.value,
+            visit(
+                text.layout(
+                    &item.value,
+                    rect.right - rect.left,
+                    rect.bottom - rect.top,
+                    DWRITE_TEXT_ALIGNMENT_TRAILING,
+                )?,
                 rect,
-                DWRITE_TEXT_ALIGNMENT_TRAILING,
                 item.color,
             )?;
         } else {
-            text.draw(
-                target,
-                &value,
+            visit(
+                text.layout(
+                    &value,
+                    rect.right - rect.left,
+                    rect.bottom - rect.top,
+                    match p.align {
+                        1 => DWRITE_TEXT_ALIGNMENT_TRAILING,
+                        2 => DWRITE_TEXT_ALIGNMENT_CENTER,
+                        _ => DWRITE_TEXT_ALIGNMENT_LEADING,
+                    },
+                )?,
                 rect,
-                match p.align {
-                    1 => DWRITE_TEXT_ALIGNMENT_TRAILING,
-                    2 => DWRITE_TEXT_ALIGNMENT_CENTER,
-                    _ => DWRITE_TEXT_ALIGNMENT_LEADING,
-                },
                 item.color,
             )?;
         }
     }
     Ok(())
+}
+
+/// Integer center-fill geometry shared by GPU drawing and background input coverage.
+fn background_rect(image: &Image, size: (i32, i32), crop: bool) -> RECT {
+    let (mut width, mut height) = (i64::from(size.0), i64::from(size.1));
+    if crop {
+        let (iw, ih) = (i64::from(image.width), i64::from(image.height));
+        if iw * height > ih * width {
+            width = iw * height / ih;
+        } else {
+            height = ih * width / iw;
+        }
+    }
+    let left = -(width - i64::from(size.0)) / 2;
+    let top = -(height - i64::from(size.1)) / 2;
+    RECT {
+        left: i32::try_from(left).expect("bounded image geometry"),
+        top: i32::try_from(top).expect("bounded image geometry"),
+        right: i32::try_from(left + width).expect("bounded image geometry"),
+        bottom: i32::try_from(top + height).expect("bounded image geometry"),
+    }
+}
+impl Image {
+    #[allow(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "clamped bilinear image sampling at physical pixel centers"
+    )]
+    fn coverage(&self, width: i32, height: i32, rect: RECT) -> Mask {
+        let mut mask = Mask::empty(width, height);
+        for y in 0..height {
+            let sy = ((f64::from(y - rect.top) + 0.5) * f64::from(self.height)
+                / f64::from(rect.bottom - rect.top)
+                - 0.5)
+                .clamp(0.0, f64::from(self.height - 1));
+            let (y0, dy) = (sy.floor() as u32, sy.fract());
+            let y1 = (y0 + 1).min(self.height - 1);
+            for x in 0..width {
+                let sx = ((f64::from(x - rect.left) + 0.5) * f64::from(self.width)
+                    / f64::from(rect.right - rect.left)
+                    - 0.5)
+                    .clamp(0.0, f64::from(self.width - 1));
+                let (x0, dx) = (sx.floor() as u32, sx.fract());
+                let x1 = (x0 + 1).min(self.width - 1);
+                let alpha =
+                    |px, py| f64::from(self.pixels[((py * self.width + px) * 4 + 3) as usize]);
+                let a = (alpha(x0, y0) * (1.0 - dx) + alpha(x1, y0) * dx) * (1.0 - dy)
+                    + (alpha(x0, y1) * (1.0 - dx) + alpha(x1, y1) * dx) * dy;
+                mask.pixels[(y * width + x) as usize] = u8::from(a > 0.0);
+            }
+        }
+        mask
+    }
 }

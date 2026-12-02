@@ -21,6 +21,7 @@ pedantic = "warn"
 [dependencies]
 windows-reactor = "=0.101.0"
 windows-numerics = "=0.3.1"
+windows-core = "=0.62.2"
 tracing = { version = "=0.1.44", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["std", "registry"] }
 flexi_logger = { version = "=0.31.8", default-features = false }

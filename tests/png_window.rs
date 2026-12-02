@@ -108,7 +108,7 @@ fn switching_png_bmp_default_and_bad_image_keeps_native_view_operable() {
                 Some(&raw mut alpha),
                 Some(&raw mut flags)
             )
-            .is_ok()
+            .is_err()
         );
         view.set_skin(Some(png.clone()), SkinSettings::default())
             .unwrap();
@@ -153,6 +153,7 @@ fn switching_png_bmp_default_and_bad_image_keeps_native_view_operable() {
             assert!(PtInRegion(region, 200, 10).as_bool());
             let _ = DeleteObject(region.into());
         }
+        verify_alpha_input(&view, &png);
         let mut bad = png.clone();
         bad.background_small = bad.directory.join("missing.png");
         assert!(view.set_skin(Some(bad), SkinSettings::default()).is_err());
@@ -165,7 +166,7 @@ fn switching_png_bmp_default_and_bad_image_keeps_native_view_operable() {
                 Some(&raw mut alpha),
                 Some(&raw mut flags)
             )
-            .is_ok()
+            .is_err()
         );
         view.set_skin(
             Some(png),
@@ -184,5 +185,108 @@ fn switching_png_bmp_default_and_bad_image_keeps_native_view_operable() {
         DestroyWindow(parent).unwrap();
         SetThreadDesktop(previous).unwrap();
         CloseDesktop(desktop).unwrap();
+    }
+}
+
+/// Runs only in the child on its private, non-input desktop.
+#[allow(
+    clippy::too_many_lines,
+    reason = "one fixture owns all native hit-test resources"
+)]
+fn verify_alpha_input(view: &FloatingWindow, png: &LegacySkin) {
+    use windows::Win32::{
+        Foundation::POINT,
+        Graphics::{
+            Dwm::DwmFlush,
+            Gdi::{CreateRectRgn, DeleteObject, GetWindowRgn, NULLREGION, PtInRegion},
+        },
+    };
+    let mut transparent = png.clone();
+    let background = std::path::Path::new("tests/fixtures/transparent-pixel.png").to_owned();
+    transparent.background_small = background.clone();
+    transparent.background_large = background;
+    transparent.small.items.clear();
+    transparent.large.items.clear();
+    view.set_skin(Some(transparent.clone()), SkinSettings::default())
+        .unwrap();
+    let bounds = view.bounds().unwrap();
+    // SAFETY: caller is the private-desktop child. All live HWND/HRGN handles are owned here;
+    // WindowFromPoint checks native routing without moving the pointer or sending real input.
+    unsafe {
+        let width = bounds.right - bounds.left;
+        let height = bounds.bottom - bounds.top;
+        let underneath = CreateWindowExW(
+            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            w!("BUTTON"),
+            w!("PNG transparent input target"),
+            WS_POPUP | WS_VISIBLE,
+            bounds.left,
+            bounds.top,
+            width,
+            height,
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        let region = CreateRectRgn(0, 0, 0, 0);
+        assert_eq!(
+            GetWindowRgn(view.hwnd(), region),
+            NULLREGION,
+            "a completely transparent PNG must not fall back to a rectangular hit target"
+        );
+        DwmFlush().unwrap();
+        let point = POINT {
+            x: bounds.left + width / 2,
+            y: bounds.top + height / 2,
+        };
+        assert_eq!(WindowFromPoint(point), underneath);
+
+        transparent.small.items = png.small.items.clone();
+        transparent.large.items = png.large.items.clone();
+        view.set_skin(Some(transparent), SkinSettings::default())
+            .unwrap();
+        assert_ne!(GetWindowRgn(view.hwnd(), region).0, 0);
+        let mut ink = None;
+        let mut gap = None;
+        for y in 0..height {
+            for x in 0..width {
+                let point = POINT {
+                    x: bounds.left + x,
+                    y: bounds.top + y,
+                };
+                if PtInRegion(region, x, y).as_bool() {
+                    ink.get_or_insert(point);
+                } else {
+                    gap.get_or_insert(point);
+                }
+            }
+        }
+        let ink = ink.expect("text over transparent PNG must remain visible and draggable");
+        let gap = gap.expect("text must not make the whole transparent background clickable");
+        DwmFlush().unwrap();
+        assert_eq!(WindowFromPoint(ink), view.hwnd());
+        assert_eq!(WindowFromPoint(gap), underneath);
+        for through in [true, false] {
+            let mut settings = view.settings();
+            settings.click_through = through;
+            settings.opacity = Some(60);
+            view.apply(settings).unwrap();
+            view.update(
+                DisplaySettings::default()
+                    .content(None)
+                    .with_today_traffic(Some(2048)),
+            )
+            .unwrap();
+            DwmFlush().unwrap();
+            assert_eq!(
+                WindowFromPoint(ink),
+                if through { underneath } else { view.hwnd() }
+            );
+            assert_eq!(WindowFromPoint(gap), underneath);
+        }
+        DeleteObject(region.into()).ok().unwrap();
+        DestroyWindow(underneath).unwrap();
     }
 }

@@ -261,3 +261,143 @@ fn bmp_background_discards_source_alpha_without_darkening_rgb() {
     drop(wic);
     drop(apartment);
 }
+
+fn assert_coverage(pixels: &[u8], mask: &Mask, context: &str) {
+    let missing: Vec<_> = pixels
+        .chunks_exact(4)
+        .zip(&mask.pixels)
+        .enumerate()
+        .filter(|(_, (p, hit))| p[3] != 0 && **hit == 0)
+        .map(|(index, (p, _))| {
+            (
+                index % usize::try_from(mask.width).unwrap(),
+                index / usize::try_from(mask.width).unwrap(),
+                p[3],
+            )
+        })
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "visible pixels would be clipped: {context}: {:?} ({} total)",
+        &missing[..missing.len().min(12)],
+        missing.len()
+    );
+}
+
+#[test]
+fn png_background_coverage_preserves_alpha_and_center_crop_at_each_dpi() {
+    let window = Window::new();
+    let mut surface = Surface::new();
+    let mut model = LegacySkin::read(Path::new("tests/fixtures/skins/png_default")).unwrap();
+    model.small.items.clear();
+    model.large.items.clear();
+    model.small.width = 37;
+    model.small.height = 23;
+    model.large.width = 31;
+    model.large.height = 41;
+    let mut renderer = Renderer::new(&model).unwrap();
+    for image in &mut renderer.images {
+        image.width = 5;
+        image.height = 3;
+        image.pixels = [0, 0, 64, 128, 255, 0, 0, 0, 32, 255, 0, 0, 0, 0, 0]
+            .into_iter()
+            .flat_map(|alpha| [alpha; 4])
+            .collect();
+    }
+    let content = DisplaySettings::default().content(None);
+    for large in [false, true] {
+        let settings = SkinSettings {
+            large,
+            ..Default::default()
+        };
+        for dpi in [96, 120, 144, 192] {
+            let pixels = capture(
+                &mut surface,
+                &window,
+                &renderer,
+                &model,
+                &settings,
+                &content,
+                dpi,
+            );
+            let mask = renderer.hit_mask(&model, &settings, &content, dpi).unwrap();
+            assert_coverage(
+                &pixels,
+                &mask,
+                &format!("background large={large}, dpi={dpi}"),
+            );
+            assert!(pixels.chunks_exact(4).any(|p| p[3] > 0 && p[3] < 255));
+            assert!(mask.pixels.contains(&0));
+            assert!(
+                renderer.frame.borrow().is_none(),
+                "live PNG must not create a CPU color frame"
+            );
+        }
+    }
+    assert_eq!(renderer.uploads.get(), 1);
+}
+
+#[test]
+fn png_glyph_coverage_includes_antialiasing_decorations_and_clips_without_filling_text_boxes() {
+    let window = Window::new();
+    let mut surface = Surface::new();
+    let mut model = LegacySkin::read(Path::new("tests/fixtures/skins/png_default")).unwrap();
+    model
+        .small
+        .items
+        .retain(|p| p.item == Some(MonitorItem::Download));
+    model.small.width = 260;
+    model.small.height = 60;
+    model.text_height = 40;
+    model.small.items[0].x = 4;
+    model.small.items[0].y = 4;
+    model.small.items[0].width = 180;
+    let mut renderer = Renderer::new(&model).unwrap();
+    for image in &mut renderer.images {
+        image.pixels.fill(0);
+    }
+    let content = DisplayContent::for_render_test(MonitorItem::Download, "104.1 KiB/s");
+    let mut settings = SkinSettings {
+        font: Some(SkinFont {
+            name: "Consolas".into(),
+            points: 12,
+            style: 0,
+        }),
+        labels: Some([
+            String::new(),
+            "下载 RX ".into(),
+            String::new(),
+            String::new(),
+        ]),
+        ..Default::default()
+    };
+    for dpi in [96, 120, 144, 192] {
+        for align in 0..=3 {
+            model.small.items[0].align = align;
+            for style in [0, 3, 12, 15] {
+                settings.font.as_mut().unwrap().style = style;
+                let pixels = capture(
+                    &mut surface,
+                    &window,
+                    &renderer,
+                    &model,
+                    &settings,
+                    &content,
+                    dpi,
+                );
+                let mask = renderer.hit_mask(&model, &settings, &content, dpi).unwrap();
+                assert_coverage(
+                    &pixels,
+                    &mask,
+                    &format!("dpi={dpi}, align={align}, style={style}"),
+                );
+                assert!(mask.pixels.iter().any(|v| *v != 0));
+                assert!(
+                    mask.pixels.iter().filter(|v| **v != 0).count() < mask.pixels.len() / 3,
+                    "transparent gaps around and inside glyphs must remain pass-through"
+                );
+            }
+        }
+    }
+    assert_eq!(renderer.uploads.get(), 1);
+}

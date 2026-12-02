@@ -26,6 +26,7 @@ use windows::{
 };
 use windows_numerics::Vector2;
 pub(crate) mod composition;
+pub(crate) mod hit_mask;
 
 /// Balances only this adapter's initialization, while allowing an existing MTA.
 pub(crate) struct Apartment {
@@ -163,12 +164,20 @@ impl TextEngine {
         color: u32,
     ) -> Result<()> {
         let layout = self.layout(text, rect.right - rect.left, rect.bottom - rect.top, align)?;
+        Self::draw_layout(target, &layout, rect, color)
+    }
+    pub fn draw_layout(
+        target: &ID2D1RenderTarget,
+        layout: &IDWriteTextLayout,
+        rect: D2D_RECT_F,
+        color: u32,
+    ) -> Result<()> {
         // SAFETY: caller owns the live target's drawing scope; brush/layout remain live through draw.
         unsafe {
             let brush = target.CreateSolidColorBrush(&colorref(color), None)?;
             target.DrawTextLayout(
                 Vector2::new(rect.left, rect.top),
-                &layout,
+                layout,
                 &brush,
                 D2D1_DRAW_TEXT_OPTIONS_CLIP,
             );

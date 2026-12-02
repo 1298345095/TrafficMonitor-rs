@@ -75,8 +75,6 @@ struct State {
     columns: RefCell<Vec<i32>>,
     fullscreen: Cell<bool>,
     skin: RefCell<Option<NativeSkin>>,
-    per_pixel: Cell<bool>,
-    composition_mode: Cell<bool>,
     presentation_enabled: Cell<bool>,
 }
 /// A native floating view, exclusively used and destroyed on its creating UI thread.
@@ -131,8 +129,6 @@ impl FloatingWindow {
             columns: RefCell::new(columns),
             fullscreen: Cell::new(false),
             skin: RefCell::new(None),
-            per_pixel: Cell::new(false),
-            composition_mode: Cell::new(true),
             presentation_enabled: Cell::new(false),
         });
         // SAFETY: Box supplies a stable pointer until the window is destroyed before State is dropped.
@@ -272,7 +268,7 @@ impl FloatingWindow {
     pub fn update(&self, content: DisplayContent) -> windows::core::Result<()> {
         let _dpi = DpiContext::enter()?;
         if *self.state.content.borrow() == content {
-            let rebuild = self.state.uses_composition() && !self.state.renderer.borrow().is_valid();
+            let rebuild = !self.state.renderer.borrow().is_valid();
             if rebuild {
                 self.state.text(self.hwnd)?;
             }
@@ -343,12 +339,6 @@ impl Drop for FloatingWindow {
     }
 }
 impl State {
-    fn uses_composition(&self) -> bool {
-        self.skin
-            .borrow()
-            .as_ref()
-            .is_none_or(|skin| !skin.model.png)
-    }
     fn visibility(&self, hwnd: HWND) {
         let visible = {
             let s = self.settings.borrow();
@@ -368,26 +358,13 @@ impl State {
     }
     fn styles(&self, hwnd: HWND) -> windows::core::Result<()> {
         let s = self.settings.borrow();
-        let composition = self.uses_composition();
-        if self.composition_mode.replace(composition) != composition {
-            self.renderer.borrow_mut().detach();
-        }
-        let png = self.skin.borrow().as_ref().is_some_and(|s| s.model.png);
         // SAFETY: the view owns its styles. Mouse-through retains layered-window input routing;
         // the ordinary view still draws its frame through DirectComposition, without a CPU DIB.
         unsafe {
-            if self.per_pixel.replace(png) != png {
-                let old = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-                SetWindowLongPtrW(
-                    hwnd,
-                    GWL_EXSTYLE,
-                    old & !isize::try_from(WS_EX_LAYERED.0).expect("style fits"),
-                );
-            }
-            let presentation_style = if composition && !s.click_through {
-                WS_EX_NOREDIRECTIONBITMAP
-            } else {
+            let presentation_style = if s.click_through {
                 WS_EX_LAYERED
+            } else {
+                WS_EX_NOREDIRECTIONBITMAP
             };
             let input_style = if s.click_through {
                 WS_EX_TRANSPARENT
@@ -400,7 +377,7 @@ impl State {
                 GWL_EXSTYLE,
                 isize::try_from(style.0).expect("styles fit x64 LONG_PTR"),
             );
-            if (!composition || s.click_through) && !png {
+            if s.click_through {
                 SetLayeredWindowAttributes(hwnd, COLORREF(0), s.alpha(), LWA_ALPHA)?;
             }
             SetWindowPos(
@@ -493,47 +470,45 @@ impl State {
     }
     fn text(&self, hwnd: HWND) -> windows::core::Result<()> {
         let skin = self.skin.borrow();
-        if let Some(skin) = skin.as_ref().filter(|skin| skin.model.png) {
+        let mut client = RECT::default();
+        // SAFETY: the live HWND, immutable display snapshot and renderer belong to this UI thread.
+        unsafe {
+            GetClientRect(hwnd, &raw mut client)?;
             let settings = self.settings.borrow();
-            skin.update_layer(hwnd, &self.content.borrow(), settings.dpi, settings.alpha())?;
-        } else {
-            let mut client = RECT::default();
-            // SAFETY: the live HWND, immutable display snapshot and renderer belong to this UI thread.
-            unsafe {
-                GetClientRect(hwnd, &raw mut client)?;
-                let settings = self.settings.borrow();
-                let content = self.content.borrow();
-                let columns = self.columns.borrow();
-                let scene = skin
-                    .as_ref()
-                    .map_or(Scene::Plain(&content, &columns), |skin| {
-                        Scene::Skin(skin, &content)
-                    });
-                self.renderer.borrow_mut().present(
-                    hwnd,
-                    client,
-                    settings.dpi,
-                    if settings.click_through {
-                        255
-                    } else {
-                        settings.alpha()
-                    },
-                    scene,
-                )?;
+            let content = self.content.borrow();
+            let columns = self.columns.borrow();
+            let scene = skin
+                .as_ref()
+                .map_or(Scene::Plain(&content, &columns), |skin| {
+                    Scene::Skin(skin, &content)
+                });
+            self.renderer.borrow_mut().present(
+                hwnd,
+                client,
+                settings.dpi,
                 if settings.click_through {
-                    // Composition submission can refresh HWND redirection flags. Apply the
-                    // layered input policy afterwards so native hit testing still skips this popup.
-                    SetLayeredWindowAttributes(hwnd, COLORREF(0), settings.alpha(), LWA_ALPHA)?;
-                    let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-                    SetWindowLongPtrW(
-                        hwnd,
-                        GWL_EXSTYLE,
-                        style
-                            | isize::try_from((WS_EX_LAYERED | WS_EX_TRANSPARENT).0)
-                                .expect("style fits"),
-                    );
-                }
+                    255
+                } else {
+                    settings.alpha()
+                },
+                scene,
+            )?;
+            if settings.click_through {
+                // Composition submission can refresh HWND redirection flags. Apply the
+                // layered input policy afterwards so native hit testing still skips this popup.
+                SetLayeredWindowAttributes(hwnd, COLORREF(0), settings.alpha(), LWA_ALPHA)?;
+                let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+                SetWindowLongPtrW(
+                    hwnd,
+                    GWL_EXSTYLE,
+                    style
+                        | isize::try_from((WS_EX_LAYERED | WS_EX_TRANSPARENT).0)
+                            .expect("style fits"),
+                );
             }
+        }
+        if let Some(skin) = skin.as_ref() {
+            skin.update_hit_region(hwnd, &self.content.borrow(), self.settings.borrow().dpi)?;
         }
         let text: Vec<_> = self
             .content
@@ -694,11 +669,11 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 return LRESULT(0);
             }
             WM_PAINT => {
-                // SAFETY: composition and ULW retain complete frames; validation never copies a CPU frame.
+                // SAFETY: composition retains complete frames; validation never copies a CPU frame.
                 unsafe {
                     let mut paint = windows::Win32::Graphics::Gdi::PAINTSTRUCT::default();
                     BeginPaint(hwnd, &raw mut paint);
-                    let rebuild = s.uses_composition() && !s.renderer.borrow().is_valid();
+                    let rebuild = !s.renderer.borrow().is_valid();
                     if rebuild && let Err(error) = s.text(hwnd) {
                         tracing::error!(%error,"floating composition recovery failed");
                     }

@@ -59,6 +59,67 @@ fn hardware_and_warp_surfaces_preserve_premultiplied_alpha_and_commit_opacity() 
 }
 
 #[test]
+fn png_skin_keeps_premultiplied_alpha_and_input_coverage_on_hardware_and_warp() {
+    use crate::{
+        display_settings::DisplaySettings,
+        skins::{LegacySkin, SkinSettings, direct2d},
+    };
+    let model = LegacySkin::read(std::path::Path::new("tests/fixtures/skins/xml_test")).unwrap();
+    let renderer = direct2d::Renderer::new(&model).unwrap();
+    let settings = SkinSettings::default();
+    let content = DisplaySettings::default().content(None);
+    for driver in [D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP] {
+        let window = test_window::Window::new();
+        let apartment = Apartment::new().unwrap();
+        let d3d = create_device(driver).unwrap();
+        // SAFETY: every resource is retained on this thread and released before the hidden HWND.
+        let mut resources = unsafe {
+            Resources::from_device(
+                window.0,
+                (232, 50),
+                d3d,
+                driver == D3D_DRIVER_TYPE_HARDWARE,
+                apartment,
+            )
+            .unwrap()
+        };
+        for dpi in [96, 144, 192] {
+            let size = direct2d::pixel_size(&model, &settings, dpi).unwrap();
+            resources
+                .resize((
+                    u32::try_from(size.0).unwrap(),
+                    u32::try_from(size.1).unwrap(),
+                ))
+                .unwrap();
+            let output = resources
+                .draw(
+                    dpi,
+                    |context| renderer.draw_gpu(context, 1, &model, &settings, &content, dpi),
+                    true,
+                )
+                .unwrap();
+            let mask = renderer.hit_mask(&model, &settings, &content, dpi).unwrap();
+            assert!(
+                output
+                    .pixels
+                    .chunks_exact(4)
+                    .all(|p| p[..3].iter().all(|v| *v <= p[3]))
+            );
+            assert!(output.pixels.chunks_exact(4).any(|p| p[3] == 204));
+            assert!(
+                output
+                    .pixels
+                    .chunks_exact(4)
+                    .zip(&mask.pixels)
+                    .all(|(p, hit)| p[3] == 0 || *hit != 0),
+                "driver={driver:?}, dpi={dpi}"
+            );
+            resources.commit(153).unwrap();
+        }
+    }
+}
+
+#[test]
 fn failed_gpu_scene_discards_the_chain_and_next_frame_recreates_it() {
     let window = test_window::Window::new();
     let mut surface = Surface::new();

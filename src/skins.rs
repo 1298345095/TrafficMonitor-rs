@@ -4,7 +4,6 @@ pub(crate) mod direct2d;
 mod ini;
 pub use catalog::bundled_skins;
 pub(crate) use ini::{colors_from, font_from};
-pub(crate) mod image;
 mod preferences;
 mod render;
 mod theme;
@@ -14,9 +13,7 @@ use crate::{
     display_settings::{DisplayContent, MonitorItem},
     legacy_ini::Document,
 };
-pub(crate) use render::PngRenderer;
 pub use render::RenderedSkin;
-pub(crate) use render::Surface;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -330,9 +327,9 @@ fn backgrounds(directory: &Path) -> io::Result<(PathBuf, PathBuf, bool, Vec<Stri
     let small_png = directory.join("background.png");
     let mut warnings = Vec::new();
     if large_png.exists() || small_png.exists() {
-        let result = image::Image::load(&large_png).and_then(|_| image::Image::load(&small_png));
+        let result = direct2d::validate_pngs(&large_png, &small_png);
         match result {
-            Ok(_) => return Ok((large_png, small_png, true, warnings)),
+            Ok(()) => return Ok((large_png, small_png, true, warnings)),
             Err(error) => warnings.push(error.to_string()),
         }
     }

@@ -19,7 +19,7 @@
 
 硬件优先，D3D11 设备创建失败时使用 WARP。普通模式的透明度由合成效果控制，纹理采用预乘 BGRA，窗口使用 `WS_EX_NOREDIRECTIONBITMAP`。鼠标穿透模式保留 Win32 layered / transparent 输入语义及整窗透明度；此时合成效果保持 opacity=1，避免双重淡化。GPU 提交后重新应用输入标志，画面继续由 `IDCompositionSurface` 绘制，没有应用侧 CPU 位图帧复制。
 
-WIC 用于图像解码和离屏预览。普通窗口与 BMP 皮肤已使用相同的实时 GPU 后端；PNG 实时呈现和任务栏保留现有路径，由 issue 03–04 继续推进。
+WIC 用于图像解码和离屏预览。普通窗口、BMP 与 PNG 皮肤已使用相同的实时 GPU 后端；PNG 的实现与验证见 [issue 03](issues/03-png-skins.md)，任务栏由 issue 04 继续迁移。PNG 输入 region 合并缓存的背景 Alpha 与 DirectWrite 字形覆盖，并与可选 BMP 遮罩取交集。字形保留一个物理像素的保守命中边缘，避免抗锯齿与基线舍入差异裁掉可见笔画；全透明 PNG 使用空 region。实时绘制不分配整帧 CPU 色彩图或读取 GPU 纹理。
 
 ## 已提交的早期 DC 过渡阶段
 
@@ -41,7 +41,7 @@ WIC 用于图像解码和离屏预览。普通窗口与 BMP 皮肤已使用相�
 
 GPU 阶段改用真实 GPU 纹理读回验证文字、预乘 Alpha、96 / 144 / 192 DPI、尺寸变化和资源重建；分别运行硬件和 WARP 后端。模拟设备丢失 HRESULT 的测试明确标注为故障注入，不声称真实重置过显卡驱动。输入桌面上的渲染 fixture 只创建隐藏窗口；可见窗口交互继续使用私有非输入桌面。
 
-WM_PAINT 检查 D3D11 与 DirectComposition 设备状态；读数相同但资源失效时也重新提交当前显示快照。PNG 的 ULW 帧只验证绘制区域，不再做无内容的 GDI 缓冲提交。
+WM_PAINT 检查 D3D11 与 DirectComposition 设备状态；读数相同但资源失效时也重新提交当前显示快照。PNG 已删除旧 GDI+/DIB/ULW 实时路径，三个悬浮窗外观共用恢复与提交策略。
 
 参考：[Direct2D 与 GDI 互操作](https://learn.microsoft.com/en-us/windows/win32/direct2d/direct2d-and-gdi-interoperation-overview)、[设备资源重建](https://learn.microsoft.com/en-us/windows/win32/direct2d/direct2d-quickstart)。
 

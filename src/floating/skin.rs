@@ -5,8 +5,10 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 use crate::{
     display_settings::DisplayContent,
-    skins::{LegacySkin, PngRenderer, SkinSettings, Surface},
+    rendering::hit_mask::{Mask, Region},
+    skins::{LegacySkin, SkinSettings},
 };
+use std::cell::RefCell;
 use windows::{
     Win32::{
         Foundation::RECT,
@@ -94,8 +96,9 @@ mod tests {
 pub(super) struct NativeSkin {
     pub model: LegacySkin,
     pub settings: SkinSettings,
-    bmp: Option<crate::skins::direct2d::Renderer>,
-    png: Option<PngRenderer>,
+    renderer: crate::skins::direct2d::Renderer,
+    clip: RefCell<Option<Region>>,
+    last_hit: RefCell<Option<Mask>>,
     mask_large: Option<Bitmap>,
     mask_small: Option<Bitmap>,
 }
@@ -161,13 +164,7 @@ impl NativeSkin {
         content: &DisplayContent,
         dpi: u32,
     ) -> windows::core::Result<()> {
-        let renderer = self.bmp.as_ref().ok_or_else(|| {
-            windows::core::Error::new(
-                windows::Win32::Foundation::E_INVALIDARG,
-                "当前皮肤不使用 GPU 绘制路径",
-            )
-        })?;
-        renderer.draw_gpu(
+        self.renderer.draw_gpu(
             target,
             generation,
             &self.model,
@@ -178,16 +175,9 @@ impl NativeSkin {
     }
     pub fn load(model: LegacySkin, settings: SkinSettings) -> windows::core::Result<Self> {
         Ok(Self {
-            bmp: if model.png {
-                None
-            } else {
-                Some(crate::skins::direct2d::Renderer::new(&model)?)
-            },
-            png: if model.png {
-                Some(PngRenderer::new(&model)?)
-            } else {
-                None
-            },
+            renderer: crate::skins::direct2d::Renderer::new(&model)?,
+            clip: RefCell::new(None),
+            last_hit: RefCell::new(None),
             mask_large: Bitmap::load(&model.directory.join("background_mask_l.bmp")).ok(),
             mask_small: Bitmap::load(&model.directory.join("background_mask.bmp")).ok(),
             model,
@@ -205,7 +195,7 @@ impl NativeSkin {
     ) -> windows::core::Result<()> {
         use windows::Win32::Graphics::Gdi::{
             CombineRgn, CreateCompatibleBitmap, CreateRectRgn, GetDC, GetPixel, GetRgnBox,
-            NULLREGION, RGN_OR, ReleaseDC, SetWindowRgn,
+            NULLREGION, RGN_OR, ReleaseDC,
         };
         let layout = self.model.layout(self.settings.large);
         let scale = |n: i32| n * i32::try_from(dpi).unwrap_or(96) / 96;
@@ -294,63 +284,54 @@ impl NativeSkin {
                 if !stretched.as_bool() || GetRgnBox(region, &raw mut bounds) == NULLREGION {
                     let _ = DeleteObject(region.into());
                     let fallback = CreateRectRgn(0, 0, width, height);
-                    if SetWindowRgn(hwnd, Some(fallback), true) == 0 {
-                        let _ = DeleteObject(fallback.into());
-                        return Err(windows::core::Error::from_thread());
-                    }
-                    return Ok(());
+                    return self.install_clip(hwnd, Region::new(fallback)?);
                 }
             }
-            if SetWindowRgn(hwnd, Some(region), true) == 0 {
-                let _ = DeleteObject(region.into());
-                return Err(windows::core::Error::from_thread());
-            }
+            self.install_clip(hwnd, Region::new(region)?)?;
         }
         Ok(())
     }
-    pub fn update_layer(
+    fn install_clip(
+        &self,
+        hwnd: windows::Win32::Foundation::HWND,
+        region: Region,
+    ) -> windows::core::Result<()> {
+        if self.model.png {
+            self.clip.replace(Some(region));
+            self.last_hit.replace(None);
+            Ok(())
+        } else {
+            region.install(hwnd)
+        }
+    }
+    pub fn update_hit_region(
         &self,
         hwnd: windows::Win32::Foundation::HWND,
         content: &DisplayContent,
         dpi: u32,
-        alpha: u8,
     ) -> windows::core::Result<()> {
-        use windows::Win32::{
-            Foundation::{POINT, SIZE},
-            Graphics::Gdi::{AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION},
-            UI::WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow},
-        };
-        let Some(renderer) = self.png.as_ref() else {
+        use windows::Win32::Graphics::Gdi::{CombineRgn, RGN_AND, RGN_ERROR};
+        if !self.model.png {
             return Ok(());
-        };
-        let frame = renderer.render(&self.model, &self.settings, content, dpi)?;
-        let mut surface = Surface::new(frame.width, frame.height)?;
-        surface.copy(&frame.pixels);
-        let size = SIZE {
-            cx: frame.width,
-            cy: frame.height,
-        };
-        let origin = POINT::default();
-        let blend = BLENDFUNCTION {
-            BlendOp: u8::try_from(AC_SRC_OVER).expect("constant fits"),
-            BlendFlags: 0,
-            SourceConstantAlpha: alpha,
-            AlphaFormat: u8::try_from(AC_SRC_ALPHA).expect("constant fits"),
-        };
-        // SAFETY: the owned surface/DC and value pointers remain live until Windows copies the frame.
-        unsafe {
-            UpdateLayeredWindow(
-                hwnd,
-                None,
-                None,
-                Some(&raw const size),
-                Some(surface.dc),
-                Some(&raw const origin),
-                windows::Win32::Foundation::COLORREF(0),
-                Some(&raw const blend),
-                ULW_ALPHA,
-            )
         }
+        let mask = self
+            .renderer
+            .hit_mask(&self.model, &self.settings, content, dpi)?;
+        if self.last_hit.borrow().as_ref() == Some(&mask) {
+            return Ok(());
+        }
+        let region = mask.region()?;
+        if let Some(clip) = self.clip.borrow().as_ref() {
+            // SAFETY: both regions are owned on this UI thread; only destination is modified.
+            if unsafe { CombineRgn(Some(region.0), Some(region.0), Some(clip.0), RGN_AND) }
+                == RGN_ERROR
+            {
+                return Err(windows::core::Error::from_thread());
+            }
+        }
+        region.install(hwnd)?;
+        self.last_hit.replace(Some(mask));
+        Ok(())
     }
 }
 use std::os::windows::ffi::OsStrExt;

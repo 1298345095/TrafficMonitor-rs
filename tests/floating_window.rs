@@ -444,11 +444,11 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
                 assert!(view.has_skin());
                 assert_eq!(view.settings().opacity, Some(percent));
                 eprintln!(
-                    "ticket50 native PNG UpdateLayeredWindow succeeded: opacity={percent} dpi={} source-alpha=204",
+                    "native PNG composition succeeded: opacity={percent} dpi={} source-alpha=204",
                     view.settings().dpi
                 );
             }
-            // Return through BMP and default modes: no SetLayeredWindowAttributes/ULW conflict.
+            // Return through BMP and default modes on the same composition backend.
             let skin =
                 LegacySkin::read(std::path::Path::new("tests/fixtures/skins/legacy11")).unwrap();
             view.set_skin(Some(skin), SkinSettings::default()).unwrap();
