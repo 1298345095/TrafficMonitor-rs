@@ -1,6 +1,6 @@
 # 迁移正常路径中的皮肤遮罩与图标转换
 
-Status: claimed
+Status: resolved
 Type: task
 
 用户要求继续迁移剩余 GDI。该阶段在三 package workspace 之后实施，优先处理正常
@@ -36,4 +36,29 @@ StructuredStorage feature，移除 GdiPlus feature；服务包依赖不变。
 现有硬件/WARP GPU 绘制与私有非输入桌面浮窗回归也通过。
 
 Clippy 命令完成，新增图像适配器没有告警；仓库既有告警保留，未新增 lint 抑制。
-正式包及 EXE 导入表核验完成后补充冻结提交与回执。
+
+## 正式包核验
+
+冻结实现为 a177898eb31847d1a14cbf7aad888581ffea8318，分支
+codex/wic-native-images。Build ID 为 0.1.0-a177898eb318-1796221380977，
+两个产品的 Cargo 消息均确认其来自同一 core。两个 EXE/PDB 的 GUID+age 通过，
+符号外置；ZIP 解压清单的 52 个文件及 SHA256 通过。
+
+桌面 EXE 导入表不再含 gdiplus.dll，仍含 gdi32.dll（保留的原生回退绘制和区域
+管理）。两个 EXE 均保留动态 VCRUNTIME140.dll。服务单独的 feature 图没有 WIC、
+GDI/GDI+、StructuredStorage、Reactor 或 HTTP/TLS 依赖；服务 EXE 仍为
+1,616,384 B。桌面 EXE 为 12,662,272 B，ZIP 为 5,861,432 B。
+
+收尾修改只更新记录，没有启动真实产品做人工观察，没有修改用户数据、系统网络、
+服务或自启。最终三项遮罩测试在 Clippy 建议的等价切片写法调整后再次通过。
+
+证据目录：`E:/RIIR/TrafficMonitor-rs-notes/wic-native-images-20261202/`。
+主要文件为 `rendering-tests.log`、`winui-icon-adapter-test.log`、
+`mask-tests-final.log`、`workspace-check.log`、`clippy-final.log`、
+`source-audit.json`、`verification-summary.json` 及 `package-a177898/receipt.json`。
+
+ZIP SHA256：3504187F75C34922F690832FFD4F1B94BE5D629AA3ACCD5FA6AE8991558ED215。
+
+参考：[WIC 图标转换](https://learn.microsoft.com/en-us/windows/win32/api/wincodec/nf-wincodec-iwicimagingfactory-createbitmapfromhicon)、
+[WIC 缩放](https://learn.microsoft.com/en-us/windows/win32/api/wincodec/nf-wincodec-iwicbitmapscaler-initialize)、
+[编码提交顺序](https://learn.microsoft.com/en-us/windows/win32/api/wincodec/nf-wincodec-iwicbitmapencoder-commit)。
