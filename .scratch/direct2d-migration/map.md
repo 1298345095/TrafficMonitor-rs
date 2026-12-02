@@ -12,8 +12,12 @@
 - [12-native-ranking](issues/12-native-ranking.md) 已完成：原生 Top 5 正文改用
   DirectWrite/Direct2D 和 below-children 合成层。原生控件保留系统重定向，首帧在
   显示前提交。冻结实现 e8bfc72；95 项回归与 GPU 测试、全目标编译、正式包通过。
+- [13-appearance-preview](issues/13-appearance-preview.md) 已完成：原生任务栏外观
+  预览改为独立 GPU 子窗口，移除 WIC→HDC 复制和旧 draw_preview API；保留 RGB
+  预览、草稿/保存、字体/预设/图表及 DPI 行为。冻结实现 b403de3；109 项测试、
+  全目标编译和 52 文件正式包核验通过。
 
 ## Fog
 
-任务栏旧外观预览仍有 WIC→HDC 适配；原生文本控件缓冲与系统控件字体保留。
-Win32 输入区域继续使用原生 region API。尚未做新一轮真实桌面人工观察。
+原生文本控件缓冲、系统控件字体、少量文字测量与 Win32 输入区域管理仍保留。
+尚未做新一轮真实桌面人工观察。

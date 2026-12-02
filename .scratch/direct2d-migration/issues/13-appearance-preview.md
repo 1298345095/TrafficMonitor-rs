@@ -1,6 +1,6 @@
 # 将任务栏原生外观预览迁入 GPU 子窗口
 
-Status: claimed
+Status: resolved
 Type: task
 
 继续用户授权的渐进迁移，删除原任务栏外观预览中的 WIC 整帧渲染/CopyPixels/
@@ -46,4 +46,18 @@ GPU 纹理读回；新增字体修改/设备重建、隐藏页面/生命周期�
 告警，taskbar.rs 和其他模块的既有告警保留；未新增 lint 抑制或外部依赖。
 
 日志及后续正式包目录：`E:/RIIR/TrafficMonitor-rs-notes/appearance-preview-20261202/`。
-正式包完成后补充冻结源提交及验证回执。
+
+## Answer
+
+已在 codex/direct2d-appearance-preview 完成，最终冻结提交为
+b403de38e3f71a21b57fb5f3ec3ed3aaf195bf9b。两个产品使用同一 core 提供的 Build ID
+0.1.0-b403de38e3f7-1796224844685。EXE/PDB GUID+age、外置符号和解压后 52 个
+文件的清单与哈希核验通过，保留动态 VCRUNTIME140.dll，无 gdiplus.dll 直接导入。
+
+桌面 EXE 12,673,536 B、服务 EXE 1,616,384 B、ZIP 5,858,817 B。
+最终回执为 `package-b403de3/receipt.json`，汇总为 `verification-summary.json`，
+源代码及测试计数检查为 `source-audit.json`，均位于上述 notes 目录。
+ZIP SHA256：729A77750F55DE72A72A978A1BD1B1CF033A334AB0FD4E04D7F91CBB87265350。
+
+本轮没有启动真实产品做人工界面观察，未改变用户数据或系统服务/网络。
+收尾提交仅更新记录，不改变冻结包中的产品代码。
