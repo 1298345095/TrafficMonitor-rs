@@ -577,6 +577,7 @@ pub(super) fn prepare(
             history_error: RefCell::new(None),
         },
         controls: NativeControls {
+            canvas: RefCell::new(None),
             debug: Cell::new(HWND::default()),
             memory: Cell::new(HWND::default()),
             connection: Cell::new(HWND::default()),

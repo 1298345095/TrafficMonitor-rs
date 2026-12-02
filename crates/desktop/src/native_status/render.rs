@@ -6,8 +6,9 @@ use windows::{
         Foundation::{E_INVALIDARG, HWND},
         Graphics::{
             Direct2D::{
-                D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_DRAW_TEXT_OPTIONS_NO_SNAP,
-                D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
+                Common::{D2D_RECT_F, D2D1_COLOR_F},
+                D2D1_ANTIALIAS_MODE_ALIASED, D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                D2D1_DRAW_TEXT_OPTIONS_NO_SNAP, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
             },
             DirectWrite::{
                 DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_METRICS, DWRITE_FONT_STRETCH_NORMAL,
@@ -199,6 +200,58 @@ impl Renderer {
                             &brush,
                             D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_NO_SNAP,
                         );
+                    }
+                    Ok(())
+                })
+        }
+    }
+
+    /// # Safety
+    /// The owner retains the same-thread parent and frozen label scene through submission.
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "bounded native rectangles convert to DIPs"
+    )]
+    pub(super) unsafe fn present_scene(
+        &mut self,
+        hwnd: HWND,
+        scene: &super::canvas::Scene,
+    ) -> Result<()> {
+        let mut layouts = Vec::with_capacity(scene.rows.len());
+        for row in &scene.rows {
+            layouts.push(self.layout(&row.snapshot, row.bounds.right - row.bounds.left)?);
+        }
+        let ratio = BASE_DPI / scene.dpi as f32;
+        let background = colorref(scene.colors.0);
+        let foreground = colorref(scene.colors.1);
+        let transparent = D2D1_COLOR_F::default();
+        // SAFETY: every layout and scalar input outlives the backend's synchronous update/retry.
+        unsafe {
+            self.surface
+                .render(hwnd, scene.size, scene.dpi, 255, |target, _| {
+                    target.Clear(Some(&raw const transparent));
+                    target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+                    let background = target.CreateSolidColorBrush(&raw const background, None)?;
+                    let foreground = target.CreateSolidColorBrush(&raw const foreground, None)?;
+                    for (row, layout) in scene.rows.iter().zip(&layouts) {
+                        let rect = D2D_RECT_F {
+                            left: row.bounds.left as f32 * ratio,
+                            top: row.bounds.top as f32 * ratio,
+                            right: row.bounds.right as f32 * ratio,
+                            bottom: row.bounds.bottom as f32 * ratio,
+                        };
+                        if rect.right <= rect.left || rect.bottom <= rect.top {
+                            continue;
+                        }
+                        target.PushAxisAlignedClip(&raw const rect, D2D1_ANTIALIAS_MODE_ALIASED);
+                        target.FillRectangle(&raw const rect, &background);
+                        target.DrawTextLayout(
+                            windows_numerics::Vector2::new(rect.left, rect.top),
+                            layout,
+                            &foreground,
+                            D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_NO_SNAP,
+                        );
+                        target.PopAxisAlignedClip();
                     }
                     Ok(())
                 })

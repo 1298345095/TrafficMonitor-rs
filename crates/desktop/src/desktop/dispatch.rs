@@ -1,10 +1,10 @@
 //! Dispatches Win32 messages without owning application state.
 
 use super::{
-    MEMORY_LABEL, MODERN_MESSAGE, PROCESS_DATA_TIMER, RANKING_TIMER, SAMPLE_TIMER, TASKBAR_TIMER,
-    TRAY_ID, TRAY_MESSAGE,
+    MODERN_MESSAGE, PROCESS_DATA_TIMER, RANKING_TIMER, SAMPLE_TIMER, TASKBAR_TIMER, TRAY_ID,
+    TRAY_MESSAGE,
     commands::dispatch_command,
-    native::{create_metric_controls, restore, show_popup, wide},
+    native::{create_metric_controls, restore, show_popup},
     state::WindowState,
 };
 use crate::settings_controls::SettingsControls;
@@ -12,30 +12,24 @@ use traffic_monitor_rs::{
     diagnostics::{Event, Level},
     floating::{FLOATING_CHANGED, FloatingWindow},
     host_shortcuts::Host as ShortcutHost,
-    localization, native_metric_label as metric_label,
-    native_ui_dpi::create_window,
     process_monitor::CollectionStopReason,
     taskbar::{
         TASKBAR_LAYOUT_MESSAGE, TASKBAR_MENU_MESSAGE, TASKBAR_OPEN_MESSAGE, TASKBAR_PROCESS_MESSAGE,
     },
     tray::TrayRegistration,
 };
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-        UI::{
-            Shell::{NIN_BALLOONUSERCLICK, NIN_SELECT, NINF_KEY},
-            WindowsAndMessaging::{
-                CREATESTRUCTW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW,
-                HMENU, KillTimer, PostQuitMessage, SW_HIDE, SetWindowLongPtrW, ShowWindow,
-                WINDOW_EX_STYLE, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CREATE, WM_DESTROY,
-                WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_NCCREATE, WM_NCDESTROY,
-                WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_SETTINGCHANGE, WM_THEMECHANGED, WM_TIMER,
-                WS_CHILD, WS_VISIBLE,
-            },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    UI::{
+        Shell::{NIN_BALLOONUSERCLICK, NIN_SELECT, NINF_KEY},
+        WindowsAndMessaging::{
+            CREATESTRUCTW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW,
+            KillTimer, PostQuitMessage, SW_HIDE, SetWindowLongPtrW, ShowWindow, WM_CLOSE,
+            WM_COMMAND, WM_CONTEXTMENU, WM_CREATE, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED,
+            WM_ENDSESSION, WM_NCCREATE, WM_NCDESTROY, WM_POWERBROADCAST, WM_QUERYENDSESSION,
+            WM_SETTINGCHANGE, WM_THEMECHANGED, WM_TIMER,
         },
     },
-    core::{PCWSTR, w},
 };
 
 #[allow(
@@ -135,53 +129,25 @@ pub(super) unsafe extern "system" fn window_proc(
                 return LRESULT(0);
             }
             WM_CREATE => {
-                // SAFETY: parent is being created; Win32 copies the strings. Child ID is a small integer.
-                let label = unsafe {
-                    create_window(
-                        WINDOW_EX_STYLE::default(),
-                        w!("STATIC"),
-                        PCWSTR(wide(localization::text("ui.memory_sampling")).as_ptr()),
-                        WS_CHILD | WS_VISIBLE,
-                        20,
-                        20,
-                        620,
-                        30,
-                        Some(hwnd),
-                        Some(HMENU(MEMORY_LABEL as usize as *mut _)),
-                        None,
-                        None,
-                    )
-                };
-                match label {
-                    Ok(label) => {
-                        state.controls.memory.set(label);
-                        if let Err(error) = metric_label::install(label)
-                            .and_then(|()| create_metric_controls(hwnd, state))
-                        {
-                            state.failure("create metric controls", error);
-                            return LRESULT(-1);
-                        }
-                        match SettingsControls::create(
-                            hwnd,
-                            &state.preferences.display.borrow(),
-                            &state.preferences.status,
-                        ) {
-                            Ok(controls) => {
-                                state.windows.settings.replace(Some(controls));
-                            }
-                            Err(error) => {
-                                state.windows_failure("create display settings", &error);
-                                return LRESULT(-1);
-                            }
-                        }
-                        state.refresh_memory(hwnd);
-                        return LRESULT(0);
+                if let Err(error) = create_metric_controls(hwnd, state) {
+                    state.windows_failure("create metric controls", &error);
+                    return LRESULT(-1);
+                }
+                match SettingsControls::create(
+                    hwnd,
+                    &state.preferences.display.borrow(),
+                    &state.preferences.status,
+                ) {
+                    Ok(controls) => {
+                        state.windows.settings.replace(Some(controls));
                     }
                     Err(error) => {
-                        state.windows_failure("create_memory_label", &error);
+                        state.windows_failure("create display settings", &error);
                         return LRESULT(-1);
                     }
                 }
+                state.refresh_memory(hwnd);
+                return LRESULT(0);
             }
             WM_TIMER if wp.0 == SAMPLE_TIMER => {
                 state.poll_process_import(hwnd);

@@ -114,7 +114,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
             WINDOW_EX_STYLE::default(),
             CLASS_NAME,
             PCWSTR(wide(localization::text("ui.trafficmonitor_options")).as_ptr()),
-            WS_OVERLAPPEDWINDOW,
+            WS_OVERLAPPEDWINDOW | windows::Win32::UI::WindowsAndMessaging::WS_CLIPCHILDREN,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
             760,

@@ -139,6 +139,7 @@ pub(super) struct SamplingState {
 
 /// Handles for the native fallback settings controls.
 pub(super) struct NativeControls {
+    pub(super) canvas: RefCell<Option<Rc<traffic_monitor_rs::native_status::StatusCanvas>>>,
     pub(super) debug: Cell<HWND>,
     pub(super) memory: Cell<HWND>,
     pub(super) connection: Cell<HWND>,

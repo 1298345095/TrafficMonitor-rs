@@ -82,7 +82,7 @@ unsafe extern "system" fn details_refresh_probe(
     unsafe {
         let role = match GetDlgCtrlID(hwnd) {
             2800 => 0,
-            2801 => 2,
+            2807 => 2,
             _ => 1,
         };
         let index = match (role, message) {
@@ -100,7 +100,7 @@ unsafe extern "system" fn details_refresh_probe(
             DETAILS_MESSAGES[index].fetch_add(1, Ordering::SeqCst);
         }
         if role == 1 && message == WM_APP + 49 {
-            let status = GetDlgItem(Some(hwnd), 2801).unwrap();
+            let status = GetDlgItem(Some(hwnd), 2807).unwrap();
             let text = PCWSTR(lp.0 as *const u16).to_string().unwrap();
             process_details_window::metric_label::update(status, &text).unwrap();
             windows::Win32::Graphics::Gdi::UpdateWindow(status)
@@ -756,7 +756,10 @@ unsafe fn probe_full_controller_details(controller: HWND) {
         SendMessageW(controller, WM_COMMAND, Some(WPARAM(41700)), None);
         let hwnd = FindWindowW(w!("TrafficMonitorRs.ProcessDetails.v1"), None).unwrap();
         let list = GetDlgItem(Some(hwnd), 2800).unwrap();
-        let status = GetDlgItem(Some(hwnd), 2801).unwrap();
+        // The top status uses composition and cannot be read through a GDI DC.
+        // Keep the full-controller native-pixel regression on the read-only action EDIT;
+        // native_status tests verify the actual GPU status glyphs separately.
+        let status = GetDlgItem(Some(hwnd), 2807).unwrap();
         let controls = [list, hwnd, status];
         for (role, control) in controls.iter().copied().enumerate() {
             DETAILS_PREVIOUS[role]
@@ -792,6 +795,11 @@ unsafe fn probe_full_controller_details(controller: HWND) {
                 );
             }
             thread::sleep(Duration::from_millis(350));
+            SetWindowTextW(
+                status,
+                w!("Native action feedback remains available. 操作反馈正常。"),
+            )
+            .unwrap();
             for control in controls {
                 let _ = UpdateWindow(control);
             }
@@ -1175,6 +1183,29 @@ fn probe_controller_fonts(parent: HWND) {
         unset.is_empty(),
         "late-created controller controls retained bitmap fonts"
     );
+    // SAFETY: the driver owns the complete private controller lifetime and queries only live HWNDs.
+    unsafe {
+        for id in [1001, 1201, 1202, 1204, 1002, 1005] {
+            let label = GetDlgItem(Some(parent), id).unwrap();
+            assert_eq!(GetParent(label).unwrap(), parent);
+            assert!(traffic_monitor_rs::native_status::is_installed(label));
+        }
+        assert!(
+            !traffic_monitor_rs::native_status::is_installed(
+                GetDlgItem(Some(parent), 1203).unwrap()
+            ),
+            "copyable interface description must retain its native EDIT renderer"
+        );
+        assert_eq!(
+            GetWindowLongPtrW(parent, GWL_EXSTYLE)
+                & isize::try_from(WS_EX_NOREDIRECTIONBITMAP.0).unwrap(),
+            0
+        );
+        assert_ne!(
+            GetWindowLongPtrW(parent, GWL_STYLE) & isize::try_from(WS_CLIPCHILDREN.0).unwrap(),
+            0
+        );
+    }
 }
 
 #[test]
@@ -2209,8 +2240,18 @@ fn run_exit_scenario(
                         None,
                     );
                     let mut alpha = 0;
-                    GetLayeredWindowAttributes(floating, None, Some(&raw mut alpha), None).unwrap();
-                    assert_eq!(alpha, expected);
+                    // Normal-mode opacity belongs to DirectComposition. The dedicated
+                    // floating_window fixture covers that renderer; this controller loop
+                    // checks current window policy and persistence for each real command.
+                    assert!(
+                        GetLayeredWindowAttributes(floating, None, Some(&raw mut alpha), None)
+                            .is_err()
+                    );
+                    assert_eq!(
+                        GetWindowLongPtrW(floating, GWL_EXSTYLE)
+                            & isize::try_from(WS_EX_LAYERED.0).unwrap(),
+                        0
+                    );
                     let saved = FloatingSettingsStore::new(log_root.parent().unwrap())
                         .load()
                         .unwrap();

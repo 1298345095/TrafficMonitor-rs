@@ -41,6 +41,12 @@ HDC 入口及 WIC→CopyPixels→SetDIBitsToDevice 提交；下文关于该 HDC 
 字体及换行规则，主题同步自详情窗口，隐藏时延迟初始化 GPU。原生只读 EDIT、列表
 和按钮继续保留系统绘制及选择/复制行为。
 
+[issue 15](issues/15-metric-canvas.md) 将原生主监控窗口的六处 STATIC 文字集中到
+一个 below-children GPU 画布。每个标签保留标准 HWND、直接父窗口、控件 ID、
+文本/字体消息和 DPI 布局适配；同一帧冻结其实际矩形和字体后统一绘制，并分别
+裁剪。隐藏标签不绘制，全部隐藏时解除合成绑定，不创建逐标签的图形设备。
+连接选择框、接口说明 EDIT 和其他原生设置控件继续保留系统绘制。
+
 ## 正式后端（用户已确认）
 
 使用 D3D11 + DXGI + DirectComposition，配合 Direct2D DeviceContext 与 DirectWrite。针对小面积、低频更新窗口，实时绘制目标采用 `IDCompositionSurface`，不使用交换链或 `HwndRenderTarget`。更新内容时调用 Surface `BeginDraw`，取得临时 `ID2D1DeviceContext`，处理返回的像素偏移、DPI 和更新区域裁剪，再 Surface `EndDraw`、设备 `Commit`。

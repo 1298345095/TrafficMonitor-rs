@@ -7,7 +7,7 @@ use windows::Win32::{
     },
 };
 
-fn sample(text: &str, dpi: u32) -> Snapshot {
+pub(super) fn sample(text: &str, dpi: u32) -> Snapshot {
     let mut font = LOGFONTW {
         lfHeight: -(12 * i32::try_from(dpi).unwrap() / 96),
         lfWeight: 400,

@@ -275,7 +275,7 @@ pub(super) fn initialize(
     if unsafe { SetTimer(Some(hwnd), PROCESS_DATA_TIMER, 100, None) } == 0 {
         return Err(windows::core::Error::from_thread().into());
     }
-    let details = wide(&localization::format(
+    let details = localization::format(
         "ui.diagnostics_detailed_debugging_is_off_by_default_data_folder_current_log_each_log_is_lim",
         &[
             &data.root().display().to_string(),
@@ -293,23 +293,16 @@ pub(super) fn initialize(
                 state.taskbar.result.borrow().clone()
             },
         ],
-    ));
+    );
+    let canvas = state
+        .controls
+        .canvas
+        .borrow()
+        .clone()
+        .expect("metric controls created before desktop initialization");
+    canvas.create_label(1002, &details, (20, 230, 620, 150))?;
     // SAFETY: child creation uses a live parent and copies the UTF-16 text synchronously.
     unsafe {
-        create_window(
-            WINDOW_EX_STYLE::default(),
-            w!("STATIC"),
-            PCWSTR(details.as_ptr()),
-            WS_CHILD | WS_VISIBLE,
-            20,
-            230,
-            620,
-            150,
-            Some(hwnd),
-            Some(HMENU(1002_usize as *mut _)),
-            Some(instance),
-            None,
-        )?;
         let checkbox = create_window(
             WINDOW_EX_STYLE::default(),
             w!("BUTTON"),
@@ -359,7 +352,7 @@ pub(super) fn initialize(
             Some(instance),
             None,
         )?;
-        let build = wide(&localization::format("ui.build", &[BUILD_ID]));
+        let build = localization::format("ui.build", &[BUILD_ID]);
         create_window(
             WINDOW_EX_STYLE::default(),
             w!("BUTTON"),
@@ -374,20 +367,7 @@ pub(super) fn initialize(
             Some(instance),
             None,
         )?;
-        create_window(
-            WINDOW_EX_STYLE::default(),
-            w!("STATIC"),
-            PCWSTR(build.as_ptr()),
-            WS_CHILD | WS_VISIBLE,
-            20,
-            435,
-            620,
-            40,
-            Some(hwnd),
-            Some(HMENU(1005_usize as *mut _)),
-            Some(instance),
-            None,
-        )?;
+        canvas.create_label(1005, &build, (20, 435, 620, 40))?;
         if let Some(controls) = state.windows.settings.borrow().as_ref() {
             state
                 .windows
@@ -397,6 +377,7 @@ pub(super) fn initialize(
         state.floating_menu();
         traffic_monitor_rs::native_ui_font::apply(hwnd)?;
         if cfg!(test) && !std::env::args_os().any(|argument| argument == "--login-startup") {
+            canvas.prepare_frame()?;
             let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
         }
     }

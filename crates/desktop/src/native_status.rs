@@ -5,6 +5,7 @@
 )]
 #![deny(unsafe_op_in_unsafe_fn)]
 use std::cell::{Cell, RefCell};
+use std::rc::Weak;
 use windows::{
     Win32::{
         Foundation::{HANDLE, HWND, LPARAM, LRESULT, RECT, WPARAM},
@@ -26,7 +27,9 @@ use windows::{
     },
     core::{Error, PCWSTR, Result, w},
 };
+mod canvas;
 mod render;
+pub use canvas::StatusCanvas;
 use render::Renderer;
 #[cfg(test)]
 mod tests;
@@ -41,7 +44,9 @@ struct State {
     alive: Cell<bool>,
     colors: Cell<(u32, u32)>,
     renderer: RefCell<Renderer>,
+    canvas: Option<Weak<canvas::State>>,
 }
+#[derive(Clone, PartialEq)]
 struct Snapshot {
     text: String,
     font: LOGFONTW,
@@ -59,31 +64,59 @@ impl StatusLabel {
     /// # Errors
     /// Returns a window, subclass or marker-installation error.
     pub fn create(parent: HWND, id: u16, text: &str) -> Result<Self> {
+        Self::create_inner(parent, id, text, None, (0, 0, 1, 1))
+    }
+    fn create_inner(
+        parent: HWND,
+        id: u16,
+        text: &str,
+        canvas: Option<Weak<canvas::State>>,
+        bounds: (i32, i32, i32, i32),
+    ) -> Result<Self> {
         let _context = crate::native_ui_dpi::enter(parent)?;
         let text: Vec<_> = text.encode_utf16().chain(Some(0)).collect();
         // SAFETY: these are borrowed Windows system colors, not owned brushes.
         let colors = unsafe { (GetSysColor(COLOR_WINDOW), GetSysColor(COLOR_WINDOWTEXT)) };
+        let shared_canvas = canvas.is_some();
         let state = Box::new(State {
             alive: Cell::new(true),
             colors: Cell::new(colors),
             renderer: RefCell::new(Renderer::new()),
+            canvas,
         });
         // SAFETY: standard class and synchronous copied title; parent/owner share this UI thread.
         let hwnd = unsafe {
-            CreateWindowExW(
-                WS_EX_NOREDIRECTIONBITMAP,
-                w!("STATIC"),
-                PCWSTR(text.as_ptr()),
-                WS_CHILD | WS_VISIBLE,
-                0,
-                0,
-                1,
-                1,
-                Some(parent),
-                Some(HMENU(usize::from(id) as *mut _)),
-                None,
-                None,
-            )?
+            if shared_canvas {
+                crate::native_ui_dpi::create_window(
+                    WS_EX_NOREDIRECTIONBITMAP,
+                    w!("STATIC"),
+                    PCWSTR(text.as_ptr()),
+                    WS_CHILD | WS_VISIBLE,
+                    bounds.0,
+                    bounds.1,
+                    bounds.2,
+                    bounds.3,
+                    Some(parent),
+                    Some(HMENU(usize::from(id) as *mut _)),
+                    None,
+                    None,
+                )?
+            } else {
+                CreateWindowExW(
+                    WS_EX_NOREDIRECTIONBITMAP,
+                    w!("STATIC"),
+                    PCWSTR(text.as_ptr()),
+                    WS_CHILD | WS_VISIBLE,
+                    0,
+                    0,
+                    1,
+                    1,
+                    Some(parent),
+                    Some(HMENU(usize::from(id) as *mut _)),
+                    None,
+                    None,
+                )?
+            }
         };
         let owner = Self { hwnd, state };
         // SAFETY: the owner retains its stable Box until the HWND and subclass have been removed.
@@ -186,7 +219,21 @@ fn snapshot(hwnd: HWND) -> Result<Snapshot> {
     }
 }
 impl State {
+    fn invalidate(&self, hwnd: HWND) {
+        let target = self
+            .canvas
+            .as_ref()
+            .and_then(Weak::upgrade)
+            .map_or(hwnd, |canvas| canvas.hwnd);
+        // SAFETY: the label/group owners retain the same-thread target HWND.
+        unsafe {
+            let _ = InvalidateRect(Some(target), None, false);
+        }
+    }
     fn present(&self, hwnd: HWND) -> Result<()> {
+        if let Some(canvas) = self.canvas.as_ref().and_then(Weak::upgrade) {
+            return canvas.present();
+        }
         let _context = crate::native_ui_dpi::enter(hwnd)?;
         let snapshot = snapshot(hwnd)?;
         let mut bounds = RECT::default();
@@ -231,7 +278,7 @@ unsafe extern "system" fn procedure(
                 if visible {
                     DefSubclassProc(hwnd, WM_SETREDRAW, WPARAM(1), LPARAM(0));
                 }
-                let _ = InvalidateRect(Some(hwnd), None, false);
+                state.invalidate(hwnd);
                 return result;
             }
         }
@@ -240,16 +287,17 @@ unsafe extern "system" fn procedure(
             // copies its LOGFONT metadata at measurement/render time, never owning the handle.
             unsafe {
                 let result = DefSubclassProc(hwnd, message, wp, LPARAM(0));
-                let _ = InvalidateRect(Some(hwnd), None, false);
+                state.invalidate(hwnd);
                 return result;
             }
         }
         WM_ERASEBKGND => return LRESULT(1),
         WM_SIZE => {
             // SAFETY: resize invalidates this owned HWND without drawing or keeping pointers.
-            unsafe {
-                let _ = InvalidateRect(Some(hwnd), None, false);
-            }
+            state.invalidate(hwnd);
+        }
+        windows::Win32::UI::WindowsAndMessaging::WM_SHOWWINDOW => {
+            state.invalidate(hwnd);
         }
         WM_PAINT => {
             let mut paint = PAINTSTRUCT::default();

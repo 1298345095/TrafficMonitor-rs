@@ -128,6 +128,19 @@ HFONT/LOGFONT 只桥接字体元数据，正 cell height 用 DirectWrite 字体�
 context，并在返回时恢复调用线程。GPU 字形用纹理读回验证，原生编辑框/按钮的
 父窗口重绘保留测试继续读取其已有 GDI 像素。
 
+原生主监控窗口的内存、网络、CPU、采样间隔、运行说明和构建信息标签由同一个
+`native_status::StatusCanvas` 持有。标签仍为直接隶属主窗口的标准 STATIC，并继续
+使用 `native_ui_dpi` 保存 DIP 布局基准。每个标签通过 Weak 引用关联画布；画布持有
+标签 owner，在原生调用前升级/冻结这些引用并释放容器借用。字体、实际矩形、DPI、
+系统颜色和文本构成只读 Scene，复用状态文字 renderer 后统一提交父窗口的
+below-children Surface。每个标签有独立裁剪，画布其他区域保持透明。
+
+相同场景且设备有效时复用旧帧；隐藏标签不参与场景，全部隐藏时解除绑定。原生
+设置页和现代窗口使这组标签隐藏时不会冷启动 GPU。父窗口保留重定向与
+WS_CLIPCHILDREN，连接 COMBOBOX、接口说明 EDIT、设置页和按钮仍由系统绘制。
+画布 owner 与父窗口分别可先结束：移除父子类/解绑后再释放标签，父窗口已销毁时
+只释放 Rust owner。显示回退窗口前可准备首帧，原生 WM_PAINT 也负责更新画布。
+
 ## 原生预览与排行窗口
 
 任务栏原生外观编辑器的预览由 `taskbar/preview.rs` 中的 `AppearancePreview`

@@ -1,6 +1,7 @@
 //! Win32 window lifetime and the small native operations shared by desktop adapters.
 
-use super::{CONNECTION_CHOICE, TITLE, TRAY_SETTINGS, modern_ui, state::WindowState};
+use super::{CONNECTION_CHOICE, MEMORY_LABEL, TITLE, TRAY_SETTINGS, modern_ui, state::WindowState};
+use std::rc::Rc;
 use traffic_monitor_rs::{
     localization, native_metric_label as metric_label, native_ui_dpi::create_window,
 };
@@ -41,6 +42,14 @@ pub(super) fn wide(text: &str) -> Vec<u16> {
 }
 
 pub(super) fn create_metric_controls(hwnd: HWND, state: &WindowState) -> windows::core::Result<()> {
+    let canvas = Rc::new(traffic_monitor_rs::native_status::StatusCanvas::create(
+        hwnd,
+    )?);
+    state.controls.memory.set(canvas.create_label(
+        u16::try_from(MEMORY_LABEL).expect("control ID"),
+        localization::text("ui.memory_sampling"),
+        (20, 20, 620, 30),
+    )?);
     // SAFETY: all controls are children owned by the current UI thread; creation copies strings.
     unsafe {
         state.controls.connection.set(create_window(
@@ -59,19 +68,25 @@ pub(super) fn create_metric_controls(hwnd: HWND, state: &WindowState) -> windows
         )?);
         let mut labels = [HWND::default(); 4];
         for (index, label) in labels.iter_mut().enumerate() {
+            let y = 100 + i32::try_from(index).expect("four labels") * 30;
+            if index != 2 {
+                *label = canvas.create_label(
+                    u16::try_from(1201 + index).unwrap(),
+                    localization::text("ui.sampling_2"),
+                    (20, y, 620, 28),
+                )?;
+                continue;
+            }
             *label = create_window(
                 WINDOW_EX_STYLE::default(),
-                if index == 2 { w!("EDIT") } else { w!("STATIC") },
+                w!("EDIT"),
                 PCWSTR(wide(localization::text("ui.sampling_2")).as_ptr()),
                 WS_CHILD
                     | WS_VISIBLE
-                    | if index == 2 {
-                        WS_TABSTOP | WINDOW_STYLE((ES_READONLY | ES_AUTOHSCROLL) as u32)
-                    } else {
-                        WINDOW_STYLE::default()
-                    },
+                    | WS_TABSTOP
+                    | WINDOW_STYLE((ES_READONLY | ES_AUTOHSCROLL) as u32),
                 20,
-                100 + i32::try_from(index).expect("four labels") * 30,
+                y,
                 620,
                 28,
                 Some(hwnd),
@@ -82,6 +97,7 @@ pub(super) fn create_metric_controls(hwnd: HWND, state: &WindowState) -> windows
             metric_label::install(*label)?;
         }
         state.controls.metrics.set(labels);
+        state.controls.canvas.replace(Some(canvas));
         create_window(
             WINDOW_EX_STYLE::default(),
             w!("BUTTON"),
@@ -112,6 +128,12 @@ pub(super) fn restore(hwnd: HWND) {
             .is_some_and(modern_ui::ModernUi::show)
         {
             return;
+        }
+        let canvas = state.controls.canvas.borrow().clone();
+        if let Some(canvas) = canvas
+            && let Err(error) = canvas.prepare_frame()
+        {
+            state.windows_failure("native_text_canvas", &error);
         }
     }
     // SAFETY: callback supplies this thread's live top-level window.
