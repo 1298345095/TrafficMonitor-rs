@@ -5,11 +5,11 @@
 )]
 #![deny(unsafe_op_in_unsafe_fn)]
 use super::{LegacySkin, SkinFont, SkinSettings, image::Image};
-use std::cell::RefCell;
 use crate::{
     display_settings::DisplayContent,
     graphics::{self, Font, Frame, Rect, TextAlign},
 };
+use std::cell::RefCell;
 use windows::{
     Win32::{
         Foundation::{E_FAIL, E_INVALIDARG},
@@ -74,7 +74,11 @@ impl PngRenderer {
         dpi: u32,
         frame: &mut Frame<'_, '_>,
     ) -> Result<(), String> {
-        let image = if settings.large { &self.large } else { &self.small };
+        let image = if settings.large {
+            &self.large
+        } else {
+            &self.small
+        };
         let path = if settings.large {
             &model.background_large
         } else {
@@ -89,12 +93,12 @@ impl PngRenderer {
         if i64::from(image.width) * i64::from(image_height)
             > i64::from(image.height) * i64::from(image_width)
         {
-            image_width = (i64::from(image.width) * i64::from(image_height)
-                / i64::from(image.height)) as i32;
+            image_width =
+                (i64::from(image.width) * i64::from(image_height) / i64::from(image.height)) as i32;
             x -= (image_width - width) / 2;
         } else {
-            image_height = (i64::from(image.height) * i64::from(image_width)
-                / i64::from(image.width)) as i32;
+            image_height =
+                (i64::from(image.height) * i64::from(image_width) / i64::from(image.width)) as i32;
             y -= (image_height - height) / 2;
         }
         frame.clear(0, 0.0);
@@ -128,7 +132,11 @@ impl PngRenderer {
             self.draw(model, settings, content, dpi, frame)
         })
         .map_err(native_error)?;
-        Ok(RenderedSkin { width, height, pixels })
+        Ok(RenderedSkin {
+            width,
+            height,
+            pixels,
+        })
     }
 }
 
@@ -145,7 +153,10 @@ impl SkinTextCache {
         frame: &mut Frame<'_, '_>,
     ) -> Result<(), String> {
         let spec = settings.font.as_ref().unwrap_or(&model.font);
-        let font = self.0.borrow().as_ref()
+        let font = self
+            .0
+            .borrow()
+            .as_ref()
             .filter(|(cached, _)| cached == spec)
             .map(|(_, font)| font.clone());
         let font = match font {
@@ -178,14 +189,30 @@ fn draw_text(
         };
         let mut text = format!("{}{}", item.label, item.value);
         let mut width = font.measure(&text)?.0;
-        if width > bounds.width && let Some(value) = item.rounded_rate_value() {
+        if width > bounds.width
+            && let Some(value) = item.rounded_rate_value()
+        {
             item.value = value;
             text = format!("{}{}", item.label, item.value);
             width = font.measure(&text)?.0;
         }
         if p.align == 3 && width < bounds.width {
-            frame.text(font, &item.label, bounds, TextAlign::Left, false, item.color)?;
-            frame.text(font, &item.value, bounds, TextAlign::Right, false, item.color)?;
+            frame.text(
+                font,
+                &item.label,
+                bounds,
+                TextAlign::Left,
+                false,
+                item.color,
+            )?;
+            frame.text(
+                font,
+                &item.value,
+                bounds,
+                TextAlign::Right,
+                false,
+                item.color,
+            )?;
         } else {
             let align = match p.align {
                 1 => TextAlign::Right,

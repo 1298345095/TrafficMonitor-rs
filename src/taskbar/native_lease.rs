@@ -3,9 +3,8 @@ use super::{
     DestroyWindow, DetachOutcome, DisplayContent, DpiContext, FindWindowExW, GW_CHILD, GW_HWNDNEXT,
     GetClientRect, GetDpiForWindow, GetParent, GetWindow, GetWindowDpiAwarenessContext, HWND,
     InvalidateRect, IsWindowVisible, PCWSTR, POINT, RECT, ReconcileOutcome, Reservation,
-    SW_SHOWNOACTIVATE, ShowWindow, TaskbarDisplay, TaskbarFont,
-    create_child, create_font, failure, measure, pid, rect, register_view_class, set_rect,
-    view_state, w, wide,
+    SW_SHOWNOACTIVATE, ShowWindow, TaskbarDisplay, TaskbarFont, create_child, create_font, failure,
+    measure, pid, rect, register_view_class, set_rect, view_state, w, wide,
 };
 use windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT;
 use windows::Win32::{

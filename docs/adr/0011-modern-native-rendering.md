@@ -6,9 +6,11 @@
 
 采用微软 `windows-canvas`、`windows-composition` 0.101.0，系统后端为 `Windows.UI.Composition`。使用 `windows_graphics` 别名引入同代官方 `windows` bindings；现有 0.62.2 Win32 所有者仅向 graphics 边界传递原始 HWND、整数尺寸、DPI 和 COLORREF。接口在边界转换错误，不跨版本传递 COM 接口。
 
-已评估 `windows-text` 0.101.0：其格式与布局构造会 unwrap 原生失败；现有视图需要 Result 错误语义，因此 `graphics/text.rs` 通过同代官方 DirectWrite 类型提供薄适配。字号、对齐、裁剪、字体样式和度量共用 DirectWrite，字体与动态文字缓存有上限。canvas 的设备、绘制 session、GPU bitmap 和离屏读回继续复用。
+已评估 `windows-text` 0.101.0：其格式与布局构造会 unwrap 原生失败；现有视图需要 Result 错误语义，因此 `graphics/text.rs` 通过同代官方 DirectWrite 类型提供薄适配。字号、对齐、裁剪、字体样式和度量共用 DirectWrite；字体随视图和皮肤所有者复用，每个 Font 最多缓存 128 项动态文字布局。canvas 的设备、绘制 session、GPU bitmap 和离屏读回继续复用。
 
-canvas 的图片解码 helper 在线程局部变量中缓存 WIC factory，其生存期可能超过本模块拥有的 COM apartment。`graphics/image.rs` 因此使用局部持有的 WIC factory、decoder 和 converter，在缓存未命中时解码为 PBGRA，再交给 canvas 上传 bitmap；这些 COM 接口在本次解码结束时释放，GPU bitmap 则归共享设备缓存所有。
+canvas 的图片解码 helper 在线程局部变量中缓存 WIC factory，其生存期可能超过本模块拥有的 COM apartment。`graphics/image.rs` 因此使用局部持有的 WIC factory、decoder 和 converter，在缓存未命中时解码图片，再交给 canvas 上传 bitmap；这些 COM 接口在本次解码结束时释放，GPU bitmap 则归共享设备缓存所有。
+
+BMP 皮肤沿用原有 SRCCOPY 的不透明背景语义，透明形状由独立 mask/region 决定。WIC 会保留部分 V5 BMP 的源 alpha（见 [BMP codec 文档](https://learn.microsoft.com/en-us/windows/win32/wic/bmp-format-overview)），因此 BMP 背景使用显式 opaque 上传：先解码 straight BGRA，再通过 bitmap 的 Ignore alpha 模式绘制。PNG 继续使用 PBGRA。两种策略分别缓存，避免同一路径复用错误的 alpha 资源。
 
 `windows-composition` 的 queue helper 没有 shutdown 入口，因此 `graphics/runtime.rs` 自己持有系统 DispatcherQueueController。初始化使用当前线程和 DQTAT_COM_NONE，自己持有的 queue 在结束时 ShutdownQueueAsync，并继续泵消息直到完成；借用的 queue 由原所有者关闭。Runtime 和每个 target 用 Rc 固定在同一 UI 线程，COM apartment 最后释放。
 

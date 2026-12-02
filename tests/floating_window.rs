@@ -144,8 +144,14 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
         {
             use windows::Win32::Graphics::Gdi::GetUpdateRect;
             assert!(IsWindowVisible(view.hwnd()).as_bool());
-            assert!(view.submitted_revision() > 0, "first complete Direct2D frame is submitted");
-            assert!(!view.uses_layered_presentation(), "ordinary floating view uses Composition");
+            assert!(
+                view.submitted_revision() > 0,
+                "first complete Direct2D frame is submitted"
+            );
+            assert!(
+                !view.uses_layered_presentation(),
+                "ordinary floating view uses Composition"
+            );
             assert!(
                 !GetUpdateRect(view.hwnd(), None, false).as_bool(),
                 "visible floating window still needs its first WM_PAINT before startup message pumping"
@@ -275,7 +281,11 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
         settings.allow_outside = Some(true);
         settings.position = Some((-9000, -4000));
         view.apply(settings).unwrap();
-        assert_eq!(view.presentation_alpha(), 204, "80% applies to the complete Composition visual");
+        assert_eq!(
+            view.presentation_alpha(),
+            204,
+            "80% applies to the complete Composition visual"
+        );
         assert_eq!(view.bounds().unwrap().left, -9000);
         view.environment_changed().unwrap();
         assert_eq!(view.bounds().unwrap().left, -9000);
@@ -379,7 +389,10 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
                 assert!(IsWindowVisible(view.hwnd()).as_bool());
                 assert!(view.has_skin());
                 assert_eq!(view.settings().opacity, Some(percent));
-                assert!(view.uses_layered_presentation(), "PNG pixel-alpha hit testing is retained");
+                assert!(
+                    view.uses_layered_presentation(),
+                    "PNG pixel-alpha hit testing is retained"
+                );
                 assert!(view.submitted_revision() > 0);
                 eprintln!(
                     "ticket50 native PNG UpdateLayeredWindow succeeded: opacity={percent} dpi={} source-alpha=204",

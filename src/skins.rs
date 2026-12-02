@@ -13,9 +13,9 @@ use crate::{
     display_settings::{DisplayContent, MonitorItem},
     legacy_ini::Document,
 };
-pub(crate) use render::{PngRenderer, SkinTextCache, native_error};
 pub use render::RenderedSkin;
 pub(crate) use render::Surface;
+pub(crate) use render::{PngRenderer, SkinTextCache, native_error};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,

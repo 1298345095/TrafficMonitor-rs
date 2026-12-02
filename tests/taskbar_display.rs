@@ -1874,14 +1874,23 @@ fn taskbar_composition_preserves_transparent_pixels_and_full_input_on_both_hosts
         display.render_pending().unwrap();
         let visual = display.status().unwrap().window;
         // SAFETY: inspect only the native metadata of this fixture's owned windows.
-        let styles = u32::from_ne_bytes(unsafe { GetWindowLongW(visual, GWL_EXSTYLE) }.to_ne_bytes());
+        let styles =
+            u32::from_ne_bytes(unsafe { GetWindowLongW(visual, GWL_EXSTYLE) }.to_ne_bytes());
         assert_ne!(styles & WS_EX_NOREDIRECTIONBITMAP.0, 0);
         assert_eq!(styles & WS_EX_LAYERED.0, 0);
         let frame = display.render_submitted_frame().unwrap();
         let transparent = colors.is_background_transparent();
-        assert_eq!(frame.pixels.chunks_exact(4).any(|pixel| pixel[3] == 0), transparent);
+        assert_eq!(
+            frame.pixels.chunks_exact(4).any(|pixel| pixel[3] == 0),
+            transparent
+        );
         assert!(frame.pixels.chunks_exact(4).any(|pixel| pixel[3] == 255));
-        assert!(frame.pixels.chunks_exact(4).all(|pixel| pixel[..3].iter().all(|c| *c <= pixel[3])));
+        assert!(
+            frame
+                .pixels
+                .chunks_exact(4)
+                .all(|pixel| pixel[..3].iter().all(|c| *c <= pixel[3]))
+        );
         if transparent {
             let input = display.interaction_window();
             assert_ne!(input, visual);
@@ -1956,8 +1965,11 @@ fn repeated_presets_submit_the_selected_palette_on_both_taskbar_hosts() {
                 display.reconcile().unwrap();
                 display.render_pending().unwrap();
                 let frame = display.render_submitted_frame().unwrap();
-                let pixels: Vec<_> = frame.pixels.chunks_exact(4)
-                    .map(|pixel| u32::from_le_bytes(pixel.try_into().unwrap())).collect();
+                let pixels: Vec<_> = frame
+                    .pixels
+                    .chunks_exact(4)
+                    .map(|pixel| u32::from_le_bytes(pixel.try_into().unwrap()))
+                    .collect();
                 let background = rgb(appearance.colors.background);
                 let foreground = rgb(appearance.colors.for_item(MonitorItem::Memory)[1]);
                 assert!(
@@ -2532,10 +2544,14 @@ fn assert_submitted_metric_text(changing: bool) {
         display.render_pending().unwrap();
         let mut previous = display.render_submitted_frame().unwrap();
         let has_complete_text = |pixels: &[u8]| {
-            let dark = pixels.chunks_exact(4)
-                .filter(|p| p[3] == 255 && p[..3].iter().all(|c| *c < 64)).count();
-            let light = pixels.chunks_exact(4)
-                .filter(|p| p.iter().all(|c| *c == 255)).count();
+            let dark = pixels
+                .chunks_exact(4)
+                .filter(|p| p[3] == 255 && p[..3].iter().all(|c| *c < 64))
+                .count();
+            let light = pixels
+                .chunks_exact(4)
+                .filter(|p| p.iter().all(|c| *c == 255))
+                .count();
             dark > 20 && light > 20
         };
         assert!(has_complete_text(&previous.pixels));
@@ -2547,21 +2563,35 @@ fn assert_submitted_metric_text(changing: bool) {
             let pending = display.render_submitted_frame().unwrap();
             assert_eq!(pending.submission, previous.submission);
             assert_eq!(pending.text, previous.text);
-            assert_eq!(pending.pixels, previous.pixels, "pending data replaced the committed frame");
+            assert_eq!(
+                pending.pixels, previous.pixels,
+                "pending data replaced the committed frame"
+            );
             display.render_pending().unwrap();
             let frame = display.render_submitted_frame().unwrap();
             assert_eq!(frame.text, next.text());
-            assert_eq!((frame.width, frame.height), (previous.width, previous.height));
+            assert_eq!(
+                (frame.width, frame.height),
+                (previous.width, previous.height)
+            );
             assert_eq!(window_rect(status.window), status.view);
             assert_eq!(frame.submission, previous.submission + u64::from(changed));
-            assert!(has_complete_text(&frame.pixels), "submitted frame lost its label/value pixels");
+            assert!(
+                has_complete_text(&frame.pixels),
+                "submitted frame lost its label/value pixels"
+            );
             previous = frame;
             current = next;
         }
         // A synchronous paint during host reconciliation must only mark work, without borrowing
         // or submitting the renderer recursively from WndProc.
-        unsafe { SendMessageW(status.window, WM_PAINT, None, None); }
-        assert_eq!(display.render_submitted_frame().unwrap().submission, previous.submission);
+        unsafe {
+            SendMessageW(status.window, WM_PAINT, None, None);
+        }
+        assert_eq!(
+            display.render_submitted_frame().unwrap().submission,
+            previous.submission
+        );
         display.render_pending().unwrap();
         let repainted = display.render_submitted_frame().unwrap();
         assert_eq!(repainted.submission, previous.submission + 1);

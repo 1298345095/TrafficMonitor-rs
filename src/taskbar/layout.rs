@@ -1,9 +1,6 @@
 //! Taskbar geometry shared by reservation, drawing and pointer dispatch.
 use super::{Axis, DISPLAY_COLUMNS};
-use crate::{
-    display_settings::DisplayContent,
-    taskbar_appearance::TaskbarLayout,
-};
+use crate::{display_settings::DisplayContent, taskbar_appearance::TaskbarLayout};
 use windows::Win32::Foundation::{RECT, SIZE};
 
 #[derive(Clone, Copy)]

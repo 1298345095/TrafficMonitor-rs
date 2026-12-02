@@ -3,9 +3,9 @@
 use super::{
     BeginPaint, COLORREF, CreateWindowExW, DestroyWindow, DpiContext, EndPaint, FillRect,
     GWLP_USERDATA, GetParent, GetStockObject, GetWindow, GetWindowLongPtrW, HBRUSH, HINSTANCE,
-    HWND, IsWindow, IsWindowVisible, LPARAM, LRESULT, LWA_ALPHA, PAINTSTRUCT,
-    RegisterClassW, SWP_NOACTIVATE, SWP_NOZORDER, SetLayeredWindowAttributes, SetWindowPos,
-    ShowWindow, TaskbarDisplay, ViewState, WM_PAINT, WNDCLASSW, WPARAM, WS_CHILD, WS_EX_LAYERED,
+    HWND, IsWindow, IsWindowVisible, LPARAM, LRESULT, LWA_ALPHA, PAINTSTRUCT, RegisterClassW,
+    SWP_NOACTIVATE, SWP_NOZORDER, SetLayeredWindowAttributes, SetWindowPos, ShowWindow,
+    TaskbarDisplay, ViewState, WM_PAINT, WNDCLASSW, WPARAM, WS_CHILD, WS_EX_LAYERED,
     WS_EX_NOACTIVATE, client_origin, failure, rect, transparent_background, view_proc, w,
 };
 use windows::Win32::{

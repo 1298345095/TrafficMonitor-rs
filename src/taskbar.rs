@@ -103,12 +103,12 @@ use windows::{
                 FindWindowExW, FindWindowW, GW_CHILD, GW_HWNDNEXT, GWLP_USERDATA, GetClientRect,
                 GetParent, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
                 GetWindowThreadProcessId, HTCLIENT, IDC_ARROW, IsChild, IsWindow, IsWindowVisible,
-                LWA_ALPHA, LoadCursorW,
-                PostMessageW, RegisterClassW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER,
-                SetCursor, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos,
-                SetWindowTextW, ShowWindow, WM_APP, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP,
-                WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WM_SETCURSOR, WNDCLASSW, WS_CHILD,
-                WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
+                LWA_ALPHA, LoadCursorW, PostMessageW, RegisterClassW, SW_SHOWNOACTIVATE,
+                SWP_NOACTIVATE, SWP_NOZORDER, SetCursor, SetLayeredWindowAttributes,
+                SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, WM_APP,
+                WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NCCREATE, WM_NCDESTROY,
+                WM_PAINT, WM_SETCURSOR, WNDCLASSW, WS_CHILD, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+                WS_EX_NOREDIRECTIONBITMAP,
             },
         },
     },
@@ -480,13 +480,7 @@ impl TaskbarDisplay {
             return Ok(());
         }
         let axis = self.state.layout.get().axis;
-        let geometry = paint::measure_layout(
-            &font,
-            self.dpi,
-            &content,
-            axis,
-            axis.cross(client),
-        )?;
+        let geometry = paint::measure_layout(&font, self.dpi, &content, axis, axis.cross(client))?;
         if geometry.extent != axis.major(client) {
             // Preserve the last complete frame until the lease has accepted the new measured extent.
             return Ok(());
@@ -509,14 +503,7 @@ impl TaskbarDisplay {
         let result = target.renderer.resize(width, height).and_then(|()| {
             target.renderer.draw(self.dpi, |canvas| {
                 paint::draw(
-                    canvas,
-                    client,
-                    &font,
-                    self.dpi,
-                    geometry,
-                    &content,
-                    &history,
-                    true,
+                    canvas, client, &font, self.dpi, geometry, &content, &history, true,
                 )
             })
         });
@@ -541,7 +528,9 @@ impl TaskbarDisplay {
                     geometry,
                     submission,
                 }));
-                self.state.hit_layout.set(Some(HitLayout { geometry, items }));
+                self.state
+                    .hit_layout
+                    .set(Some(HitLayout { geometry, items }));
                 self.state.renderer.replace(Some(target));
                 Ok(())
             }
@@ -1186,7 +1175,9 @@ pub fn render_preview(
         bottom: height,
     };
     graphics::render_offscreen(width, height, dpi, |canvas| {
-        paint::draw(canvas, bounds, &font.0, dpi, layout, content, history, false)
+        paint::draw(
+            canvas, bounds, &font.0, dpi, layout, content, history, false,
+        )
     })
 }
 
@@ -1205,7 +1196,8 @@ pub fn draw_preview(
     let pixels = render_preview(width, height, dpi, content, history)?;
     let bitmap = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
-            biSize: u32::try_from(std::mem::size_of::<BITMAPINFOHEADER>()).expect("header fits DWORD"),
+            biSize: u32::try_from(std::mem::size_of::<BITMAPINFOHEADER>())
+                .expect("header fits DWORD"),
             biWidth: width,
             biHeight: -height,
             biPlanes: 1,
@@ -1272,7 +1264,8 @@ unsafe extern "system" fn view_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                 {
                     if let Some(hit) = state.hit_layout.get() {
                         for (index, area) in hit.geometry.items.iter().enumerate() {
-                            if x >= area.left && x < area.right && y >= area.top && y < area.bottom {
+                            if x >= area.left && x < area.right && y >= area.top && y < area.bottom
+                            {
                                 let direction = match hit.items[index] {
                                     Some(MonitorItem::ProcessUpload) => Some(0),
                                     Some(MonitorItem::ProcessDownload) => Some(1),

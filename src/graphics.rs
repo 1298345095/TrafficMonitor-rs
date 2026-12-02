@@ -3,7 +3,10 @@
 //! Native HWND owners pass physical client sizes. Drawing/layout uses DIPs and
 //! COLORREF colors (0x00BBGGRR); this adapter applies DPI exactly once. No COM
 //! interfaces cross the boundary to the existing windows 0.62 UI bindings.
-#![allow(unsafe_code, reason = "audited Direct2D/DirectWrite/Composition interop boundary")]
+#![allow(
+    unsafe_code,
+    reason = "audited Direct2D/DirectWrite/Composition interop boundary"
+)]
 #![deny(unsafe_op_in_unsafe_fn)]
 
 mod image;
@@ -13,8 +16,8 @@ mod text;
 use std::{path::Path, rc::Rc};
 
 use windows_canvas::{
-    Bitmap, CanvasCompositionExt, ColorF, DrawingSession, Matrix3x2, Paint,
-    device_lost_error, is_device_lost,
+    AlphaMode, Bitmap, CanvasCompositionExt, ColorF, DrawingSession, Matrix3x2, Paint, device_lost_error,
+    is_device_lost,
 };
 use windows_composition::{
     CompositionDrawingSurface, CompositionGraphicsDevice, CompositionSurfaceBrush, Compositor,
@@ -24,8 +27,7 @@ use windows_graphics::{
     Win32::Graphics::Direct2D::{
         D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_DRAW_TEXT_OPTIONS_CLIP,
         D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_PRIMITIVE_BLEND_SOURCE_OVER,
-        D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1_UNIT_MODE_DIPS, ID2D1Brush,
-        ID2D1DeviceContext,
+        D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1_UNIT_MODE_DIPS, ID2D1Brush, ID2D1DeviceContext,
     },
     core::{Error, HRESULT, Interface},
 };
@@ -92,7 +94,12 @@ impl SurfaceBuffer {
         let brush = compositor.create_surface_brush(&surface);
         // The raw HWND visual space and surface are both in physical pixels.
         brush.set_stretch(SurfaceStretch::None);
-        Ok(Self { brush, surface, width_px, height_px })
+        Ok(Self {
+            brush,
+            surface,
+            width_px,
+            height_px,
+        })
     }
 
     fn resize(&mut self, width_px: i32, height_px: i32) -> windows_graphics::core::Result<()> {
@@ -130,10 +137,7 @@ impl CompositionRenderer {
         visual.set_visible(false);
         // SAFETY: the caller guarantees ownership and lifetime of this HWND.
         let target = unsafe {
-            compositor.create_desktop_window_target_for_hwnd(
-                hwnd as *mut core::ffi::c_void,
-                true,
-            )
+            compositor.create_desktop_window_target_for_hwnd(hwnd as *mut core::ffi::c_void, true)
         }
         .map_err(describe_error)?;
         target.set_root(&visual);
@@ -199,7 +203,8 @@ impl CompositionRenderer {
             });
             match result {
                 Ok(true) => {
-                    self.visual.set_size(self.width_px as f32, self.height_px as f32);
+                    self.visual
+                        .set_size(self.width_px as f32, self.height_px as f32);
                     self.visual.set_brush(&self.back.brush);
                     std::mem::swap(&mut self.front, &mut self.back);
                     self.visual.set_visible(true);
@@ -260,16 +265,17 @@ fn render_offscreen_using(
     }
     let width = width_px as u32;
     let height = height_px as u32;
-    width.checked_mul(height).and_then(|pixels| pixels.checked_mul(4))
+    width
+        .checked_mul(height)
+        .and_then(|pixels| pixels.checked_mul(4))
         .ok_or_else(|| "Offscreen bitmap is too large".to_owned())?;
     for attempt in 0..2 {
         let device = shared.resources.borrow().device.clone();
         let mut callback_error = None;
         let result = (|| {
             let target = device.create_render_target(width, height)?;
-            target.draw(|session| {
-                draw_frame(session, shared, dpi, &mut draw, &mut callback_error)
-            })?;
+            target
+                .draw(|session| draw_frame(session, shared, dpi, &mut draw, &mut callback_error))?;
             target.read_pixels()
         })();
         match result {
@@ -353,7 +359,11 @@ impl<'frame, 'context> Frame<'frame, 'context> {
         if empty_rect(rect)? {
             return Ok(());
         }
-        let brush = self.resources.brush.as_ref().expect("Frame initialized its brush");
+        let brush = self
+            .resources
+            .brush
+            .as_ref()
+            .expect("Frame initialized its brush");
         brush.set_color(colorref(color, alpha));
         self.session.fill_rect(&rect.native(), brush);
         Ok(())
@@ -367,16 +377,24 @@ impl<'frame, 'context> Frame<'frame, 'context> {
         width: f32,
         dashed: bool,
     ) -> Result<(), String> {
-        if ![start.x, start.y, end.x, end.y, width].iter().all(|value| value.is_finite()) {
+        if ![start.x, start.y, end.x, end.y, width]
+            .iter()
+            .all(|value| value.is_finite())
+        {
             return Err("Invalid line coordinates".to_owned());
         }
         if width <= 0.0 {
             return Ok(());
         }
-        let brush = self.resources.brush.as_ref().expect("Frame initialized its brush");
+        let brush = self
+            .resources
+            .brush
+            .as_ref()
+            .expect("Frame initialized its brush");
         brush.set_color(colorref(color, 1.0));
         if dashed {
-            self.session.draw_line_styled(start, end, brush, width, &self.resources.dashed);
+            self.session
+                .draw_line_styled(start, end, brush, width, &self.resources.dashed);
         } else {
             self.session.draw_line(start, end, brush, width);
         }
@@ -399,7 +417,11 @@ impl<'frame, 'context> Frame<'frame, 'context> {
             return Ok(());
         }
         let layout = font.layout(text, rect.width, rect.height, alignment, ellipsis, true)?;
-        let brush = self.resources.brush.as_ref().expect("Frame initialized its brush");
+        let brush = self
+            .resources
+            .brush
+            .as_ref()
+            .expect("Frame initialized its brush");
         brush.set_color(colorref(color, 1.0));
         let native_brush: &ID2D1Brush = brush.as_raw_brush().as_interface();
         let context: &ID2D1DeviceContext = self.session.as_interface();
@@ -407,7 +429,10 @@ impl<'frame, 'context> Frame<'frame, 'context> {
         // this device; layout and context outlive the call, which retains neither.
         unsafe {
             context.DrawTextLayout(
-                Vector2 { x: rect.x, y: rect.y },
+                Vector2 {
+                    x: rect.x,
+                    y: rect.y,
+                },
                 &layout,
                 native_brush,
                 D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
@@ -417,11 +442,28 @@ impl<'frame, 'context> Frame<'frame, 'context> {
     }
 
     pub fn bitmap(&mut self, path: &Path, rect: Rect, opacity: f32) -> Result<(), String> {
+        self.bitmap_with_alpha(path, rect, opacity, AlphaMode::Premultiplied)
+    }
+
+    /// Draws legacy BMP colors with embedded source alpha ignored. The supplied
+    /// draw opacity still applies to the complete image.
+    pub fn bitmap_opaque(&mut self, path: &Path, rect: Rect, opacity: f32) -> Result<(), String> {
+        self.bitmap_with_alpha(path, rect, opacity, AlphaMode::Ignore)
+    }
+
+    fn bitmap_with_alpha(
+        &mut self,
+        path: &Path,
+        rect: Rect,
+        opacity: f32,
+        alpha: AlphaMode,
+    ) -> Result<(), String> {
         if empty_rect(rect)? {
             return Ok(());
         }
-        let bitmap = self.load_bitmap(path)?;
-        self.session.draw_bitmap(&bitmap, &rect.native(), opacity.clamp(0.0, 1.0));
+        let bitmap = self.load_bitmap_with_alpha(path, alpha)?;
+        self.session
+            .draw_bitmap(&bitmap, &rect.native(), opacity.clamp(0.0, 1.0));
         Ok(())
     }
 
@@ -448,26 +490,44 @@ impl<'frame, 'context> Frame<'frame, 'context> {
             height: bitmap.height() * scale_y,
         };
         self.session.with_clip(&destination.native(), || {
-            self.session.draw_bitmap(&bitmap, &full.native(), opacity.clamp(0.0, 1.0));
+            self.session
+                .draw_bitmap(&bitmap, &full.native(), opacity.clamp(0.0, 1.0));
         });
         Ok(())
     }
 
     fn load_bitmap(&mut self, path: &Path) -> Result<Bitmap, String> {
-        if let Some(bitmap) = self.resources.bitmaps.get(path) {
+        self.load_bitmap_with_alpha(path, AlphaMode::Premultiplied)
+    }
+
+    fn load_bitmap_with_alpha(&mut self, path: &Path, alpha: AlphaMode) -> Result<Bitmap, String> {
+        let cache = match alpha {
+            AlphaMode::Premultiplied => &self.resources.bitmaps,
+            AlphaMode::Ignore => &self.resources.opaque_bitmaps,
+        };
+        if let Some(bitmap) = cache.get(path) {
             return Ok(bitmap.clone());
         }
-        match image::load_bitmap(self.session, path) {
+        match image::load_bitmap(self.session, path, alpha) {
             Ok(bitmap) => {
-                if self.resources.bitmaps.len() >= 64 {
+                if self.resources.bitmaps.len() + self.resources.opaque_bitmaps.len() >= 64 {
                     self.resources.bitmaps.clear();
+                    self.resources.opaque_bitmaps.clear();
                 }
-                self.resources.bitmaps.insert(path.to_owned(), bitmap.clone());
+                let cache = match alpha {
+                    AlphaMode::Premultiplied => &mut self.resources.bitmaps,
+                    AlphaMode::Ignore => &mut self.resources.opaque_bitmaps,
+                };
+                cache.insert(path.to_owned(), bitmap.clone());
                 Ok(bitmap)
             }
             Err(error) => {
                 self.device_lost |= is_device_lost(error.code());
-                Err(format!("Could not load {}: {}", path.display(), describe_error(error)))
+                Err(format!(
+                    "Could not load {}: {}",
+                    path.display(),
+                    describe_error(error)
+                ))
             }
         }
     }
@@ -483,7 +543,10 @@ fn colorref(color: u32, alpha: f32) -> ColorF {
 }
 
 fn empty_rect(rect: Rect) -> Result<bool, String> {
-    if ![rect.x, rect.y, rect.width, rect.height].iter().all(|value| value.is_finite()) {
+    if ![rect.x, rect.y, rect.width, rect.height]
+        .iter()
+        .all(|value| value.is_finite())
+    {
         return Err("Invalid drawing rectangle".to_owned());
     }
     Ok(rect.width <= 0.0 || rect.height <= 0.0)

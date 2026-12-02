@@ -24,12 +24,22 @@ fn offscreen_pixels_are_premultiplied_bgra_with_source_over_blending() {
     let pixels = render_offscreen_using(&shared, 8, 8, 96, |frame| {
         frame.clear(0, 0.0);
         frame.fill_rect(
-            Rect { x: 0.0, y: 0.0, width: 4.0, height: 8.0 },
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 4.0,
+                height: 8.0,
+            },
             0x00ff_0000,
             0.5,
         )?;
         frame.fill_rect(
-            Rect { x: 2.0, y: 2.0, width: 4.0, height: 4.0 },
+            Rect {
+                x: 2.0,
+                y: 2.0,
+                width: 4.0,
+                height: 4.0,
+            },
             0x0000_00ff,
             0.5,
         )
@@ -57,7 +67,12 @@ fn dip_geometry_is_scaled_once_at_fractional_and_double_dpi() {
         let pixels = render_offscreen_using(&shared, 24, 24, dpi, |frame| {
             frame.clear(0, 0.0);
             frame.fill_rect(
-                Rect { x: 2.0, y: 2.0, width: 4.0, height: 4.0 },
+                Rect {
+                    x: 2.0,
+                    y: 2.0,
+                    width: 4.0,
+                    height: 4.0,
+                },
                 0x00ff_ffff,
                 1.0,
             )
@@ -68,14 +83,17 @@ fn dip_geometry_is_scaled_once_at_fractional_and_double_dpi() {
         assert_eq!(covered, side * side, "unexpected area at {dpi} DPI");
         for y in 0..24 {
             for x in 0..24 {
-                let expected = if (start..start + side).contains(&x)
-                    && (start..start + side).contains(&y)
-                {
-                    [255; 4]
-                } else {
-                    [0; 4]
-                };
-                assert_eq!(pixel(&pixels, 24, x, y), expected, "({x}, {y}) at {dpi} DPI");
+                let expected =
+                    if (start..start + side).contains(&x) && (start..start + side).contains(&y) {
+                        [255; 4]
+                    } else {
+                        [0; 4]
+                    };
+                assert_eq!(
+                    pixel(&pixels, 24, x, y),
+                    expected,
+                    "({x}, {y}) at {dpi} DPI"
+                );
             }
         }
     }
@@ -96,7 +114,12 @@ fn transparent_text_uses_grayscale_edges_and_measures_trailing_spaces() {
         frame.text(
             &font,
             "AaBb",
-            Rect { x: 4.0, y: 4.0, width: 152.0, height: 40.0 },
+            Rect {
+                x: 4.0,
+                y: 4.0,
+                width: 152.0,
+                height: 40.0,
+            },
             TextAlign::Left,
             false,
             0x00ff_ffff,
@@ -108,18 +131,28 @@ fn transparent_text_uses_grayscale_edges_and_measures_trailing_spaces() {
     for pixel in pixels.chunks_exact(4) {
         assert_eq!(pixel[0], pixel[1], "blue/green text coverage differs");
         assert_eq!(pixel[1], pixel[2], "green/red text coverage differs");
-        assert!(pixel[2].abs_diff(pixel[3]) <= 1, "white text must remain premultiplied");
+        assert!(
+            pixel[2].abs_diff(pixel[3]) <= 1,
+            "white text must remain premultiplied"
+        );
         if pixel[3] > 0 && pixel[3] < 255 {
             fractional_edges += 1;
         }
     }
-    assert!(fractional_edges > 0, "text should have antialiased grayscale edges");
+    assert!(
+        fractional_edges > 0,
+        "text should have antialiased grayscale edges"
+    );
 }
 
 #[test]
 fn failed_bitmap_draw_ends_the_same_target_before_the_next_frame() {
     let shared = runtime::Shared::new(true).expect("create WARP graphics");
-    let target = shared.resources.borrow().device.create_render_target(8, 8)
+    let target = shared
+        .resources
+        .borrow()
+        .device
+        .create_render_target(8, 8)
         .expect("create reusable render target");
     let missing = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/nonexistent-graphics-bitmap.png");
@@ -129,13 +162,17 @@ fn failed_bitmap_draw_ends_the_same_target_before_the_next_frame() {
         frame.clear(0, 0.0);
         frame.bitmap(
             &missing,
-            Rect { x: 0.0, y: 0.0, width: 8.0, height: 8.0 },
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 8.0,
+                height: 8.0,
+            },
             1.0,
         )
     };
-    let failed = target.draw(|session| {
-        draw_frame(session, &shared, 96, &mut failing, &mut callback_error)
-    });
+    let failed =
+        target.draw(|session| draw_frame(session, &shared, 96, &mut failing, &mut callback_error));
     assert!(failed.is_err());
     assert!(callback_error.is_some());
 
@@ -143,18 +180,26 @@ fn failed_bitmap_draw_ends_the_same_target_before_the_next_frame() {
     let mut successful = |frame: &mut Frame<'_, '_>| {
         frame.clear(0, 0.0);
         frame.fill_rect(
-            Rect { x: 0.0, y: 0.0, width: 8.0, height: 8.0 },
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 8.0,
+                height: 8.0,
+            },
             0x0000_ff00,
             1.0,
         )
     };
-    target.draw(|session| {
-        draw_frame(session, &shared, 96, &mut successful, &mut callback_error)
-    })
-    .expect("the failed callback must leave BeginDraw/EndDraw balanced");
+    target
+        .draw(|session| draw_frame(session, &shared, 96, &mut successful, &mut callback_error))
+        .expect("the failed callback must leave BeginDraw/EndDraw balanced");
     assert!(callback_error.is_none());
     let pixels = target.read_pixels().expect("read the next frame");
-    assert!(pixels.chunks_exact(4).all(|pixel| pixel == [0, 255, 0, 255]));
+    assert!(
+        pixels
+            .chunks_exact(4)
+            .all(|pixel| pixel == [0, 255, 0, 255])
+    );
 }
 
 #[test]
@@ -167,8 +212,18 @@ fn bitmap_region_uses_source_pixels_despite_embedded_image_dpi() {
         assert_eq!((bitmap.width(), bitmap.height()), (4.0, 2.0));
         frame.bitmap_region(
             &fixture.path,
-            Rect { x: 0.0, y: 0.0, width: 4.0, height: 4.0 },
-            Rect { x: 2.0, y: 0.0, width: 2.0, height: 2.0 },
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 4.0,
+                height: 4.0,
+            },
+            Rect {
+                x: 2.0,
+                y: 0.0,
+                width: 2.0,
+                height: 2.0,
+            },
             1.0,
         )
     })
@@ -189,8 +244,10 @@ impl BitmapFixture {
             .duration_since(std::time::UNIX_EPOCH)
             .expect("system time")
             .as_nanos();
-        let directory = std::env::temp_dir()
-            .join(format!("trafficmonitor-graphics-{}-{nonce}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!(
+            "trafficmonitor-graphics-{}-{nonce}",
+            std::process::id()
+        ));
         std::fs::create_dir(&directory).expect("create image fixture directory");
         let path = directory.join("source-300dpi.bmp");
         let fixture = Self { directory, path };
@@ -232,21 +289,31 @@ fn device_recreation_retains_device_independent_text_layouts() {
     let draw = |frame: &mut Frame<'_, '_>| {
         frame.clear(0, 0.0);
         frame.fill_rect(
-            Rect { x: 0.0, y: 0.0, width: 80.0, height: 32.0 },
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 80.0,
+                height: 32.0,
+            },
             0x00ff_0000,
             0.5,
         )?;
         frame.text(
             &font,
             "Rate 42",
-            Rect { x: 0.0, y: 0.0, width: 80.0, height: 32.0 },
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 80.0,
+                height: 32.0,
+            },
             TextAlign::Left,
             false,
             0x00ff_ffff,
         )
     };
-    let before = render_offscreen_using(&shared, 120, 48, 144, draw)
-        .expect("draw before device recreation");
+    let before =
+        render_offscreen_using(&shared, 120, 48, 144, draw).expect("draw before device recreation");
     shared.recover_device().expect("recreate WARP device");
     let after = render_offscreen_using(&shared, 120, 48, 144, draw)
         .expect("reuse the font on the replacement device");
@@ -261,12 +328,18 @@ fn signaled_device_notification_replaces_the_device_once() {
     // Retain the old COM reference so its identity cannot be recycled while
     // checking that recovery installed a genuinely different device instance.
     let before = shared.resources.borrow().device.d3d_device().clone();
-    shared.signal_device_loss_for_test().expect("signal the registered OS event");
-    shared.poll_device_loss().expect("recover from the signaled notification");
+    shared
+        .signal_device_loss_for_test()
+        .expect("signal the registered OS event");
+    shared
+        .poll_device_loss()
+        .expect("recover from the signaled notification");
     let replacement = shared.resources.borrow().device.d3d_device().clone();
     assert_ne!(before.as_raw(), replacement.as_raw());
 
-    shared.poll_device_loss().expect("poll the replacement event");
+    shared
+        .poll_device_loss()
+        .expect("poll the replacement event");
     let after_idle_poll = shared.resources.borrow().device.d3d_device().clone();
     assert_eq!(replacement.as_raw(), after_idle_poll.as_raw());
 }
@@ -278,6 +351,9 @@ fn invalid_offscreen_dimensions_and_dpi_fail_before_drawing() {
         let result = render_offscreen_using(&shared, width, height, dpi, |_| {
             panic!("invalid offscreen input must not start drawing")
         });
-        assert!(result.is_err(), "accepted invalid {width}x{height} at {dpi} DPI");
+        assert!(
+            result.is_err(),
+            "accepted invalid {width}x{height} at {dpi} DPI"
+        );
     }
 }

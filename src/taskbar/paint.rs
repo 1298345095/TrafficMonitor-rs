@@ -22,7 +22,13 @@ pub(super) fn measure_layout(
     axis: Axis,
     cross: i32,
 ) -> Result<MeasuredLayout, String> {
-    super::layout::measure_layout(&|text| text_size(font, text, dpi), dpi, content, axis, cross)
+    super::layout::measure_layout(
+        &|text| text_size(font, text, dpi),
+        dpi,
+        content,
+        axis,
+        cross,
+    )
 }
 
 fn text_size(font: &Font, text: &str, dpi: u32) -> Result<SIZE, String> {
@@ -291,12 +297,26 @@ fn draw_graph(
                     - 1
                     - (bounds.bottom - bounds.top - 1) * i32::from(*value) / 10_000;
                 canvas.fill_rect(
-                    rect(RECT { left: x, top: y, right: x + 1, bottom: y + 1 }, dpi),
+                    rect(
+                        RECT {
+                            left: x,
+                            top: y,
+                            right: x + 1,
+                            bottom: y + 1,
+                        },
+                        dpi,
+                    ),
                     color,
                     1.0,
                 )?;
                 if let Some((old_x, old_y)) = last {
-                    canvas.line(point(old_x, old_y, dpi), point(x, y, dpi), color, pixel, false)?;
+                    canvas.line(
+                        point(old_x, old_y, dpi),
+                        point(x, y, dpi),
+                        color,
+                        pixel,
+                        false,
+                    )?;
                 }
                 last = Some((x, y));
             } else {
@@ -313,11 +333,23 @@ fn draw_graph(
     if dashed {
         for (from, to) in [
             ((bounds.left, bounds.top), (bounds.right - 1, bounds.top)),
-            ((bounds.right - 1, bounds.top), (bounds.right - 1, bounds.bottom - 1)),
-            ((bounds.right - 1, bounds.bottom - 1), (bounds.left, bounds.bottom - 1)),
+            (
+                (bounds.right - 1, bounds.top),
+                (bounds.right - 1, bounds.bottom - 1),
+            ),
+            (
+                (bounds.right - 1, bounds.bottom - 1),
+                (bounds.left, bounds.bottom - 1),
+            ),
             ((bounds.left, bounds.bottom - 1), (bounds.left, bounds.top)),
         ] {
-            canvas.line(point(from.0, from.1, dpi), point(to.0, to.1, dpi), color, pixel, true)?;
+            canvas.line(
+                point(from.0, from.1, dpi),
+                point(to.0, to.1, dpi),
+                color,
+                pixel,
+                true,
+            )?;
         }
     }
     Ok(())

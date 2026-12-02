@@ -5,6 +5,8 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 use super::skin::NativeSkin;
 use super::{FLOATING_CHANGED, FloatingSettings, SHOW_FLOATING, fit_position};
+use crate::graphics::{self, CompositionRenderer, Font, Frame, Rect, TextAlign};
+use crate::skins::Surface;
 use crate::skins::{LegacySkin, SkinSettings};
 use crate::{
     display_settings::DisplayContent, host_shortcuts::FLOATING_SHORTCUT_MESSAGE,
@@ -14,14 +16,12 @@ use std::{
     cell::{Cell, RefCell},
     rc::Rc,
 };
-use crate::graphics::{self, CompositionRenderer, Font, Frame, Rect, TextAlign};
-use crate::skins::Surface;
 use windows::{
     Win32::{
         Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM},
         Graphics::Gdi::{
-            BeginPaint, EndPaint, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST,
-            MONITORINFO, MonitorFromRect, MonitorFromWindow, UpdateWindow,
+            BeginPaint, EndPaint, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+            MonitorFromRect, MonitorFromWindow, UpdateWindow,
         },
         System::LibraryLoader::GetModuleHandleW,
         UI::{
@@ -33,15 +33,14 @@ use windows::{
                 CREATESTRUCTW, CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DestroyWindow,
                 GWL_EXSTYLE, GWLP_USERDATA, GetClassNameW, GetClientRect, GetForegroundWindow,
                 GetWindowLongPtrW, GetWindowRect, HTCAPTION, HTCLIENT, HWND_NOTOPMOST,
-                HWND_TOPMOST, IDC_ARROW, IsWindow, IsWindowVisible, LoadCursorW,
-                PostMessageW, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED,
-                SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-                SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE,
-                WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_DPICHANGED, WM_EXITSIZEMOVE,
-                WM_LBUTTONDBLCLK, WM_MOVING, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST,
-                WM_NCLBUTTONDBLCLK, WM_NCRBUTTONUP, WM_PAINT, WNDCLASSW, WS_EX_LAYERED,
-                WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
-                WS_POPUP,
+                HWND_TOPMOST, IDC_ARROW, IsWindow, IsWindowVisible, LoadCursorW, PostMessageW,
+                RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+                SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos,
+                SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_COMMAND,
+                WM_CONTEXTMENU, WM_DPICHANGED, WM_EXITSIZEMOVE, WM_LBUTTONDBLCLK, WM_MOVING,
+                WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCRBUTTONUP,
+                WM_PAINT, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
+                WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
             },
         },
     },
@@ -437,21 +436,40 @@ impl State {
         // PNG holes and whole-window click-through retain Windows' documented layered hit testing.
         // Both presenters consume Direct2D/DirectWrite content.
         let layered = settings.click_through
-            || self.skin.borrow().as_ref().is_some_and(|skin| skin.model.png);
+            || self
+                .skin
+                .borrow()
+                .as_ref()
+                .is_some_and(|skin| skin.model.png);
         if self.layered.replace(layered) != layered {
             self.release_presenter();
         }
         let style = WS_EX_TOOLWINDOW
             | WS_EX_NOACTIVATE
-            | if layered { WS_EX_LAYERED } else { WS_EX_NOREDIRECTIONBITMAP }
-            | if settings.click_through { WS_EX_TRANSPARENT } else { WINDOW_EX_STYLE(0) };
+            | if layered {
+                WS_EX_LAYERED
+            } else {
+                WS_EX_NOREDIRECTIONBITMAP
+            }
+            | if settings.click_through {
+                WS_EX_TRANSPARENT
+            } else {
+                WINDOW_EX_STYLE(0)
+            };
         // SAFETY: all Rust borrows are released before style/position messages can reenter this HWND.
         unsafe {
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style.0 as isize);
             SetWindowPos(
                 hwnd,
-                Some(if settings.always_on_top { HWND_TOPMOST } else { HWND_NOTOPMOST }),
-                0, 0, 0, 0,
+                Some(if settings.always_on_top {
+                    HWND_TOPMOST
+                } else {
+                    HWND_NOTOPMOST
+                }),
+                0,
+                0,
+                0,
+                0,
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
             )?;
         }
@@ -478,12 +496,15 @@ impl State {
         let content = self.content.borrow().clone();
         let skin = self.skin.borrow().clone();
         let scale = settings.dpi as f32 / 96.0;
-        let spec = skin.as_ref().map(|skin| skin.settings.font.as_ref().unwrap_or(&skin.model.font));
+        let spec = skin
+            .as_ref()
+            .map(|skin| skin.settings.font.as_ref().unwrap_or(&skin.model.font));
         let font = Font::new(
             spec.map_or("Segoe UI", |font| font.name.as_str()),
             spec.map_or(16.0, |font| font.points as f32 * 96.0 / 72.0),
             spec.map_or(0, |font| font.style),
-        ).map_err(crate::skins::native_error)?;
+        )
+        .map_err(crate::skins::native_error)?;
         let mut columns = vec![80.0_f32; content.lines().len().div_ceil(2).max(1)];
         for (index, text) in content.width_hints().iter().enumerate() {
             columns[index / 2] = columns[index / 2]
@@ -491,14 +512,18 @@ impl State {
         }
         let rows = content.lines().len().clamp(1, 2);
         let size = skin.as_ref().map_or_else(
-            || (
-                (columns.iter().sum::<f32>() * scale).ceil() as i32,
-                ((24 * rows + 12) as f32 * scale).ceil() as i32,
-            ),
+            || {
+                (
+                    (columns.iter().sum::<f32>() * scale).ceil() as i32,
+                    ((24 * rows + 12) as f32 * scale).ceil() as i32,
+                )
+            },
             |skin| {
                 let layout = skin.model.layout(skin.settings.large);
-                (layout.width * settings.dpi as i32 / 96,
-                 layout.height * settings.dpi as i32 / 96)
+                (
+                    layout.width * settings.dpi as i32 / 96,
+                    layout.height * settings.dpi as i32 / 96,
+                )
             },
         );
         if size.0 <= 0 || size.1 <= 0 {
@@ -525,17 +550,28 @@ impl State {
             if !GetMonitorInfoW(
                 MonitorFromRect(&raw const candidate, MONITOR_DEFAULTTONEAREST),
                 &raw mut monitor,
-            ).as_bool() {
+            )
+            .as_bool()
+            {
                 return Err(windows::core::Error::from_thread());
             }
             let work = monitor.rcWork;
             let position = if settings.allow_outside == Some(true) {
                 position
             } else {
-                fit_position(position, size, (work.left, work.top, work.right, work.bottom))
+                fit_position(
+                    position,
+                    size,
+                    (work.left, work.top, work.right, work.bottom),
+                )
             };
             SetWindowPos(
-                hwnd, None, position.0, position.1, size.0, size.1,
+                hwnd,
+                None,
+                position.0,
+                position.1,
+                size.0,
+                size.1,
                 SWP_NOACTIVATE | SWP_NOZORDER,
             )?;
             self.settings.borrow_mut().position = Some(position);
@@ -550,9 +586,17 @@ impl State {
     }
 
     fn text(&self, hwnd: HWND) -> windows::core::Result<()> {
-        let text: Vec<_> = self.content.borrow().text().encode_utf16().chain(Some(0)).collect();
+        let text: Vec<_> = self
+            .content
+            .borrow()
+            .text()
+            .encode_utf16()
+            .chain(Some(0))
+            .collect();
         // SAFETY: SetWindowText copies the local string synchronously and no RefCell borrow escapes.
-        unsafe { SetWindowTextW(hwnd, PCWSTR(text.as_ptr()))?; }
+        unsafe {
+            SetWindowTextW(hwnd, PCWSTR(text.as_ptr()))?;
+        }
         self.request_render(hwnd);
         self.render_pending(hwnd)
     }
@@ -567,7 +611,8 @@ impl State {
         let result = self.render_frame(hwnd);
         match result {
             Ok(true) => {
-                self.submitted_revision.set(self.submitted_revision.get().wrapping_add(1));
+                self.submitted_revision
+                    .set(self.submitted_revision.get().wrapping_add(1));
                 Ok(())
             }
             Ok(false) => Ok(()),
@@ -583,12 +628,16 @@ impl State {
         let content = self.content.borrow().clone();
         let skin = self.skin.borrow().clone();
         let columns = self.columns.borrow().clone();
-        let font = self.font.borrow().clone().ok_or_else(|| {
-            crate::skins::native_error("浮窗文字布局尚未准备完成".into())
-        })?;
+        let font = self
+            .font
+            .borrow()
+            .clone()
+            .ok_or_else(|| crate::skins::native_error("浮窗文字布局尚未准备完成".into()))?;
         let mut client = RECT::default();
         // SAFETY: the owned HWND remains live and the output RECT is writable.
-        unsafe { GetClientRect(hwnd, &raw mut client)?; }
+        unsafe {
+            GetClientRect(hwnd, &raw mut client)?;
+        }
         let (width, height) = (client.right - client.left, client.bottom - client.top);
         if width <= 0 || height <= 0 {
             self.dirty.set(true);
@@ -604,14 +653,17 @@ impl State {
                 let row = index % 2;
                 let x: f32 = columns[..column].iter().sum();
                 frame.text(
-                    &font, text,
+                    &font,
+                    text,
                     Rect {
                         x: x + 10.0,
                         y: 6.0 + 24.0 * row as f32,
                         width: columns[column] - 10.0,
                         height: 24.0,
                     },
-                    TextAlign::Left, false, 0x0020_2020,
+                    TextAlign::Left,
+                    false,
+                    0x0020_2020,
                 )?;
             }
             Ok(())
@@ -620,7 +672,10 @@ impl State {
             let pixels = graphics::render_offscreen(width, height, settings.dpi, draw)
                 .map_err(crate::skins::native_error)?;
             let mut surface = self.layered_surface.borrow_mut().take();
-            if surface.as_ref().is_none_or(|surface| surface.width != width || surface.height != height) {
+            if surface
+                .as_ref()
+                .is_none_or(|surface| surface.width != width || surface.height != height)
+            {
                 surface = Some(Surface::new(width, height)?);
             }
             let mut surface = surface.expect("positive-size layered surface was allocated");
@@ -635,12 +690,14 @@ impl State {
             let mut renderer = self.renderer.borrow_mut().take();
             if renderer.is_none() {
                 // SAFETY: this is the caller-owned live HWND on its creating UI thread.
-                renderer = Some(unsafe {
-                    CompositionRenderer::new(hwnd.0 as usize, width, height)
-                }.map_err(crate::skins::native_error)?);
+                renderer = Some(
+                    unsafe { CompositionRenderer::new(hwnd.0 as usize, width, height) }
+                        .map_err(crate::skins::native_error)?,
+                );
             }
             let mut renderer = renderer.expect("composition target was created");
-            let result = renderer.resize(width, height)
+            let result = renderer
+                .resize(width, height)
                 .and_then(|()| renderer.draw(settings.dpi, draw))
                 .map_err(crate::skins::native_error);
             if result.is_ok() {
@@ -662,7 +719,10 @@ fn present_layered(hwnd: HWND, surface: &Surface, alpha: u8) -> windows::core::R
         Graphics::Gdi::{AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION},
         UI::WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow},
     };
-    let size = SIZE { cx: surface.width, cy: surface.height };
+    let size = SIZE {
+        cx: surface.width,
+        cy: surface.height,
+    };
     let origin = POINT::default();
     let blend = BLENDFUNCTION {
         BlendOp: AC_SRC_OVER as u8,
@@ -673,8 +733,15 @@ fn present_layered(hwnd: HWND, surface: &Surface, alpha: u8) -> windows::core::R
     // SAFETY: the DIB, DC and all value pointers remain valid until the synchronous pixel copy ends.
     unsafe {
         UpdateLayeredWindow(
-            hwnd, None, None, Some(&raw const size), Some(surface.dc),
-            Some(&raw const origin), COLORREF(0), Some(&raw const blend), ULW_ALPHA,
+            hwnd,
+            None,
+            None,
+            Some(&raw const size),
+            Some(surface.dc),
+            Some(&raw const origin),
+            COLORREF(0),
+            Some(&raw const blend),
+            ULW_ALPHA,
         )
     }
 }
@@ -838,7 +905,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 s.dirty.set(false);
                 s.render_queued.set(false);
                 // SAFETY: remove the callback pointer after releasing this HWND's presentation target.
-                unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0); }
+                unsafe {
+                    SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+                }
             }
             _ => {}
         }

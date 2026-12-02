@@ -73,6 +73,62 @@ fn native_skin_settings_and_synthetic_theme_targets_use_existing_bmp_and_png_ren
         },
         core::{PCWSTR, w},
     };
+    fn trace_thread_windows(stage: &str) {
+        use windows::{
+            Win32::{
+                Foundation::{HWND, LPARAM},
+                System::Com::{APTTYPE, APTTYPEQUALIFIER, CoGetApartmentType},
+            },
+            core::BOOL,
+        };
+
+        unsafe extern "system" fn collect(hwnd: HWND, context: LPARAM) -> BOOL {
+            // SAFETY: EnumThreadWindows invokes this callback synchronously with
+            // the live Vec pointer supplied immediately below.
+            unsafe { (&mut *(context.0 as *mut Vec<HWND>)).push(hwnd) };
+            BOOL(1)
+        }
+
+        // SAFETY: diagnostics inspect only this test thread's windows and COM
+        // apartment. They create no windows and do not initialize an apartment.
+        unsafe {
+            let thread = GetCurrentThreadId();
+            let mut windows = Vec::<HWND>::new();
+            let _ = EnumThreadWindows(
+                thread,
+                Some(collect),
+                LPARAM((&raw mut windows) as isize),
+            );
+            let mut previous = None;
+            while let Ok(hwnd) = FindWindowExW(
+                Some(HWND_MESSAGE),
+                previous,
+                PCWSTR::null(),
+                PCWSTR::null(),
+            ) {
+                previous = Some(hwnd);
+                if GetWindowThreadProcessId(hwnd, None) == thread && !windows.contains(&hwnd) {
+                    windows.push(hwnd);
+                }
+            }
+            let mut kind = APTTYPE::default();
+            let mut qualifier = APTTYPEQUALIFIER::default();
+            let apartment = CoGetApartmentType(&mut kind, &mut qualifier)
+                .map(|()| (kind, qualifier));
+            println!("graphics cleanup [{stage}]: thread={thread}; apartment={apartment:?}");
+            for hwnd in windows {
+                let mut class = [0_u16; 256];
+                let class_len = GetClassNameW(hwnd, &mut class);
+                let mut title = [0_u16; 256];
+                let title_len = GetWindowTextW(hwnd, &mut title);
+                println!(
+                    "graphics cleanup [{stage}]: hwnd={hwnd:?}; class={:?}; title={:?}",
+                    String::from_utf16_lossy(&class[..class_len as usize]),
+                    String::from_utf16_lossy(&title[..title_len as usize]),
+                );
+            }
+        }
+    }
     if std::env::var_os("TM_THEME_SKIN_CHILD").is_none() {
         let output = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "native_skin_settings_and_synthetic_theme_targets_use_existing_bmp_and_png_renderers", "--test-threads=1", "--nocapture"]).env("TM_THEME_SKIN_CHILD", "1").output().unwrap();
         println!("{}", String::from_utf8_lossy(&output.stdout));
@@ -324,10 +380,15 @@ fn native_skin_settings_and_synthetic_theme_targets_use_existing_bmp_and_png_ren
             std::fs::read("tests/fixtures/skins/xml_test/background.png").unwrap(),
             source_png
         );
+        trace_thread_windows("before view drop");
         drop(view);
+        trace_thread_windows("after view drop");
         drop(settings_window);
         DestroyWindow(parent).unwrap();
-        SetThreadDesktop(previous).unwrap();
+        SetThreadDesktop(previous).unwrap_or_else(|error| {
+            trace_thread_windows("desktop restore failed");
+            panic!("restore isolated theme-test desktop: {error}");
+        });
         CloseDesktop(desktop).unwrap();
     }
 }

@@ -89,8 +89,7 @@ pub fn run_with_data(data: &UserData) -> Result<(), Box<dyn Error>> {
 
 fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box<dyn Error>> {
     // Keep the thread apartment/device owner alive until native views and their targets are gone.
-    let _graphics = traffic_monitor_rs::graphics::Runtime::new()
-        .map_err(std::io::Error::other)?;
+    let _graphics = traffic_monitor_rs::graphics::Runtime::new().map_err(std::io::Error::other)?;
     let prepared = super::startup::prepare(data, run_log)?;
     // `prepared` keeps the boxed state and popup menus alive until after DesktopWindow drops.
     let state = prepared.state.as_ref();

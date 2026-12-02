@@ -66,7 +66,9 @@ pub(super) fn shared() -> Result<Rc<Shared>, String> {
 pub(super) fn invalidate_bitmap_cache() {
     let shared = SHARED.with(|slot| slot.borrow().upgrade());
     if let Some(shared) = shared {
-        shared.resources.borrow_mut().bitmaps.clear();
+        let mut resources = shared.resources.borrow_mut();
+        resources.bitmaps.clear();
+        resources.opaque_bitmaps.clear();
     }
 }
 
@@ -81,6 +83,7 @@ pub(super) fn poll_device_loss() -> Result<(), String> {
 pub(super) struct DeviceResources {
     // Device-owned objects are released before their device.
     pub bitmaps: HashMap<PathBuf, Bitmap>,
+    pub opaque_bitmaps: HashMap<PathBuf, Bitmap>,
     pub brush: Option<Brush>,
     pub dashed: StrokeStyle,
     pub device: GpuDevice,
@@ -88,11 +91,11 @@ pub(super) struct DeviceResources {
 
 impl DeviceResources {
     fn new(device: GpuDevice) -> windows_graphics::core::Result<Self> {
-        let dashed = device.create_stroke_style(
-            &StrokeStyleBuilder::new().dash_style(DashStyle::Dash),
-        )?;
+        let dashed =
+            device.create_stroke_style(&StrokeStyleBuilder::new().dash_style(DashStyle::Dash))?;
         Ok(Self {
             bitmaps: HashMap::new(),
+            opaque_bitmaps: HashMap::new(),
             brush: None,
             dashed,
             device,
@@ -127,9 +130,7 @@ impl Shared {
 
     /// Composition is initialized only for a live HWND. Fonts and offscreen
     /// previews work with D2D/WARP without a desktop composition target.
-    pub(super) fn composition(
-        &self,
-    ) -> Result<(Compositor, CompositionGraphicsDevice), String> {
+    pub(super) fn composition(&self) -> Result<(Compositor, CompositionGraphicsDevice), String> {
         if let Some(composition) = self.composition.borrow().as_ref() {
             return Ok((composition.compositor.clone(), composition.graphics.clone()));
         }
@@ -141,7 +142,9 @@ impl Shared {
             Err(error) if is_device_lost(error.code()) => {
                 self.recover_device()?;
                 device = self.resources.borrow().device.clone();
-                device.create_graphics_device(&compositor).map_err(describe_error)?
+                device
+                    .create_graphics_device(&compositor)
+                    .map_err(describe_error)?
             }
             Err(error) => return Err(describe_error(error)),
         };
@@ -198,7 +201,10 @@ impl Shared {
     }
 
     pub(super) fn poll_device_loss(&self) -> Result<(), String> {
-        let signaled = self.removal.borrow().as_ref()
+        let signaled = self
+            .removal
+            .borrow()
+            .as_ref()
             .map_or(Ok(false), DeviceRemoval::is_signaled)
             .map_err(describe_error)?;
         if signaled {
@@ -252,11 +258,17 @@ impl DeviceRemoval {
             Ok(cookie) => cookie,
             Err(error) => {
                 // SAFETY: registration failed, so no device can retain the event.
-                unsafe { let _ = CloseHandle(event); }
+                unsafe {
+                    let _ = CloseHandle(event);
+                }
                 return Err(error);
             }
         };
-        Ok(Self { device, event, cookie })
+        Ok(Self {
+            device,
+            event,
+            cookie,
+        })
     }
 
     fn is_signaled(&self) -> windows_graphics::core::Result<bool> {
@@ -337,8 +349,8 @@ impl QueueOwner {
         };
         // SAFETY: the apartment is already initialized. This controller uses
         // the existing UI thread and is shut down while that thread still pumps.
-        let controller = unsafe { CreateDispatcherQueueController(options) }
-            .map_err(describe_error)?;
+        let controller =
+            unsafe { CreateDispatcherQueueController(options) }.map_err(describe_error)?;
         Ok(Self(Some(controller)))
     }
 }
@@ -356,7 +368,10 @@ impl Drop for QueueOwner {
             }
         };
         let mut quit = None;
-        while action.Status().is_ok_and(|status| status == AsyncStatus::Started) {
+        while action
+            .Status()
+            .is_ok_and(|status| status == AsyncStatus::Started)
+        {
             let mut message = MSG::default();
             // SAFETY: targets are already released. The current thread must
             // pump queue shutdown callbacks until ShutdownQueueAsync completes.
@@ -369,13 +384,12 @@ impl Drop for QueueOwner {
                         DispatchMessageW(&message);
                     }
                 }
-                if action.Status().is_ok_and(|status| status == AsyncStatus::Started) {
-                    let _ = MsgWaitForMultipleObjectsEx(
-                        None,
-                        100,
-                        QS_ALLINPUT,
-                        MWMO_INPUTAVAILABLE,
-                    );
+                if action
+                    .Status()
+                    .is_ok_and(|status| status == AsyncStatus::Started)
+                {
+                    let _ =
+                        MsgWaitForMultipleObjectsEx(None, 100, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
                 }
             }
         }

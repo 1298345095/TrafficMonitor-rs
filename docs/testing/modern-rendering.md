@@ -16,6 +16,8 @@ cargo +1.95.0 test --locked --no-fail-fast --test taskbar_appearance_native --te
 
 浮窗回归验证首个完整帧的提交序号、内容变化与稳定几何、整体 alpha、BMP mask、PNG 原始 alpha、样式切换、锁定和恢复入口。PNG/穿透的 layered 呈现与普通 Composition 呈现分别检查。
 
+BMP 回归生成带有效 alpha 掩码的 V5 图片，经实际 NativeSkin 加载和渲染，检查源 alpha 为 0、128、255 的像素均保留原始 RGB 和不透明输出。同一设备上交替使用源 alpha 与 opaque 入口，检查两种缓存策略相互独立；现有 PNG 用例继续验证源 alpha 保留。
+
 ## 真实 Windows 桌面验收
 
 执行时记录 Windows 版本、显卡/驱动、缩放比例、任务栏宿主类型、采样间隔和使用的皮肤。此列表须在有可交互桌面的 Windows 环境完成。
