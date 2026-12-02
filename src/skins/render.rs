@@ -258,10 +258,6 @@ impl Surface {
             * usize::try_from(self.height).expect("positive height")
             * 4
     }
-    fn bytes(&self) -> &[u8] {
-        // SAFETY: the DIB's initialized 32-bit top-down allocation outlives the returned borrow.
-        unsafe { std::slice::from_raw_parts(self.bits, self.len()) }
-    }
     pub fn copy(&mut self, pixels: &[u8]) {
         assert_eq!(pixels.len(), self.len());
         // SAFETY: the exclusive frame's initialized DIB has exactly this many bytes, no Rust references alias it.
@@ -272,7 +268,7 @@ impl Surface {
 }
 impl Drop for Surface {
     fn drop(&mut self) {
-        // SAFETY: GDI+ graphics have already been dropped; restore before deleting the owned bitmap/DC.
+        // SAFETY: all pixel copies are complete; restore before deleting the owned bitmap/DC.
         unsafe {
             SelectObject(self.dc, self.previous);
             let _ = DeleteObject(self.bitmap.into());

@@ -469,7 +469,7 @@ mod tests {
             let font_spec = TaskbarFont::default();
             let font = create_font(dpi, &font_spec).unwrap();
             let content = DisplaySettings::default().content(None);
-            let layout = measure(view_parent, font.0, dpi, &content, Axis::Horizontal, 60).unwrap();
+            let layout = measure(view_parent, &font.0, dpi, &content, Axis::Horizontal, 60).unwrap();
             let state = view_state(primary, font, font_spec, content, layout);
             let window = CreateWindowExW(
                 WINDOW_EX_STYLE::default(),

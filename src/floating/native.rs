@@ -378,8 +378,7 @@ impl FloatingWindow {
 }
 impl Drop for FloatingWindow {
     fn drop(&mut self) {
-        self.state.renderer.borrow_mut().take();
-        self.state.layered_surface.borrow_mut().take();
+        self.state.release_presenter();
         // SAFETY: releases the composition target before its UI-thread HWND and callback state.
         unsafe {
             if IsWindow(Some(self.hwnd)).as_bool() {
@@ -396,6 +395,14 @@ impl Drop for Busy<'_> {
 }
 
 impl State {
+    fn release_presenter(&self) {
+        let renderer = self.renderer.borrow_mut().take();
+        let surface = self.layered_surface.borrow_mut().take();
+        // COM release can dispatch native callbacks; release every RefCell borrow first.
+        drop(renderer);
+        drop(surface);
+    }
+
     fn visibility(&self, hwnd: HWND) {
         let visible = {
             let settings = self.settings.borrow();
@@ -432,8 +439,7 @@ impl State {
         let layered = settings.click_through
             || self.skin.borrow().as_ref().is_some_and(|skin| skin.model.png);
         if self.layered.replace(layered) != layered {
-            self.renderer.borrow_mut().take();
-            self.layered_surface.borrow_mut().take();
+            self.release_presenter();
         }
         let style = WS_EX_TOOLWINDOW
             | WS_EX_NOACTIVATE
@@ -495,6 +501,12 @@ impl State {
                  layout.height * settings.dpi as i32 / 96)
             },
         );
+        if size.0 <= 0 || size.1 <= 0 {
+            return Err(windows::core::Error::new(
+                windows::Win32::Foundation::E_INVALIDARG,
+                "浮窗图片尺寸必须为正数",
+            ));
+        }
         self.font.replace(Some(font));
         self.columns.replace(columns);
         let position = settings.position.unwrap_or((20, 20));
@@ -628,10 +640,13 @@ impl State {
                 }.map_err(crate::skins::native_error)?);
             }
             let mut renderer = renderer.expect("composition target was created");
-            renderer.set_opacity(f32::from(settings.alpha()) / 255.0);
             let result = renderer.resize(width, height)
                 .and_then(|()| renderer.draw(settings.dpi, draw))
                 .map_err(crate::skins::native_error);
+            if result.is_ok() {
+                // Keep the visible frame and its opacity together if drawing the replacement fails.
+                renderer.set_opacity(f32::from(settings.alpha()) / 255.0);
+            }
             self.renderer.replace(Some(renderer));
             if result.is_ok() {
                 self.submitted_alpha.set(settings.alpha());
@@ -819,8 +834,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                 return LRESULT(0);
             }
             WM_NCDESTROY => {
-                s.renderer.borrow_mut().take();
-                s.layered_surface.borrow_mut().take();
+                s.release_presenter();
                 s.dirty.set(false);
                 s.render_queued.set(false);
                 // SAFETY: remove the callback pointer after releasing this HWND's presentation target.

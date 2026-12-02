@@ -5,14 +5,18 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 use crate::{
     display_settings::DisplayContent,
-    skins::{LegacySkin, PngRenderer, RenderedSkin, SkinSettings, SkinTextCache, Surface},
-    graphics::{self, Frame, Rect},
+    skins::{LegacySkin, PngRenderer, SkinSettings, SkinTextCache},
+    graphics::{Frame, Rect},
 };
+#[cfg(test)]
+use crate::{graphics, skins::{RenderedSkin, Surface}};
+#[cfg(test)]
+use windows::Win32::Graphics::Gdi::HDC;
 use windows::{
     Win32::{
         Foundation::RECT,
         Graphics::Gdi::{
-            CreateCompatibleDC, DeleteDC, DeleteObject, HALFTONE, HBITMAP, HDC, SRCCOPY,
+            CreateCompatibleDC, DeleteDC, DeleteObject, HALFTONE, HBITMAP, SRCCOPY,
             SelectObject, SetBrushOrgEx, SetStretchBltMode, StretchBlt,
         },
         UI::WindowsAndMessaging::{IMAGE_BITMAP, LR_CREATEDIBSECTION, LR_LOADFROMFILE, LoadImageW},
@@ -328,6 +332,7 @@ impl NativeSkin {
         self.text.draw(&self.model, &self.settings, content, frame)
     }
 
+    #[cfg(test)]
     pub fn render(
         &self,
         content: &DisplayContent,

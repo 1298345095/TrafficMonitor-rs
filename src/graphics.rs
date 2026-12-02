@@ -6,6 +6,7 @@
 #![allow(unsafe_code, reason = "audited Direct2D/DirectWrite/Composition interop boundary")]
 #![deny(unsafe_op_in_unsafe_fn)]
 
+mod image;
 mod runtime;
 mod text;
 
@@ -310,6 +311,7 @@ pub struct Frame<'frame, 'context> {
     session: &'frame DrawingSession<'context>,
     resources: &'frame mut DeviceResources,
     device_lost: bool,
+    _thread: std::marker::PhantomData<Rc<()>>,
 }
 
 impl<'frame, 'context> Frame<'frame, 'context> {
@@ -335,7 +337,12 @@ impl<'frame, 'context> Frame<'frame, 'context> {
         if resources.brush.is_none() {
             resources.brush = Some(session.create_solid_brush(ColorF::WHITE)?);
         }
-        Ok(Self { session, resources, device_lost: false })
+        Ok(Self {
+            session,
+            resources,
+            device_lost: false,
+            _thread: std::marker::PhantomData,
+        })
     }
 
     pub fn clear(&mut self, color: u32, alpha: f32) {
@@ -419,7 +426,7 @@ impl<'frame, 'context> Frame<'frame, 'context> {
     }
 
     /// Draws the image's source-pixel rectangle into a destination DIP rectangle.
-    /// WIC-backed Direct2D bitmaps use the default 96 DPI. Clipping and mapping
+    /// Images are explicitly uploaded at 96 DPI. Clipping and mapping
     /// the full image retains the existing skin fill/crop behavior.
     pub fn bitmap_region(
         &mut self,
@@ -450,7 +457,7 @@ impl<'frame, 'context> Frame<'frame, 'context> {
         if let Some(bitmap) = self.resources.bitmaps.get(path) {
             return Ok(bitmap.clone());
         }
-        match self.session.load_bitmap(path) {
+        match image::load_bitmap(self.session, path) {
             Ok(bitmap) => {
                 if self.resources.bitmaps.len() >= 64 {
                     self.resources.bitmaps.clear();

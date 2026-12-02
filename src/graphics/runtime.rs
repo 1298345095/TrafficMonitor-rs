@@ -294,7 +294,7 @@ struct CompositionRuntime {
     _queue: QueueOwner,
 }
 
-struct Apartment;
+struct Apartment(std::marker::PhantomData<Rc<()>>);
 
 impl Apartment {
     fn new() -> Result<Self, String> {
@@ -311,7 +311,7 @@ impl Apartment {
                 Err(error) => return Err(describe_error(error)),
             }
         }
-        Ok(Self)
+        Ok(Self(std::marker::PhantomData))
     }
 }
 
