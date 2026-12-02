@@ -103,7 +103,7 @@ use windows::{
                 SWP_NOZORDER, SetCursor, SetWindowLongPtrW, SetWindowPos, SetWindowTextW,
                 ShowWindow, WM_APP, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NCCREATE,
                 WM_NCDESTROY, WM_PAINT, WM_SETCURSOR, WNDCLASSW, WS_CHILD, WS_EX_NOACTIVATE,
-                WS_EX_NOREDIRECTIONBITMAP,
+                WS_EX_NOREDIRECTIONBITMAP, WS_EX_TRANSPARENT,
             },
         },
     },
@@ -914,7 +914,10 @@ fn create_child(parent: HWND, view: RECT, state: &ViewState, text: &[u16]) -> Re
     unsafe {
         let instance = HINSTANCE(GetModuleHandleW(None).map_err(|e| failure("module", e))?.0);
         CreateWindowExW(
-            WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
+            // Keep the GDI shell backdrop paintable beneath Alpha=0 GPU pixels. Without this
+            // paint-order flag, USER excludes the child rectangle and old task buttons remain.
+            // This non-layered child still retains rectangular native pointer hit testing.
+            WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP | WS_EX_TRANSPARENT,
             CLASS,
             PCWSTR(text.as_ptr()),
             WS_CHILD,

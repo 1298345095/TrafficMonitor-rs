@@ -16,7 +16,7 @@ use windows::{
                 GWLP_USERDATA, GetClientRect, GetWindowLongPtrW, IsWindow, PostMessageW,
                 RegisterClassW, SW_SHOWNOACTIVATE, SetWindowLongPtrW, ShowWindow, WM_CONTEXTMENU,
                 WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WNDCLASSW,
-                WS_CHILD, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
+                WS_CHILD, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TRANSPARENT,
             },
         },
     },
@@ -56,7 +56,8 @@ impl RankingArea {
         let origin = client_origin(parent, bounds.left, bounds.top)?;
         let window = unsafe {
             CreateWindowExW(
-                WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE,
+                // Alpha=0 reveals the parent's GDI backdrop, which must remain paintable here.
+                WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
                 AREA_CLASS,
                 w!(""),
                 WS_CHILD,

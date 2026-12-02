@@ -2451,6 +2451,58 @@ fn updated_memory_and_unavailability_replace_content_without_another_reservation
 // src/taskbar/paint/tests.rs. Native pointer/lifecycle checks remain on this private desktop.
 
 #[test]
+fn transparent_composition_children_allow_the_shell_backdrop_to_repaint_without_losing_input() {
+    use traffic_monitor_rs::taskbar_appearance::{Appearance, ThemeState};
+    use windows::Win32::{
+        Foundation::POINT,
+        Graphics::Gdi::{GetDC, PtVisible, ReleaseDC, ScreenToClient},
+    };
+    on_host(|host| {
+        // This is specifically the classic GDI backdrop seam. The native-bridge fixture has
+        // other opaque legacy skeleton children and does not paint its backdrop through this DC.
+        // SAFETY: the fixture retains this owned task-button child and its parent for the test.
+        let parent = unsafe { GetParent(host.buttons).unwrap() };
+        // SAFETY: change only this fixture parent's child clipping policy to match the real shell.
+        unsafe {
+            let style = GetWindowLongW(parent, GWL_STYLE);
+            SetWindowLongW(parent, GWL_STYLE, style | WS_CLIPCHILDREN.0.cast_signed());
+        }
+        let content = Appearance::default().content(
+            memory_content(MemoryReading::sample()).with_ranking_area(80),
+            None,
+            1,
+            ThemeState::default(),
+        );
+        let display = TaskbarDisplay::attach(host.root, content).unwrap();
+        for window in [
+            display.status().unwrap().window,
+            display.ranking_area().unwrap(),
+        ] {
+            let bounds = window_rect(window);
+            let mut point = POINT {
+                x: (bounds.left + bounds.right) / 2,
+                y: (bounds.top + bounds.bottom) / 2,
+            };
+            // SAFETY: the parent/DC belong to this private fixture. Release the DC before asserting.
+            let backdrop_can_paint = unsafe {
+                ScreenToClient(parent, &raw mut point).ok().unwrap();
+                let dc = GetDC(Some(parent));
+                assert!(!dc.is_invalid());
+                let visible = PtVisible(dc, point.x, point.y).as_bool();
+                ReleaseDC(Some(parent), dc);
+                visible
+            };
+            assert!(
+                backdrop_can_paint,
+                "transparent GPU child prevents its GDI shell parent from repainting underneath"
+            );
+        }
+        assert_pointer_coverage(&display);
+        display.detach().unwrap();
+    });
+}
+
+#[test]
 fn transparent_background_retains_native_pointer_hit_testing_across_the_monitor() {
     use traffic_monitor_rs::taskbar_appearance::{Appearance, ThemeState};
     on_host(|host| {

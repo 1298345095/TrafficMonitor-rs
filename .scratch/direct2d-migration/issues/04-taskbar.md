@@ -1,6 +1,6 @@
 # 任务栏绘制迁移
 
-Status: resolved
+Status: claimed
 Type: task
 Blocked by: 03
 
@@ -35,3 +35,7 @@ Blocked by: 03
 `Win32_Graphics_Gdi` 仍用于 Win32 更新区验证、坐标转换、BMP 遮罩及预览 DC 等原生边界；`Win32_Graphics_GdiPlus` 仍由 `modern_dialogs/icons.rs` 的 HICON→PNG 适配使用，所以这些 Cargo features 保留。没有扩大到已迁移 WinUI 页面的图标处理或其他原生控件。
 
 继续使用固定 E: target 与 Cargo 默认增量设置。
+
+## Comments
+
+2026-12-01 首轮实际桌面观察发现透明区域保留旧应用按钮画面，重新打开验收；诊断和修复见 [issue 06](06-taskbar-backdrop.md)。原 109 项测试与代码迁移记录保留，不代表此次实际验收通过。
