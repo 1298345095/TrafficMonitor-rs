@@ -231,9 +231,8 @@ fn bmp_background_discards_source_alpha_without_darkening_rgb() {
     const PIXEL_OFFSET: usize = FILE_HEADER_BYTES + DIB_HEADER_BYTES;
     const FILE_BYTES: usize = PIXEL_OFFSET + PIXEL_BYTES;
     let apartment = Apartment::new().unwrap();
-    // SAFETY: this thread owns the factory until before its apartment guard is released.
-    let wic: IWICImagingFactory =
-        unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).unwrap() };
+    // This thread owns the factory until before its apartment guard is released.
+    let wic: IWICImagingFactory = windows_core::create_instance(&CLSID_WICImagingFactory).unwrap();
     let path = std::env::temp_dir().join(format!("tm-bmp-opaque-{}.bmp", std::process::id()));
     // BITMAPV4HEADER with explicit BGRA masks: transparent and quarter-opaque source pixels.
     let mut bytes = vec![0u8; FILE_BYTES];

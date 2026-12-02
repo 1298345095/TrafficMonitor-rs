@@ -12,37 +12,30 @@ mod tests;
 use crate::rendering::Apartment;
 use render::{Renderer, Snapshot};
 use std::cell::{Cell, RefCell};
-use windows::{
-    Win32::{
-        Foundation::{
-            E_INVALIDARG, ERROR_CLASS_ALREADY_EXISTS, HWND, LPARAM, LRESULT, POINT, WPARAM,
+use windows::Win32::{
+    Foundation::{E_INVALIDARG, ERROR_CLASS_ALREADY_EXISTS, HWND, LPARAM, LRESULT, POINT, WPARAM},
+    Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ValidateRect,
+    },
+    System::{LibraryLoader::GetModuleHandleW, Variant::VARIANT},
+    UI::{
+        Accessibility::{
+            CLSID_AccPropServices, IAccPropServices, NotifyWinEvent, PROPID_ACC_ROLE,
+            ROLE_SYSTEM_TOOLTIP,
         },
-        Graphics::Gdi::{
-            GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ValidateRect,
-        },
-        System::{
-            Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
-            LibraryLoader::GetModuleHandleW,
-            Variant::VARIANT,
-        },
-        UI::{
-            Accessibility::{
-                CLSID_AccPropServices, IAccPropServices, NotifyWinEvent, PROPID_ACC_ROLE,
-                ROLE_SYSTEM_TOOLTIP,
-            },
-            WindowsAndMessaging::{
-                CREATESTRUCTW, CreateWindowExW, DefWindowProcW, DestroyWindow, EVENT_OBJECT_HIDE,
-                EVENT_OBJECT_SHOW, GWLP_USERDATA, GetWindowLongPtrW, GetWindowRect, HTTRANSPARENT,
-                HWND_TOPMOST, MA_NOACTIVATE, OBJID_CLIENT, RegisterClassW, SET_WINDOW_POS_FLAGS,
-                SW_HIDE, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_SHOWWINDOW, SetWindowLongPtrW,
-                SetWindowPos, SetWindowTextW, ShowWindow, WM_ERASEBKGND, WM_MOUSEACTIVATE,
-                WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST, WM_PAINT, WNDCLASSW, WS_EX_NOACTIVATE,
-                WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
-            },
+        WindowsAndMessaging::{
+            CREATESTRUCTW, CreateWindowExW, DefWindowProcW, DestroyWindow, EVENT_OBJECT_HIDE,
+            EVENT_OBJECT_SHOW, GWLP_USERDATA, GetWindowLongPtrW, GetWindowRect, HTTRANSPARENT,
+            HWND_TOPMOST, MA_NOACTIVATE, OBJID_CLIENT, RegisterClassW, SET_WINDOW_POS_FLAGS,
+            SW_HIDE, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_SHOWWINDOW, SetWindowLongPtrW,
+            SetWindowPos, SetWindowTextW, ShowWindow, WM_ERASEBKGND, WM_MOUSEACTIVATE, WM_NCCREATE,
+            WM_NCDESTROY, WM_NCHITTEST, WM_PAINT, WNDCLASSW, WS_EX_NOACTIVATE,
+            WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
         },
     },
-    core::{Error, PCWSTR, Result, w},
 };
+use windows_result::{Error, Result};
+use windows_strings::{PCWSTR, w};
 
 /// Identifies this application's GPU tips when avoiding other hover windows.
 pub const CLASS_NAME: PCWSTR = w!("TrafficMonitor.rs.CompositionTip");
@@ -71,9 +64,8 @@ impl NativeTip {
     /// Returns a window, accessibility or DirectWrite initialization error.
     pub fn create(parent: HWND) -> Result<Self> {
         let apartment = Apartment::new()?;
-        // SAFETY: interfaces remain on this thread and precede their apartment guard in Drop.
-        let accessibility =
-            unsafe { CoCreateInstance(&CLSID_AccPropServices, None, CLSCTX_INPROC_SERVER)? };
+        // Interfaces remain on this thread and precede their apartment guard in Drop.
+        let accessibility = windows_core::create_instance(&CLSID_AccPropServices)?;
         let state = Box::new(State {
             hwnd: Cell::new(HWND::default()),
             renderer: RefCell::new(Renderer::new()?),
@@ -97,7 +89,7 @@ impl NativeTip {
                 ..Default::default()
             };
             if RegisterClassW(&raw const class) == 0 {
-                let error = windows::core::Error::from_thread();
+                let error = windows_result::Error::from_thread();
                 if error.code() != ERROR_CLASS_ALREADY_EXISTS.to_hresult() {
                     return Err(error);
                 }

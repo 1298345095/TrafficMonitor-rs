@@ -9,17 +9,14 @@ use traffic_monitor_rs::{
     floating::{FloatingSettings, FloatingWindow},
     monitor::MonitorWorker,
 };
-use windows::{
-    Win32::UI::{
-        HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
-        WindowsAndMessaging::{
-            CreateWindowExW, DestroyWindow, DispatchMessageW, GWL_EXSTYLE, GetWindowLongW,
-            IsWindowVisible, MSG, PM_REMOVE, PeekMessageW, TranslateMessage, WINDOW_EX_STYLE,
-            WS_POPUP,
-        },
+use windows::Win32::UI::{
+    HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
+    WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, DispatchMessageW, GWL_EXSTYLE, GetWindowLongW,
+        IsWindowVisible, MSG, PM_REMOVE, PeekMessageW, TranslateMessage, WINDOW_EX_STYLE, WS_POPUP,
     },
-    core::w,
 };
+use windows_strings::w;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // SAFETY: the standalone probe creates its own controller and never attaches to Explorer.

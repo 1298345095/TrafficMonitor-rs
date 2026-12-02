@@ -19,24 +19,21 @@ use traffic_monitor_rs::{
         CaptureState, ProcessIdentity, ProcessMonitorController, ProcessSnapshot, ProcessTraffic,
     },
 };
-use windows::{
-    Win32::{
-        Foundation::{LPARAM, WPARAM},
-        UI::{
-            Controls::{
-                LVM_ENSUREVISIBLE, LVM_SCROLL, LVN_COLUMNCLICK, NM_DBLCLK, NMHDR, NMITEMACTIVATE,
-                NMLISTVIEW,
-            },
-            WindowsAndMessaging::{
-                CreateWindowExW, DestroyWindow, DispatchMessageW, GetDlgItem, MSG, PM_REMOVE,
-                PeekMessageW, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetWindowPos,
-                SetWindowTextW, TranslateMessage, WINDOW_EX_STYLE, WM_CLOSE, WM_NOTIFY,
-                WS_OVERLAPPEDWINDOW,
-            },
+use windows::Win32::{
+    Foundation::{LPARAM, WPARAM},
+    UI::{
+        Controls::{
+            LVM_ENSUREVISIBLE, LVM_SCROLL, LVN_COLUMNCLICK, NM_DBLCLK, NMHDR, NMITEMACTIVATE,
+            NMLISTVIEW,
+        },
+        WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, DispatchMessageW, GetDlgItem, MSG, PM_REMOVE,
+            PeekMessageW, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetWindowPos, SetWindowTextW,
+            TranslateMessage, WINDOW_EX_STYLE, WM_CLOSE, WM_NOTIFY, WS_OVERLAPPEDWINDOW,
         },
     },
-    core::w,
 };
+use windows_strings::w;
 
 fn pump(view: &process_details_window::ProcessDetailsWindow, duration: Duration) {
     let started = Instant::now();

@@ -5,19 +5,16 @@ use std::rc::Rc;
 use traffic_monitor_rs::{
     localization, native_metric_label as metric_label, native_ui_dpi::create_window,
 };
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, WPARAM},
-        UI::WindowsAndMessaging::{
-            CBS_DROPDOWNLIST, DestroyWindow, ES_AUTOHSCROLL, ES_READONLY, GWLP_USERDATA,
-            GetCursorPos, GetWindowLongPtrW, HMENU, IsWindow, MB_ICONERROR, MB_OK, MessageBoxW,
-            PostMessageW, SW_RESTORE, SetForegroundWindow, ShowWindow, TPM_RIGHTBUTTON,
-            TrackPopupMenu, WINDOW_EX_STYLE, WINDOW_STYLE, WM_NULL, WS_CHILD, WS_TABSTOP,
-            WS_VISIBLE, WS_VSCROLL,
-        },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, WPARAM},
+    UI::WindowsAndMessaging::{
+        CBS_DROPDOWNLIST, DestroyWindow, ES_AUTOHSCROLL, ES_READONLY, GWLP_USERDATA, GetCursorPos,
+        GetWindowLongPtrW, HMENU, IsWindow, MB_ICONERROR, MB_OK, MessageBoxW, PostMessageW,
+        SW_RESTORE, SetForegroundWindow, ShowWindow, TPM_RIGHTBUTTON, TrackPopupMenu,
+        WINDOW_EX_STYLE, WINDOW_STYLE, WM_NULL, WS_CHILD, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
     },
-    core::{PCWSTR, w},
 };
+use windows_strings::{PCWSTR, w};
 
 pub(super) struct DesktopWindow(pub(super) HWND);
 impl Drop for DesktopWindow {
@@ -41,7 +38,10 @@ pub(super) fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-pub(super) fn create_metric_controls(hwnd: HWND, state: &WindowState) -> windows::core::Result<()> {
+pub(super) fn create_metric_controls(
+    hwnd: HWND,
+    state: &WindowState,
+) -> windows_result::Result<()> {
     let canvas = Rc::new(traffic_monitor_rs::native_status::StatusCanvas::create(
         hwnd,
     )?);

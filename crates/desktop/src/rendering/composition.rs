@@ -5,34 +5,32 @@
 )]
 #![deny(unsafe_op_in_unsafe_fn)]
 use super::Apartment;
-use windows::{
-    Win32::{
-        Foundation::{D2DERR_RECREATE_TARGET, E_FAIL, HMODULE, HWND, POINT},
-        Graphics::{
-            Direct2D::{
-                D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
-                D2D1CreateFactory, ID2D1Device, ID2D1DeviceContext, ID2D1Factory1,
-            },
-            Direct3D::{D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP},
-            Direct3D11::{
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION, D3D11CreateDevice,
-                ID3D11Device,
-            },
-            DirectComposition::{
-                DCompositionCreateDevice2, IDCompositionDesktopDevice, IDCompositionDevice,
-                IDCompositionEffectGroup, IDCompositionSurface, IDCompositionTarget,
-                IDCompositionVisual2,
-            },
-            Dxgi::{
-                Common::{DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM},
-                DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET, IDXGIDevice,
-            },
+use windows::Win32::{
+    Foundation::{D2DERR_RECREATE_TARGET, E_FAIL, HMODULE, HWND, POINT},
+    Graphics::{
+        Direct2D::{
+            D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
+            D2D1CreateFactory, ID2D1Device, ID2D1DeviceContext, ID2D1Factory1,
+        },
+        Direct3D::{D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP},
+        Direct3D11::{
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION, D3D11CreateDevice, ID3D11Device,
+        },
+        DirectComposition::{
+            DCompositionCreateDevice2, IDCompositionDesktopDevice, IDCompositionDevice,
+            IDCompositionEffectGroup, IDCompositionSurface, IDCompositionTarget,
+            IDCompositionVisual2,
+        },
+        Dxgi::{
+            Common::{DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM},
+            DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET, IDXGIDevice,
         },
     },
-    core::{Error, Interface, Result},
 };
 use windows_canvas::{DrawingSession, Rect};
+use windows_core::Interface;
 use windows_numerics::Matrix3x2;
+use windows_result::{Error, Result};
 
 #[cfg(test)]
 mod readback;
@@ -200,7 +198,7 @@ impl Surface {
                     && resources
                         .device_status
                         .CheckDeviceState()
-                        .is_ok_and(windows::core::BOOL::as_bool)
+                        .is_ok_and(windows_result::BOOL::as_bool)
             }
         })
     }
@@ -387,7 +385,7 @@ fn create_device(driver: D3D_DRIVER_TYPE) -> Result<ID3D11Device> {
     }
     device.ok_or_else(|| Error::new(E_FAIL, "D3D11 returned no device"))
 }
-fn is_device_loss(code: windows::core::HRESULT) -> bool {
+fn is_device_loss(code: windows_result::HRESULT) -> bool {
     matches!(
         code,
         D2DERR_RECREATE_TARGET | DXGI_ERROR_DEVICE_REMOVED | DXGI_ERROR_DEVICE_RESET

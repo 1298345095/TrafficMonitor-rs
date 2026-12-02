@@ -23,23 +23,21 @@ use std::{
     rc::Rc,
     sync::Arc,
 };
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
-        Graphics::Gdi::*,
-        System::{
-            StationsAndDesktops::*,
-            Threading::{GR_GDIOBJECTS, GetCurrentProcess, GetCurrentThreadId, GetGuiResources},
-        },
-        UI::{
-            Controls::*,
-            HiDpi::*,
-            Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
-            WindowsAndMessaging::*,
-        },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+    Graphics::Gdi::*,
+    System::{
+        StationsAndDesktops::*,
+        Threading::{GR_GDIOBJECTS, GetCurrentProcess, GetCurrentThreadId, GetGuiResources},
     },
-    core::{PCWSTR, w},
+    UI::{
+        Controls::*,
+        HiDpi::*,
+        Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
+        WindowsAndMessaging::*,
+    },
 };
+use windows_strings::{PCWSTR, w};
 
 thread_local! { static STABLE_PAINTS: Cell<usize> = const { Cell::new(0) }; }
 unsafe extern "system" fn count_paints(

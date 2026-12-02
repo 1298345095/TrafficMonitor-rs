@@ -10,22 +10,20 @@ use std::{
     sync::mpsc::{self, Receiver, SyncSender},
     thread,
 };
-use windows::{
-    Win32::{
-        Foundation::FILETIME,
-        Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES,
-        System::Threading::{
-            GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-            QueryFullProcessImageNameW,
-        },
-        UI::{
-            Shell::{SHFILEINFOW, SHGFI_ICON, SHGFI_SMALLICON, SHGetFileInfoW},
-            WindowsAndMessaging::{DestroyIcon, HICON},
-        },
+use windows::Win32::{
+    Foundation::FILETIME,
+    Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES,
+    System::Threading::{
+        GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
     },
-    core::{PCWSTR, PWSTR},
+    UI::{
+        Shell::{SHFILEINFOW, SHGFI_ICON, SHGFI_SMALLICON, SHGetFileInfoW},
+        WindowsAndMessaging::{DestroyIcon, HICON},
+    },
 };
 use windows_core::Owned;
+use windows_strings::{PCWSTR, PWSTR};
 
 // This integer is an exclusively owned GDI resource, transferred once through the
 // channel. It is never shared with the worker after sending, or cloned.

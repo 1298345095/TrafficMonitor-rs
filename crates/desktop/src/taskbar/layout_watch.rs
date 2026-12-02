@@ -55,7 +55,7 @@ impl LayoutWatch {
         if hook.is_invalid() {
             return Err(failure(
                 "observe taskbar layout",
-                windows::core::Error::from_thread(),
+                windows_result::Error::from_thread(),
             ));
         }
         self.hook.set(hook);

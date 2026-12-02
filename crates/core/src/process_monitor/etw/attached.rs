@@ -7,7 +7,7 @@ use windows::Win32::System::Diagnostics::Etw::{
     EVENT_TRACE_FLAG_NETWORK_TCPIP, EVENT_TRACE_FLAG_PROCESS, EVENT_TRACE_PROPERTIES,
     EVENT_TRACE_REAL_TIME_MODE, EVENT_TRACE_SYSTEM_LOGGER_MODE,
 };
-use windows::core::GUID;
+use windows_core::GUID;
 
 pub(super) struct Attachment {
     cutoff_100ns: i64,

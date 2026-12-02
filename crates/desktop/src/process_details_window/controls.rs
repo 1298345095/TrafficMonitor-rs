@@ -8,26 +8,24 @@ use std::{
     rc::Rc,
 };
 use traffic_monitor_rs::localization as l10n;
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, WPARAM},
-        Graphics::Gdi::{DEFAULT_GUI_FONT, GetStockObject},
-        UI::{
-            Controls::{
-                LVCF_TEXT, LVCF_WIDTH, LVCOLUMNW, LVM_INSERTCOLUMNW, LVM_SETEXTENDEDLISTVIEWSTYLE,
-                LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT, LVS_EX_LABELTIP, LVS_OWNERDATA,
-                LVS_REPORT, LVS_SHOWSELALWAYS, SetWindowTheme,
-            },
-            WindowsAndMessaging::{
-                BM_SETCHECK, BS_AUTOCHECKBOX, CB_ADDSTRING, CB_SETCURSEL, CBS_DROPDOWNLIST,
-                CreateWindowExW, ES_MULTILINE, ES_READONLY, HMENU, SendMessageW, WINDOW_EX_STYLE,
-                WINDOW_STYLE, WM_SETFONT, WS_BORDER, WS_CHILD, WS_HSCROLL, WS_TABSTOP, WS_VISIBLE,
-                WS_VSCROLL,
-            },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, WPARAM},
+    Graphics::Gdi::{DEFAULT_GUI_FONT, GetStockObject},
+    UI::{
+        Controls::{
+            LVCF_TEXT, LVCF_WIDTH, LVCOLUMNW, LVM_INSERTCOLUMNW, LVM_SETEXTENDEDLISTVIEWSTYLE,
+            LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT, LVS_EX_LABELTIP, LVS_OWNERDATA, LVS_REPORT,
+            LVS_SHOWSELALWAYS, SetWindowTheme,
+        },
+        WindowsAndMessaging::{
+            BM_SETCHECK, BS_AUTOCHECKBOX, CB_ADDSTRING, CB_SETCURSEL, CBS_DROPDOWNLIST,
+            CreateWindowExW, ES_MULTILINE, ES_READONLY, HMENU, SendMessageW, WINDOW_EX_STYLE,
+            WINDOW_STYLE, WM_SETFONT, WS_BORDER, WS_CHILD, WS_HSCROLL, WS_TABSTOP, WS_VISIBLE,
+            WS_VSCROLL,
         },
     },
-    core::{PCWSTR, PWSTR, w},
 };
+use windows_strings::{PCWSTR, PWSTR, w};
 
 pub(super) const PROCESS_COLUMNS: [(&str, i32); 10] = [
     ("ui.process_double_click_to_expand_a_group", 250),
@@ -65,7 +63,7 @@ impl Controls {
         clippy::too_many_lines,
         reason = "child controls are created together under the same parent HWND"
     )]
-    pub fn create(&self, hwnd: HWND, geo_enabled: bool) -> windows::core::Result<Option<String>> {
+    pub fn create(&self, hwnd: HWND, geo_enabled: bool) -> windows_result::Result<Option<String>> {
         let mut theme_error = None;
         let status = Rc::new(traffic_monitor_rs::native_status::StatusLabel::create(
             hwnd,
@@ -232,7 +230,7 @@ pub(super) fn child(
     title: &str,
     id: i32,
     style: WINDOW_STYLE,
-) -> windows::core::Result<HWND> {
+) -> windows_result::Result<HWND> {
     let class = wide(class);
     let title = wide(title);
     // SAFETY: parent is UI-owned; strings are live for creation; IDs are private to this parent.

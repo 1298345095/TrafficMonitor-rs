@@ -10,21 +10,19 @@ use traffic_monitor_rs::{
     host_shortcuts::{Host, ShortcutChoice, ShortcutStore},
     localization as l10n,
 };
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-        Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
-        UI::WindowsAndMessaging::{
-            CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBS_DROPDOWNLIST, CW_USEDEFAULT,
-            DefWindowProcW, DestroyWindow, ES_AUTOHSCROLL, GW_OWNER, GetDlgItem, GetWindow,
-            GetWindowTextLengthW, GetWindowTextW, HMENU, IsDialogMessageW, MSG, PostMessageW,
-            RegisterClassW, SW_HIDE, SW_RESTORE, SendMessageW, SetForegroundWindow, SetWindowTextW,
-            ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WNDCLASSW, WS_BORDER,
-            WS_CAPTION, WS_CHILD, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
-        },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
+    UI::WindowsAndMessaging::{
+        CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBS_DROPDOWNLIST, CW_USEDEFAULT, DefWindowProcW,
+        DestroyWindow, ES_AUTOHSCROLL, GW_OWNER, GetDlgItem, GetWindow, GetWindowTextLengthW,
+        GetWindowTextW, HMENU, IsDialogMessageW, MSG, PostMessageW, RegisterClassW, SW_HIDE,
+        SW_RESTORE, SendMessageW, SetForegroundWindow, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE,
+        WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD,
+        WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
     },
-    core::{PCWSTR, w},
 };
+use windows_strings::{PCWSTR, w};
 
 pub const OPEN_SHORTCUTS: u16 = 45100;
 pub const APPLY_FLOATING: u16 = 45101;
@@ -38,7 +36,7 @@ pub struct ShortcutWindow {
     root: PathBuf,
 }
 impl ShortcutWindow {
-    pub fn create(parent: HWND, root: PathBuf) -> windows::core::Result<Self> {
+    pub fn create(parent: HWND, root: PathBuf) -> windows_result::Result<Self> {
         let class = WNDCLASSW {
             lpfnWndProc: Some(window_proc),
             lpszClassName: w!("TrafficMonitorRs.HostShortcuts.v1"),
@@ -233,7 +231,7 @@ unsafe fn control(
     id: i32,
     rect: (i32, i32, i32, i32),
     style: WINDOW_STYLE,
-) -> windows::core::Result<HWND> {
+) -> windows_result::Result<HWND> {
     // SAFETY: caller owns the live parent; Win32 copies text synchronously.
     unsafe {
         create_window(

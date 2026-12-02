@@ -57,22 +57,20 @@ fn native_skin_settings_and_synthetic_theme_targets_use_existing_bmp_and_png_ren
         localization::{LanguageSession, LanguageStore, initialize},
         skins::LegacySkin,
     };
-    use windows::{
-        Win32::{
-            Graphics::Gdi::{
-                GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
-            },
-            System::{StationsAndDesktops::*, Threading::GetCurrentThreadId},
-            UI::{
-                HiDpi::{
-                    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
-                    SetThreadDpiAwarenessContext,
-                },
-                WindowsAndMessaging::*,
-            },
+    use windows::Win32::{
+        Graphics::Gdi::{
+            GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
         },
-        core::{PCWSTR, w},
+        System::{StationsAndDesktops::*, Threading::GetCurrentThreadId},
+        UI::{
+            HiDpi::{
+                DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
+                SetThreadDpiAwarenessContext,
+            },
+            WindowsAndMessaging::*,
+        },
     };
+    use windows_strings::{PCWSTR, w};
     if std::env::var_os("TM_THEME_SKIN_CHILD").is_none() {
         let output = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "native_skin_settings_and_synthetic_theme_targets_use_existing_bmp_and_png_renderers", "--test-threads=1", "--nocapture"]).env("TM_THEME_SKIN_CHILD", "1").output().unwrap();
         println!("{}", String::from_utf8_lossy(&output.stdout));

@@ -6,26 +6,25 @@
 //! Converts the existing native dialogs' 96-DPI coordinates to physical pixels.
 //! Skin, taskbar and independently laid-out process windows keep their own DPI policy.
 
-use windows::{
-    Win32::{
-        Foundation::{HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM},
-        Graphics::Gdi::{RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE, RedrawWindow},
-        UI::{
-            HiDpi::{
-                DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForSystem,
-                GetDpiForWindow, GetWindowDpiAwarenessContext, SetThreadDpiAwarenessContext,
-            },
-            Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
-            WindowsAndMessaging::{
-                CW_USEDEFAULT, CreateWindowExW, DestroyWindow, EnumChildWindows, GetParent,
-                GetPropW, HMENU, MoveWindow, RemovePropW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER,
-                SetPropW, SetWindowPos, WINDOW_EX_STYLE, WINDOW_STYLE, WM_DPICHANGED, WM_NCDESTROY,
-                WS_CHILD,
-            },
+use windows::Win32::{
+    Foundation::{HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM},
+    Graphics::Gdi::{RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE, RedrawWindow},
+    UI::{
+        HiDpi::{
+            DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForSystem,
+            GetDpiForWindow, GetWindowDpiAwarenessContext, SetThreadDpiAwarenessContext,
+        },
+        Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
+        WindowsAndMessaging::{
+            CW_USEDEFAULT, CreateWindowExW, DestroyWindow, EnumChildWindows, GetParent, GetPropW,
+            HMENU, MoveWindow, RemovePropW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetPropW,
+            SetWindowPos, WINDOW_EX_STYLE, WINDOW_STYLE, WM_DPICHANGED, WM_NCDESTROY, WS_CHILD,
         },
     },
-    core::{BOOL, PCWSTR, Param, w},
 };
+use windows_core::Param;
+use windows_result::BOOL;
+use windows_strings::{PCWSTR, w};
 
 /// A UI-thread DPI context restored automatically when its scope ends.
 pub struct Context(DPI_AWARENESS_CONTEXT);
@@ -33,12 +32,12 @@ pub struct Context(DPI_AWARENESS_CONTEXT);
 /// Enter this window's native coordinate context for UI construction or geometry queries.
 /// # Errors
 /// Returns a native context-query/switch failure.
-pub fn enter(window: HWND) -> windows::core::Result<Context> {
+pub fn enter(window: HWND) -> windows_result::Result<Context> {
     // SAFETY: the returned guard restores this same calling thread before its scope ends.
     unsafe {
         let previous = SetThreadDpiAwarenessContext(GetWindowDpiAwarenessContext(window));
         if previous.0.is_null() {
-            Err(windows::core::Error::from_thread())
+            Err(windows_result::Error::from_thread())
         } else {
             Ok(Context(previous))
         }
@@ -100,12 +99,12 @@ pub unsafe fn create_window<P1: Param<PCWSTR>, P2: Param<PCWSTR>>(
     menu: Option<HMENU>,
     instance: Option<HINSTANCE>,
     parameter: Option<*const core::ffi::c_void>,
-) -> windows::core::Result<HWND> {
+) -> windows_result::Result<HWND> {
     // SAFETY: the caller supplies the native creation contract; the guard is local to this call.
     unsafe {
         let previous = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         if previous.0.is_null() {
-            return Err(windows::core::Error::from_thread());
+            return Err(windows_result::Error::from_thread());
         }
         let _context = Context(previous);
         let child = style.contains(WS_CHILD);
@@ -152,7 +151,7 @@ pub unsafe fn create_window<P1: Param<PCWSTR>, P2: Param<PCWSTR>>(
         } else {
             let actual_dpi = GetDpiForWindow(window).max(96);
             if !SetWindowSubclass(window, Some(rescale), 1, 0).as_bool() {
-                let error = windows::core::Error::from_thread();
+                let error = windows_result::Error::from_thread();
                 let _ = DestroyWindow(window);
                 return Err(error);
             }
@@ -195,13 +194,13 @@ struct Bounds {
 /// The caller owns this live control on the current UI thread.
 /// # Errors
 /// Returns an invalid-control or native positioning failure.
-pub unsafe fn position(window: HWND, bounds: [i32; 4]) -> windows::core::Result<()> {
+pub unsafe fn position(window: HWND, bounds: [i32; 4]) -> windows_result::Result<()> {
     let _context = enter(window)?;
     // SAFETY: the private property belongs to the child-lifetime subclass installed above.
     unsafe {
         let pointer = GetPropW(window, w!("TrafficMonitor.rs.NativeUILayout"));
         if pointer.is_invalid() {
-            return Err(windows::core::Error::from(
+            return Err(windows_result::Error::from(
                 windows::Win32::Foundation::E_INVALIDARG,
             ));
         }
@@ -222,13 +221,13 @@ pub unsafe fn position(window: HWND, bounds: [i32; 4]) -> windows::core::Result<
     }
 }
 
-fn retain_bounds(window: HWND, bounds: Bounds) -> windows::core::Result<()> {
+fn retain_bounds(window: HWND, bounds: Bounds) -> windows_result::Result<()> {
     // SAFETY: the caller owns this newly created child on the same UI thread. The subclass owns
     // its logical bounds until native destruction; properties are private to this adapter.
     unsafe {
         let pointer = Box::into_raw(Box::new(bounds));
         if !SetWindowSubclass(window, Some(bounds_lifetime), 1, pointer as usize).as_bool() {
-            let error = windows::core::Error::from_thread();
+            let error = windows_result::Error::from_thread();
             drop(Box::from_raw(pointer));
             return Err(error);
         }

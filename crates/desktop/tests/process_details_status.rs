@@ -16,14 +16,12 @@ use traffic_monitor_rs::{
     process_details::{ProcessDetailsModel, ProcessDetailsSettings},
     process_monitor::ProcessMonitorController,
 };
-use windows::{
-    Win32::{
-        Foundation::{HWND, RECT},
-        System::StationsAndDesktops::*,
-        UI::{HiDpi::*, WindowsAndMessaging::*},
-    },
-    core::{PCWSTR, w},
+use windows::Win32::{
+    Foundation::{HWND, RECT},
+    System::StationsAndDesktops::*,
+    UI::{HiDpi::*, WindowsAndMessaging::*},
 };
+use windows_strings::{PCWSTR, w};
 
 const WRAPPING_SERVICE_STATUS: &str = "Not installed. Basic monitoring remains available; installation requires administrator authorization.\r\nConfirmed identities with traffic remain for this application run; incomplete identities show only the current interval.\r\nNo collection request is active. Process monitoring starts after the service has been installed and enabled.";
 const WIDE_WINDOW_WIDTH_DIP: i32 = 1000;

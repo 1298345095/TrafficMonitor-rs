@@ -9,15 +9,13 @@ use traffic_monitor_rs::{
     process_details::{ProcessDetailsModel, ProcessDetailsSettings},
     process_monitor::ProcessMonitorController,
 };
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, POINT, RECT},
-        Graphics::Gdi::{ClientToScreen, GetObjectW, HFONT, LOGFONTW},
-        System::{StationsAndDesktops::*, Threading::GetCurrentThreadId},
-        UI::{Controls::LVM_GETCOLUMNWIDTH, HiDpi::*, WindowsAndMessaging::*},
-    },
-    core::{PCWSTR, w},
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, POINT, RECT},
+    Graphics::Gdi::{ClientToScreen, GetObjectW, HFONT, LOGFONTW},
+    System::{StationsAndDesktops::*, Threading::GetCurrentThreadId},
+    UI::{Controls::LVM_GETCOLUMNWIDTH, HiDpi::*, WindowsAndMessaging::*},
 };
+use windows_strings::{PCWSTR, w};
 
 #[test]
 fn details_created_by_unaware_controller_owns_pmv2_children_and_restores_caller() {

@@ -8,21 +8,19 @@ use std::path::PathBuf;
 use traffic_monitor_rs::localization as l10n;
 use traffic_monitor_rs::native_ui_dpi::create_window;
 use traffic_monitor_rs::skins::{SkinFont, SkinSettings, SkinThemeSettings};
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-        Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
-        UI::WindowsAndMessaging::{
-            BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CW_USEDEFAULT, DefWindowProcW,
-            DestroyWindow, ES_AUTOHSCROLL, GW_OWNER, GetDlgItem, GetWindow, GetWindowTextLengthW,
-            GetWindowTextW, HMENU, IsDialogMessageW, MSG, PostMessageW, RegisterClassW, SW_HIDE,
-            SW_RESTORE, SendMessageW, SetForegroundWindow, SetWindowTextW, ShowWindow,
-            WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WNDCLASSW, WS_BORDER, WS_CAPTION,
-            WS_CHILD, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
-        },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
+    UI::WindowsAndMessaging::{
+        BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CW_USEDEFAULT, DefWindowProcW, DestroyWindow,
+        ES_AUTOHSCROLL, GW_OWNER, GetDlgItem, GetWindow, GetWindowTextLengthW, GetWindowTextW,
+        HMENU, IsDialogMessageW, MSG, PostMessageW, RegisterClassW, SW_HIDE, SW_RESTORE,
+        SendMessageW, SetForegroundWindow, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE,
+        WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD,
+        WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
     },
-    core::{PCWSTR, w},
 };
+use windows_strings::{PCWSTR, w};
 pub const APPLY_SKIN: u16 = 42303;
 const PATH: i32 = 3400;
 const FONT: i32 = 3401;
@@ -40,7 +38,7 @@ pub struct SkinWindow {
     baseline: std::cell::RefCell<SkinSettings>,
 }
 impl SkinWindow {
-    pub fn create(parent: HWND) -> windows::core::Result<Self> {
+    pub fn create(parent: HWND) -> windows_result::Result<Self> {
         let class = WNDCLASSW {
             lpfnWndProc: Some(window_proc),
             lpszClassName: w!("TrafficMonitorRs.SkinSettings.v1"),
@@ -131,7 +129,7 @@ impl SkinWindow {
             Ok(view)
         }
     }
-    fn theme_controls(&self) -> windows::core::Result<()> {
+    fn theme_controls(&self) -> windows_result::Result<()> {
         // SAFETY: each child is created on its parent's UI thread and owned by that parent.
         unsafe {
             self.control(
@@ -177,7 +175,7 @@ impl SkinWindow {
         id: i32,
         r: (i32, i32, i32, i32),
         style: WINDOW_STYLE,
-    ) -> windows::core::Result<()> {
+    ) -> windows_result::Result<()> {
         let text = wide(text);
         // SAFETY: strings are copied synchronously and the parent destroys child controls.
         unsafe {

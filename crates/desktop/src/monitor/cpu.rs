@@ -1,14 +1,12 @@
 //! Whole-machine CPU usage choice; PDH stays on the base sampling thread.
 use super::{Reading, SamplingError};
 use std::time::{Duration, Instant};
-use windows::{
-    Win32::System::Performance::{
-        PDH_CSTATUS_NEW_DATA, PDH_CSTATUS_VALID_DATA, PDH_FMT_COUNTERVALUE, PDH_FMT_DOUBLE,
-        PDH_HCOUNTER, PDH_HQUERY, PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData,
-        PdhGetFormattedCounterValue, PdhOpenQueryW,
-    },
-    core::{PCWSTR, w},
+use windows::Win32::System::Performance::{
+    PDH_CSTATUS_NEW_DATA, PDH_CSTATUS_VALID_DATA, PDH_FMT_COUNTERVALUE, PDH_FMT_DOUBLE,
+    PDH_HCOUNTER, PDH_HQUERY, PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData,
+    PdhGetFormattedCounterValue, PdhOpenQueryW,
 };
+use windows_strings::{PCWSTR, w};
 
 const COUNTER_PATH: PCWSTR = w!("\\Processor Information(_Total)\\% Processor Utility");
 const MAX_SAMPLE_GAP: Duration = Duration::from_secs(5);

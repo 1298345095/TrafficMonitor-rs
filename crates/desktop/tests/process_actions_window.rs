@@ -22,15 +22,13 @@ use traffic_monitor_rs::{
         CaptureState, ProcessIdentity, ProcessMonitorController, ProcessSnapshot, ProcessTraffic,
     },
 };
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, POINT, WPARAM},
-        Graphics::Gdi::ClientToScreen,
-        System::StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop},
-        UI::{Controls::*, WindowsAndMessaging::*},
-    },
-    core::{PCWSTR, w},
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, POINT, WPARAM},
+    Graphics::Gdi::ClientToScreen,
+    System::StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop},
+    UI::{Controls::*, WindowsAndMessaging::*},
 };
+use windows_strings::{PCWSTR, w};
 
 struct Dialogs {
     choices: RefCell<VecDeque<Action>>,

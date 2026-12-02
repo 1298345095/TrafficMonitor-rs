@@ -23,9 +23,9 @@ use windows::Win32::{
         WindowsAndMessaging::SW_SHOWNORMAL,
     },
 };
-use windows::core::{PCWSTR, w};
 use windows_core::Owned;
-fn failure(operation: &str, error: &windows::core::Error) -> ActionOutcome {
+use windows_strings::{PCWSTR, w};
+fn failure(operation: &str, error: &windows_result::Error) -> ActionOutcome {
     ActionOutcome::Failed {
         operation: operation.into(),
         windows_error: Some(error.code().0 & 0xffff),
@@ -48,7 +48,7 @@ pub(super) fn file_action(request: &ActionRequest) -> ActionOutcome {
 }
 fn file_action_with(
     request: &ActionRequest,
-    execute_properties: impl FnOnce(&mut SHELLEXECUTEINFOW) -> windows::core::Result<()>,
+    execute_properties: impl FnOnce(&mut SHELLEXECUTEINFOW) -> windows_result::Result<()>,
 ) -> ActionOutcome {
     let Some(path) = request.target.path.as_ref() else {
         if let Some(error) = &request.target.path_error {
@@ -164,7 +164,7 @@ pub(super) fn terminate(target: &ActionTarget) -> ActionOutcome {
     match unsafe { WaitForSingleObject(*handle, 0) } {
         WAIT_OBJECT_0 => return ActionOutcome::AlreadyExited,
         WAIT_TIMEOUT => {}
-        _ => return failure("WaitForSingleObject", &windows::core::Error::from_thread()),
+        _ => return failure("WaitForSingleObject", &windows_result::Error::from_thread()),
     }
     // SAFETY: same owned handle whose birth was checked, with PROCESS_TERMINATE access.
     if let Err(error) = unsafe { TerminateProcess(*handle, 1) } {
@@ -177,7 +177,7 @@ pub(super) fn terminate(target: &ActionTarget) -> ActionOutcome {
     // SAFETY: bounded background wait on the same pinned instance, never an arbitrary PID reopen.
     match unsafe { WaitForSingleObject(*handle, 3000) } {
         WAIT_OBJECT_0 => ActionOutcome::Terminated,
-        WAIT_FAILED => failure("WaitForSingleObject", &windows::core::Error::from_thread()),
+        WAIT_FAILED => failure("WaitForSingleObject", &windows_result::Error::from_thread()),
         _ => ActionOutcome::TerminationRequested,
     }
 }

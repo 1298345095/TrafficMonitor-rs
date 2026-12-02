@@ -17,7 +17,7 @@ use windows::Win32::{
 };
 
 impl State {
-    pub(super) fn present_background(&self, hwnd: HWND) -> windows::core::Result<()> {
+    pub(super) fn present_background(&self, hwnd: HWND) -> windows_result::Result<()> {
         if !self.presentation.visible.get() {
             return Ok(());
         }
@@ -54,7 +54,7 @@ impl State {
         &self,
         hwnd: HWND,
         mode: RankingColorMode,
-    ) -> windows::core::Result<()> {
+    ) -> windows_result::Result<()> {
         // Keep the requested preference even when only the native fallback is available.
         self.theme.color_mode.set(mode);
         // Preflight every destination before publishing colors. Custom brushes, when
@@ -70,7 +70,7 @@ impl State {
             .into_iter()
             .any(|control| !unsafe { IsWindow(Some(control)) }.as_bool())
         {
-            return Err(windows::core::Error::new(
+            return Err(windows_result::Error::new(
                 windows::Win32::Foundation::E_HANDLE,
                 l10n::text("ui.the_process_details_window_is_unavailable_for_theme_application"),
             ));
@@ -116,7 +116,7 @@ impl State {
         }
         self.present_background(hwnd)?;
         if let Some(error) = self.theme.error.borrow().as_ref() {
-            return Err(windows::core::Error::new(
+            return Err(windows_result::Error::new(
                 windows::Win32::Foundation::E_FAIL,
                 error.clone(),
             ));

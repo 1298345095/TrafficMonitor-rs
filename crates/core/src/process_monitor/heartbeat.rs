@@ -4,14 +4,12 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 use crate::service::win;
 use std::{io, time::Duration};
-use windows::{
-    Win32::System::Diagnostics::Etw::{
-        CONTROLTRACE_HANDLE, EVENT_CONTROL_CODE_ENABLE_PROVIDER, EVENT_DATA_DESCRIPTOR,
-        EVENT_DESCRIPTOR, EVENT_RECORD, EnableTraceEx2, EventRegister, EventUnregister, EventWrite,
-        REGHANDLE,
-    },
-    core::GUID,
+use windows::Win32::System::Diagnostics::Etw::{
+    CONTROLTRACE_HANDLE, EVENT_CONTROL_CODE_ENABLE_PROVIDER, EVENT_DATA_DESCRIPTOR,
+    EVENT_DESCRIPTOR, EVENT_RECORD, EnableTraceEx2, EventRegister, EventUnregister, EventWrite,
+    REGHANDLE,
 };
+use windows_core::GUID;
 
 pub(super) const PROVIDER: GUID = GUID::from_u128(0xd242030b_8602_4a61_9d74_9f650b38ba37);
 pub(super) const LIMIT: Duration = Duration::from_secs(10);

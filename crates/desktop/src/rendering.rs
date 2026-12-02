@@ -4,28 +4,28 @@
     reason = "owned DirectWrite/Direct2D interfaces used on the window thread"
 )]
 #![deny(unsafe_op_in_unsafe_fn)]
-use windows::{
-    Win32::{
-        Foundation::RPC_E_CHANGED_MODE,
-        Graphics::{
-            Direct2D::{
-                Common::{D2D_RECT_F, D2D1_COLOR_F},
-                D2D1_DRAW_TEXT_OPTIONS, D2D1_DRAW_TEXT_OPTIONS_CLIP, ID2D1Brush,
-                ID2D1DeviceContext, ID2D1RenderTarget,
-            },
-            DirectWrite::{
-                DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_ITALIC,
-                DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_WEIGHT_NORMAL,
-                DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT, DWRITE_TEXT_METRICS,
-                DWRITE_TEXT_RANGE, DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory,
-                IDWriteFactory, IDWriteTextFormat, IDWriteTextLayout,
-            },
+use windows::Win32::{
+    Foundation::RPC_E_CHANGED_MODE,
+    Graphics::{
+        Direct2D::{
+            Common::{D2D_RECT_F, D2D1_COLOR_F},
+            D2D1_DRAW_TEXT_OPTIONS, D2D1_DRAW_TEXT_OPTIONS_CLIP, ID2D1Brush, ID2D1DeviceContext,
+            ID2D1RenderTarget,
+        },
+        DirectWrite::{
+            DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_ITALIC,
+            DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_WEIGHT_NORMAL,
+            DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT, DWRITE_TEXT_METRICS,
+            DWRITE_TEXT_RANGE, DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory, IDWriteFactory,
+            IDWriteTextFormat, IDWriteTextLayout,
         },
     },
-    core::{Interface, PCWSTR, Result, w},
 };
 use windows_canvas::{ColorF, DrawingSession, Paint};
+use windows_core::Interface;
 use windows_numerics::Vector2;
+use windows_result::Result;
+use windows_strings::{PCWSTR, w};
 #[cfg(test)]
 mod apartment_tests;
 pub(crate) mod composition;

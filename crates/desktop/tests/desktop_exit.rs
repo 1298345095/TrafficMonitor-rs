@@ -49,18 +49,16 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use traffic_monitor_rs::user_data::UserData;
-use windows::{
-    Win32::{
-        Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM},
-        System::{
-            LibraryLoader::GetModuleHandleW,
-            StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, HDESK, SetThreadDesktop},
-            Threading::GetCurrentThreadId,
-        },
-        UI::WindowsAndMessaging::*,
+use windows::Win32::{
+    Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM},
+    System::{
+        LibraryLoader::GetModuleHandleW,
+        StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, HDESK, SetThreadDesktop},
+        Threading::GetCurrentThreadId,
     },
-    core::{PCWSTR, w},
+    UI::WindowsAndMessaging::*,
 };
+use windows_strings::{PCWSTR, w};
 
 static REJECT_NOTIFICATION: AtomicBool = AtomicBool::new(false);
 static REENTER_TASKBAR_CREATED: AtomicBool = AtomicBool::new(false);
@@ -177,12 +175,12 @@ unsafe fn probe_all_dialogs(controller: HWND, root: &std::path::Path) {
         "floating-shortcut.json",
         "taskbar-shortcut.json",
     ];
-    unsafe extern "system" fn collect(hwnd: HWND, data: LPARAM) -> windows::core::BOOL {
+    unsafe extern "system" fn collect(hwnd: HWND, data: LPARAM) -> windows_result::BOOL {
         // SAFETY: synchronous enumeration borrows this vector only until returning.
         unsafe {
             (*(data.0 as *mut Vec<HWND>)).push(hwnd);
         }
-        windows::core::BOOL(1)
+        windows_result::BOOL(1)
     }
     let settings = || {
         SETTINGS
@@ -1162,7 +1160,7 @@ fn native_font_info(child: HWND) -> (isize, windows::Win32::Graphics::Gdi::TMPF_
 }
 
 fn probe_controller_fonts(parent: HWND) {
-    unsafe extern "system" fn collect(child: HWND, data: LPARAM) -> windows::core::BOOL {
+    unsafe extern "system" fn collect(child: HWND, data: LPARAM) -> windows_result::BOOL {
         // SAFETY: EnumChildWindows synchronously borrows the output vector; native queries finish
         // before its exclusive borrow, and fixture controls stay live through this enumeration.
         unsafe {
@@ -1179,7 +1177,7 @@ fn probe_controller_fonts(parent: HWND) {
                 output.push((id, assigned, pitch.0));
             }
         }
-        windows::core::BOOL(1)
+        windows_result::BOOL(1)
     }
     let mut fonts = Vec::<(i32, isize, u8)>::new();
     // SAFETY: the vector is exclusively borrowed by the synchronous callback until it returns.
@@ -1695,20 +1693,18 @@ fn taskbar_created_during_native_reservation_change_recovers_and_exits() {
 )]
 fn run_hidden_fixture(name: &str) {
     use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
-    use windows::{
-        Win32::{
-            Foundation::{
-                CloseHandle, HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, SetHandleInformation,
-                WAIT_OBJECT_0,
-            },
-            System::Threading::{
-                CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, GetExitCodeProcess,
-                PROCESS_INFORMATION, STARTF_USESHOWWINDOW, STARTF_USESTDHANDLES, STARTUPINFOW,
-                TerminateProcess, WaitForSingleObject,
-            },
+    use windows::Win32::{
+        Foundation::{
+            CloseHandle, HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, SetHandleInformation,
+            WAIT_OBJECT_0,
         },
-        core::PWSTR,
+        System::Threading::{
+            CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, GetExitCodeProcess,
+            PROCESS_INFORMATION, STARTF_USESHOWWINDOW, STARTF_USESTDHANDLES, STARTUPINFOW,
+            TerminateProcess, WaitForSingleObject,
+        },
     };
+    use windows_strings::PWSTR;
     let output_directory = std::env::var_os("TM_HIDDEN_FIXTURE_LOG_DIR")
         .map_or_else(std::env::temp_dir, std::path::PathBuf::from);
     let output_path = output_directory.join(format!(

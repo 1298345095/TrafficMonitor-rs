@@ -14,16 +14,14 @@ use traffic_monitor_rs::{
     monitor::{GpuCounters, GpuDevice, GpuEngineCounter, Reading},
     user_data::UserData,
 };
-use windows::{
-    Win32::{
-        Foundation::{HWND, WPARAM},
-        UI::WindowsAndMessaging::{
-            CB_SETCURSEL, CreateWindowExW, DestroyWindow, GetDlgItem, SendMessageW,
-            WINDOW_EX_STYLE, WS_OVERLAPPEDWINDOW,
-        },
+use windows::Win32::{
+    Foundation::{HWND, WPARAM},
+    UI::WindowsAndMessaging::{
+        CB_SETCURSEL, CreateWindowExW, DestroyWindow, GetDlgItem, SendMessageW, WINDOW_EX_STYLE,
+        WS_OVERLAPPEDWINDOW,
     },
-    core::w,
 };
+use windows_strings::w;
 
 struct HiddenWindow(HWND);
 impl Drop for HiddenWindow {

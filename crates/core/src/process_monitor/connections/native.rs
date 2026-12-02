@@ -15,24 +15,22 @@ use std::{
     mem::{offset_of, size_of},
     net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6},
 };
-use windows::{
-    Win32::{
-        Foundation::{ERROR_INSUFFICIENT_BUFFER, FILETIME, HANDLE, WAIT_TIMEOUT},
-        NetworkManagement::IpHelper::{
-            GetExtendedTcpTable, GetExtendedUdpTable, MIB_TCP6ROW_OWNER_PID,
-            MIB_TCP6TABLE_OWNER_PID, MIB_TCPROW_OWNER_PID, MIB_TCPTABLE_OWNER_PID,
-            MIB_UDP6ROW_OWNER_PID, MIB_UDP6TABLE_OWNER_PID, MIB_UDPROW_OWNER_PID,
-            MIB_UDPTABLE_OWNER_PID, TCP_TABLE_OWNER_PID_ALL, UDP_TABLE_OWNER_PID,
-        },
-        Networking::WinSock::{AF_INET, AF_INET6},
-        System::Threading::{
-            GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-            PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW, WaitForSingleObject,
-        },
+use windows::Win32::{
+    Foundation::{ERROR_INSUFFICIENT_BUFFER, FILETIME, HANDLE, WAIT_TIMEOUT},
+    NetworkManagement::IpHelper::{
+        GetExtendedTcpTable, GetExtendedUdpTable, MIB_TCP6ROW_OWNER_PID, MIB_TCP6TABLE_OWNER_PID,
+        MIB_TCPROW_OWNER_PID, MIB_TCPTABLE_OWNER_PID, MIB_UDP6ROW_OWNER_PID,
+        MIB_UDP6TABLE_OWNER_PID, MIB_UDPROW_OWNER_PID, MIB_UDPTABLE_OWNER_PID,
+        TCP_TABLE_OWNER_PID_ALL, UDP_TABLE_OWNER_PID,
     },
-    core::PWSTR,
+    Networking::WinSock::{AF_INET, AF_INET6},
+    System::Threading::{
+        GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW, WaitForSingleObject,
+    },
 };
 use windows_core::Owned;
+use windows_strings::PWSTR;
 fn error(operation: &str, value: &io::Error) -> CaptureError {
     CaptureError {
         operation: operation.into(),
@@ -41,7 +39,7 @@ fn error(operation: &str, value: &io::Error) -> CaptureError {
     }
 }
 #[allow(clippy::needless_pass_by_value, reason = "Result::map_err adapter")]
-fn win(value: windows::core::Error) -> io::Error {
+fn win(value: windows_result::Error) -> io::Error {
     io::Error::from_raw_os_error(value.code().0 & 0xffff)
 }
 fn birth(handle: &Owned<HANDLE>) -> io::Result<u64> {

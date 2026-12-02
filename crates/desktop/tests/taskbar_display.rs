@@ -2102,20 +2102,18 @@ fn chosen_content_changes_reserved_width_once_and_survives_child_recovery() {
         assert_eq!(host.buttons_rect(), original);
     });
 }
-use windows::{
-    Win32::{
-        Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM},
-        System::{
-            LibraryLoader::GetModuleHandleW,
-            StationsAndDesktops::{
-                CloseDesktop, CreateDesktopW, DESKTOP_CONTROL_FLAGS, HDESK, SetThreadDesktop,
-            },
-            Threading::GetCurrentThreadId,
+use windows::Win32::{
+    Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM},
+    System::{
+        LibraryLoader::GetModuleHandleW,
+        StationsAndDesktops::{
+            CloseDesktop, CreateDesktopW, DESKTOP_CONTROL_FLAGS, HDESK, SetThreadDesktop,
         },
-        UI::WindowsAndMessaging::*,
+        Threading::GetCurrentThreadId,
     },
-    core::{PCWSTR, w},
+    UI::WindowsAndMessaging::*,
 };
+use windows_strings::{PCWSTR, w};
 
 struct Host {
     desktop: HDESK,

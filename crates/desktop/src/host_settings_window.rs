@@ -5,23 +5,20 @@ use std::{io, path::PathBuf};
 use traffic_monitor_rs::host_settings::{HostSettingsImport, HostSettingsStore, ReimportPolicy};
 use traffic_monitor_rs::localization as l10n;
 use traffic_monitor_rs::native_ui_dpi::create_window;
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-        Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
-        UI::WindowsAndMessaging::{
-            BM_GETCHECK, BS_AUTOCHECKBOX, CW_USEDEFAULT, DefWindowProcW, DestroyWindow,
-            ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GW_OWNER, GetDlgItem,
-            GetWindow, GetWindowTextLengthW, GetWindowTextW, HMENU, IDYES, IsDialogMessageW,
-            MB_ICONQUESTION, MB_YESNO, MSG, MessageBoxW, PostMessageW, RegisterClassW, SW_HIDE,
-            SW_RESTORE, SendMessageW, SetForegroundWindow, SetWindowTextW, ShowWindow,
-            WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WNDCLASSW, WS_BORDER, WS_CAPTION,
-            WS_CHILD, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
-            WS_VSCROLL,
-        },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
+    UI::WindowsAndMessaging::{
+        BM_GETCHECK, BS_AUTOCHECKBOX, CW_USEDEFAULT, DefWindowProcW, DestroyWindow, ES_AUTOHSCROLL,
+        ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GW_OWNER, GetDlgItem, GetWindow,
+        GetWindowTextLengthW, GetWindowTextW, HMENU, IDYES, IsDialogMessageW, MB_ICONQUESTION,
+        MB_YESNO, MSG, MessageBoxW, PostMessageW, RegisterClassW, SW_HIDE, SW_RESTORE,
+        SendMessageW, SetForegroundWindow, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE,
+        WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD,
+        WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
     },
-    core::{PCWSTR, w},
 };
+use windows_strings::{PCWSTR, w};
 
 pub const OPEN_HOST_SETTINGS_IMPORT: u16 = 41100;
 pub const PREVIEW_HOST_SETTINGS_IMPORT: u16 = 41101;
@@ -33,7 +30,7 @@ pub struct HostSettingsWindow {
     hwnd: HWND,
 }
 impl HostSettingsWindow {
-    pub fn create(parent: HWND) -> windows::core::Result<Self> {
+    pub fn create(parent: HWND) -> windows_result::Result<Self> {
         let class = WNDCLASSW {
             lpfnWndProc: Some(window_proc),
             lpszClassName: w!("TrafficMonitorRs.HostSettingsImport.v1"),
@@ -43,7 +40,7 @@ impl HostSettingsWindow {
         // SAFETY: the callback and static class name remain valid for this process.
         unsafe {
             if RegisterClassW(&raw const class) == 0 {
-                return Err(windows::core::Error::from_thread());
+                return Err(windows_result::Error::from_thread());
             }
             let hwnd = create_window(
                 WINDOW_EX_STYLE::default(),
@@ -105,7 +102,7 @@ impl HostSettingsWindow {
         id: i32,
         rect: (i32, i32, i32, i32),
         style: WINDOW_STYLE,
-    ) -> windows::core::Result<()> {
+    ) -> windows_result::Result<()> {
         let text = wide(text);
         // SAFETY: Win32 copies strings synchronously and the owned parent destroys its children.
         unsafe {

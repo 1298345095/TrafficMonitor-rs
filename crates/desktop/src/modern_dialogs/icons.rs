@@ -1,7 +1,7 @@
 //! Copies a borrowed shell HICON into immutable WIC-encoded PNG bytes for `WinUI`.
 use windows::Win32::UI::WindowsAndMessaging::HICON;
 
-pub fn encode(icon: HICON) -> windows::core::Result<windows_reactor::EncodedImage> {
+pub fn encode(icon: HICON) -> windows_result::Result<windows_reactor::EncodedImage> {
     traffic_monitor_rs::native_image::encode_icon_png(icon).map(windows_reactor::EncodedImage::new)
 }
 

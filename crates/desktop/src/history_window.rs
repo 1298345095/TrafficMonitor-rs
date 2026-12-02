@@ -18,36 +18,32 @@ use traffic_monitor_rs::{
     localization as l10n,
     monitor::HistorySnapshot,
 };
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, RECT, SYSTEMTIME, WPARAM},
-        Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
-        UI::{
-            Controls::{
-                ICC_DATE_CLASSES, ICC_LISTVIEW_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx,
-                LVCF_TEXT, LVCF_WIDTH, LVCOLUMNW, LVIF_TEXT, LVITEMW, LVM_DELETEALLITEMS,
-                LVM_INSERTCOLUMNW, LVM_INSERTITEMW, LVM_SETCOLUMNWIDTH,
-                LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETITEMTEXTW, LVN_COLUMNCLICK,
-                LVS_EX_DOUBLEBUFFER, LVS_REPORT, LVS_SINGLESEL, MCM_GETCURSEL,
-                MCM_SETFIRSTDAYOFWEEK, MCN_SELCHANGE, MCN_SELECT, MCS_NOTODAYCIRCLE, NMHDR,
-                NMLISTVIEW,
-            },
-            WindowsAndMessaging::{
-                CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST,
-                CREATESTRUCTW, CW_USEDEFAULT, DefWindowProcW, DestroyWindow, ES_AUTOHSCROLL,
-                ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GWLP_USERDATA, GetClientRect,
-                GetDlgItem, GetWindowLongPtrW, GetWindowTextW, HMENU, IDC_ARROW, IsDialogMessageW,
-                IsWindow, LoadCursorW, MINMAXINFO, MSG, MoveWindow, RegisterClassW, SW_HIDE,
-                SW_RESTORE, SW_SHOW, SendMessageW, SetForegroundWindow, SetTimer,
-                SetWindowLongPtrW, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE,
-                WM_CLOSE, WM_COMMAND, WM_GETMINMAXINFO, WM_NCCREATE, WM_NCDESTROY, WM_NOTIFY,
-                WM_SETREDRAW, WM_SIZE, WM_TIMER, WNDCLASSW, WS_BORDER, WS_CHILD,
-                WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
-            },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, RECT, SYSTEMTIME, WPARAM},
+    Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
+    UI::{
+        Controls::{
+            ICC_DATE_CLASSES, ICC_LISTVIEW_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx,
+            LVCF_TEXT, LVCF_WIDTH, LVCOLUMNW, LVIF_TEXT, LVITEMW, LVM_DELETEALLITEMS,
+            LVM_INSERTCOLUMNW, LVM_INSERTITEMW, LVM_SETCOLUMNWIDTH, LVM_SETEXTENDEDLISTVIEWSTYLE,
+            LVM_SETITEMTEXTW, LVN_COLUMNCLICK, LVS_EX_DOUBLEBUFFER, LVS_REPORT, LVS_SINGLESEL,
+            MCM_GETCURSEL, MCM_SETFIRSTDAYOFWEEK, MCN_SELCHANGE, MCN_SELECT, MCS_NOTODAYCIRCLE,
+            NMHDR, NMLISTVIEW,
+        },
+        WindowsAndMessaging::{
+            CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST,
+            CREATESTRUCTW, CW_USEDEFAULT, DefWindowProcW, DestroyWindow, ES_AUTOHSCROLL,
+            ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GWLP_USERDATA, GetClientRect, GetDlgItem,
+            GetWindowLongPtrW, GetWindowTextW, HMENU, IDC_ARROW, IsDialogMessageW, IsWindow,
+            LoadCursorW, MINMAXINFO, MSG, MoveWindow, RegisterClassW, SW_HIDE, SW_RESTORE, SW_SHOW,
+            SendMessageW, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowTextW,
+            ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_GETMINMAXINFO,
+            WM_NCCREATE, WM_NCDESTROY, WM_NOTIFY, WM_SETREDRAW, WM_SIZE, WM_TIMER, WNDCLASSW,
+            WS_BORDER, WS_CHILD, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
         },
     },
-    core::{PCWSTR, PWSTR, w},
 };
+use windows_strings::{PCWSTR, PWSTR, w};
 
 pub const OPEN_HISTORY: u16 = 40500;
 const LIST: u16 = 1600;
@@ -105,24 +101,24 @@ pub struct HistoryWindow {
 }
 impl HistoryWindow {
     #[allow(dead_code, reason = "isolated native tests do not persist preferences")]
-    pub fn create(parent: HWND) -> windows::core::Result<Self> {
+    pub fn create(parent: HWND) -> windows_result::Result<Self> {
         Self::create_inner(parent, None)
     }
-    pub fn create_with_root(parent: HWND, root: PathBuf) -> windows::core::Result<Self> {
+    pub fn create_with_root(parent: HWND, root: PathBuf) -> windows_result::Result<Self> {
         Self::create_inner(parent, Some(root))
     }
     #[allow(
         clippy::too_many_lines,
         reason = "keep native window and worker ownership construction together"
     )]
-    fn create_inner(parent: HWND, root: Option<PathBuf>) -> windows::core::Result<Self> {
+    fn create_inner(parent: HWND, root: Option<PathBuf>) -> windows_result::Result<Self> {
         let controls = INITCOMMONCONTROLSEX {
             dwSize: u32::try_from(size_of::<INITCOMMONCONTROLSEX>()).expect("control size"),
             dwICC: ICC_LISTVIEW_CLASSES | ICC_DATE_CLASSES,
         };
         // SAFETY: initialized common-control structure is live for this synchronous call.
         if !unsafe { InitCommonControlsEx(&raw const controls) }.as_bool() {
-            return Err(windows::core::Error::from_thread());
+            return Err(windows_result::Error::from_thread());
         }
         let class = WNDCLASSW {
             lpfnWndProc: Some(window_proc),
@@ -134,7 +130,7 @@ impl HistoryWindow {
         };
         // SAFETY: class callback/name are static; desktop creates one history window per run.
         if unsafe { RegisterClassW(&raw const class) } == 0 {
-            return Err(windows::core::Error::from_thread());
+            return Err(windows_result::Error::from_thread());
         }
         let (sender, requests) = mpsc::channel::<Request>();
         let (replies, receiver) = mpsc::channel();
@@ -167,7 +163,7 @@ impl HistoryWindow {
                 }
             })
             .map_err(|error| {
-                windows::core::Error::new(windows::Win32::Foundation::E_FAIL, error.to_string())
+                windows_result::Error::new(windows::Win32::Foundation::E_FAIL, error.to_string())
             })?;
         let (settings, error) = root
             .as_ref()
@@ -232,7 +228,7 @@ impl HistoryWindow {
         clippy::too_many_lines,
         reason = "one declarative native control construction sequence"
     )]
-    fn initialize(&self) -> windows::core::Result<()> {
+    fn initialize(&self) -> windows_result::Result<()> {
         let hwnd = self.hwnd;
         child(
             hwnd,
@@ -413,7 +409,7 @@ impl HistoryWindow {
             }
             .0 == -1
             {
-                return Err(windows::core::Error::from_thread());
+                return Err(windows_result::Error::from_thread());
             }
         }
         child(
@@ -446,7 +442,7 @@ impl HistoryWindow {
         self.state.layout();
         // SAFETY: timer belongs to the live UI window; no external callback is retained.
         if unsafe { SetTimer(Some(hwnd), QUERY_TIMER, 50, None) } == 0 {
-            return Err(windows::core::Error::from_thread());
+            return Err(windows_result::Error::from_thread());
         }
         Ok(())
     }
@@ -454,7 +450,7 @@ impl HistoryWindow {
         clippy::unnecessary_wraps,
         reason = "retain the existing desktop refresh contract; query failures are asynchronous"
     )]
-    pub fn refresh(&self, snapshot: &HistorySnapshot) -> windows::core::Result<()> {
+    pub fn refresh(&self, snapshot: &HistorySnapshot) -> windows_result::Result<()> {
         self.state.status.replace(snapshot.status.clone());
         self.state.render_status();
         if self.state.generation.get() == 0 || self.state.rows.borrow().as_ref() != &snapshot.rows {
@@ -937,7 +933,7 @@ fn child(
     id: u16,
     bounds: [i32; 4],
     style: u32,
-) -> windows::core::Result<HWND> {
+) -> windows_result::Result<HWND> {
     let class = wide(class);
     let text = wide(text); /* SAFETY: parent owns children; strings are copied synchronously during creation. */
     unsafe {

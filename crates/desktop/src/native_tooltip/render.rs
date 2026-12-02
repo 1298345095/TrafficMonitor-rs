@@ -1,25 +1,24 @@
 use crate::rendering::{TextEngine, canvas_color, composition::Surface};
-use windows::{
-    Win32::{
-        Foundation::{E_INVALIDARG, HWND, RECT},
-        Graphics::{
-            Direct2D::{D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_DRAW_TEXT_OPTIONS_NO_SNAP},
-            DirectWrite::{
-                DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_METRICS, DWRITE_FONT_STRETCH_NORMAL,
-                DWRITE_FONT_STYLE_ITALIC, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT,
-                DWRITE_PARAGRAPH_ALIGNMENT_NEAR, DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE,
-                DWRITE_WORD_WRAPPING_WRAP, DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat,
-            },
-            Gdi::{COLOR_INFOBK, COLOR_INFOTEXT, COLOR_WINDOWFRAME, GetSysColor, LOGFONTW},
+use windows::Win32::{
+    Foundation::{E_INVALIDARG, HWND, RECT},
+    Graphics::{
+        Direct2D::{D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_DRAW_TEXT_OPTIONS_NO_SNAP},
+        DirectWrite::{
+            DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_METRICS, DWRITE_FONT_STRETCH_NORMAL,
+            DWRITE_FONT_STYLE_ITALIC, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT,
+            DWRITE_PARAGRAPH_ALIGNMENT_NEAR, DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE,
+            DWRITE_WORD_WRAPPING_WRAP, DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat,
         },
-        UI::{
-            HiDpi::{GetDpiForWindow, SystemParametersInfoForDpi},
-            WindowsAndMessaging::{NONCLIENTMETRICSW, SPI_GETNONCLIENTMETRICS},
-        },
+        Gdi::{COLOR_INFOBK, COLOR_INFOTEXT, COLOR_WINDOWFRAME, GetSysColor, LOGFONTW},
     },
-    core::{Error, PCWSTR, Result, w},
+    UI::{
+        HiDpi::{GetDpiForWindow, SystemParametersInfoForDpi},
+        WindowsAndMessaging::{NONCLIENTMETRICSW, SPI_GETNONCLIENTMETRICS},
+    },
 };
 use windows_canvas::Rect;
+use windows_result::{Error, Result};
+use windows_strings::{PCWSTR, w};
 
 const BASE_DPI: f32 = 96.0;
 const MAX_WIDTH_DIP: f32 = 480.0;

@@ -6,18 +6,16 @@ use traffic_monitor_rs::localization as l10n;
 use traffic_monitor_rs::monitor::{CpuUsageMethod, DiskSnapshot, GpuSnapshot, Reading};
 use traffic_monitor_rs::native_ui_dpi::create_window;
 use traffic_monitor_rs::taskbar_target::{TaskbarTarget, TaskbarTargetPreference};
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, WPARAM},
-        UI::WindowsAndMessaging::{
-            CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, CB_SETDROPPEDWIDTH,
-            CBS_DROPDOWNLIST, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY,
-            GetWindowTextW, HMENU, SendMessageW, SetWindowTextW, WINDOW_EX_STYLE, WINDOW_STYLE,
-            WS_CHILD, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
-        },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, WPARAM},
+    UI::WindowsAndMessaging::{
+        CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, CB_SETDROPPEDWIDTH,
+        CBS_DROPDOWNLIST, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY,
+        GetWindowTextW, HMENU, SendMessageW, SetWindowTextW, WINDOW_EX_STYLE, WINDOW_STYLE,
+        WS_CHILD, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
     },
-    core::{PCWSTR, w},
 };
+use windows_strings::{PCWSTR, w};
 
 pub const APPLY_DISPLAY_SETTINGS: u16 = 40400;
 pub const CPU_USAGE_METHOD_CONTROL: u16 = 3502;
@@ -81,7 +79,7 @@ impl SettingsControls {
         parent: HWND,
         settings: &DisplaySettings,
         status: &str,
-    ) -> windows::core::Result<Self> {
+    ) -> windows_result::Result<Self> {
         let mut taskbar = ControlGroup::new(parent);
         taskbar.label(l10n::text("ui.display"), (20, 80, 70, 26))?;
         let target = taskbar.combo(3501, 100, 80, 610)?;
@@ -666,11 +664,11 @@ impl ControlGroup {
             widgets: Vec::new(),
         }
     }
-    fn label(&mut self, text: &str, bounds: (i32, i32, i32, i32)) -> windows::core::Result<()> {
+    fn label(&mut self, text: &str, bounds: (i32, i32, i32, i32)) -> windows_result::Result<()> {
         self.control(w!("STATIC"), text, 0, bounds, WINDOW_STYLE::default())?;
         Ok(())
     }
-    fn group(&mut self, text: &str, bounds: (i32, i32, i32, i32)) -> windows::core::Result<()> {
+    fn group(&mut self, text: &str, bounds: (i32, i32, i32, i32)) -> windows_result::Result<()> {
         self.control(
             w!("BUTTON"),
             text,
@@ -680,7 +678,7 @@ impl ControlGroup {
         )?;
         Ok(())
     }
-    fn combo(&mut self, id: usize, x: i32, y: i32, width: i32) -> windows::core::Result<HWND> {
+    fn combo(&mut self, id: usize, x: i32, y: i32, width: i32) -> windows_result::Result<HWND> {
         let window = combo(self.parent, id, x, y, width)?;
         self.widgets.push(window);
         Ok(window)
@@ -692,13 +690,13 @@ impl ControlGroup {
         id: usize,
         bounds: (i32, i32, i32, i32),
         style: WINDOW_STYLE,
-    ) -> windows::core::Result<HWND> {
+    ) -> windows_result::Result<HWND> {
         let window = control(self.parent, class, text, id, bounds, style)?;
         self.widgets.push(window);
         Ok(window)
     }
 }
-fn combo(parent: HWND, id: usize, x: i32, y: i32, width: i32) -> windows::core::Result<HWND> {
+fn combo(parent: HWND, id: usize, x: i32, y: i32, width: i32) -> windows_result::Result<HWND> {
     control(
         parent,
         w!("COMBOBOX"),
@@ -715,7 +713,7 @@ fn control(
     id: usize,
     bounds: (i32, i32, i32, i32),
     style: WINDOW_STYLE,
-) -> windows::core::Result<HWND> {
+) -> windows_result::Result<HWND> {
     let text = wide(text);
     // SAFETY: current UI thread owns parent and children; class and text are copied by creation.
     unsafe {

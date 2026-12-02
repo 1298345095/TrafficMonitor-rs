@@ -10,35 +10,31 @@ use crate::{
     rendering::{Apartment, Font, TextEngine, draw_frame, hit_mask::Mask},
 };
 use std::{cell::RefCell, os::windows::ffi::OsStrExt, path::Path};
-use windows::{
-    Win32::{
-        Foundation::{D2DERR_RECREATE_TARGET, E_INVALIDARG, GENERIC_READ, RECT},
-        Graphics::{
-            Direct2D::{
-                Common::{
-                    D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT,
-                },
-                D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, D2D1_BITMAP_PROPERTIES,
-                D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_RENDER_TARGET_PROPERTIES,
-                D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateFactory, ID2D1Bitmap,
-                ID2D1DeviceContext, ID2D1Factory, ID2D1RenderTarget,
-            },
-            DirectWrite::{
-                DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
-                DWRITE_TEXT_ALIGNMENT_TRAILING, IDWriteTextLayout,
-            },
-            Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
-            Imaging::{
-                CLSID_WICImagingFactory, GUID_WICPixelFormat32bppBGR,
-                GUID_WICPixelFormat32bppPBGRA, IWICBitmap, IWICImagingFactory,
-                WICBitmapCacheOnLoad, WICBitmapDitherTypeNone, WICBitmapPaletteTypeCustom,
-                WICDecodeMetadataCacheOnLoad,
-            },
+use windows::Win32::{
+    Foundation::{D2DERR_RECREATE_TARGET, E_INVALIDARG, GENERIC_READ, RECT},
+    Graphics::{
+        Direct2D::{
+            Common::{D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT},
+            D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, D2D1_BITMAP_PROPERTIES,
+            D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_RENDER_TARGET_PROPERTIES,
+            D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateFactory, ID2D1Bitmap, ID2D1DeviceContext,
+            ID2D1Factory, ID2D1RenderTarget,
         },
-        System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
+        DirectWrite::{
+            DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
+            DWRITE_TEXT_ALIGNMENT_TRAILING, IDWriteTextLayout,
+        },
+        Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
+        Imaging::{
+            CLSID_WICImagingFactory, GUID_WICPixelFormat32bppBGR, GUID_WICPixelFormat32bppPBGRA,
+            IWICBitmap, IWICImagingFactory, WICBitmapCacheOnLoad, WICBitmapDitherTypeNone,
+            WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnLoad,
+        },
     },
-    core::{Error, IUnknown, Interface, PCWSTR, Result},
 };
+use windows_core::{IUnknown, Interface};
+use windows_result::{Error, Result};
+use windows_strings::PCWSTR;
 #[cfg(test)]
 mod tests;
 
@@ -49,9 +45,8 @@ struct Image {
 }
 pub(super) fn validate_pngs(large: &Path, small: &Path) -> Result<()> {
     let _apartment = Apartment::new()?;
-    // SAFETY: the factory and decoded buffers are released before the calling thread's guard.
-    let wic: IWICImagingFactory =
-        unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)? };
+    // The factory and decoded buffers are released before the calling thread's guard.
+    let wic: IWICImagingFactory = windows_core::create_instance(&CLSID_WICImagingFactory)?;
     Image::load(&wic, large, true)?;
     Image::load(&wic, small, true)?;
     Ok(())
@@ -148,8 +143,7 @@ impl Renderer {
         let apartment = Apartment::new()?;
         // SAFETY: apartment remains on this thread until after all its interfaces have been released.
         unsafe {
-            let wic: IWICImagingFactory =
-                CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+            let wic: IWICImagingFactory = windows_core::create_instance(&CLSID_WICImagingFactory)?;
             let factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
             let images = [
                 Image::load(&wic, &model.background_small, model.png)?,

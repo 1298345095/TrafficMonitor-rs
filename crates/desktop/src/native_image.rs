@@ -4,18 +4,16 @@
     reason = "thread-local WIC interfaces and synchronous icon/stream borrows"
 )]
 use crate::rendering::Apartment;
-use windows::{
-    Win32::{
-        Foundation::{E_FAIL, E_INVALIDARG},
-        Graphics::Imaging::{
-            CLSID_WICImagingFactory, GUID_ContainerFormatPng, GUID_WICPixelFormat32bppBGRA,
-            IWICImagingFactory, WICBitmapEncoderNoCache,
-        },
-        System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, STREAM_SEEK_END, STREAM_SEEK_SET},
-        UI::{Shell::SHCreateMemStream, WindowsAndMessaging::HICON},
+use windows::Win32::{
+    Foundation::{E_FAIL, E_INVALIDARG},
+    Graphics::Imaging::{
+        CLSID_WICImagingFactory, GUID_ContainerFormatPng, GUID_WICPixelFormat32bppBGRA,
+        IWICImagingFactory, WICBitmapEncoderNoCache,
     },
-    core::{Error, Result},
+    System::Com::{STREAM_SEEK_END, STREAM_SEEK_SET},
+    UI::{Shell::SHCreateMemStream, WindowsAndMessaging::HICON},
 };
+use windows_result::{Error, Result};
 
 #[cfg(test)]
 mod tests;
@@ -28,8 +26,7 @@ pub fn encode_icon_png(icon: HICON) -> Result<Vec<u8>> {
     // SAFETY: the caller keeps the borrowed icon live for this synchronous conversion.
     // All COM interfaces and the bitmap are released before the thread's apartment guard.
     unsafe {
-        let factory: IWICImagingFactory =
-            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+        let factory: IWICImagingFactory = windows_core::create_instance(&CLSID_WICImagingFactory)?;
         let bitmap = factory.CreateBitmapFromHICON(icon)?;
         let (mut width, mut height) = (0, 0);
         bitmap.GetSize(&raw mut width, &raw mut height)?;

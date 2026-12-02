@@ -2,23 +2,21 @@
 #![allow(unsafe_code, reason = "audited temporary tray probe")]
 use std::time::{Duration, Instant};
 use traffic_monitor_rs::notifications::{Notification, submit_to_tray};
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-        UI::{
-            Shell::{
-                NIF_ICON, NIF_MESSAGE, NIM_ADD, NIM_DELETE, NIM_SETVERSION, NOTIFYICON_VERSION_4,
-                NOTIFYICONDATAW, Shell_NotifyIconW,
-            },
-            WindowsAndMessaging::{
-                CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, IDI_APPLICATION,
-                LoadIconW, MSG, PM_REMOVE, PeekMessageW, RegisterClassW, TranslateMessage,
-                WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WNDCLASSW,
-            },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    UI::{
+        Shell::{
+            NIF_ICON, NIF_MESSAGE, NIM_ADD, NIM_DELETE, NIM_SETVERSION, NOTIFYICON_VERSION_4,
+            NOTIFYICONDATAW, Shell_NotifyIconW,
+        },
+        WindowsAndMessaging::{
+            CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, IDI_APPLICATION,
+            LoadIconW, MSG, PM_REMOVE, PeekMessageW, RegisterClassW, TranslateMessage,
+            WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WNDCLASSW,
         },
     },
-    core::w,
 };
+use windows_strings::w;
 const CALLBACK: u32 = WM_APP + 45;
 unsafe extern "system" fn proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if message == CALLBACK {
@@ -41,7 +39,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..Default::default()
         };
         if RegisterClassW(&raw const class) == 0 {
-            return Err(windows::core::Error::from_thread().into());
+            return Err(windows_result::Error::from_thread().into());
         }
         let hwnd = CreateWindowExW(
             WINDOW_EX_STYLE::default(),

@@ -1,12 +1,10 @@
 use super::*;
 use crate::rendering::composition::{Layer, test_window::Window};
-use windows::{
-    Win32::{
-        Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP},
-        UI::WindowsAndMessaging::{CreateWindowExW, WINDOW_EX_STYLE, WS_EX_NOACTIVATE, WS_POPUP},
-    },
-    core::w,
+use windows::Win32::{
+    Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP},
+    UI::WindowsAndMessaging::{CreateWindowExW, WINDOW_EX_STYLE, WS_EX_NOACTIVATE, WS_POPUP},
 };
+use windows_strings::w;
 
 fn window() -> Window {
     // SAFETY: hidden same-thread parent retains normal system redirection for native children.

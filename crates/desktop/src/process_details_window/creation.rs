@@ -8,22 +8,20 @@ use traffic_monitor_rs::{
     localization as l10n, process_actions::ActionWorker, process_details::ProcessDetailsModel,
     process_monitor::ProcessMonitorHandle,
 };
-use windows::{
-    Win32::{
-        Foundation::HWND,
-        Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
-        UI::{
-            Controls::{ICC_LISTVIEW_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx},
-            HiDpi::GetDpiForWindow,
-            WindowsAndMessaging::{
-                CW_USEDEFAULT, CreateWindowExW, IDC_ARROW, LoadCursorW, RegisterClassW,
-                SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetTimer, SetWindowPos, WINDOW_EX_STYLE,
-                WNDCLASSW, WS_CLIPCHILDREN, WS_OVERLAPPEDWINDOW,
-            },
+use windows::Win32::{
+    Foundation::HWND,
+    Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
+    UI::{
+        Controls::{ICC_LISTVIEW_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx},
+        HiDpi::GetDpiForWindow,
+        WindowsAndMessaging::{
+            CW_USEDEFAULT, CreateWindowExW, IDC_ARROW, LoadCursorW, RegisterClassW, SWP_NOACTIVATE,
+            SWP_NOMOVE, SWP_NOZORDER, SetTimer, SetWindowPos, WINDOW_EX_STYLE, WNDCLASSW,
+            WS_CLIPCHILDREN, WS_OVERLAPPEDWINDOW,
         },
     },
-    core::{PCWSTR, w},
 };
+use windows_strings::{PCWSTR, w};
 
 pub(super) fn create(
     parent: HWND,
@@ -32,7 +30,7 @@ pub(super) fn create(
     monitor: ProcessMonitorHandle,
     actions: ActionWorker,
     action_dialogs: Rc<dyn ActionDialogs>,
-) -> windows::core::Result<ProcessDetailsWindow> {
+) -> windows_result::Result<ProcessDetailsWindow> {
     let _dpi_context = DpiContext::enter()?;
     let state = Box::new(State::load(root, model, monitor, actions, action_dialogs));
     let settings = state.settings.borrow().clone();
@@ -44,7 +42,7 @@ pub(super) fn create(
     };
     // SAFETY: common-control initialization structure is initialized and lives for this call.
     if !unsafe { InitCommonControlsEx(&raw const controls) }.as_bool() {
-        return Err(windows::core::Error::from_thread());
+        return Err(windows_result::Error::from_thread());
     }
     let class = WNDCLASSW {
         lpfnWndProc: Some(procedure),
@@ -109,7 +107,7 @@ pub(super) fn create(
     metric_label::install_children(hwnd)?;
     // SAFETY: the live window owns this periodic timer; no callback or borrowed buffer escapes.
     if unsafe { SetTimer(Some(hwnd), REFRESH_TIMER, settings.refresh_ms, None) } == 0 {
-        return Err(windows::core::Error::from_thread());
+        return Err(windows_result::Error::from_thread());
     }
     Ok(window)
 }

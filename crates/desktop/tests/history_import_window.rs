@@ -10,14 +10,12 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use traffic_monitor_rs::{history::HistoryRecorder, monitor::MonitorWorker};
-use windows::{
-    Win32::{
-        Foundation::{LPARAM, WPARAM},
-        System::{StationsAndDesktops::*, Threading::GetCurrentThreadId},
-        UI::WindowsAndMessaging::*,
-    },
-    core::{PCWSTR, w},
+use windows::Win32::{
+    Foundation::{LPARAM, WPARAM},
+    System::{StationsAndDesktops::*, Threading::GetCurrentThreadId},
+    UI::WindowsAndMessaging::*,
 };
+use windows_strings::{PCWSTR, w};
 
 #[test]
 #[allow(

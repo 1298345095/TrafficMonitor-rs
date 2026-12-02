@@ -1,10 +1,11 @@
 //! Native TDH schema decoding into owned TCP/UDP event values.
 use crate::process_monitor::{Direction, Protocol};
 use std::io;
-use windows::{
-    Win32::System::Diagnostics::Etw::{EVENT_RECORD, PROPERTY_DATA_DESCRIPTOR, TdhGetProperty},
-    core::{GUID, PCWSTR, w},
+use windows::Win32::System::Diagnostics::Etw::{
+    EVENT_RECORD, PROPERTY_DATA_DESCRIPTOR, TdhGetProperty,
 };
+use windows_core::GUID;
+use windows_strings::{PCWSTR, w};
 
 pub(super) const TCP_GUID: GUID = GUID::from_u128(0x9a280ac0_c8e0_11d1_84e2_00c04fb998a2);
 pub(super) const UDP_GUID: GUID = GUID::from_u128(0xbf3a50c5_a9c9_4988_a005_2df0b7c80f80);

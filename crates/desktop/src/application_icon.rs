@@ -3,22 +3,21 @@
     unsafe_code,
     reason = "module resources and per-window icon ownership on the HWND thread"
 )]
-use windows::{
-    Win32::{
-        Foundation::{HINSTANCE, HWND, LPARAM, WPARAM},
-        System::LibraryLoader::GetModuleHandleW,
-        UI::{
-            HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi},
-            Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
-            WindowsAndMessaging::{
-                DestroyIcon, HICON, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, LoadIconW,
-                LoadImageW, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SendMessageW,
-                WM_DPICHANGED, WM_NCDESTROY, WM_SETICON,
-            },
+use windows::Win32::{
+    Foundation::{HINSTANCE, HWND, LPARAM, WPARAM},
+    System::LibraryLoader::GetModuleHandleW,
+    UI::{
+        HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi},
+        Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
+        WindowsAndMessaging::{
+            DestroyIcon, HICON, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, LoadIconW,
+            LoadImageW, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SendMessageW,
+            WM_DPICHANGED, WM_NCDESTROY, WM_SETICON,
         },
     },
-    core::{Error, PCWSTR, Result},
 };
+use windows_result::{Error, Result};
+use windows_strings::PCWSTR;
 
 // Matches the application icon group in app.rc. MAKEINTRESOURCE stores this ID in a pointer value.
 pub const RESOURCE_ID: u16 = 1;

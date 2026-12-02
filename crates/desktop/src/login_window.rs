@@ -5,21 +5,19 @@ use std::cell::Cell;
 use traffic_monitor_rs::localization as l10n;
 use traffic_monitor_rs::login::LoginSettings;
 use traffic_monitor_rs::native_ui_dpi::create_window;
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-        Graphics::Gdi::{COLOR_WINDOW, GetSysColorBrush},
-        UI::WindowsAndMessaging::{
-            BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CREATESTRUCTW, CW_USEDEFAULT,
-            DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, HMENU,
-            IsDialogMessageW, IsWindow, MSG, PostMessageW, RegisterClassW, SW_HIDE, SW_RESTORE,
-            SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowTextW, ShowWindow,
-            WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_NCCREATE, WM_NCDESTROY,
-            WNDCLASSW, WS_CAPTION, WS_CHILD, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
-        },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    Graphics::Gdi::{COLOR_WINDOW, GetSysColorBrush},
+    UI::WindowsAndMessaging::{
+        BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CREATESTRUCTW, CW_USEDEFAULT, DefWindowProcW,
+        DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, HMENU, IsDialogMessageW, IsWindow, MSG,
+        PostMessageW, RegisterClassW, SW_HIDE, SW_RESTORE, SendMessageW, SetForegroundWindow,
+        SetWindowLongPtrW, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE,
+        WM_COMMAND, WM_NCCREATE, WM_NCDESTROY, WNDCLASSW, WS_CAPTION, WS_CHILD, WS_OVERLAPPED,
+        WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
     },
-    core::{PCWSTR, w},
 };
+use windows_strings::{PCWSTR, w};
 
 pub const OPEN_LOGIN_SETTINGS: u16 = 42100;
 pub const APPLY_LOGIN_SETTINGS: u16 = 42101;
@@ -38,7 +36,7 @@ impl LoginWindow {
         parent: HWND,
         settings: LoginSettings,
         status: &str,
-    ) -> windows::core::Result<Self> {
+    ) -> windows_result::Result<Self> {
         let state = Box::new(State {
             parent,
             controls: Cell::new([HWND::default(); 3]),
@@ -53,7 +51,7 @@ impl LoginWindow {
         // SAFETY: static callback/class and stable boxed state outlive the owned native window.
         let hwnd = unsafe {
             if RegisterClassW(&raw const class) == 0 {
-                return Err(windows::core::Error::from_thread());
+                return Err(windows_result::Error::from_thread());
             }
             create_window(
                 WINDOW_EX_STYLE::default(),
@@ -131,7 +129,7 @@ impl LoginWindow {
         width: i32,
         height: i32,
         style: WINDOW_STYLE,
-    ) -> windows::core::Result<HWND> {
+    ) -> windows_result::Result<HWND> {
         let text = wide(text);
         // SAFETY: strings are terminated and copied; parent belongs to this UI thread.
         unsafe {

@@ -3,11 +3,9 @@
     reason = "malformed registry fixtures use private non-startup keys"
 )]
 use traffic_monitor_rs::login::LoginStartup;
-use windows::{
-    Win32::System::Registry::{HKEY, REG_SZ, RegSetValueExW},
-    core::w,
-};
+use windows::Win32::System::Registry::{HKEY, REG_SZ, RegSetValueExW};
 use windows_registry::{CURRENT_USER, Key};
+use windows_strings::w;
 
 struct Fixture {
     path: String,

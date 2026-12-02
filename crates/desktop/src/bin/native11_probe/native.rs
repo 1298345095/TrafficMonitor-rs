@@ -14,37 +14,36 @@ use std::{
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 use windows::Win32::Graphics::Gdi::MapWindowPoints;
-use windows::{
-    Win32::{
-        Foundation::{FILETIME, HWND, LPARAM, POINT, RECT},
-        System::{
-            LibraryLoader::{
-                FindResourceW, GetModuleHandleW, GetProcAddress, LoadResource, LockResource,
-                SizeofResource,
-            },
-            SystemInformation::{
-                GetVersionExW, GetWindowsDirectoryW, IMAGE_FILE_MACHINE, OSVERSIONINFOW,
-            },
-            Threading::{
-                GetCurrentProcess, GetProcessTimes, IsWow64Process2, OpenProcess,
-                PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
-            },
+use windows::Win32::{
+    Foundation::{FILETIME, HWND, LPARAM, POINT, RECT},
+    System::{
+        LibraryLoader::{
+            FindResourceW, GetModuleHandleW, GetProcAddress, LoadResource, LockResource,
+            SizeofResource,
         },
-        UI::{
-            HiDpi::{
-                AreDpiAwarenessContextsEqual, DPI_AWARENESS_CONTEXT,
-                DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetAwarenessFromDpiAwarenessContext,
-                GetDpiForWindow, GetThreadDpiAwarenessContext, GetWindowDpiAwarenessContext,
-                SetThreadDpiAwarenessContext,
-            },
-            WindowsAndMessaging::{
-                EnumChildWindows, FindWindowW, GetClassNameW, GetClientRect, GetParent,
-                GetWindowRect, GetWindowThreadProcessId, IsWindowVisible,
-            },
+        SystemInformation::{
+            GetVersionExW, GetWindowsDirectoryW, IMAGE_FILE_MACHINE, OSVERSIONINFOW,
+        },
+        Threading::{
+            GetCurrentProcess, GetProcessTimes, IsWow64Process2, OpenProcess, PROCESS_NAME_WIN32,
+            PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
         },
     },
-    core::{BOOL, PCWSTR, PWSTR, w},
+    UI::{
+        HiDpi::{
+            AreDpiAwarenessContextsEqual, DPI_AWARENESS_CONTEXT,
+            DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetAwarenessFromDpiAwarenessContext,
+            GetDpiForWindow, GetThreadDpiAwarenessContext, GetWindowDpiAwarenessContext,
+            SetThreadDpiAwarenessContext,
+        },
+        WindowsAndMessaging::{
+            EnumChildWindows, FindWindowW, GetClassNameW, GetClientRect, GetParent, GetWindowRect,
+            GetWindowThreadProcessId, IsWindowVisible,
+        },
+    },
 };
+use windows_result::BOOL;
+use windows_strings::{PCWSTR, PWSTR, w};
 
 #[path = "uia.rs"]
 mod uia;
@@ -167,7 +166,7 @@ fn version() -> OsVersion {
         };
         let reading = GetModuleHandleW(w!("ntdll.dll"))
             .ok()
-            .and_then(|module| GetProcAddress(module, windows::core::s!("RtlGetVersion")))
+            .and_then(|module| GetProcAddress(module, windows_strings::s!("RtlGetVersion")))
             .map(|function| {
                 // SAFETY: exact ntdll export ABI from the locked Microsoft SDK's RtlGetVersion declaration.
                 let call: unsafe extern "system" fn(*mut OSVERSIONINFOW) -> i32 =
@@ -258,12 +257,12 @@ fn pid(hwnd: HWND) -> u32 {
     }
     pid
 }
-fn root_identity(hwnd: HWND) -> windows::core::Result<Identity> {
+fn root_identity(hwnd: HWND) -> windows_result::Result<Identity> {
     // SAFETY: read-only process query; handle is owned by the local RAII guard.
     unsafe {
         let process_id = pid(hwnd);
         if !matches!(class(hwnd), Some(Class::Root)) || process_id == 0 {
-            return Err(windows::core::Error::from_hresult(
+            return Err(windows_result::Error::from_hresult(
                 windows::Win32::Foundation::E_HANDLE,
             ));
         }
@@ -283,13 +282,13 @@ fn root_identity(hwnd: HWND) -> windows::core::Result<Identity> {
         let mut directory = vec![0_u16; 32768];
         let count = GetWindowsDirectoryW(Some(&mut directory)) as usize;
         if count == 0 || count >= directory.len() {
-            return Err(windows::core::Error::from_thread());
+            return Err(windows_result::Error::from_thread());
         }
         let expected = std::path::PathBuf::from(String::from_utf16_lossy(&directory[..count]))
             .join("explorer.exe");
         let actual = String::from_utf16_lossy(&image[..length as usize]);
         if !actual.eq_ignore_ascii_case(&expected.to_string_lossy()) {
-            return Err(windows::core::Error::from_hresult(
+            return Err(windows_result::Error::from_hresult(
                 windows::Win32::Foundation::E_ACCESSDENIED,
             ));
         }
@@ -320,7 +319,7 @@ fn rect(rect: RECT) -> Rect {
         bottom: rect.bottom,
     }
 }
-fn read_window(hwnd: HWND, class: Class) -> windows::core::Result<Window> {
+fn read_window(hwnd: HWND, class: Class) -> windows_result::Result<Window> {
     // SAFETY: synchronous read-only geometry calls with initialized, correctly sized buffers.
     unsafe {
         let mut bounds = RECT::default();
@@ -341,7 +340,7 @@ fn read_window(hwnd: HWND, class: Class) -> windows::core::Result<Window> {
         windows::Win32::Foundation::SetLastError(windows::Win32::Foundation::WIN32_ERROR(0));
         let mapped = MapWindowPoints(Some(hwnd), None, &mut points);
         if mapped == 0 && windows::Win32::Foundation::GetLastError().0 != 0 {
-            return Err(windows::core::Error::from_thread());
+            return Err(windows_result::Error::from_thread());
         }
         Ok(Window {
             class,

@@ -8,38 +8,36 @@ use super::super::{Action, Controller, HoverAction};
 use traffic_monitor_rs::ranking_interactions::{
     HoverCardBridge, HoverCardPresentation, popup_position,
 };
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
-        Graphics::{
-            Dwm::{
-                DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmExtendFrameIntoClientArea,
-                DwmSetWindowAttribute,
-            },
-            Gdi::{
-                GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect,
-                MonitorFromWindow,
-            },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
+    Graphics::{
+        Dwm::{
+            DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmExtendFrameIntoClientArea,
+            DwmSetWindowAttribute,
         },
-        System::Threading::GetCurrentThreadId,
-        UI::{
-            Controls::MARGINS,
-            HiDpi::GetDpiForWindow,
-            Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
-            WindowsAndMessaging::{
-                CallNextHookEx, GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, GetWindowRect,
-                GetWindowTextW, HCBT_ACTIVATE, HHOOK, HTCLIENT, HWND_TOPMOST, IsWindowVisible,
-                MA_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-                SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos,
-                SetWindowsHookExW, ShowWindow, UnhookWindowsHookEx, WH_CBT, WM_CLOSE,
-                WM_CONTEXTMENU, WM_MOUSEACTIVATE, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST,
-                WS_CAPTION, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX,
-                WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
-            },
+        Gdi::{
+            GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect,
+            MonitorFromWindow,
         },
     },
-    core::Result,
+    System::Threading::GetCurrentThreadId,
+    UI::{
+        Controls::MARGINS,
+        HiDpi::GetDpiForWindow,
+        Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
+        WindowsAndMessaging::{
+            CallNextHookEx, GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, GetWindowRect,
+            GetWindowTextW, HCBT_ACTIVATE, HHOOK, HTCLIENT, HWND_TOPMOST, IsWindowVisible,
+            MA_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+            SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos,
+            SetWindowsHookExW, ShowWindow, UnhookWindowsHookEx, WH_CBT, WM_CLOSE, WM_CONTEXTMENU,
+            WM_MOUSEACTIVATE, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST, WS_CAPTION,
+            WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX, WS_MINIMIZEBOX,
+            WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
+        },
+    },
 };
+use windows_result::Result;
 
 pub(super) fn title() -> &'static str {
     super::super::tr("ui.hover_window_title")
@@ -113,7 +111,7 @@ pub(super) fn configure(
         }));
         if !SetWindowSubclass(hwnd, Some(window_policy), SUBCLASS, policy as usize).as_bool() {
             drop(Box::from_raw(policy));
-            return Err(windows::core::Error::from_thread());
+            return Err(windows_result::Error::from_thread());
         }
         let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
         let removed = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;

@@ -22,6 +22,8 @@ dependencies = [
  "windows-reactor",
  "windows-reactor-setup",
  "windows-registry",
+ "windows-result",
+ "windows-strings",
  "windows-version",
 ]
 
@@ -1000,6 +1002,8 @@ dependencies = [
  "embed-resource",
  "traffic-monitor-core",
  "windows",
+ "windows-result",
+ "windows-strings",
 ]
 
 [[package]]
@@ -1013,6 +1017,8 @@ dependencies = [
  "tracing-subscriber",
  "windows",
  "windows-core",
+ "windows-result",
+ "windows-strings",
 ]
 
 [[package]]

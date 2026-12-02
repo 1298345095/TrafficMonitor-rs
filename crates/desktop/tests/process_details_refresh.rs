@@ -18,14 +18,12 @@ use traffic_monitor_rs::{
     process_import::{ProcessSettingsImport, SettingsPolicy},
     process_monitor::ProcessMonitorController,
 };
-use windows::{
-    Win32::{
-        Foundation::HWND,
-        System::StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop},
-        UI::WindowsAndMessaging::*,
-    },
-    core::{PCWSTR, w},
+use windows::Win32::{
+    Foundation::HWND,
+    System::StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop},
+    UI::WindowsAndMessaging::*,
 };
+use windows_strings::{PCWSTR, w};
 
 unsafe fn next_timer(hwnd: HWND, timeout: Duration) -> MSG {
     let deadline = Instant::now() + timeout;

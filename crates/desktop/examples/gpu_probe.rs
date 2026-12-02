@@ -8,23 +8,21 @@ use std::{
     time::{Duration, Instant},
 };
 use traffic_monitor_rs::monitor::{Reading, SystemGpuCounters};
-use windows::{
-    Win32::{
-        Foundation::HMODULE,
-        Graphics::{
-            Direct3D::D3D_DRIVER_TYPE_HARDWARE,
-            Direct3D11::{
-                D3D11_BIND_RENDER_TARGET, D3D11_CREATE_DEVICE_FLAG, D3D11_SDK_VERSION,
-                D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11CreateDevice, ID3D11Device,
-            },
-            Dxgi::{
-                Common::{DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC},
-                IDXGIDevice,
-            },
+use windows::Win32::{
+    Foundation::HMODULE,
+    Graphics::{
+        Direct3D::D3D_DRIVER_TYPE_HARDWARE,
+        Direct3D11::{
+            D3D11_BIND_RENDER_TARGET, D3D11_CREATE_DEVICE_FLAG, D3D11_SDK_VERSION,
+            D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11CreateDevice, ID3D11Device,
+        },
+        Dxgi::{
+            Common::{DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC},
+            IDXGIDevice,
         },
     },
-    core::Interface,
 };
+use windows_core::Interface;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut source = SystemGpuCounters::new();
@@ -75,7 +73,7 @@ fn record(source: &mut SystemGpuCounters, phase: &str) {
 }
 
 fn load() -> Result<(), String> {
-    (|| -> windows::core::Result<()> {
+    (|| -> windows_result::Result<()> {
         let (mut device, mut context) = (None, None);
         // SAFETY: creates owned hardware device/context into distinct writable outputs.
         unsafe { D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, HMODULE::default(), D3D11_CREATE_DEVICE_FLAG::default(), None, D3D11_SDK_VERSION, Some(&raw mut device), None, Some(&raw mut context)) }?;

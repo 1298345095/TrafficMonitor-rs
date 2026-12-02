@@ -5,22 +5,20 @@
 
 //! System message fonts for native dialog controls. Skin/taskbar renderers keep their own fonts.
 
-use windows::{
-    Win32::{
-        Foundation::{HANDLE, HWND, LPARAM, LRESULT, WPARAM},
-        Graphics::Gdi::{CreateFontIndirectW, DeleteObject, HFONT},
-        UI::{
-            HiDpi::{GetDpiForWindow, SystemParametersInfoForDpi},
-            Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
-            WindowsAndMessaging::{
-                EnumChildWindows, GetPropW, NONCLIENTMETRICSW, RemovePropW,
-                SPI_GETNONCLIENTMETRICS, SendMessageW, SetPropW, WM_GETFONT, WM_NCDESTROY,
-                WM_SETFONT,
-            },
+use windows::Win32::{
+    Foundation::{HANDLE, HWND, LPARAM, LRESULT, WPARAM},
+    Graphics::Gdi::{CreateFontIndirectW, DeleteObject, HFONT},
+    UI::{
+        HiDpi::{GetDpiForWindow, SystemParametersInfoForDpi},
+        Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
+        WindowsAndMessaging::{
+            EnumChildWindows, GetPropW, NONCLIENTMETRICSW, RemovePropW, SPI_GETNONCLIENTMETRICS,
+            SendMessageW, SetPropW, WM_GETFONT, WM_NCDESTROY, WM_SETFONT,
         },
     },
-    core::{BOOL, w},
 };
+use windows_result::BOOL;
+use windows_strings::w;
 
 /// Apply the system message font and retained text rendering to this dialog's native children.
 /// The parent owns the font until its children have been destroyed. Repeated calls at the same
@@ -29,7 +27,7 @@ use windows::{
 /// Returns a native font-query, allocation or subclass-installation failure.
 /// # Panics
 /// Panics if the fixed Win32 metrics structure cannot fit its native 32-bit size field.
-pub fn apply(window: HWND) -> windows::core::Result<()> {
+pub fn apply(window: HWND) -> windows_result::Result<()> {
     // SAFETY: DPI is queried for the same live UI-owned window as the font assignment.
     apply_at_dpi(window, unsafe { GetDpiForWindow(window) })
 }
@@ -37,7 +35,7 @@ pub fn apply(window: HWND) -> windows::core::Result<()> {
 /// Apply the message font for the supplied DPI and install retained native text rendering.
 /// # Errors
 /// Returns a native font-query, allocation or subclass-installation failure.
-pub fn apply_at_dpi(window: HWND, dpi: u32) -> windows::core::Result<()> {
+pub fn apply_at_dpi(window: HWND, dpi: u32) -> windows_result::Result<()> {
     // SAFETY: callers own this live dialog and its children on the current UI thread. Win32
     // copies font descriptions; the root subclass retains the assigned font through child exit.
     unsafe {
@@ -48,7 +46,7 @@ pub fn apply_at_dpi(window: HWND, dpi: u32) -> windows::core::Result<()> {
                 dpi,
             }));
             if !SetWindowSubclass(window, Some(lifetime), 1, state as usize).as_bool() {
-                let error = windows::core::Error::from_thread();
+                let error = windows_result::Error::from_thread();
                 drop(Box::from_raw(state));
                 return Err(error);
             }
@@ -102,7 +100,7 @@ impl Drop for Font {
 /// Returns a native metrics-query or font-allocation failure.
 /// # Panics
 /// Panics if the fixed native metrics size does not fit its 32-bit size field.
-pub fn create_message_font(dpi: u32) -> windows::core::Result<HFONT> {
+pub fn create_message_font(dpi: u32) -> windows_result::Result<HFONT> {
     let size = u32::try_from(std::mem::size_of::<NONCLIENTMETRICSW>())
         .expect("native metrics size fits u32");
     let mut metrics = NONCLIENTMETRICSW {
@@ -120,7 +118,7 @@ pub fn create_message_font(dpi: u32) -> windows::core::Result<HFONT> {
         )?;
         let font = CreateFontIndirectW(&raw const metrics.lfMessageFont);
         if font.is_invalid() {
-            Err(windows::core::Error::from_thread())
+            Err(windows_result::Error::from_thread())
         } else {
             Ok(font)
         }

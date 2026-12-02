@@ -23,7 +23,7 @@ pub(super) struct NativeSkin {
     mask_small: Option<MaskImage>,
 }
 impl NativeSkin {
-    pub fn pixel_size(&self, dpi: u32) -> windows::core::Result<(i32, i32)> {
+    pub fn pixel_size(&self, dpi: u32) -> windows_result::Result<(i32, i32)> {
         crate::skins::direct2d::pixel_size(&self.model, &self.settings, dpi)
     }
     pub fn draw_gpu(
@@ -32,7 +32,7 @@ impl NativeSkin {
         generation: u64,
         content: &DisplayContent,
         dpi: u32,
-    ) -> windows::core::Result<()> {
+    ) -> windows_result::Result<()> {
         self.renderer.draw_gpu(
             target,
             generation,
@@ -42,7 +42,7 @@ impl NativeSkin {
             dpi,
         )
     }
-    pub fn load(model: LegacySkin, settings: SkinSettings) -> windows::core::Result<Self> {
+    pub fn load(model: LegacySkin, settings: SkinSettings) -> windows_result::Result<Self> {
         Ok(Self {
             renderer: crate::skins::direct2d::Renderer::new(&model)?,
             clip: RefCell::new(None),
@@ -57,7 +57,7 @@ impl NativeSkin {
         &self,
         hwnd: windows::Win32::Foundation::HWND,
         dpi: u32,
-    ) -> windows::core::Result<()> {
+    ) -> windows_result::Result<()> {
         let (width, height) = self.pixel_size(dpi)?;
         let image = if self.settings.large {
             &self.mask_large
@@ -80,7 +80,7 @@ impl NativeSkin {
         &self,
         hwnd: windows::Win32::Foundation::HWND,
         region: Region,
-    ) -> windows::core::Result<()> {
+    ) -> windows_result::Result<()> {
         if self.model.png {
             self.clip.replace(Some(region));
             self.last_hit.replace(None);
@@ -94,7 +94,7 @@ impl NativeSkin {
         hwnd: windows::Win32::Foundation::HWND,
         content: &DisplayContent,
         dpi: u32,
-    ) -> windows::core::Result<()> {
+    ) -> windows_result::Result<()> {
         use windows::Win32::Graphics::Gdi::{CombineRgn, RGN_AND, RGN_ERROR};
         if !self.model.png {
             return Ok(());
@@ -111,7 +111,7 @@ impl NativeSkin {
             if unsafe { CombineRgn(Some(region.0), Some(region.0), Some(clip.0), RGN_AND) }
                 == RGN_ERROR
             {
-                return Err(windows::core::Error::from_thread());
+                return Err(windows_result::Error::from_thread());
             }
         }
         region.install(hwnd)?;

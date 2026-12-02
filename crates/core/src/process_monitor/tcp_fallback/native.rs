@@ -46,7 +46,7 @@ fn native_error(operation: &str, code: u32) -> CaptureError {
         ),
     }
 }
-fn windows_error(operation: &str, error: windows::core::Error) -> CaptureError {
+fn windows_error(operation: &str, error: windows_result::Error) -> CaptureError {
     let error = win(error);
     CaptureError {
         operation: operation.into(),
@@ -162,7 +162,7 @@ impl TcpApi for SystemApi {
             WAIT_OBJECT_0 => Ok(false),
             _ => Err(windows_error(
                 "TCP process wait",
-                windows::core::Error::from_thread(),
+                windows_result::Error::from_thread(),
             )),
         }
     }
@@ -311,7 +311,7 @@ impl ProcessLease {
             QueryFullProcessImageNameW(
                 *handle,
                 PROCESS_NAME_WIN32,
-                windows::core::PWSTR(path.as_mut_ptr()),
+                windows_strings::PWSTR(path.as_mut_ptr()),
                 &raw mut count,
             )
         }

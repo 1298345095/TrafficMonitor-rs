@@ -15,23 +15,20 @@ use traffic_monitor_rs::{
     localization as l10n,
     updates::{UpdateCheck, UpdateSettings, UpdateStatus},
 };
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-        Graphics::Gdi::{COLOR_WINDOW, DEFAULT_GUI_FONT, GetStockObject, HBRUSH},
-        UI::WindowsAndMessaging::{
-            BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CREATESTRUCTW, CW_USEDEFAULT,
-            DefWindowProcW, DestroyWindow, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE,
-            ES_READONLY, GWLP_USERDATA, GetWindowLongPtrW, GetWindowTextW, HMENU, IDC_ARROW,
-            IsDialogMessageW, IsWindow, LoadCursorW, MSG, RegisterClassW, SW_HIDE, SW_RESTORE,
-            SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowTextW, ShowWindow,
-            WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_NCCREATE, WM_NCDESTROY,
-            WM_SETFONT, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_MINIMIZEBOX, WS_OVERLAPPED,
-            WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
-        },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    Graphics::Gdi::{COLOR_WINDOW, DEFAULT_GUI_FONT, GetStockObject, HBRUSH},
+    UI::WindowsAndMessaging::{
+        BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CREATESTRUCTW, CW_USEDEFAULT, DefWindowProcW,
+        DestroyWindow, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GWLP_USERDATA,
+        GetWindowLongPtrW, GetWindowTextW, HMENU, IDC_ARROW, IsDialogMessageW, IsWindow,
+        LoadCursorW, MSG, RegisterClassW, SW_HIDE, SW_RESTORE, SendMessageW, SetForegroundWindow,
+        SetWindowLongPtrW, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE,
+        WM_COMMAND, WM_NCCREATE, WM_NCDESTROY, WM_SETFONT, WNDCLASSW, WS_BORDER, WS_CAPTION,
+        WS_CHILD, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
     },
-    core::{PCWSTR, w},
 };
+use windows_strings::{PCWSTR, w};
 
 pub const OPEN_HELP: u16 = 40100;
 const HELP: u16 = 40101;
@@ -68,7 +65,7 @@ pub struct HelpWindow {
 }
 
 impl HelpWindow {
-    pub fn create(parent: HWND, root: PathBuf) -> windows::core::Result<Self> {
+    pub fn create(parent: HWND, root: PathBuf) -> windows_result::Result<Self> {
         let (settings, load_error) = match UpdateSettings::load(&root) {
             Ok(settings) => (settings, None),
             Err(error) => (
@@ -116,7 +113,7 @@ impl HelpWindow {
         };
         // SAFETY: this class is registered once for the lifetime of the single desktop help window.
         if unsafe { RegisterClassW(&raw const class) } == 0 {
-            return Err(windows::core::Error::from_thread());
+            return Err(windows_result::Error::from_thread());
         }
         // SAFETY: the boxed state remains stable until after the owned window is destroyed.
         let hwnd = unsafe {
@@ -141,7 +138,7 @@ impl HelpWindow {
         Ok(window)
     }
 
-    fn initialize(&self, status: &str) -> windows::core::Result<()> {
+    fn initialize(&self, status: &str) -> windows_result::Result<()> {
         let state = &self.state;
         child(
             self.hwnd,
@@ -387,7 +384,7 @@ fn child(
     id: u16,
     bounds: [i32; 4],
     style: u32,
-) -> windows::core::Result<HWND> {
+) -> windows_result::Result<HWND> {
     let class = wide(class);
     let text = wide(text);
     // SAFETY: parent is live; class/text are copied during creation; small integer IDs are menu identifiers.

@@ -1,7 +1,8 @@
 //! WIC/Direct2D offscreen PNG previews.
 use super::{LegacySkin, SkinSettings};
 use crate::display_settings::DisplayContent;
-use windows::{Win32::Foundation::E_INVALIDARG, core::Error};
+use windows::Win32::Foundation::E_INVALIDARG;
+use windows_result::Error;
 
 /// A top-down premultiplied BGRA frame for read-only previews.
 pub struct RenderedSkin {
@@ -18,7 +19,7 @@ impl LegacySkin {
         content: &DisplayContent,
         settings: &SkinSettings,
         dpi: u32,
-    ) -> windows::core::Result<RenderedSkin> {
+    ) -> windows_result::Result<RenderedSkin> {
         if !self.png {
             return Err(Error::new(E_INVALIDARG, "皮肤未使用 PNG 背景"));
         }

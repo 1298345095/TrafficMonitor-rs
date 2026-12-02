@@ -1,5 +1,6 @@
 use super::*;
-use windows::{Win32::UI::WindowsAndMessaging::*, core::w};
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows_strings::w;
 /// Hidden fixture only; never activates or shows a window on the input desktop.
 pub(crate) struct Window(pub HWND);
 impl Window {

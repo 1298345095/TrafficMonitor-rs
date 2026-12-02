@@ -8,14 +8,12 @@ use crate::{
     display_settings::DisplayContent,
     rendering::{Font, TextEngine, composition::Surface},
 };
-use windows::{
-    Win32::{
-        Foundation::{HWND, RECT},
-        Graphics::{Direct2D::ID2D1DeviceContext, DirectWrite::DWRITE_TEXT_ALIGNMENT_LEADING},
-    },
-    core::Result,
+use windows::Win32::{
+    Foundation::{HWND, RECT},
+    Graphics::{Direct2D::ID2D1DeviceContext, DirectWrite::DWRITE_TEXT_ALIGNMENT_LEADING},
 };
 use windows_canvas::{ColorF, DrawingSession, Rect};
+use windows_result::Result;
 const BASE_DPI: f32 = 96.0;
 const FONT_SIZE_DIP: f32 = 16.0;
 const MIN_COLUMN_DIP: i32 = 80;

@@ -10,23 +10,20 @@ use traffic_monitor_rs::{
     localization as l10n,
     process_import::{ImportReply, PreparedImport, ProcessImportWorker, SettingsPolicy},
 };
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-        Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
-        UI::WindowsAndMessaging::{
-            BM_GETCHECK, BS_AUTOCHECKBOX, CW_USEDEFAULT, DefWindowProcW, DestroyWindow,
-            ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GW_OWNER, GetDlgItem,
-            GetWindow, GetWindowTextLengthW, GetWindowTextW, HMENU, IDYES, IsDialogMessageW,
-            MB_ICONQUESTION, MB_YESNO, MSG, MessageBoxW, PostMessageW, RegisterClassW, SW_HIDE,
-            SW_RESTORE, SendMessageW, SetForegroundWindow, SetWindowTextW, ShowWindow,
-            WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WNDCLASSW, WS_BORDER, WS_CAPTION,
-            WS_CHILD, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
-            WS_VSCROLL,
-        },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
+    UI::WindowsAndMessaging::{
+        BM_GETCHECK, BS_AUTOCHECKBOX, CW_USEDEFAULT, DefWindowProcW, DestroyWindow, ES_AUTOHSCROLL,
+        ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GW_OWNER, GetDlgItem, GetWindow,
+        GetWindowTextLengthW, GetWindowTextW, HMENU, IDYES, IsDialogMessageW, MB_ICONQUESTION,
+        MB_YESNO, MSG, MessageBoxW, PostMessageW, RegisterClassW, SW_HIDE, SW_RESTORE,
+        SendMessageW, SetForegroundWindow, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE,
+        WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD,
+        WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
     },
-    core::{PCWSTR, w},
 };
+use windows_strings::{PCWSTR, w};
 pub const OPEN_PROCESS_IMPORT: u16 = 42800;
 pub const PREVIEW_PROCESS_IMPORT: u16 = 42801;
 pub const CANCEL_PROCESS_IMPORT: u16 = 42802;
@@ -41,7 +38,7 @@ pub struct ProcessImportWindow {
     committing: Cell<bool>,
 }
 impl ProcessImportWindow {
-    pub fn create(parent: HWND) -> windows::core::Result<Self> {
+    pub fn create(parent: HWND) -> windows_result::Result<Self> {
         let class = WNDCLASSW {
             lpfnWndProc: Some(procedure),
             lpszClassName: w!("TrafficMonitorRs.ProcessImport.v1"),
@@ -124,7 +121,7 @@ impl ProcessImportWindow {
         width: i32,
         height: i32,
         style: WINDOW_STYLE,
-    ) -> windows::core::Result<()> {
+    ) -> windows_result::Result<()> {
         let translated = l10n::lookup(text);
         let text = wide(&translated.text);
         // SAFETY: buffers are copied synchronously; this live UI window owns every child.

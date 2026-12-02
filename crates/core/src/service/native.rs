@@ -3,39 +3,38 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 use super::protocol::MAX_MESSAGE;
 use std::io;
-use windows::{
-    Win32::{
-        Foundation::{
-            ERROR_NO_DATA, ERROR_PIPE_CONNECTED, ERROR_PIPE_LISTENING, HANDLE, HLOCAL,
-            INVALID_HANDLE_VALUE, LocalFree,
-        },
-        Security::{
-            Authorization::{
-                ConvertStringSecurityDescriptorToSecurityDescriptorW, ConvertStringSidToSidW,
-            },
-            CheckTokenMembership, PSECURITY_DESCRIPTOR, PSID, RevertToSelf, SECURITY_ATTRIBUTES,
-        },
-        Storage::FileSystem::{
-            CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_MODE,
-            OPEN_EXISTING, PIPE_ACCESS_DUPLEX, ReadFile, SECURITY_IDENTIFICATION,
-            SECURITY_SQOS_PRESENT, WriteFile,
-        },
-        System::Pipes::{
-            ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeClientProcessId,
-            GetNamedPipeClientSessionId, GetNamedPipeServerProcessId, ImpersonateNamedPipeClient,
-            PIPE_NOWAIT, PIPE_READMODE_MESSAGE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_MESSAGE,
-            PeekNamedPipe, SetNamedPipeHandleState,
-        },
+use windows::Win32::{
+    Foundation::{
+        ERROR_NO_DATA, ERROR_PIPE_CONNECTED, ERROR_PIPE_LISTENING, HANDLE, HLOCAL,
+        INVALID_HANDLE_VALUE, LocalFree,
     },
-    core::{BOOL, PCWSTR, w},
+    Security::{
+        Authorization::{
+            ConvertStringSecurityDescriptorToSecurityDescriptorW, ConvertStringSidToSidW,
+        },
+        CheckTokenMembership, PSECURITY_DESCRIPTOR, PSID, RevertToSelf, SECURITY_ATTRIBUTES,
+    },
+    Storage::FileSystem::{
+        CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_MODE,
+        OPEN_EXISTING, PIPE_ACCESS_DUPLEX, ReadFile, SECURITY_IDENTIFICATION,
+        SECURITY_SQOS_PRESENT, WriteFile,
+    },
+    System::Pipes::{
+        ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeClientProcessId,
+        GetNamedPipeClientSessionId, GetNamedPipeServerProcessId, ImpersonateNamedPipeClient,
+        PIPE_NOWAIT, PIPE_READMODE_MESSAGE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_MESSAGE,
+        PeekNamedPipe, SetNamedPipeHandleState,
+    },
 };
 use windows_core::Owned;
+use windows_result::BOOL;
+use windows_strings::{PCWSTR, w};
 
 pub(crate) fn wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(Some(0)).collect()
 }
 #[allow(clippy::needless_pass_by_value, reason = "Result::map_err conversion")]
-pub(crate) fn win(error: windows::core::Error) -> io::Error {
+pub(crate) fn win(error: windows_result::Error) -> io::Error {
     io::Error::from_raw_os_error(error.code().0 & 0xffff)
 }
 pub(crate) struct Descriptor(pub PSECURITY_DESCRIPTOR);
@@ -103,7 +102,7 @@ impl Pipe {
                 )
             };
             if pipe == INVALID_HANDLE_VALUE {
-                return Err(win(windows::core::Error::from_thread()));
+                return Err(win(windows_result::Error::from_thread()));
             }
             // SAFETY: successful creation returns a unique pipe handle, released on every exit path.
             connections.push(Self(unsafe { Owned::new(pipe) }));

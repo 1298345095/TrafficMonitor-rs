@@ -9,14 +9,12 @@ use notification_window::NotificationWindow;
 use traffic_monitor_rs::{
     history::LocalDate, monitor::MemoryReading, notifications::NotificationSettings,
 };
-use windows::{
-    Win32::{
-        Foundation::WPARAM,
-        System::{StationsAndDesktops::*, Threading::GetCurrentThreadId},
-        UI::WindowsAndMessaging::*,
-    },
-    core::{PCWSTR, w},
+use windows::Win32::{
+    Foundation::WPARAM,
+    System::{StationsAndDesktops::*, Threading::GetCurrentThreadId},
+    UI::WindowsAndMessaging::*,
 };
+use windows_strings::{PCWSTR, w};
 
 #[test]
 #[allow(

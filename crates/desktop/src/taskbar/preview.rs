@@ -6,24 +6,23 @@ use crate::{
     taskbar_appearance::{GraphHistory, TaskbarFont},
 };
 use std::cell::{Cell, RefCell};
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
-        Graphics::Gdi::{BeginPaint, EndPaint, InvalidateRect, PAINTSTRUCT},
-        UI::HiDpi::GetWindowDpiAwarenessContext,
-        UI::WindowsAndMessaging::{
-            CREATESTRUCTW, CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA,
-            GetClientRect, GetWindowLongPtrW, HMENU, IDC_ARROW, IsWindow, IsWindowVisible,
-            LoadCursorW, RegisterClassW, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW,
-            SetWindowLongPtrW, SetWindowPos, WM_ERASEBKGND, WM_NCCREATE, WM_NCDESTROY, WM_PAINT,
-            WM_SIZE, WNDCLASSW, WS_CHILD, WS_DISABLED, WS_EX_NOREDIRECTIONBITMAP,
-        },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
+    Graphics::Gdi::{BeginPaint, EndPaint, InvalidateRect, PAINTSTRUCT},
+    UI::HiDpi::GetWindowDpiAwarenessContext,
+    UI::WindowsAndMessaging::{
+        CREATESTRUCTW, CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA,
+        GetClientRect, GetWindowLongPtrW, HMENU, IDC_ARROW, IsWindow, IsWindowVisible, LoadCursorW,
+        RegisterClassW, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SetWindowLongPtrW,
+        SetWindowPos, WM_ERASEBKGND, WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WM_SIZE, WNDCLASSW,
+        WS_CHILD, WS_DISABLED, WS_EX_NOREDIRECTIONBITMAP,
     },
-    core::{Result, w},
 };
+use windows_result::Result;
+use windows_strings::w;
 #[cfg(test)]
 mod tests;
-const CLASS: windows::core::PCWSTR = w!("TrafficMonitorRs.TaskbarPreview.v1");
+const CLASS: windows_strings::PCWSTR = w!("TrafficMonitorRs.TaskbarPreview.v1");
 
 /// Owns a noninteractive GPU child without reserving real taskbar space or sampling metrics.
 pub struct AppearancePreview {

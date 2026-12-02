@@ -5,24 +5,23 @@ use crate::{
     rendering::{TextEngine, canvas_color},
     taskbar_appearance::{Colors, GraphHistory, TaskbarLayout},
 };
-use windows::{
-    Win32::{
-        Foundation::{RECT, SIZE},
-        Graphics::{
-            Direct2D::{
-                Common::D2D_RECT_F, D2D1_ANTIALIAS_MODE_ALIASED, D2D1_DRAW_TEXT_OPTIONS_CLIP,
-                ID2D1Brush, ID2D1DeviceContext,
-            },
-            DirectWrite::{
-                DWRITE_TEXT_ALIGNMENT, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
-                DWRITE_TEXT_ALIGNMENT_TRAILING,
-            },
+use windows::Win32::{
+    Foundation::{RECT, SIZE},
+    Graphics::{
+        Direct2D::{
+            Common::D2D_RECT_F, D2D1_ANTIALIAS_MODE_ALIASED, D2D1_DRAW_TEXT_OPTIONS_CLIP,
+            ID2D1Brush, ID2D1DeviceContext,
+        },
+        DirectWrite::{
+            DWRITE_TEXT_ALIGNMENT, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
+            DWRITE_TEXT_ALIGNMENT_TRAILING,
         },
     },
-    core::{Interface, Result},
 };
 use windows_canvas::{ColorF, DrawingSession, Paint, Rect};
+use windows_core::Interface;
 use windows_numerics::Vector2;
+use windows_result::Result;
 #[cfg(test)]
 mod tests;
 

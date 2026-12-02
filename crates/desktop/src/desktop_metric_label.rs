@@ -3,28 +3,25 @@
     unsafe_code,
     reason = "owned UI-thread native label subclass and paired buffered-paint resources"
 )]
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
-        Graphics::Gdi::{
-            BeginPaint, EndPaint, HDC, InvalidateRect, PAINTSTRUCT, RestoreDC, SaveDC,
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
+    Graphics::Gdi::{BeginPaint, EndPaint, HDC, InvalidateRect, PAINTSTRUCT, RestoreDC, SaveDC},
+    UI::{
+        Controls::{
+            BPBF_COMPATIBLEBITMAP, BeginBufferedPaint, BufferedPaintInit, BufferedPaintUnInit,
+            EndBufferedPaint,
         },
-        UI::{
-            Controls::{
-                BPBF_COMPATIBLEBITMAP, BeginBufferedPaint, BufferedPaintInit, BufferedPaintUnInit,
-                EndBufferedPaint,
-            },
-            Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
-            WindowsAndMessaging::{
-                ES_READONLY, EnumChildWindows, GWL_STYLE, GetClassNameW, GetClientRect,
-                GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, PRF_CLIENT,
-                PRF_ERASEBKGND, SetWindowTextW, WM_ERASEBKGND, WM_NCDESTROY, WM_PAINT,
-                WM_PRINTCLIENT, WM_SETREDRAW, WM_SETTEXT, WS_VISIBLE,
-            },
+        Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
+        WindowsAndMessaging::{
+            ES_READONLY, EnumChildWindows, GWL_STYLE, GetClassNameW, GetClientRect,
+            GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, PRF_CLIENT, PRF_ERASEBKGND,
+            SetWindowTextW, WM_ERASEBKGND, WM_NCDESTROY, WM_PAINT, WM_PRINTCLIENT, WM_SETREDRAW,
+            WM_SETTEXT, WS_VISIBLE,
         },
     },
-    core::{BOOL, PCWSTR},
 };
+use windows_result::BOOL;
+use windows_strings::PCWSTR;
 
 // STATIC control type values from Win32. Other types include icons, images and owner-draw controls.
 const STATIC_TYPE_MASK: isize = 0x1f;
@@ -37,7 +34,7 @@ const STATIC_LEFT_NO_WRAP: isize = 12;
 /// Buffer the native renderer on an owned UI-thread STATIC or read-only EDIT.
 /// # Errors
 /// Returns the native subclass installation failure.
-pub fn install(hwnd: HWND) -> windows::core::Result<()> {
+pub fn install(hwnd: HWND) -> windows_result::Result<()> {
     if crate::native_status::is_installed(hwnd) {
         return Ok(());
     }
@@ -49,7 +46,7 @@ pub fn install(hwnd: HWND) -> windows::core::Result<()> {
 /// Writable edits and non-text STATIC controls keep their native behavior.
 /// # Errors
 /// Returns the first native subclass-installation failure.
-pub fn install_children(parent: HWND) -> windows::core::Result<()> {
+pub fn install_children(parent: HWND) -> windows_result::Result<()> {
     unsafe extern "system" fn child(hwnd: HWND, data: LPARAM) -> BOOL {
         // SAFETY: enumeration and style queries are synchronous on the owning UI thread;
         // data borrows the result only for this EnumChildWindows call.
@@ -71,13 +68,13 @@ pub fn install_children(parent: HWND) -> windows::core::Result<()> {
             if (text_static || readonly)
                 && let Err(error) = install(hwnd)
             {
-                *(data.0 as *mut windows::core::Result<()>) = Err(error);
+                *(data.0 as *mut windows_result::Result<()>) = Err(error);
                 return BOOL(0);
             }
         }
         BOOL(1)
     }
-    let mut result: windows::core::Result<()> = Ok(());
+    let mut result: windows_result::Result<()> = Ok(());
     // SAFETY: the callback borrows result only until this synchronous enumeration completes.
     unsafe {
         let _ = EnumChildWindows(
@@ -100,7 +97,7 @@ pub(crate) fn remove_buffer(hwnd: HWND) {
 /// Replace changed text on an installed UI-thread control without intermediate drawing.
 /// # Errors
 /// Returns the native text replacement failure.
-pub fn update(label: HWND, text: &str) -> windows::core::Result<()> {
+pub fn update(label: HWND, text: &str) -> windows_result::Result<()> {
     let text: Vec<_> = text.encode_utf16().chain(Some(0)).collect();
     // SAFETY: the UI-thread caller owns the live control; strings are copied synchronously.
     unsafe {

@@ -4,24 +4,21 @@ use std::{
     cell::{Cell, RefCell},
     rc::Rc,
 };
-use windows::{
-    Win32::{
-        Foundation::{E_INVALIDARG, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
-        Graphics::Gdi::{
-            COLOR_WINDOW, COLOR_WINDOWTEXT, GetSysColor, InvalidateRect, MapWindowPoints,
-        },
-        UI::{
-            HiDpi::GetDpiForWindow,
-            Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
-            WindowsAndMessaging::{
-                GWL_STYLE, GetClientRect, GetPropW, GetWindowLongPtrW, GetWindowRect,
-                IsWindowVisible, RemovePropW, SetPropW, SetWindowLongPtrW, WM_NCDESTROY, WM_PAINT,
-                WM_SIZE, WM_SYSCOLORCHANGE, WM_THEMECHANGED, WS_CLIPCHILDREN, WS_VISIBLE,
-            },
+use windows::Win32::{
+    Foundation::{E_INVALIDARG, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+    Graphics::Gdi::{COLOR_WINDOW, COLOR_WINDOWTEXT, GetSysColor, InvalidateRect, MapWindowPoints},
+    UI::{
+        HiDpi::GetDpiForWindow,
+        Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
+        WindowsAndMessaging::{
+            GWL_STYLE, GetClientRect, GetPropW, GetWindowLongPtrW, GetWindowRect, IsWindowVisible,
+            RemovePropW, SetPropW, SetWindowLongPtrW, WM_NCDESTROY, WM_PAINT, WM_SIZE,
+            WM_SYSCOLORCHANGE, WM_THEMECHANGED, WS_CLIPCHILDREN, WS_VISIBLE,
         },
     },
-    core::{Error, PCWSTR, Result, w},
 };
+use windows_result::{Error, Result};
+use windows_strings::{PCWSTR, w};
 
 const SUBCLASS_ID: usize = 0x544d_4341;
 const PROPERTY: PCWSTR = w!("TrafficMonitor.rs.StatusCanvas");

@@ -10,27 +10,25 @@ use std::{
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, RECT, WPARAM},
-        Graphics::Gdi::{
-            BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleBitmap,
-            CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, HBITMAP,
-            HDC, HGDIOBJ, ReleaseDC, SRCCOPY, SelectObject,
-        },
-        System::{
-            StationsAndDesktops::{GetThreadDesktop, SetThreadDesktop},
-            Threading::GetCurrentThreadId,
-        },
-        UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext},
-        UI::WindowsAndMessaging::{
-            FindWindowExW, FindWindowW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
-            IsWindowVisible, PostMessageW, PostThreadMessageW, WM_CLOSE, WM_COMMAND, WM_LBUTTONUP,
-            WM_QUIT,
-        },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, RECT, WPARAM},
+    Graphics::Gdi::{
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC,
+        DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, HBITMAP, HDC, HGDIOBJ, ReleaseDC,
+        SRCCOPY, SelectObject,
     },
-    core::w,
+    System::{
+        StationsAndDesktops::{GetThreadDesktop, SetThreadDesktop},
+        Threading::GetCurrentThreadId,
+    },
+    UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext},
+    UI::WindowsAndMessaging::{
+        FindWindowExW, FindWindowW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
+        IsWindowVisible, PostMessageW, PostThreadMessageW, WM_CLOSE, WM_COMMAND, WM_LBUTTONUP,
+        WM_QUIT,
+    },
 };
+use windows_strings::w;
 
 struct Exit(u32);
 impl Drop for Exit {

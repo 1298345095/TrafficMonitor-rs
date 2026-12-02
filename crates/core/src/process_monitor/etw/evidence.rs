@@ -4,10 +4,10 @@ use crate::process_monitor::{
     ProcessIdentity,
     fixture_provenance::{Accounting, FixtureHandle, NumericProperty, SourceRecord},
 };
-use windows::{
-    Win32::System::Diagnostics::Etw::{EVENT_RECORD, PROPERTY_DATA_DESCRIPTOR, TdhGetPropertySize},
-    core::{PCWSTR, w},
+use windows::Win32::System::Diagnostics::Etw::{
+    EVENT_RECORD, PROPERTY_DATA_DESCRIPTOR, TdhGetPropertySize,
 };
+use windows_strings::{PCWSTR, w};
 
 #[derive(Clone, Copy)]
 pub(super) struct FixtureProjection<'a> {

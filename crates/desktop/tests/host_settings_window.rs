@@ -34,14 +34,12 @@ use std::{
 use traffic_monitor_rs::{
     display_settings::SettingsStore, host_settings::HostSettingsStore, user_data::UserData,
 };
-use windows::{
-    Win32::{
-        Foundation::{LPARAM, WPARAM},
-        System::StationsAndDesktops::*,
-        UI::WindowsAndMessaging::*,
-    },
-    core::{PCWSTR, w},
+use windows::Win32::{
+    Foundation::{LPARAM, WPARAM},
+    System::StationsAndDesktops::*,
+    UI::WindowsAndMessaging::*,
 };
+use windows_strings::{PCWSTR, w};
 
 #[test]
 #[allow(

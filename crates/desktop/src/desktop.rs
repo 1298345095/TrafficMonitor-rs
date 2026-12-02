@@ -17,10 +17,8 @@ pub(crate) use traffic_monitor_rs::native_metric_label as metric_label;
 #[allow(unused_imports, reason = "native painting regression seams")]
 pub(crate) use traffic_monitor_rs::native_metric_label::update as update_metric_label;
 
-use windows::{
-    Win32::UI::WindowsAndMessaging::WM_APP,
-    core::{PCWSTR, w},
-};
+use windows::Win32::UI::WindowsAndMessaging::WM_APP;
+use windows_strings::{PCWSTR, w};
 
 #[path = "desktop/bridge.rs"]
 mod bridge;

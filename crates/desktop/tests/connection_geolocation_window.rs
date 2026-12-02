@@ -23,21 +23,19 @@ use traffic_monitor_rs::{
         ProcessMonitorController, ProcessSnapshot, ProcessTraffic, Protocol,
     },
 };
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, WPARAM},
-        System::StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop},
-        UI::{
-            Controls::{
-                EM_GETFIRSTVISIBLELINE, EM_GETSEL, EM_LINESCROLL, EM_SETSEL, LVIF_TEXT,
-                LVIS_SELECTED, LVITEMW, LVM_GETCOLUMNWIDTH, LVM_SETITEMSTATE, LVN_GETDISPINFOW,
-                NM_DBLCLK, NMHDR, NMITEMACTIVATE, NMLVDISPINFOW,
-            },
-            WindowsAndMessaging::*,
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, WPARAM},
+    System::StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop},
+    UI::{
+        Controls::{
+            EM_GETFIRSTVISIBLELINE, EM_GETSEL, EM_LINESCROLL, EM_SETSEL, LVIF_TEXT, LVIS_SELECTED,
+            LVITEMW, LVM_GETCOLUMNWIDTH, LVM_SETITEMSTATE, LVN_GETDISPINFOW, NM_DBLCLK, NMHDR,
+            NMITEMACTIVATE, NMLVDISPINFOW,
         },
+        WindowsAndMessaging::*,
     },
-    core::{PCWSTR, PWSTR, w},
 };
+use windows_strings::{PCWSTR, PWSTR, w};
 
 fn cell(hwnd: HWND, row: i32, column: i32) -> String {
     list_cell(hwnd, 2806, row, column)

@@ -12,48 +12,45 @@ use crate::{
     taskbar::TASKBAR_MENU_MESSAGE,
 };
 use std::cell::{Cell, RefCell};
-use windows::{
-    Win32::{
-        Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM},
-        Graphics::Gdi::{
-            BeginPaint, EndPaint, GetMonitorInfoW, InvalidateRect, MONITOR_DEFAULTTONEAREST,
-            MONITORINFO, MonitorFromRect, MonitorFromWindow, UpdateWindow,
+use windows::Win32::{
+    Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM},
+    Graphics::Gdi::{
+        BeginPaint, EndPaint, GetMonitorInfoW, InvalidateRect, MONITOR_DEFAULTTONEAREST,
+        MONITORINFO, MonitorFromRect, MonitorFromWindow, UpdateWindow,
+    },
+    System::LibraryLoader::GetModuleHandleW,
+    UI::{
+        HiDpi::{
+            DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
+            SetThreadDpiAwarenessContext,
         },
-        System::LibraryLoader::GetModuleHandleW,
-        UI::{
-            HiDpi::{
-                DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
-                SetThreadDpiAwarenessContext,
-            },
-            WindowsAndMessaging::{
-                CREATESTRUCTW, CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DestroyWindow,
-                GWL_EXSTYLE, GWLP_USERDATA, GetClassNameW, GetClientRect, GetForegroundWindow,
-                GetWindowLongPtrW, GetWindowRect, HTCAPTION, HTCLIENT, HTTRANSPARENT,
-                HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IsWindow, IsWindowVisible, LWA_ALPHA,
-                LoadCursorW, PostMessageW, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE,
-                SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-                SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, SetWindowTextW,
-                ShowWindow, WINDOW_EX_STYLE, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_DPICHANGED,
-                WM_EXITSIZEMOVE, WM_LBUTTONDBLCLK, WM_MOVING, WM_NCCREATE, WM_NCDESTROY,
-                WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCRBUTTONUP, WM_PAINT, WNDCLASSW,
-                WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
-                WS_EX_TRANSPARENT, WS_POPUP,
-            },
+        WindowsAndMessaging::{
+            CREATESTRUCTW, CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DestroyWindow, GWL_EXSTYLE,
+            GWLP_USERDATA, GetClassNameW, GetClientRect, GetForegroundWindow, GetWindowLongPtrW,
+            GetWindowRect, HTCAPTION, HTCLIENT, HTTRANSPARENT, HWND_NOTOPMOST, HWND_TOPMOST,
+            IDC_ARROW, IsWindow, IsWindowVisible, LWA_ALPHA, LoadCursorW, PostMessageW,
+            RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+            SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetLayeredWindowAttributes, SetWindowLongPtrW,
+            SetWindowPos, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WM_CLOSE, WM_COMMAND,
+            WM_CONTEXTMENU, WM_DPICHANGED, WM_EXITSIZEMOVE, WM_LBUTTONDBLCLK, WM_MOVING,
+            WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCRBUTTONUP, WM_PAINT,
+            WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
+            WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
         },
     },
-    core::{PCWSTR, w},
 };
+use windows_strings::{PCWSTR, w};
 
 const CLASS: PCWSTR = w!("TrafficMonitorRs.Floating.v1");
 /// A floating view keeps physical geometry even when its settings controller is DPI-unaware.
 struct DpiContext(DPI_AWARENESS_CONTEXT);
 impl DpiContext {
-    fn enter() -> windows::core::Result<Self> {
+    fn enter() -> windows_result::Result<Self> {
         // SAFETY: changes only the current UI thread and saves its previous context for Drop.
         let previous =
             unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
         if previous.0.is_null() {
-            Err(windows::core::Error::from_thread())
+            Err(windows_result::Error::from_thread())
         } else {
             Ok(Self(previous))
         }
@@ -90,7 +87,7 @@ impl FloatingWindow {
         controller: HWND,
         settings: FloatingSettings,
         content: DisplayContent,
-    ) -> windows::core::Result<Self> {
+    ) -> windows_result::Result<Self> {
         let view = Self::create_deferred(controller, settings, content)?;
         view.present()?;
         Ok(view)
@@ -103,7 +100,7 @@ impl FloatingWindow {
         controller: HWND,
         settings: FloatingSettings,
         content: DisplayContent,
-    ) -> windows::core::Result<Self> {
+    ) -> windows_result::Result<Self> {
         let _dpi = DpiContext::enter()?;
         // SAFETY: shared system resources and class identifiers live for the process lifetime.
         let instance = unsafe { HINSTANCE(GetModuleHandleW(None)?.0) };
@@ -158,7 +155,7 @@ impl FloatingWindow {
     /// Shows the prepared view according to the user's visibility and fullscreen settings.
     /// # Errors
     /// Returns a failed thread DPI context change.
-    pub fn present(&self) -> windows::core::Result<()> {
+    pub fn present(&self) -> windows_result::Result<()> {
         let _dpi = DpiContext::enter()?;
         self.state.presentation_enabled.set(true);
         self.state.visibility(self.hwnd);
@@ -171,7 +168,7 @@ impl FloatingWindow {
     /// Returns this owned view's physical screen bounds, independent of caller DPI awareness.
     /// # Errors
     /// Reports an invalid native HWND or failed thread DPI context change.
-    pub fn bounds(&self) -> windows::core::Result<RECT> {
+    pub fn bounds(&self) -> windows_result::Result<RECT> {
         let _dpi = DpiContext::enter()?;
         let mut bounds = RECT::default();
         // SAFETY: the owned live HWND is queried synchronously into a writable RECT.
@@ -199,7 +196,7 @@ impl FloatingWindow {
         &self,
         model: Option<LegacySkin>,
         settings: SkinSettings,
-    ) -> windows::core::Result<()> {
+    ) -> windows_result::Result<()> {
         let _dpi = DpiContext::enter()?;
         let skin = model
             .map(|model| NativeSkin::load(model, settings))
@@ -227,9 +224,9 @@ impl FloatingWindow {
     }
     /// # Errors
     /// Returns native style or layout failures.
-    pub fn apply(&self, mut settings: FloatingSettings) -> windows::core::Result<()> {
+    pub fn apply(&self, mut settings: FloatingSettings) -> windows_result::Result<()> {
         settings.validate().map_err(|e| {
-            windows::core::Error::new(windows::Win32::Foundation::E_INVALIDARG, e.to_string())
+            windows_result::Error::new(windows::Win32::Foundation::E_INVALIDARG, e.to_string())
         })?;
         let _dpi = DpiContext::enter()?;
         // SAFETY: the live floating HWND captures its own PMv2 context; persisted DPI is metadata.
@@ -253,7 +250,7 @@ impl FloatingWindow {
     /// Restores an accessible window from the tray even after hiding, locking or mouse-through.
     /// # Errors
     /// Returns a native layout/style failure.
-    pub fn recover(&self) -> windows::core::Result<()> {
+    pub fn recover(&self) -> windows_result::Result<()> {
         let mut settings = self.settings();
         settings.visible = true;
         settings.click_through = false;
@@ -265,7 +262,7 @@ impl FloatingWindow {
     /// Accepts the shared display model; no sampling or history work occurs in this view.
     /// # Errors
     /// Returns native text/layout failures.
-    pub fn update(&self, content: DisplayContent) -> windows::core::Result<()> {
+    pub fn update(&self, content: DisplayContent) -> windows_result::Result<()> {
         let _dpi = DpiContext::enter()?;
         if *self.state.content.borrow() == content {
             let rebuild = !self.state.renderer.borrow().is_valid();
@@ -290,7 +287,7 @@ impl FloatingWindow {
     /// Reconciles current monitor/work area and the foreground fullscreen state.
     /// # Errors
     /// Returns native geometry failures.
-    pub fn reconcile(&self) -> windows::core::Result<()> {
+    pub fn reconcile(&self) -> windows_result::Result<()> {
         let _dpi = DpiContext::enter()?;
         // SAFETY: only window metadata from the current desktop is read.
         let full = unsafe {
@@ -322,7 +319,7 @@ impl FloatingWindow {
     /// Refits the window after monitor topology, work area, or DPI changes.
     /// # Errors
     /// Returns a native geometry failure.
-    pub fn environment_changed(&self) -> windows::core::Result<()> {
+    pub fn environment_changed(&self) -> windows_result::Result<()> {
         let _dpi = DpiContext::enter()?;
         self.state.layout(self.hwnd)
     }
@@ -356,7 +353,7 @@ impl State {
             }
         }
     }
-    fn styles(&self, hwnd: HWND) -> windows::core::Result<()> {
+    fn styles(&self, hwnd: HWND) -> windows_result::Result<()> {
         let s = self.settings.borrow();
         // SAFETY: the view owns its styles. Mouse-through retains layered-window input routing;
         // the ordinary view still draws its frame through DirectComposition, without a CPU DIB.
@@ -400,7 +397,7 @@ impl State {
         clippy::too_many_lines,
         reason = "skin compatibility resources and native placement share one synchronous lifetime"
     )]
-    fn layout(&self, hwnd: HWND) -> windows::core::Result<()> {
+    fn layout(&self, hwnd: HWND) -> windows_result::Result<()> {
         let settings = self.settings.borrow().clone();
         let dpi = settings.dpi;
         let scaled = |n: i32| n * i32::try_from(dpi).unwrap_or(96) / 96;
@@ -442,7 +439,7 @@ impl State {
             )
             .as_bool()
             {
-                return Err(windows::core::Error::from_thread());
+                return Err(windows_result::Error::from_thread());
             }
             let work = monitor.rcWork;
             let p = if settings.allow_outside == Some(true) {
@@ -468,7 +465,7 @@ impl State {
         }
         self.text(hwnd)
     }
-    fn text(&self, hwnd: HWND) -> windows::core::Result<()> {
+    fn text(&self, hwnd: HWND) -> windows_result::Result<()> {
         let skin = self.skin.borrow();
         let mut client = RECT::default();
         // SAFETY: the live HWND, immutable display snapshot and renderer belong to this UI thread.

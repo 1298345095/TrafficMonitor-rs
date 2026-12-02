@@ -15,41 +15,38 @@ use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
-use windows::{
-    Win32::{
-        Foundation::{
-            CERT_E_EXPIRED, CERT_E_REVOKED, CERT_E_UNTRUSTEDROOT, CERT_E_WRONG_USAGE,
-            ERROR_NOT_FOUND, ERROR_SUCCESS, GetLastError, HANDLE, HWND, SetLastError,
-            TRUST_E_BAD_DIGEST, TRUST_E_EXPLICIT_DISTRUST, TRUST_E_NOSIGNATURE,
-            TRUST_E_PROVIDER_UNKNOWN, TRUST_E_SUBJECT_FORM_UNKNOWN, TRUST_E_SUBJECT_NOT_TRUSTED,
-        },
-        Security::{
-            Cryptography::{
-                CERT_NAME_SIMPLE_DISPLAY_TYPE,
-                Catalog::{
-                    CATALOG_INFO, CryptCATAdminAcquireContext2,
-                    CryptCATAdminCalcHashFromFileHandle2, CryptCATAdminEnumCatalogFromHash,
-                    CryptCATAdminReleaseCatalogContext, CryptCATAdminReleaseContext,
-                    CryptCATCatalogInfoFromContext,
-                },
-                CertGetNameStringW,
+use windows::Win32::{
+    Foundation::{
+        CERT_E_EXPIRED, CERT_E_REVOKED, CERT_E_UNTRUSTEDROOT, CERT_E_WRONG_USAGE, ERROR_NOT_FOUND,
+        ERROR_SUCCESS, GetLastError, HANDLE, HWND, SetLastError, TRUST_E_BAD_DIGEST,
+        TRUST_E_EXPLICIT_DISTRUST, TRUST_E_NOSIGNATURE, TRUST_E_PROVIDER_UNKNOWN,
+        TRUST_E_SUBJECT_FORM_UNKNOWN, TRUST_E_SUBJECT_NOT_TRUSTED,
+    },
+    Security::{
+        Cryptography::{
+            CERT_NAME_SIMPLE_DISPLAY_TYPE,
+            Catalog::{
+                CATALOG_INFO, CryptCATAdminAcquireContext2, CryptCATAdminCalcHashFromFileHandle2,
+                CryptCATAdminEnumCatalogFromHash, CryptCATAdminReleaseCatalogContext,
+                CryptCATAdminReleaseContext, CryptCATCatalogInfoFromContext,
             },
-            WinTrust::{
-                WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_CATALOG_INFO, WINTRUST_DATA,
-                WINTRUST_DATA_0, WINTRUST_FILE_INFO, WINTRUST_SIGNATURE_SETTINGS,
-                WSS_GET_SECONDARY_SIG_COUNT, WSS_VERIFY_SPECIFIC, WTD_CACHE_ONLY_URL_RETRIEVAL,
-                WTD_CHOICE_CATALOG, WTD_CHOICE_FILE, WTD_REVOCATION_CHECK_NONE, WTD_REVOKE_NONE,
-                WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY, WTD_UI_NONE,
-                WTHelperGetProvSignerFromChain, WTHelperProvDataFromStateData, WinVerifyTrust,
-            },
+            CertGetNameStringW,
         },
-        Storage::FileSystem::{
-            FILE_BASIC_INFO, FILE_ID_INFO, FILE_STANDARD_INFO, FileBasicInfo, FileIdInfo,
-            FileStandardInfo, GetFileInformationByHandleEx,
+        WinTrust::{
+            WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_CATALOG_INFO, WINTRUST_DATA,
+            WINTRUST_DATA_0, WINTRUST_FILE_INFO, WINTRUST_SIGNATURE_SETTINGS,
+            WSS_GET_SECONDARY_SIG_COUNT, WSS_VERIFY_SPECIFIC, WTD_CACHE_ONLY_URL_RETRIEVAL,
+            WTD_CHOICE_CATALOG, WTD_CHOICE_FILE, WTD_REVOCATION_CHECK_NONE, WTD_REVOKE_NONE,
+            WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY, WTD_UI_NONE,
+            WTHelperGetProvSignerFromChain, WTHelperProvDataFromStateData, WinVerifyTrust,
         },
     },
-    core::{PCWSTR, w},
+    Storage::FileSystem::{
+        FILE_BASIC_INFO, FILE_ID_INFO, FILE_STANDARD_INFO, FileBasicInfo, FileIdInfo,
+        FileStandardInfo, GetFileInformationByHandleEx,
+    },
 };
+use windows_strings::{PCWSTR, w};
 
 // Metadata is an invalidation signal, not a cryptographic content identity.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,7 +60,7 @@ struct Version {
 fn handle(file: &File) -> HANDLE {
     HANDLE(file.as_raw_handle())
 }
-fn version(file: &File) -> windows::core::Result<Version> {
+fn version(file: &File) -> windows_result::Result<Version> {
     let mut id = FILE_ID_INFO::default();
     let mut basic = FILE_BASIC_INFO::default();
     let mut standard = FILE_STANDARD_INFO::default();
@@ -111,7 +108,7 @@ fn unavailable(operation: &str, status: Option<i32>) -> SignatureResult {
         status,
     }
 }
-fn win_error(operation: &str, error: &windows::core::Error) -> SignatureResult {
+fn win_error(operation: &str, error: &windows_result::Error) -> SignatureResult {
     unavailable(operation, Some(error.code().0))
 }
 impl FileSignatures {

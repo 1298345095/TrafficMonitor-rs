@@ -20,22 +20,20 @@ use traffic_monitor_rs::{
         ProcessMonitorController, ProcessSnapshot, ProcessTraffic,
     },
 };
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, RECT, WPARAM},
-        System::StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop},
-        UI::{
-            Controls::{
-                LVIF_TEXT, LVITEMW, LVM_GETCOLUMNWIDTH, LVN_GETDISPINFOW, NMHDR, NMLVDISPINFOW,
-            },
-            WindowsAndMessaging::{
-                CreateWindowExW, DestroyWindow, FindWindowW, GetDlgItem, SendMessageW,
-                WINDOW_EX_STYLE, WM_DPICHANGED, WM_NOTIFY, WS_OVERLAPPEDWINDOW,
-            },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, RECT, WPARAM},
+    System::StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop},
+    UI::{
+        Controls::{
+            LVIF_TEXT, LVITEMW, LVM_GETCOLUMNWIDTH, LVN_GETDISPINFOW, NMHDR, NMLVDISPINFOW,
+        },
+        WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, FindWindowW, GetDlgItem, SendMessageW, WINDOW_EX_STYLE,
+            WM_DPICHANGED, WM_NOTIFY, WS_OVERLAPPEDWINDOW,
         },
     },
-    core::{PCWSTR, PWSTR, w},
 };
+use windows_strings::{PCWSTR, PWSTR, w};
 
 fn text(hwnd: HWND, row: i32, column: i32) -> String {
     let mut buffer = [0_u16; 1024];

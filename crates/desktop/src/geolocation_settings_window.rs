@@ -19,31 +19,29 @@ use traffic_monitor_rs::{
     },
     localization::{format as localized, text as tr},
 };
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
-        Graphics::Gdi::{COLOR_WINDOW, CreateFontIndirectW, DeleteObject, HBRUSH, HFONT, LOGFONTW},
-        UI::{
-            HiDpi::{
-                DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
-                SetThreadDpiAwarenessContext,
-            },
-            WindowsAndMessaging::{
-                BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CREATESTRUCTW, CW_USEDEFAULT,
-                CreateWindowExW, DefWindowProcW, DestroyWindow, ES_AUTOHSCROLL, ES_AUTOVSCROLL,
-                ES_MULTILINE, ES_NUMBER, ES_READONLY, GWLP_USERDATA, GetClientRect, GetDlgItem,
-                GetWindowLongPtrW, GetWindowTextW, HMENU, IDC_ARROW, IsDialogMessageW, IsWindow,
-                LoadCursorW, MINMAXINFO, MSG, MoveWindow, RegisterClassW, SW_HIDE, SW_RESTORE,
-                SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SendMessageW, SetForegroundWindow,
-                SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE,
-                WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_DPICHANGED, WM_GETMINMAXINFO, WM_NCCREATE,
-                WM_NCDESTROY, WM_SETFONT, WM_SIZE, WNDCLASSW, WS_BORDER, WS_CHILD,
-                WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
-            },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
+    Graphics::Gdi::{COLOR_WINDOW, CreateFontIndirectW, DeleteObject, HBRUSH, HFONT, LOGFONTW},
+    UI::{
+        HiDpi::{
+            DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
+            SetThreadDpiAwarenessContext,
+        },
+        WindowsAndMessaging::{
+            BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CREATESTRUCTW, CW_USEDEFAULT,
+            CreateWindowExW, DefWindowProcW, DestroyWindow, ES_AUTOHSCROLL, ES_AUTOVSCROLL,
+            ES_MULTILINE, ES_NUMBER, ES_READONLY, GWLP_USERDATA, GetClientRect, GetDlgItem,
+            GetWindowLongPtrW, GetWindowTextW, HMENU, IDC_ARROW, IsDialogMessageW, IsWindow,
+            LoadCursorW, MINMAXINFO, MSG, MoveWindow, RegisterClassW, SW_HIDE, SW_RESTORE,
+            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SendMessageW, SetForegroundWindow,
+            SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE,
+            WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_DPICHANGED, WM_GETMINMAXINFO, WM_NCCREATE,
+            WM_NCDESTROY, WM_SETFONT, WM_SIZE, WNDCLASSW, WS_BORDER, WS_CHILD, WS_OVERLAPPEDWINDOW,
+            WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
         },
     },
-    core::{PCWSTR, w},
 };
+use windows_strings::{PCWSTR, w};
 
 pub const OPEN_GEO_DATABASE: u16 = 42600;
 const SAVE: usize = 42601;
@@ -58,12 +56,12 @@ const HELP: i32 = 3606;
 type Owner = Rc<RefCell<Option<GeoUpdateManager>>>;
 struct Dpi(DPI_AWARENESS_CONTEXT);
 impl Dpi {
-    fn enter() -> windows::core::Result<Self> {
+    fn enter() -> windows_result::Result<Self> {
         // SAFETY: captures and changes only this thread's awareness until the scoped guard is dropped.
         let previous =
             unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
         if previous.0.is_null() {
-            Err(windows::core::Error::from_thread())
+            Err(windows_result::Error::from_thread())
         } else {
             Ok(Self(previous))
         }
@@ -96,7 +94,7 @@ impl GeoDatabaseWindow {
         clippy::too_many_lines,
         reason = "native resource creation is kept next to its stable state owner"
     )]
-    pub fn create(parent: HWND, root: PathBuf, owner: Owner) -> windows::core::Result<Self> {
+    pub fn create(parent: HWND, root: PathBuf, owner: Owner) -> windows_result::Result<Self> {
         let _dpi = Dpi::enter()?;
         let state = Box::new(State {
             root,

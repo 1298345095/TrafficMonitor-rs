@@ -13,10 +13,8 @@ use traffic_monitor_rs::{
     process_import::{ImportReply, ProcessImportWorker},
     taskbar_appearance::{AppearanceStore, ThemeState},
 };
-use windows::{
-    Win32::{Foundation::HWND, UI::WindowsAndMessaging::SW_SHOWNORMAL},
-    core::PCWSTR,
-};
+use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::SW_SHOWNORMAL};
+use windows_strings::PCWSTR;
 
 // Applies typed feature commands on the existing desktop owner.
 
@@ -241,7 +239,7 @@ impl WindowState {
                     unsafe {
                         windows::Win32::UI::Shell::ShellExecuteW(
                             Some(hwnd),
-                            windows::core::w!("open"),
+                            windows_strings::w!("open"),
                             PCWSTR(path.as_ptr()),
                             None,
                             None,

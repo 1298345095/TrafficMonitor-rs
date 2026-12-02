@@ -2,15 +2,14 @@
 use super::SESSION_NAME;
 use crate::{process_monitor::heartbeat::Provider, service::win};
 use std::io;
-use windows::{
-    Win32::System::Diagnostics::Etw::{
-        CONTROLTRACE_HANDLE, ControlTraceW, EVENT_TRACE_CONTROL_QUERY, EVENT_TRACE_CONTROL_STOP,
-        EVENT_TRACE_FLAG_NETWORK_TCPIP, EVENT_TRACE_FLAG_PROCESS, EVENT_TRACE_PROPERTIES,
-        EVENT_TRACE_REAL_TIME_MODE, EVENT_TRACE_SYSTEM_LOGGER_MODE, StartTraceW,
-        WNODE_FLAG_TRACED_GUID,
-    },
-    core::{GUID, PCWSTR},
+use windows::Win32::System::Diagnostics::Etw::{
+    CONTROLTRACE_HANDLE, ControlTraceW, EVENT_TRACE_CONTROL_QUERY, EVENT_TRACE_CONTROL_STOP,
+    EVENT_TRACE_FLAG_NETWORK_TCPIP, EVENT_TRACE_FLAG_PROCESS, EVENT_TRACE_PROPERTIES,
+    EVENT_TRACE_REAL_TIME_MODE, EVENT_TRACE_SYSTEM_LOGGER_MODE, StartTraceW,
+    WNODE_FLAG_TRACED_GUID,
 };
+use windows_core::GUID;
+use windows_strings::PCWSTR;
 
 const SESSION_GUID: GUID = GUID::from_u128(0x6417ac99_168e_4709_b7a0_eec05a2f3da1);
 

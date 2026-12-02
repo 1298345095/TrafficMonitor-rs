@@ -4,27 +4,25 @@ use std::{
     mem::size_of,
     time::{Duration, Instant},
 };
-use windows::{
-    Win32::{
-        Storage::FileSystem::{
-            CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+use windows::Win32::{
+    Storage::FileSystem::{
+        CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+    },
+    System::{
+        IO::DeviceIoControl,
+        Ioctl::{
+            IOCTL_STORAGE_QUERY_PROPERTY, PropertyStandardQuery, STORAGE_DESCRIPTOR_HEADER,
+            STORAGE_DEVICE_DESCRIPTOR, STORAGE_PROPERTY_QUERY, StorageDeviceProperty,
         },
-        System::{
-            IO::DeviceIoControl,
-            Ioctl::{
-                IOCTL_STORAGE_QUERY_PROPERTY, PropertyStandardQuery, STORAGE_DESCRIPTOR_HEADER,
-                STORAGE_DEVICE_DESCRIPTOR, STORAGE_PROPERTY_QUERY, StorageDeviceProperty,
-            },
-            Performance::{
-                PDH_CSTATUS_NEW_DATA, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER,
-                PDH_HQUERY, PDH_MORE_DATA, PdhAddEnglishCounterW, PdhCloseQuery,
-                PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW,
-            },
+        Performance::{
+            PDH_CSTATUS_NEW_DATA, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER,
+            PDH_HQUERY, PDH_MORE_DATA, PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData,
+            PdhGetFormattedCounterArrayW, PdhOpenQueryW,
         },
     },
-    core::{PCWSTR, w},
 };
 use windows_core::Owned;
+use windows_strings::{PCWSTR, w};
 
 /// Thread-owned, ordinary-permission read-only PDH/storage queries.
 pub struct SystemDiskCounters {
@@ -340,7 +338,7 @@ fn pdh_error(code: u32, operation: &str) -> SamplingError {
         windows_error: Some(i32::from_ne_bytes(code.to_ne_bytes())),
     }
 }
-fn win_error(operation: &str, error: &windows::core::Error) -> SamplingError {
+fn win_error(operation: &str, error: &windows_result::Error) -> SamplingError {
     SamplingError {
         message: format!("{operation}: {error}"),
         windows_error: Some(error.code().0),

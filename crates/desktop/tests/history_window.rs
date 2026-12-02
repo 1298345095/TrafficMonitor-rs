@@ -18,20 +18,18 @@ use traffic_monitor_rs::{
         NetworkSelection,
     },
 };
-use windows::{
-    Win32::{
-        Foundation::{LPARAM, WPARAM},
-        System::StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop},
-        UI::{
-            Controls::{
-                LVITEMW, LVM_GETITEMCOUNT, LVM_GETITEMTEXTW, LVN_COLUMNCLICK, MCM_SETCURSEL,
-                MCN_SELCHANGE, NMHDR, NMLISTVIEW, NMSELCHANGE,
-            },
-            WindowsAndMessaging::*,
+use windows::Win32::{
+    Foundation::{LPARAM, WPARAM},
+    System::StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop},
+    UI::{
+        Controls::{
+            LVITEMW, LVM_GETITEMCOUNT, LVM_GETITEMTEXTW, LVN_COLUMNCLICK, MCM_SETCURSEL,
+            MCN_SELCHANGE, NMHDR, NMLISTVIEW, NMSELCHANGE,
         },
+        WindowsAndMessaging::*,
     },
-    core::{PCWSTR, PWSTR, w},
 };
+use windows_strings::{PCWSTR, PWSTR, w};
 
 fn sample(second: u64, download: u64) -> CounterSample {
     CounterSample {

@@ -28,14 +28,12 @@ use traffic_monitor_rs::{
     tray::{TrayRegistration, TraySettings, TrayStore, native::TrayIcons},
     user_data::{RunLog, UserData},
 };
-use windows::{
-    Win32::{
-        Foundation::{HINSTANCE, HWND},
-        System::LibraryLoader::GetModuleHandleW,
-        UI::WindowsAndMessaging::{HICON, IDC_ARROW, LoadCursorW, RegisterWindowMessageW},
-    },
-    core::w,
+use windows::Win32::{
+    Foundation::{HINSTANCE, HWND},
+    System::LibraryLoader::GetModuleHandleW,
+    UI::WindowsAndMessaging::{HICON, IDC_ARROW, LoadCursorW, RegisterWindowMessageW},
 };
+use windows_strings::w;
 
 pub(super) struct PreparedDesktop {
     pub(super) state: Box<WindowState>,
@@ -425,7 +423,7 @@ pub(super) fn prepare(
     // SAFETY: registration copies the stable message string.
     let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
     if taskbar_created == 0 {
-        return Err(windows::core::Error::from_thread().into());
+        return Err(windows_result::Error::from_thread().into());
     }
     let (ranking_preferences, ranking_preferences_error) =
         match ProcessRankingSettings::load(data.root()) {

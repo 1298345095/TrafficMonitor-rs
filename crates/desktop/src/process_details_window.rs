@@ -121,9 +121,9 @@ impl ProcessDetailsWindow {
         root: PathBuf,
         model: Rc<RefCell<ProcessDetailsModel>>,
         monitor: ProcessMonitorHandle,
-    ) -> windows::core::Result<Self> {
+    ) -> windows_result::Result<Self> {
         let actions = ActionWorker::start().map_err(|error| {
-            windows::core::Error::new(windows::Win32::Foundation::E_FAIL, error.to_string())
+            windows_result::Error::new(windows::Win32::Foundation::E_FAIL, error.to_string())
         })?;
         Self::create_with_actions(
             parent,
@@ -141,7 +141,7 @@ impl ProcessDetailsWindow {
         monitor: ProcessMonitorHandle,
         actions: ActionWorker,
         action_dialogs: Rc<dyn ActionDialogs>,
-    ) -> windows::core::Result<Self> {
+    ) -> windows_result::Result<Self> {
         creation::create(parent, root, model, monitor, actions, action_dialogs)
     }
     pub fn show(&self) {
@@ -198,7 +198,7 @@ impl ProcessDetailsWindow {
         )
     }
     /// Apply the one already saved process theme without changing collection or view state.
-    pub fn apply_color_mode(&self, mode: RankingColorMode) -> windows::core::Result<()> {
+    pub fn apply_color_mode(&self, mode: RankingColorMode) -> windows_result::Result<()> {
         self.state.apply_color_mode(self.hwnd, mode)
     }
     #[allow(

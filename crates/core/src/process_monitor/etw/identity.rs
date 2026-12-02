@@ -1,17 +1,15 @@
 //! Process lifetime resolution and bounded PID reuse protection.
 use crate::process_monitor::ProcessIdentity;
 use std::collections::BTreeMap;
-use windows::{
-    Win32::{
-        Foundation::FILETIME,
-        System::Threading::{
-            GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-            QueryFullProcessImageNameW,
-        },
+use windows::Win32::{
+    Foundation::FILETIME,
+    System::Threading::{
+        GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
     },
-    core::PWSTR,
 };
 use windows_core::Owned;
+use windows_strings::PWSTR;
 
 const MAX_IDENTITIES: usize = 4096;
 

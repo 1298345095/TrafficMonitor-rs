@@ -49,12 +49,10 @@ fn tcp_snapshot_uses_payload_process_identity_and_actual_elapsed_time() {
 )]
 fn native_tcp_decoder_uses_event_payload_pid_and_excludes_duplicate_event_types() {
     use traffic_monitor_rs::process_monitor::decode_tcp_event;
-    use windows::{
-        Win32::System::Diagnostics::Etw::{
-            EVENT_HEADER_FLAG_64_BIT_HEADER, EVENT_HEADER_FLAG_CLASSIC_HEADER, EVENT_RECORD,
-        },
-        core::GUID,
+    use windows::Win32::System::Diagnostics::Etw::{
+        EVENT_HEADER_FLAG_64_BIT_HEADER, EVENT_HEADER_FLAG_CLASSIC_HEADER, EVENT_RECORD,
     };
+    use windows_core::GUID;
     // Microsoft TcpIp v2 MOF: PID, size, addresses, ports, send timings, seqnum, pointer connid.
     let mut payload = [0_u8; 40];
     payload[..4].copy_from_slice(&42_u32.to_le_bytes());

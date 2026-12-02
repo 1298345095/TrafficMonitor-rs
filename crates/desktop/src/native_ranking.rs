@@ -9,30 +9,26 @@ use crate::{
     rendering::{Apartment, Font, TextEngine, canvas_color, composition::Surface},
 };
 use std::{cell::RefCell, collections::BTreeMap};
-use windows::{
-    Win32::{
-        Foundation::HWND,
-        Graphics::{
-            Direct2D::{
-                Common::D2D_RECT_F, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
-                D2D1_DRAW_TEXT_OPTIONS_CLIP, ID2D1Bitmap, ID2D1DeviceContext, ID2D1RenderTarget,
-            },
-            DirectWrite::{
-                DWRITE_TEXT_ALIGNMENT, DWRITE_TEXT_ALIGNMENT_LEADING,
-                DWRITE_TEXT_ALIGNMENT_TRAILING,
-            },
-            Imaging::{
-                CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, IWICImagingFactory,
-                WICBitmapDitherTypeNone, WICBitmapPaletteTypeCustom,
-            },
+use windows::Win32::{
+    Foundation::HWND,
+    Graphics::{
+        Direct2D::{
+            Common::D2D_RECT_F, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, D2D1_DRAW_TEXT_OPTIONS_CLIP,
+            ID2D1Bitmap, ID2D1DeviceContext, ID2D1RenderTarget,
         },
-        System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
-        UI::WindowsAndMessaging::HICON,
+        DirectWrite::{
+            DWRITE_TEXT_ALIGNMENT, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING,
+        },
+        Imaging::{
+            CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, IWICImagingFactory,
+            WICBitmapDitherTypeNone, WICBitmapPaletteTypeCustom,
+        },
     },
-    core::Result,
+    UI::WindowsAndMessaging::HICON,
 };
 use windows_canvas::DrawingSession;
 use windows_numerics::Vector2;
+use windows_result::Result;
 
 #[cfg(test)]
 mod tests;
@@ -95,9 +91,8 @@ impl Renderer {
     /// Returns a DirectWrite or WIC initialization failure. GPU creation is lazy.
     pub fn new() -> Result<Self> {
         let apartment = Apartment::new()?;
-        // SAFETY: this owned factory and all other interfaces precede the apartment guard in Drop.
-        let wic =
-            unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)? };
+        // This owned factory and all other interfaces precede the apartment guard in Drop.
+        let wic = windows_core::create_instance(&CLSID_WICImagingFactory)?;
         Ok(Self {
             surface: Surface::below_children(),
             painter: Painter {

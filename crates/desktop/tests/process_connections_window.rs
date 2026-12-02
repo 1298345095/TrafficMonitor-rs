@@ -12,14 +12,12 @@ use traffic_monitor_rs::{
         ProcessMonitorController, ProcessSnapshot, ProcessTraffic, Protocol,
     },
 };
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, WPARAM},
-        System::StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop},
-        UI::{Controls::*, WindowsAndMessaging::*},
-    },
-    core::{PCWSTR, PWSTR, w},
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, WPARAM},
+    System::StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop},
+    UI::{Controls::*, WindowsAndMessaging::*},
 };
+use windows_strings::{PCWSTR, PWSTR, w};
 
 unsafe fn text(hwnd: HWND, list: i32, row: i32, column: i32) -> String {
     let mut buffer = [0_u16; 1024];

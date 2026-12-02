@@ -10,14 +10,12 @@
 mod taskbar_appearance_window;
 use std::{cell::RefCell, fs, rc::Rc};
 use traffic_monitor_rs::taskbar_appearance::{Appearance, AppearanceStore};
-use windows::{
-    Win32::{
-        Foundation::{LPARAM, WPARAM},
-        System::StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop},
-        UI::WindowsAndMessaging::*,
-    },
-    core::{PCWSTR, w},
+use windows::Win32::{
+    Foundation::{LPARAM, WPARAM},
+    System::StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop},
+    UI::WindowsAndMessaging::*,
 };
+use windows_strings::{PCWSTR, w};
 #[test]
 #[allow(
     clippy::too_many_lines,

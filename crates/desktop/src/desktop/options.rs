@@ -27,27 +27,25 @@ use traffic_monitor_rs::{
     native_ui_dpi::create_window,
     skins::CHOOSE_SKIN,
 };
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, WPARAM},
-        UI::{
-            Controls::{
-                BST_CHECKED, BST_UNCHECKED, CheckDlgButton, ICC_TAB_CLASSES, INITCOMMONCONTROLSEX,
-                InitCommonControlsEx, NMHDR, TCIF_TEXT, TCITEMW, TCM_GETCURSEL, TCM_INSERTITEMW,
-                TCM_SETCURSEL, TCN_SELCHANGE,
-            },
-            Input::KeyboardAndMouse::{GetFocus, SetFocus},
-            WindowsAndMessaging::{
-                BS_AUTOCHECKBOX, BS_GROUPBOX, BS_TYPEMASK, CB_ADDSTRING, CB_GETCURSEL,
-                CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST, GetClientRect, GetDlgCtrlID,
-                GetDlgItem, HMENU, HWND_BOTTOM, SW_HIDE, SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE,
-                SWP_NOSIZE, SendMessageW, SetWindowPos, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE,
-                WS_CHILD, WS_TABSTOP, WS_VISIBLE,
-            },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, WPARAM},
+    UI::{
+        Controls::{
+            BST_CHECKED, BST_UNCHECKED, CheckDlgButton, ICC_TAB_CLASSES, INITCOMMONCONTROLSEX,
+            InitCommonControlsEx, NMHDR, TCIF_TEXT, TCITEMW, TCM_GETCURSEL, TCM_INSERTITEMW,
+            TCM_SETCURSEL, TCN_SELCHANGE,
+        },
+        Input::KeyboardAndMouse::{GetFocus, SetFocus},
+        WindowsAndMessaging::{
+            BS_AUTOCHECKBOX, BS_GROUPBOX, BS_TYPEMASK, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL,
+            CBN_SELCHANGE, CBS_DROPDOWNLIST, GetClientRect, GetDlgCtrlID, GetDlgItem, HMENU,
+            HWND_BOTTOM, SW_HIDE, SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SendMessageW,
+            SetWindowPos, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WS_CHILD, WS_TABSTOP,
+            WS_VISIBLE,
         },
     },
-    core::{PCWSTR, w},
 };
+use windows_strings::{PCWSTR, w};
 
 // Original-style options pages. Controls retain their existing command IDs and save owners.
 
@@ -67,7 +65,7 @@ impl Options {
         clippy::too_many_lines,
         reason = "one declarative options hierarchy with four native pages"
     )]
-    pub fn create(root: HWND, settings: &SettingsControls) -> windows::core::Result<Self> {
+    pub fn create(root: HWND, settings: &SettingsControls) -> windows_result::Result<Self> {
         let _context = traffic_monitor_rs::native_ui_dpi::enter(root)?;
         // SAFETY: initialization and all creation stay on the desktop's UI thread.
         unsafe {
@@ -98,7 +96,7 @@ impl Options {
                 let mut text = wide(localization::text(title));
                 let item = TCITEMW {
                     mask: TCIF_TEXT,
-                    pszText: windows::core::PWSTR(text.as_mut_ptr()),
+                    pszText: windows_strings::PWSTR(text.as_mut_ptr()),
                     ..Default::default()
                 };
                 if SendMessageW(
@@ -109,7 +107,7 @@ impl Options {
                 )
                 .0 < 0
                 {
-                    return Err(windows::core::Error::from_thread());
+                    return Err(windows_result::Error::from_thread());
                 }
             }
             let mut pages: [Vec<HWND>; 4] = std::array::from_fn(|_| Vec::new());
@@ -472,7 +470,7 @@ fn child(
     id: u16,
     bounds: [i32; 4],
     style: WINDOW_STYLE,
-) -> windows::core::Result<HWND> {
+) -> windows_result::Result<HWND> {
     let text = wide(localization::text(text));
     // SAFETY: the desktop owns this root; Win32 copies class/title synchronously.
     unsafe {

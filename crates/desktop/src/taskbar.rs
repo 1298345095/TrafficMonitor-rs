@@ -86,31 +86,29 @@ impl Axis {
         Ok((view, area, reserved))
     }
 }
-use windows::{
-    Win32::{
-        Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
-        Graphics::Gdi::{BeginPaint, EndPaint, InvalidateRect, PAINTSTRUCT, ScreenToClient},
-        System::LibraryLoader::GetModuleHandleW,
-        UI::{
-            HiDpi::{
-                DPI_AWARENESS_CONTEXT, GetDpiForWindow, GetWindowDpiAwarenessContext,
-                SetThreadDpiAwarenessContext,
-            },
-            WindowsAndMessaging::{
-                CREATESTRUCTW, CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DestroyWindow,
-                FindWindowExW, FindWindowW, GW_CHILD, GW_HWNDNEXT, GWLP_USERDATA, GetClientRect,
-                GetParent, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
-                GetWindowThreadProcessId, HTCLIENT, IDC_ARROW, IsChild, IsWindow, IsWindowVisible,
-                LoadCursorW, PostMessageW, RegisterClassW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
-                SWP_NOZORDER, SetCursor, SetWindowLongPtrW, SetWindowPos, SetWindowTextW,
-                ShowWindow, WM_APP, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NCCREATE,
-                WM_NCDESTROY, WM_PAINT, WM_SETCURSOR, WNDCLASSW, WS_CHILD, WS_EX_NOACTIVATE,
-                WS_EX_NOREDIRECTIONBITMAP, WS_EX_TRANSPARENT,
-            },
+use windows::Win32::{
+    Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+    Graphics::Gdi::{BeginPaint, EndPaint, InvalidateRect, PAINTSTRUCT, ScreenToClient},
+    System::LibraryLoader::GetModuleHandleW,
+    UI::{
+        HiDpi::{
+            DPI_AWARENESS_CONTEXT, GetDpiForWindow, GetWindowDpiAwarenessContext,
+            SetThreadDpiAwarenessContext,
+        },
+        WindowsAndMessaging::{
+            CREATESTRUCTW, CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DestroyWindow,
+            FindWindowExW, FindWindowW, GW_CHILD, GW_HWNDNEXT, GWLP_USERDATA, GetClientRect,
+            GetParent, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
+            GetWindowThreadProcessId, HTCLIENT, IDC_ARROW, IsChild, IsWindow, IsWindowVisible,
+            LoadCursorW, PostMessageW, RegisterClassW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
+            SWP_NOZORDER, SetCursor, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
+            WM_APP, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NCCREATE, WM_NCDESTROY,
+            WM_PAINT, WM_SETCURSOR, WNDCLASSW, WS_CHILD, WS_EX_NOACTIVATE,
+            WS_EX_NOREDIRECTIONBITMAP, WS_EX_TRANSPARENT,
         },
     },
-    core::{PCWSTR, w},
 };
+use windows_strings::{PCWSTR, w};
 
 const CLASS: PCWSTR = w!("TrafficMonitorRs.Taskbar.v1");
 /// Posted to the desktop controller with native `WM_CONTEXTMENU` screen coordinates in `lParam`.
@@ -162,7 +160,7 @@ impl DpiContext {
         if previous.0.is_null() {
             return Err(failure(
                 "match taskbar DPI",
-                windows::core::Error::from_thread(),
+                windows_result::Error::from_thread(),
             ));
         }
         Ok(Self(previous))
@@ -832,7 +830,7 @@ fn register_view_class() -> Result<(), String> {
             ..Default::default()
         };
         if RegisterClassW(&raw const class) == 0 {
-            let error = windows::core::Error::from_thread();
+            let error = windows_result::Error::from_thread();
             if error.code() != windows::Win32::Foundation::ERROR_CLASS_ALREADY_EXISTS.to_hresult() {
                 return Err(failure("register taskbar class", error));
             }

@@ -17,19 +17,15 @@ use traffic_monitor_rs::{
     localization as l10n,
     process_monitor::{ConnectionRow, ProcessIdentity},
 };
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, WPARAM},
-        Graphics::Gdi::InvalidateRect,
-        UI::{
-            Controls::{LVM_SETITEMCOUNT, LVSICF_NOINVALIDATEALL, LVSICF_NOSCROLL},
-            WindowsAndMessaging::{
-                BM_GETCHECK, BM_SETCHECK, GetDlgItem, SendMessageW, SetWindowTextW,
-            },
-        },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, WPARAM},
+    Graphics::Gdi::InvalidateRect,
+    UI::{
+        Controls::{LVM_SETITEMCOUNT, LVSICF_NOINVALIDATEALL, LVSICF_NOSCROLL},
+        WindowsAndMessaging::{BM_GETCHECK, BM_SETCHECK, GetDlgItem, SendMessageW, SetWindowTextW},
     },
-    core::PCWSTR,
 };
+use windows_strings::PCWSTR;
 
 pub(super) struct ConnectionState {
     pub open: Cell<bool>,

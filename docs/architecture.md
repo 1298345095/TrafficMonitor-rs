@@ -16,6 +16,8 @@ core 的构建脚本经 build_support/provenance.rs 生成全局 Build ID，并�
 
 微软的 focused crates 覆盖已有行为时，桌面优先使用它们。`windows-registry` 负责当前用户注册表键和值的所有权，薄适配保留原有最小访问权限、启动项的严格 REG_SZ/UTF-16 校验及主题的严格 REG_DWORD 规则。`windows-version` 提供桌面环境日志中的实际系统版本。`windows-core::StaApartment` 平衡渲染、图标 worker 和文件操作的 STA 生命周期；渲染适配继续允许调用线程已有 MTA，并且不释放调用方的初始化引用。
 
+三个 workspace package 直接从 `windows-result` 使用错误和状态类型，从 `windows-strings` 使用 UTF-16/COM 字符串及字面量宏。COM 接口、GUID、所有权和 authoring 宏直接使用 `windows-core`；额外的 Windows API 继续使用 `windows` 生成绑定。所有 focused crates 保持同一 0.101 版本，这些类型与生成绑定转导出的类型相同。WIC、原生提示的辅助功能服务和 UIA 的进程内 COM 激活使用 `windows-core::create_instance`，保留现有 apartment guard、接口释放顺序和原始失败结果。
+
 共享 DirectComposition Surface 对渲染器提供 `windows-canvas::DrawingSession`。Surface 保留 HWND 的上下层关系、设备选择、一次设备丢失重试、资源 generation 和提交顺序；Canvas 借用已开始绘制的 Direct2D context，接管 DPI、atlas 偏移、局部变换、画刷、图形和作用域裁剪，不额外 BeginDraw/EndDraw。标签画布、原生提示、任务栏图表、普通悬浮窗和排行文字通过同一会话绘制。
 
 进程身份与归属查询、同步消息管道、服务安装、桌面进程操作及磁盘查询中的句柄使用 `windows-core::Owned` 释放。创建和访问仍经过各领域的薄适配，保留原有最小权限、PID/创建时间校验、管道对端验证和安装目录在操作完成前禁止删除共享的规则。借用的句柄与伪句柄不交给 Owned；需要跨线程传递的图标和崩溃处理器的事件仍保留专用所有权边界。

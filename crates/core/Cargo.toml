@@ -14,3 +14,5 @@ tracing-subscriber.workspace = true
 flexi_logger.workspace = true
 windows.workspace = true
 windows-core.workspace = true
+windows-result.workspace = true
+windows-strings.workspace = true

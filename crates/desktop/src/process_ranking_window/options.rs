@@ -104,7 +104,7 @@ impl RankingOptionsWindow {
         parent: HWND,
         preferences: Rc<RefCell<ProcessRankingSettings>>,
         root: PathBuf,
-    ) -> windows::core::Result<Self> {
+    ) -> windows_result::Result<Self> {
         let _dpi_context = DpiContext::enter()?;
         let state = Box::new(OptionsState {
             parent,
@@ -224,7 +224,7 @@ impl Drop for RankingOptionsWindow {
     }
 }
 impl OptionsState {
-    fn layout(&self, hwnd: HWND, dpi: u32) -> windows::core::Result<()> {
+    fn layout(&self, hwnd: HWND, dpi: u32) -> windows_result::Result<()> {
         let _dpi_context = DpiContext::enter()?;
         let font = make_font(dpi)?;
         let mut controls = Vec::new();
@@ -368,7 +368,7 @@ impl OptionsState {
         Ok(())
     }
 }
-fn make_font(dpi: u32) -> windows::core::Result<Font> {
+fn make_font(dpi: u32) -> windows_result::Result<Font> {
     traffic_monitor_rs::native_ui_font::create_message_font(dpi).map(Font)
 }
 unsafe extern "system" fn options_proc(

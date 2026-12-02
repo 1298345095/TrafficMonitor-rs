@@ -38,14 +38,12 @@ use traffic_monitor_rs::{
     floating::{FloatingSettings, FloatingWindow},
     host_shortcuts::{Action, FLOATING_SHORTCUT_MESSAGE, Host, ShortcutStore},
 };
-use windows::{
-    Win32::{
-        Foundation::{LPARAM, WPARAM},
-        System::{StationsAndDesktops::*, Threading::GetCurrentThreadId},
-        UI::WindowsAndMessaging::*,
-    },
-    core::{PCWSTR, w},
+use windows::Win32::{
+    Foundation::{LPARAM, WPARAM},
+    System::{StationsAndDesktops::*, Threading::GetCurrentThreadId},
+    UI::WindowsAndMessaging::*,
 };
+use windows_strings::{PCWSTR, w};
 
 #[test]
 #[allow(

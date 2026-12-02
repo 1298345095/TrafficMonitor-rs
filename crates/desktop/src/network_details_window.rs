@@ -18,22 +18,20 @@ use traffic_monitor_rs::{
     },
 };
 use windows::Win32::UI::Controls::{EM_GETFIRSTVISIBLELINE, EM_GETSEL, EM_LINESCROLL, EM_SETSEL};
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-        Graphics::Gdi::{COLOR_WINDOW, DEFAULT_GUI_FONT, GetStockObject, HBRUSH},
-        UI::WindowsAndMessaging::{
-            CREATESTRUCTW, CW_USEDEFAULT, DefWindowProcW, DestroyWindow, ES_AUTOVSCROLL,
-            ES_MULTILINE, ES_READONLY, GWLP_USERDATA, GetWindowLongPtrW, HMENU, IDC_ARROW,
-            IsDialogMessageW, IsWindow, LoadCursorW, MSG, RegisterClassW, SW_HIDE, SW_RESTORE,
-            SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowTextW, ShowWindow,
-            WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_NCCREATE, WM_NCDESTROY,
-            WM_SETFONT, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_MINIMIZEBOX, WS_OVERLAPPED,
-            WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
-        },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    Graphics::Gdi::{COLOR_WINDOW, DEFAULT_GUI_FONT, GetStockObject, HBRUSH},
+    UI::WindowsAndMessaging::{
+        CREATESTRUCTW, CW_USEDEFAULT, DefWindowProcW, DestroyWindow, ES_AUTOVSCROLL, ES_MULTILINE,
+        ES_READONLY, GWLP_USERDATA, GetWindowLongPtrW, HMENU, IDC_ARROW, IsDialogMessageW,
+        IsWindow, LoadCursorW, MSG, RegisterClassW, SW_HIDE, SW_RESTORE, SendMessageW,
+        SetForegroundWindow, SetWindowLongPtrW, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE,
+        WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_NCCREATE, WM_NCDESTROY, WM_SETFONT, WNDCLASSW,
+        WS_BORDER, WS_CAPTION, WS_CHILD, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP,
+        WS_VISIBLE, WS_VSCROLL,
     },
-    core::{PCWSTR, w},
 };
+use windows_strings::{PCWSTR, w};
 
 pub const OPEN_NETWORK_DETAILS: u16 = 40600;
 const LOOKUP_PUBLIC_IP: u16 = 40601;
@@ -63,7 +61,7 @@ pub struct NetworkDetailsWindow {
     state: Box<State>,
 }
 impl NetworkDetailsWindow {
-    pub fn create(parent: HWND) -> windows::core::Result<Self> {
+    pub fn create(parent: HWND) -> windows_result::Result<Self> {
         let state = Box::new(State {
             model: RefCell::new(NetworkDetails::default()),
             started: Instant::now(),
@@ -93,7 +91,7 @@ impl NetworkDetailsWindow {
         };
         // SAFETY: this class is registered once for the desktop's retained details window.
         if unsafe { RegisterClassW(&raw const class) } == 0 {
-            return Err(windows::core::Error::from_thread());
+            return Err(windows_result::Error::from_thread());
         }
         // SAFETY: boxed state address stays stable until this HWND has been destroyed.
         let hwnd = unsafe {
@@ -425,7 +423,7 @@ fn child(
     id: u16,
     bounds: [i32; 4],
     style: u32,
-) -> windows::core::Result<HWND> {
+) -> windows_result::Result<HWND> {
     let class = wide(class);
     let text = wide(text);
     // SAFETY: native child copies text/class on creation; integer ID is private to this view.

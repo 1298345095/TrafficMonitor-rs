@@ -5,23 +5,21 @@ use super::{
 };
 use crate::rendering::composition::Surface;
 use std::cell::RefCell;
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
-        Graphics::Gdi::{BeginPaint, EndPaint, PAINTSTRUCT},
-        UI::{
-            HiDpi::{GetDpiForWindow, GetWindowDpiAwarenessContext},
-            WindowsAndMessaging::{
-                CREATESTRUCTW, CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DestroyWindow,
-                GWLP_USERDATA, GetClientRect, GetWindowLongPtrW, IsWindow, PostMessageW,
-                RegisterClassW, SW_SHOWNOACTIVATE, SetWindowLongPtrW, ShowWindow, WM_CONTEXTMENU,
-                WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WNDCLASSW,
-                WS_CHILD, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TRANSPARENT,
-            },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
+    Graphics::Gdi::{BeginPaint, EndPaint, PAINTSTRUCT},
+    UI::{
+        HiDpi::{GetDpiForWindow, GetWindowDpiAwarenessContext},
+        WindowsAndMessaging::{
+            CREATESTRUCTW, CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DestroyWindow,
+            GWLP_USERDATA, GetClientRect, GetWindowLongPtrW, IsWindow, PostMessageW,
+            RegisterClassW, SW_SHOWNOACTIVATE, SetWindowLongPtrW, ShowWindow, WM_CONTEXTMENU,
+            WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WNDCLASSW,
+            WS_CHILD, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TRANSPARENT,
         },
     },
-    core::{PCWSTR, w},
 };
+use windows_strings::{PCWSTR, w};
 
 const AREA_CLASS: PCWSTR = w!("TrafficMonitorRs.RankingArea.v1");
 struct State {

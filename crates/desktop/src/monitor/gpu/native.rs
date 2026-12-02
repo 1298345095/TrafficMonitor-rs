@@ -4,19 +4,17 @@ use std::{
     mem::size_of,
     time::{Duration, Instant},
 };
-use windows::{
-    Win32::{
-        Graphics::Dxgi::{
-            CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_ERROR_NOT_FOUND, IDXGIFactory1,
-        },
-        System::Performance::{
-            PDH_CSTATUS_NEW_DATA, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER,
-            PDH_HQUERY, PDH_MORE_DATA, PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData,
-            PdhGetFormattedCounterArrayW, PdhOpenQueryW,
-        },
+use windows::Win32::{
+    Graphics::Dxgi::{
+        CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_ERROR_NOT_FOUND, IDXGIFactory1,
     },
-    core::{PCWSTR, w},
+    System::Performance::{
+        PDH_CSTATUS_NEW_DATA, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER,
+        PDH_HQUERY, PDH_MORE_DATA, PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData,
+        PdhGetFormattedCounterArrayW, PdhOpenQueryW,
+    },
 };
+use windows_strings::{PCWSTR, w};
 
 /// Ordinary-permission DXGI inventory and language-neutral PDH GPU Engine counters.
 /// Construct and sample on the same owner thread; this type never crosses threads.
@@ -286,7 +284,7 @@ fn pdh_error(code: u32, operation: &str) -> SamplingError {
         windows_error: Some(code as i32),
     }
 }
-fn win_error(error: &windows::core::Error) -> SamplingError {
+fn win_error(error: &windows_result::Error) -> SamplingError {
     SamplingError {
         message: error.to_string(),
         windows_error: Some(error.code().0),

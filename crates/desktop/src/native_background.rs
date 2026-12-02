@@ -5,7 +5,8 @@
 )]
 #![deny(unsafe_op_in_unsafe_fn)]
 use crate::rendering::{canvas_color, composition::Surface};
-use windows::{Win32::Foundation::HWND, core::Result};
+use windows::Win32::Foundation::HWND;
+use windows_result::Result;
 
 #[cfg(test)]
 mod tests;

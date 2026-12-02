@@ -18,12 +18,10 @@ use std::{
 use windows::Win32::System::Diagnostics::Etw::{
     EVENT_HEADER_FLAG_64_BIT_HEADER, EVENT_HEADER_FLAG_CLASSIC_HEADER,
 };
-use windows::{
-    Win32::System::Diagnostics::Etw::{
-        EVENT_RECORD, EVENT_TRACE_FLAG_NETWORK_TCPIP, EVENT_TRACE_LOGFILEW,
-    },
-    core::GUID,
+use windows::Win32::System::Diagnostics::Etw::{
+    EVENT_RECORD, EVENT_TRACE_FLAG_NETWORK_TCPIP, EVENT_TRACE_LOGFILEW,
 };
+use windows_core::GUID;
 
 fn arm_epoch_fixture(fixture: &super::super::fixture_provenance::FixtureHandle) {
     use super::super::fixture_provenance::{FixtureConfig, FixtureTarget};

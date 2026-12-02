@@ -33,17 +33,15 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 use traffic_monitor_rs::localization::{self, LanguageSession, LanguageSettings, LanguageStore};
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, RECT, SIZE, WPARAM},
-        Graphics::Gdi::{
-            ClientToScreen, GetDC, GetTextExtentPoint32W, HGDIOBJ, ReleaseDC, SelectObject,
-        },
-        System::StationsAndDesktops::*,
-        UI::WindowsAndMessaging::*,
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, RECT, SIZE, WPARAM},
+    Graphics::Gdi::{
+        ClientToScreen, GetDC, GetTextExtentPoint32W, HGDIOBJ, ReleaseDC, SelectObject,
     },
-    core::{PCWSTR, w},
+    System::StationsAndDesktops::*,
+    UI::WindowsAndMessaging::*,
 };
+use windows_strings::{PCWSTR, w};
 
 fn text(hwnd: HWND) -> String {
     // SAFETY: this test reads only its own live child-window controls and owned buffer.
@@ -55,12 +53,15 @@ fn text(hwnd: HWND) -> String {
     }
 }
 
-unsafe extern "system" fn collect_child_text(hwnd: HWND, parameter: LPARAM) -> windows::core::BOOL {
+unsafe extern "system" fn collect_child_text(
+    hwnd: HWND,
+    parameter: LPARAM,
+) -> windows_result::BOOL {
     // SAFETY: EnumChildWindows is synchronous and receives the pointer to our live owned vector.
     unsafe {
         (&mut *(parameter.0 as *mut Vec<String>)).push(text(hwnd));
     }
-    windows::core::BOOL(1)
+    windows_result::BOOL(1)
 }
 
 #[test]
@@ -255,7 +256,7 @@ fn run_language_window_child(root: &Path, phase: &str, desktop_value: usize) {
                     let mut buffer = [0_u16; 256];
                     let mut column = windows::Win32::UI::Controls::LVCOLUMNW {
                         mask: windows::Win32::UI::Controls::LVCF_TEXT,
-                        pszText: windows::core::PWSTR(buffer.as_mut_ptr()),
+                        pszText: windows_strings::PWSTR(buffer.as_mut_ptr()),
                         cchTextMax: 256,
                         ..Default::default()
                     };

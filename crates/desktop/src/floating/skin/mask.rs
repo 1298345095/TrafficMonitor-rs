@@ -1,18 +1,16 @@
 //! Optional legacy BMP masks, decoded and scaled by WIC before native region creation.
 use crate::rendering::{Apartment, hit_mask::Mask};
 use std::{os::windows::ffi::OsStrExt, path::Path};
-use windows::{
-    Win32::{
-        Foundation::{E_INVALIDARG, GENERIC_READ},
-        Graphics::Imaging::{
-            CLSID_WICImagingFactory, GUID_WICPixelFormat32bppBGR, IWICBitmap, IWICImagingFactory,
-            WICBitmapCacheOnLoad, WICBitmapDitherTypeNone, WICBitmapInterpolationModeFant,
-            WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnLoad,
-        },
-        System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
+use windows::Win32::{
+    Foundation::{E_INVALIDARG, GENERIC_READ},
+    Graphics::Imaging::{
+        CLSID_WICImagingFactory, GUID_WICPixelFormat32bppBGR, IWICBitmap, IWICImagingFactory,
+        WICBitmapCacheOnLoad, WICBitmapDitherTypeNone, WICBitmapInterpolationModeFant,
+        WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnLoad,
     },
-    core::{Error, PCWSTR, Result},
 };
+use windows_result::{Error, Result};
+use windows_strings::PCWSTR;
 
 const RGB_CHANNELS: u32 = 3;
 const MASK_RGB_THRESHOLD: u32 = 128;
@@ -34,7 +32,7 @@ impl MaskImage {
         // SAFETY: WIC copies the pixels into its cache; no file or borrowed buffers escape.
         unsafe {
             let factory: IWICImagingFactory =
-                CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+                windows_core::create_instance(&CLSID_WICImagingFactory)?;
             let decoder = factory.CreateDecoderFromFilename(
                 PCWSTR(path.as_ptr()),
                 None,

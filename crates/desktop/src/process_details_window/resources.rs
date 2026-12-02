@@ -15,12 +15,12 @@ use windows::Win32::{
 
 pub(super) struct DpiContext(DPI_AWARENESS_CONTEXT);
 impl DpiContext {
-    pub(super) fn enter() -> windows::core::Result<Self> {
+    pub(super) fn enter() -> windows_result::Result<Self> {
         // SAFETY: changes only this UI thread and retains its prior context for restoration.
         let previous =
             unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
         if previous.0.is_null() {
-            Err(windows::core::Error::from_thread())
+            Err(windows_result::Error::from_thread())
         } else {
             Ok(Self(previous))
         }
@@ -54,10 +54,10 @@ pub fn with_theme_brush_failure_for_test<T>(operation: impl FnOnce() -> T) -> T 
 }
 pub(super) struct ThemeBrush(pub(super) HBRUSH);
 impl ThemeBrush {
-    fn new(color: u32) -> windows::core::Result<Self> {
+    fn new(color: u32) -> windows_result::Result<Self> {
         #[cfg(test)]
         if FAIL_THEME_BRUSH.get() {
-            return Err(windows::core::Error::new(
+            return Err(windows_result::Error::new(
                 windows::Win32::Foundation::E_OUTOFMEMORY,
                 "private theme brush allocation failure",
             ));
@@ -65,7 +65,7 @@ impl ThemeBrush {
         // SAFETY: the returned brush is uniquely owned and retained until HWND destruction.
         let brush = unsafe { CreateSolidBrush(COLORREF(color)) };
         if brush.is_invalid() {
-            Err(windows::core::Error::from_thread())
+            Err(windows_result::Error::from_thread())
         } else {
             Ok(Self(brush))
         }

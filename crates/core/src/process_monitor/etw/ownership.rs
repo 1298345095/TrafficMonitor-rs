@@ -22,8 +22,8 @@ use windows::Win32::{
         },
     },
 };
-use windows::core::PCWSTR;
 use windows_core::Owned;
+use windows_strings::PCWSTR;
 
 #[derive(Serialize, Deserialize)]
 struct Record {
@@ -313,7 +313,7 @@ fn lifetime_alive(pid: u32, birth: u64) -> io::Result<bool> {
     match unsafe { WaitForSingleObject(*handle, 0) }.0 {
         258 => Ok(true),
         0 => Ok(false),
-        _ => Err(win(windows::core::Error::from_thread())),
+        _ => Err(win(windows_result::Error::from_thread())),
     }
 }
 
@@ -429,7 +429,7 @@ mod tests {
                     assert!(!stop, "absent/denied/foreign query must not issue STOP");
                     if foreign != 0 {
                         properties.value.Wnode.Guid =
-                            windows::core::GUID::from_u128(u128::from(foreign != 1));
+                            windows_core::GUID::from_u128(u128::from(foreign != 1));
                     }
                     WIN32_ERROR(code)
                 },

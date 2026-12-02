@@ -24,12 +24,10 @@ use traffic_monitor_rs::{
     localization,
     skins::{CHOOSE_SKIN, LARGE_SKIN},
 };
-use windows::{
-    Win32::UI::WindowsAndMessaging::{
-        AppendMenuW, CreatePopupMenu, DestroyMenu, HMENU, MF_POPUP, MF_STRING,
-    },
-    core::PCWSTR,
+use windows::Win32::UI::WindowsAndMessaging::{
+    AppendMenuW, CreatePopupMenu, DestroyMenu, HMENU, MF_POPUP, MF_STRING,
 };
+use windows_strings::PCWSTR;
 
 pub(crate) struct PopupMenu(pub(crate) HMENU);
 impl Drop for PopupMenu {
@@ -39,7 +37,7 @@ impl Drop for PopupMenu {
     }
 }
 
-pub(crate) fn create_tray_menu(parent: HMENU) -> windows::core::Result<HMENU> {
+pub(crate) fn create_tray_menu(parent: HMENU) -> windows_result::Result<HMENU> {
     // SAFETY: the fixed submenu is created on the calling UI thread, with strings copied by Win32.
     let tray_owner = PopupMenu(unsafe { CreatePopupMenu()? });
     let tray_menu = tray_owner.0;
@@ -77,7 +75,7 @@ pub(crate) fn create_tray_menu(parent: HMENU) -> windows::core::Result<HMENU> {
     Ok(tray_menu)
 }
 
-fn append_menu_items(menu: HMENU, items: &[(u16, &'static str)]) -> windows::core::Result<()> {
+fn append_menu_items(menu: HMENU, items: &[(u16, &'static str)]) -> windows_result::Result<()> {
     for &(command, text) in items {
         let text = wide(localization::text(text));
         // SAFETY: the caller owns this live menu; Win32 copies the label synchronously.
@@ -92,7 +90,7 @@ fn append_menu_group(
     parent: HMENU,
     text: &'static str,
     items: &[(u16, &'static str)],
-) -> windows::core::Result<HMENU> {
+) -> windows_result::Result<HMENU> {
     // SAFETY: the menu and all children are owned by the current UI thread.
     let group = PopupMenu(unsafe { CreatePopupMenu()? });
     append_menu_items(group.0, items)?;
@@ -106,7 +104,7 @@ fn append_menu_group(
     Ok(handle)
 }
 
-pub(crate) fn create_desktop_menu() -> windows::core::Result<(PopupMenu, HMENU)> {
+pub(crate) fn create_desktop_menu() -> windows_result::Result<(PopupMenu, HMENU)> {
     // SAFETY: construction and ownership transfer stay on the UI thread.
     let menu = PopupMenu(unsafe { CreatePopupMenu()? });
     append_menu_items(

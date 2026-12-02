@@ -12,22 +12,20 @@ use traffic_monitor_rs::{
     monitor::MemoryReading,
     notifications::{Notification, NotificationEngine, NotificationSettings, TrafficUnit},
 };
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-        Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
-        UI::WindowsAndMessaging::{
-            BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL,
-            CBS_DROPDOWNLIST, CREATESTRUCTW, CW_USEDEFAULT, DefWindowProcW, DestroyWindow,
-            ES_NUMBER, GWLP_USERDATA, GetWindowLongPtrW, GetWindowTextW, HMENU, IsDialogMessageW,
-            IsWindow, MSG, RegisterClassW, SW_HIDE, SW_RESTORE, SendMessageW, SetForegroundWindow,
-            SetWindowLongPtrW, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE,
-            WM_COMMAND, WM_NCCREATE, WM_NCDESTROY, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD,
-            WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
-        },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
+    UI::WindowsAndMessaging::{
+        BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL,
+        CBS_DROPDOWNLIST, CREATESTRUCTW, CW_USEDEFAULT, DefWindowProcW, DestroyWindow, ES_NUMBER,
+        GWLP_USERDATA, GetWindowLongPtrW, GetWindowTextW, HMENU, IsDialogMessageW, IsWindow, MSG,
+        RegisterClassW, SW_HIDE, SW_RESTORE, SendMessageW, SetForegroundWindow, SetWindowLongPtrW,
+        SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
+        WM_NCCREATE, WM_NCDESTROY, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_MINIMIZEBOX,
+        WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
     },
-    core::{PCWSTR, w},
 };
+use windows_strings::{PCWSTR, w};
 
 pub const OPEN_NOTIFICATIONS: u16 = 40900;
 const SAVE: u16 = 40901;
@@ -54,7 +52,7 @@ pub struct NotificationWindow {
     state: Box<State>,
 }
 impl NotificationWindow {
-    pub fn create(parent: HWND, root: PathBuf) -> windows::core::Result<Self> {
+    pub fn create(parent: HWND, root: PathBuf) -> windows_result::Result<Self> {
         let (settings, event) = match NotificationSettings::load(&root) {
             Ok(settings) => (
                 settings,
@@ -98,7 +96,7 @@ impl NotificationWindow {
         };
         // SAFETY: class is registered once; the callback has process lifetime.
         if unsafe { RegisterClassW(&raw const class) } == 0 {
-            return Err(windows::core::Error::from_thread());
+            return Err(windows_result::Error::from_thread());
         }
         // SAFETY: the boxed state is stable until after this owned window is destroyed.
         let hwnd = unsafe {
@@ -131,7 +129,7 @@ impl NotificationWindow {
         clippy::too_many_lines,
         reason = "keep fixed native settings layout together"
     )]
-    fn create_controls(&self, status: &str) -> windows::core::Result<()> {
+    fn create_controls(&self, status: &str) -> windows_result::Result<()> {
         let settings = self.state.engine.borrow().settings().clone();
         let mut controls = [HWND::default(); 6];
         let checkbox = WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_AUTOCHECKBOX as u32);
@@ -382,7 +380,7 @@ unsafe fn control(
     style: WINDOW_STYLE,
     position: (i32, i32, i32, i32),
     id: u16,
-) -> windows::core::Result<HWND> {
+) -> windows_result::Result<HWND> {
     let text = wide(text);
     // SAFETY: caller supplies a live parent; creation synchronously copies the local buffer.
     unsafe {

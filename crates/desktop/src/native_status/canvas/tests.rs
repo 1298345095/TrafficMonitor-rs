@@ -8,7 +8,7 @@ use windows::Win32::{
         GetDlgItem, GetParent, IsWindow, SW_HIDE, SW_SHOW, SetWindowTextW, ShowWindow,
     },
 };
-use windows::core::w;
+use windows_strings::w;
 
 fn scene(dpi: u32) -> Scene {
     let scale = |v| v * i32::try_from(dpi).unwrap() / 96;

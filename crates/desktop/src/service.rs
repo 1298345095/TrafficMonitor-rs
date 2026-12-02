@@ -2,19 +2,15 @@
 #![allow(unsafe_code, reason = "owned elevated maintenance process handle")]
 use std::io;
 pub use traffic_monitor_core::service::*;
-use windows::{
-    Win32::{
-        System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
-        UI::{
-            Shell::{
-                SEE_MASK_FLAG_NO_UI, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW,
-            },
-            WindowsAndMessaging::SW_HIDE,
-        },
+use windows::Win32::{
+    System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
+    UI::{
+        Shell::{SEE_MASK_FLAG_NO_UI, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW},
+        WindowsAndMessaging::SW_HIDE,
     },
-    core::{PCWSTR, w},
 };
 use windows_core::Owned;
+use windows_strings::{PCWSTR, w};
 /// Runs the distribution's maintenance helper after explicit administrator consent.
 /// # Errors
 /// Returns consent cancellation, process launch failure or the helper's nonzero exit.

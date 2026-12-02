@@ -3,33 +3,30 @@
     reason = "exact production tooltip adapter on a private invisible desktop"
 )]
 use traffic_monitor_rs::native_tooltip as native_tip;
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, POINT, WPARAM},
-        Graphics::Gdi::{
-            GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, POINT, WPARAM},
+    Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow},
+    System::{
+        StationsAndDesktops::{
+            CloseDesktop, CreateDesktopW, DESKTOP_CONTROL_FLAGS, GetThreadDesktop, HDESK,
+            SetThreadDesktop,
         },
-        System::{
-            StationsAndDesktops::{
-                CloseDesktop, CreateDesktopW, DESKTOP_CONTROL_FLAGS, GetThreadDesktop, HDESK,
-                SetThreadDesktop,
-            },
-            Threading::GetCurrentThreadId,
-            Variant::VARIANT,
-        },
-        UI::{
-            Accessibility::{AccessibleObjectFromWindow, IAccessible, ROLE_SYSTEM_TOOLTIP},
-            HiDpi::{
-                AreDpiAwarenessContextsEqual, DPI_AWARENESS_CONTEXT,
-                DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetThreadDpiAwarenessContext,
-                SetThreadDpiAwarenessContext,
-            },
-            Input::KeyboardAndMouse::{GetActiveWindow, GetFocus},
-            WindowsAndMessaging::*,
-        },
+        Threading::GetCurrentThreadId,
+        Variant::VARIANT,
     },
-    core::{Interface, PCWSTR, w},
+    UI::{
+        Accessibility::{AccessibleObjectFromWindow, IAccessible, ROLE_SYSTEM_TOOLTIP},
+        HiDpi::{
+            AreDpiAwarenessContextsEqual, DPI_AWARENESS_CONTEXT,
+            DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetThreadDpiAwarenessContext,
+            SetThreadDpiAwarenessContext,
+        },
+        Input::KeyboardAndMouse::{GetActiveWindow, GetFocus},
+        WindowsAndMessaging::*,
+    },
 };
+use windows_core::Interface;
+use windows_strings::{PCWSTR, w};
 thread_local! {
     static ORIGINAL_PROC: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
     static TIP_MESSAGES: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };

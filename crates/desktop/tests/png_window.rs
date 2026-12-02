@@ -7,14 +7,12 @@ use traffic_monitor_rs::{
     floating::{FloatingSettings, FloatingWindow},
     skins::{LegacySkin, SkinSettings},
 };
-use windows::{
-    Win32::{
-        Foundation::COLORREF,
-        System::{StationsAndDesktops::*, Threading::GetCurrentThreadId},
-        UI::WindowsAndMessaging::*,
-    },
-    core::{PCWSTR, w},
+use windows::Win32::{
+    Foundation::COLORREF,
+    System::{StationsAndDesktops::*, Threading::GetCurrentThreadId},
+    UI::WindowsAndMessaging::*,
 };
+use windows_strings::{PCWSTR, w};
 
 #[test]
 #[allow(

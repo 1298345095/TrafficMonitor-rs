@@ -152,18 +152,16 @@ fn machine_log_works_without_desktop_user_data() {
 
 #[test]
 fn a_peer_without_interactive_membership_cannot_request_collection() {
-    use windows::{
-        Win32::{
-            Foundation::{CloseHandle, HANDLE, HLOCAL, LocalFree},
-            Security::{
-                Authorization::ConvertStringSidToSidW, CreateRestrictedToken,
-                DISABLE_MAX_PRIVILEGE, ImpersonateLoggedOnUser, PSID, RevertToSelf,
-                SID_AND_ATTRIBUTES, TOKEN_DUPLICATE, TOKEN_QUERY,
-            },
-            System::Threading::{GetCurrentProcess, OpenProcessToken},
+    use windows::Win32::{
+        Foundation::{CloseHandle, HANDLE, HLOCAL, LocalFree},
+        Security::{
+            Authorization::ConvertStringSidToSidW, CreateRestrictedToken, DISABLE_MAX_PRIVILEGE,
+            ImpersonateLoggedOnUser, PSID, RevertToSelf, SID_AND_ATTRIBUTES, TOKEN_DUPLICATE,
+            TOKEN_QUERY,
         },
-        core::w,
+        System::Threading::{GetCurrentProcess, OpenProcessToken},
     };
+    use windows_strings::w;
     struct Restore;
     impl Drop for Restore {
         fn drop(&mut self) {
@@ -220,16 +218,14 @@ fn a_peer_without_interactive_membership_cannot_request_collection() {
 
 #[test]
 fn invalid_protocol_messages_are_disconnected_without_affecting_other_clients() {
-    use windows::{
-        Win32::{
-            Foundation::CloseHandle,
-            Storage::FileSystem::{
-                CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_MODE, OPEN_EXISTING, ReadFile,
-                WriteFile,
-            },
+    use windows::Win32::{
+        Foundation::CloseHandle,
+        Storage::FileSystem::{
+            CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_MODE, OPEN_EXISTING, ReadFile,
+            WriteFile,
         },
-        core::PCWSTR,
     };
+    use windows_strings::PCWSTR;
     let mut unsupported_diagnostics = vec![0; 16];
     unsupported_diagnostics[..4].copy_from_slice(b"TMR1");
     unsupported_diagnostics[4] = 3;

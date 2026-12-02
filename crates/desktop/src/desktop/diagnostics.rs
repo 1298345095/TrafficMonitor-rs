@@ -12,19 +12,16 @@ use traffic_monitor_rs::{
     monitor::{BaseSnapshot, Reading},
     updates::UpdateStatus,
 };
-use windows::{
-    Win32::{
-        Foundation::{HWND, WPARAM},
-        UI::{
-            Shell::ShellExecuteW,
-            WindowsAndMessaging::{
-                BM_GETCHECK, BM_SETCHECK, MB_ICONERROR, MB_OK, MessageBoxW, SW_SHOWNORMAL,
-                SendMessageW,
-            },
+use windows::Win32::{
+    Foundation::{HWND, WPARAM},
+    UI::{
+        Shell::ShellExecuteW,
+        WindowsAndMessaging::{
+            BM_GETCHECK, BM_SETCHECK, MB_ICONERROR, MB_OK, MessageBoxW, SW_SHOWNORMAL, SendMessageW,
         },
     },
-    core::{PCWSTR, w},
 };
+use windows_strings::{PCWSTR, w};
 
 impl WindowState {
     pub(super) fn poll_updates(&self) {
@@ -49,7 +46,7 @@ impl WindowState {
         }
     }
 
-    pub(super) fn windows_failure(&self, operation: &str, error: &windows::core::Error) {
+    pub(super) fn windows_failure(&self, operation: &str, error: &windows_result::Error) {
         self.record_event(Event {
             level: Level::Error,
             module: "desktop",

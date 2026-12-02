@@ -2,19 +2,17 @@
 //! Query and counter handles belong to the sampling thread and never leave it.
 use super::{Reading, SamplingError};
 use std::mem::size_of;
-use windows::{
-    Win32::System::{
-        Performance::{
-            PDH_CSTATUS_NEW_DATA, PDH_CSTATUS_VALID_DATA, PDH_FMT_COUNTERVALUE, PDH_FMT_DOUBLE,
-            PDH_HCOUNTER, PDH_HQUERY, PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData,
-            PdhGetFormattedCounterValue, PdhOpenQueryW,
-        },
-        Power::{CallNtPowerInformation, PROCESSOR_POWER_INFORMATION, ProcessorInformation},
-        SystemInformation::{GetSystemInfo, SYSTEM_INFO},
-        Threading::GetActiveProcessorGroupCount,
+use windows::Win32::System::{
+    Performance::{
+        PDH_CSTATUS_NEW_DATA, PDH_CSTATUS_VALID_DATA, PDH_FMT_COUNTERVALUE, PDH_FMT_DOUBLE,
+        PDH_HCOUNTER, PDH_HQUERY, PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData,
+        PdhGetFormattedCounterValue, PdhOpenQueryW,
     },
-    core::{PCWSTR, w},
+    Power::{CallNtPowerInformation, PROCESSOR_POWER_INFORMATION, ProcessorInformation},
+    SystemInformation::{GetSystemInfo, SYSTEM_INFO},
+    Threading::GetActiveProcessorGroupCount,
 };
+use windows_strings::{PCWSTR, w};
 
 const COUNTER_PATH: PCWSTR = w!("\\Processor Information(_Total)\\% Processor Performance");
 

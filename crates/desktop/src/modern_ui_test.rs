@@ -16,19 +16,17 @@ use traffic_monitor_rs::{
     monitor::{CpuUsageMethod, NetworkSelection},
     ranking_interactions::RankingTarget,
 };
-use windows::{
-    Win32::{
-        Foundation::HWND,
-        System::StationsAndDesktops::{
-            CloseDesktop, CreateDesktopW, DESKTOP_CONTROL_FLAGS, HDESK, SetThreadDesktop,
-        },
-        UI::WindowsAndMessaging::{
-            CreateWindowExW, DestroyWindow, FindWindowW, IsWindowVisible, PostMessageW,
-            WINDOW_EX_STYLE, WM_CLOSE, WS_OVERLAPPEDWINDOW,
-        },
+use windows::Win32::{
+    Foundation::HWND,
+    System::StationsAndDesktops::{
+        CloseDesktop, CreateDesktopW, DESKTOP_CONTROL_FLAGS, HDESK, SetThreadDesktop,
     },
-    core::w,
+    UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, FindWindowW, IsWindowVisible, PostMessageW,
+        WINDOW_EX_STYLE, WM_CLOSE, WS_OVERLAPPEDWINDOW,
+    },
 };
+use windows_strings::w;
 
 fn process_fixture() -> Arc<traffic_monitor_rs::process_monitor::ProcessMonitorView> {
     use traffic_monitor_rs::{
@@ -236,10 +234,7 @@ fn wait_until(ui: &ModernUi, condition: impl Fn() -> bool) {
 fn close_to_tray_reopen_and_shutdown() {
     use traffic_monitor_rs::{history_browser::Unit, taskbar_appearance::Appearance};
     use windows::Win32::{
-        System::Com::{
-            CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
-            CoUninitialize,
-        },
+        System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize},
         UI::Accessibility::{
             CUIAutomation, IUIAutomation, IUIAutomationExpandCollapsePattern,
             IUIAutomationInvokePattern, IUIAutomationRangeValuePattern,
@@ -292,7 +287,7 @@ fn close_to_tray_reopen_and_shutdown() {
             .chain(Some(0))
             .collect();
         let desktop = CreateDesktopW(
-            windows::core::PCWSTR(name.as_ptr()),
+            windows_strings::PCWSTR(name.as_ptr()),
             None,
             None,
             DESKTOP_CONTROL_FLAGS(0),
@@ -360,8 +355,7 @@ fn close_to_tray_reopen_and_shutdown() {
         verify_window_icons(window, windows::Win32::UI::HiDpi::GetDpiForWindow(window));
         verify_icon_lifetime();
         CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap();
-        let automation: IUIAutomation =
-            CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).unwrap();
+        let automation: IUIAutomation = windows_core::create_instance(&CUIAutomation).unwrap();
         verify_hover_card(&ui, &automation, window);
         verify_hover_switches(&ui, &automation, window, &feature_root);
         ui.show_general();
@@ -412,7 +406,7 @@ fn close_to_tray_reopen_and_shutdown() {
             ui.open(feature);
             let title: Vec<_> = feature.title().encode_utf16().chain(Some(0)).collect();
             let find_feature =
-                || FindWindowW(None, windows::core::PCWSTR(title.as_ptr())).unwrap_or_default();
+                || FindWindowW(None, windows_strings::PCWSTR(title.as_ptr())).unwrap_or_default();
             wait_until(&ui, || {
                 let handle = find_feature();
                 handle != HWND::default() && IsWindowVisible(handle).as_bool()
@@ -509,7 +503,9 @@ fn close_to_tray_reopen_and_shutdown() {
                 let element = find_automation(&automation, handle, id).unwrap();
                 let pattern: IUIAutomationValuePattern =
                     element.GetCurrentPatternAs(UIA_ValuePatternId).unwrap();
-                pattern.SetValue(&windows::core::BSTR::from(value)).unwrap();
+                pattern
+                    .SetValue(&windows_strings::BSTR::from(value))
+                    .unwrap();
             };
             match feature {
                 dialogs::Feature::Skin => {
@@ -1179,7 +1175,7 @@ fn close_to_tray_reopen_and_shutdown() {
             .chain(Some(0))
             .collect();
         assert!(
-            FindWindowW(None, windows::core::PCWSTR(language_title.as_ptr())).is_err(),
+            FindWindowW(None, windows_strings::PCWSTR(language_title.as_ptr())).is_err(),
             "language selection must stay in the existing settings window"
         );
         wait_until(&ui, || {

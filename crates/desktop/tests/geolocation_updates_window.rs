@@ -14,17 +14,15 @@ use traffic_monitor_rs::{
     geolocation::update::{GeoSources, GeoUpdateManager, GeoUpdateSettings},
     user_data::UserData,
 };
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, WPARAM},
-        System::StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop},
-        UI::WindowsAndMessaging::{
-            CreateWindowExW, DestroyWindow, FindWindowW, GetDlgItem, GetWindowTextW, SendMessageW,
-            SetWindowTextW, WINDOW_EX_STYLE, WM_COMMAND, WS_OVERLAPPEDWINDOW,
-        },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, WPARAM},
+    System::StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop},
+    UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, FindWindowW, GetDlgItem, GetWindowTextW, SendMessageW,
+        SetWindowTextW, WINDOW_EX_STYLE, WM_COMMAND, WS_OVERLAPPEDWINDOW,
     },
-    core::{PCWSTR, w},
 };
+use windows_strings::{PCWSTR, w};
 
 fn text(hwnd: HWND) -> String {
     let mut buffer = [0; 8192];

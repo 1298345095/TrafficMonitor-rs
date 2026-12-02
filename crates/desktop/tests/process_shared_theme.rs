@@ -21,26 +21,24 @@ use traffic_monitor_rs::{
     },
     process_ranking::{ProcessRanking, ProcessRankingSettings, RankingColorMode},
 };
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-        Graphics::Gdi::{
-            COLOR_WINDOW, COLOR_WINDOWTEXT, GetBkColor, GetDC, GetPixel, GetSysColor, GetTextColor,
-            RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE, RDW_NOCHILDREN, RDW_UPDATENOW,
-            RedrawWindow, ReleaseDC, UpdateWindow,
-        },
-        System::StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop},
-        UI::{
-            Controls::{
-                LVIS_FOCUSED, LVIS_SELECTED, LVITEMW, LVM_GETBKCOLOR, LVM_GETITEMCOUNT,
-                LVM_GETITEMSTATE, LVM_GETTEXTCOLOR, LVM_SETITEMSTATE, LVN_COLUMNCLICK, NM_DBLCLK,
-                NMHDR, NMITEMACTIVATE, NMLISTVIEW,
-            },
-            WindowsAndMessaging::*,
-        },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    Graphics::Gdi::{
+        COLOR_WINDOW, COLOR_WINDOWTEXT, GetBkColor, GetDC, GetPixel, GetSysColor, GetTextColor,
+        RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE, RDW_NOCHILDREN, RDW_UPDATENOW, RedrawWindow,
+        ReleaseDC, UpdateWindow,
     },
-    core::{PCWSTR, w},
+    System::StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop},
+    UI::{
+        Controls::{
+            LVIS_FOCUSED, LVIS_SELECTED, LVITEMW, LVM_GETBKCOLOR, LVM_GETITEMCOUNT,
+            LVM_GETITEMSTATE, LVM_GETTEXTCOLOR, LVM_SETITEMSTATE, LVN_COLUMNCLICK, NM_DBLCLK,
+            NMHDR, NMITEMACTIVATE, NMLISTVIEW,
+        },
+        WindowsAndMessaging::*,
+    },
 };
+use windows_strings::{PCWSTR, w};
 const HISTORY_RANGE_CONTROL: usize = 2809;
 
 #[test]

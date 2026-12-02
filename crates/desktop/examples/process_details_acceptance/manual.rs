@@ -14,31 +14,29 @@ use traffic_monitor_rs::{
     process_details::{ProcessDetailsModel, ProcessDetailsSettings, ProcessSort},
     process_monitor::ProcessMonitorHandle,
 };
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, RECT, WPARAM},
-        Graphics::Gdi::{GetObjectW, HGDIOBJ, LOGFONTW},
-        UI::{
-            Controls::{
-                HDI_FORMAT, HDITEMW, HDM_GETITEMW, LVM_ENSUREVISIBLE, LVM_GETCOLUMNWIDTH,
-                LVM_GETHEADER, LVM_GETITEMCOUNT, LVM_GETTOPINDEX, LVM_SCROLL, LVN_COLUMNCLICK,
-                NMHDR, NMLISTVIEW,
-            },
-            HiDpi::{
-                AreDpiAwarenessContextsEqual, DPI_AWARENESS_CONTEXT,
-                DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetAwarenessFromDpiAwarenessContext,
-                GetDpiForWindow, GetWindowDpiAwarenessContext, SetThreadDpiAwarenessContext,
-            },
-            WindowsAndMessaging::{
-                FindWindowExW, GetClientRect, GetDlgItem, GetScrollPos, GetWindowRect,
-                GetWindowThreadProcessId, IsWindow, IsWindowVisible, MINMAXINFO, SB_HORZ,
-                SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetWindowPos, WM_CLOSE, WM_GETFONT,
-                WM_GETMINMAXINFO, WM_NOTIFY,
-            },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, RECT, WPARAM},
+    Graphics::Gdi::{GetObjectW, HGDIOBJ, LOGFONTW},
+    UI::{
+        Controls::{
+            HDI_FORMAT, HDITEMW, HDM_GETITEMW, LVM_ENSUREVISIBLE, LVM_GETCOLUMNWIDTH,
+            LVM_GETHEADER, LVM_GETITEMCOUNT, LVM_GETTOPINDEX, LVM_SCROLL, LVN_COLUMNCLICK, NMHDR,
+            NMLISTVIEW,
+        },
+        HiDpi::{
+            AreDpiAwarenessContextsEqual, DPI_AWARENESS_CONTEXT,
+            DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetAwarenessFromDpiAwarenessContext,
+            GetDpiForWindow, GetWindowDpiAwarenessContext, SetThreadDpiAwarenessContext,
+        },
+        WindowsAndMessaging::{
+            FindWindowExW, GetClientRect, GetDlgItem, GetScrollPos, GetWindowRect,
+            GetWindowThreadProcessId, IsWindow, IsWindowVisible, MINMAXINFO, SB_HORZ,
+            SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetWindowPos, WM_CLOSE, WM_GETFONT,
+            WM_GETMINMAXINFO, WM_NOTIFY,
         },
     },
-    core::w,
 };
+use windows_strings::w;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -46,12 +44,12 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 // It is always dropped before calling the production window factory or message pump.
 struct PhysicalQuery(DPI_AWARENESS_CONTEXT);
 impl PhysicalQuery {
-    fn enter() -> windows::core::Result<Self> {
+    fn enter() -> windows_result::Result<Self> {
         // SAFETY: thread-local context; Drop restores the exact previous context.
         let previous =
             unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
         if previous.0.is_null() {
-            Err(windows::core::Error::from_thread())
+            Err(windows_result::Error::from_thread())
         } else {
             Ok(Self(previous))
         }
@@ -84,7 +82,7 @@ pub fn owned_window() -> Result<HWND> {
     }
 }
 
-fn bounds(window: HWND, client: bool) -> windows::core::Result<[i32; 4]> {
+fn bounds(window: HWND, client: bool) -> windows_result::Result<[i32; 4]> {
     let mut rect = RECT::default();
     // SAFETY: writable RECT and a live fixture-owned HWND; query only.
     unsafe {
@@ -395,20 +393,16 @@ mod tests {
     use traffic_monitor_rs::process_monitor::{
         CaptureState, ProcessIdentity, ProcessMonitorController, ProcessSnapshot, ProcessTraffic,
     };
-    use windows::{
-        Win32::{
-            System::StationsAndDesktops::{
-                CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop,
-            },
-            UI::{
-                HiDpi::DPI_AWARENESS_CONTEXT_UNAWARE,
-                WindowsAndMessaging::{
-                    CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WS_OVERLAPPEDWINDOW,
-                },
+    use windows::Win32::{
+        System::StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop},
+        UI::{
+            HiDpi::DPI_AWARENESS_CONTEXT_UNAWARE,
+            WindowsAndMessaging::{
+                CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WS_OVERLAPPEDWINDOW,
             },
         },
-        core::PCWSTR,
     };
+    use windows_strings::PCWSTR;
 
     #[test]
     #[ignore = "explicit private-desktop tooling preflight; no real system DPI transition is performed"]

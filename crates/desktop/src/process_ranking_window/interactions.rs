@@ -69,7 +69,7 @@ impl ProcessRankingWindow {
             let _ = ShowWindow(self.hwnd, SW_HIDE);
         }
     }
-    pub fn taskbar_click(&self, anchor: HWND) -> windows::core::Result<()> {
+    pub fn taskbar_click(&self, anchor: HWND) -> windows_result::Result<()> {
         let _dpi_context = DpiContext::enter()?;
         let enabled = self.state.preferences.borrow().popup_enabled;
         let action = self.state.interaction.borrow_mut().click(enabled);
@@ -105,7 +105,7 @@ impl ProcessRankingWindow {
         floating: Option<HWND>,
         taskbar: Option<HWND>,
         area: Option<HWND>,
-    ) -> windows::core::Result<()> {
+    ) -> windows_result::Result<()> {
         let _dpi_context = DpiContext::enter()?;
         let now = unsafe { GetTickCount64() };
         let mut point = POINT::default();

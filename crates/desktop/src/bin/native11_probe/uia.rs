@@ -8,19 +8,15 @@ use std::{
     ffi::c_void,
     sync::{atomic::AtomicBool, mpsc::SyncSender},
 };
-use windows::{
-    Win32::{
-        Foundation::HWND,
-        System::Com::{
-            CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
-            CoUninitialize,
-        },
-        UI::Accessibility::{
-            CUIAutomation8, IUIAutomation2, IUIAutomationElement, IUIAutomationTreeWalker,
-        },
+use windows::Win32::{
+    Foundation::HWND,
+    System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize},
+    UI::Accessibility::{
+        CUIAutomation8, IUIAutomation2, IUIAutomationElement, IUIAutomationTreeWalker,
     },
-    core::{HRESULT, Interface},
 };
+use windows_core::Interface;
+use windows_result::HRESULT;
 
 struct Apartment;
 impl Drop for Apartment {
@@ -38,12 +34,12 @@ pub(super) fn capture(
     cancel: &AtomicBool,
 ) {
     let mut stage = Stage::Initialize;
-    let result = (|| -> windows::core::Result<()> {
+    let result = (|| -> windows_result::Result<()> {
         // New threads use the process DPI default, not the snapshot caller's override.
         // Enter before COM/UIA can create helper windows or query provider geometry.
         let dpi = super::DpiContext::enter();
         if !dpi.verified() {
-            return Err(windows::core::Error::from_hresult(
+            return Err(windows_result::Error::from_hresult(
                 windows::Win32::Foundation::E_FAIL,
             ));
         }
@@ -54,8 +50,7 @@ pub(super) fn capture(
         unsafe {
             CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
             let _apartment = Apartment;
-            let automation: IUIAutomation2 =
-                CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)?;
+            let automation: IUIAutomation2 = windows_core::create_instance(&CUIAutomation8)?;
             automation.SetConnectionTimeout(200)?;
             automation.SetTransactionTimeout(200)?;
             stage = Stage::ConnectRoot;
@@ -86,9 +81,9 @@ impl Tree for RawTree {
     ) -> Result<Option<Node>, i32> {
         // SAFETY: borrowed UIA interfaces belong to this MTA; only numeric allowlisted properties are queried.
         unsafe {
-            (|| -> windows::core::Result<Option<Node>> {
+            (|| -> windows_result::Result<Option<Node>> {
                 let pid = u32::try_from(node.CurrentProcessId()?).map_err(|_| {
-                    windows::core::Error::from_hresult(windows::Win32::Foundation::E_INVALIDARG)
+                    windows_result::Error::from_hresult(windows::Win32::Foundation::E_INVALIDARG)
                 })?;
                 if pid != expected_pid {
                     return Ok(None);

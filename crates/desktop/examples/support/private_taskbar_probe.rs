@@ -2,20 +2,18 @@
 #![allow(unsafe_code, reason = "owned windows on a new non-input desktop")]
 
 use traffic_monitor_rs::{display_settings::DisplaySettings, taskbar::TaskbarDisplay};
-use windows::{
-    Win32::{
-        Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM},
-        System::{
-            LibraryLoader::GetModuleHandleW,
-            StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop},
-        },
-        UI::WindowsAndMessaging::{
-            CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, WINDOW_EX_STYLE,
-            WNDCLASSW, WS_CHILD, WS_POPUP, WS_VISIBLE,
-        },
+use windows::Win32::{
+    Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM},
+    System::{
+        LibraryLoader::GetModuleHandleW,
+        StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop},
     },
-    core::{PCWSTR, w},
+    UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, WINDOW_EX_STYLE, WNDCLASSW,
+        WS_CHILD, WS_POPUP, WS_VISIBLE,
+    },
 };
+use windows_strings::{PCWSTR, w};
 
 unsafe extern "system" fn fixture_proc(
     window: HWND,

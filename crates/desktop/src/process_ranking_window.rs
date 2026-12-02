@@ -17,38 +17,35 @@ use traffic_monitor_rs::{
         HoverCardBridge, PopupAvoidance, RankingInteraction, popup_layout_dpi, popup_position,
     },
 };
-use windows::{
-    Win32::{
-        Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM},
-        Graphics::Gdi::{
-            BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, COLOR_WINDOW, COLOR_WINDOWTEXT,
-            CreateFontW, CreateSolidBrush, DEFAULT_CHARSET, DeleteObject, EndPaint,
-            GetMonitorInfoW, GetSysColor, GetSysColorBrush, HBRUSH, HDC, HFONT, InvalidateRect,
-            MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect, MonitorFromWindow,
-            OUT_DEFAULT_PRECIS, PAINTSTRUCT, SetBkColor, SetTextColor,
+use windows::Win32::{
+    Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM},
+    Graphics::Gdi::{
+        BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, COLOR_WINDOW, COLOR_WINDOWTEXT,
+        CreateFontW, CreateSolidBrush, DEFAULT_CHARSET, DeleteObject, EndPaint, GetMonitorInfoW,
+        GetSysColor, GetSysColorBrush, HBRUSH, HDC, HFONT, InvalidateRect,
+        MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect, MonitorFromWindow,
+        OUT_DEFAULT_PRECIS, PAINTSTRUCT, SetBkColor, SetTextColor,
+    },
+    UI::{
+        HiDpi::{
+            DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
+            SetThreadDpiAwarenessContext,
         },
-        UI::{
-            HiDpi::{
-                DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
-                SetThreadDpiAwarenessContext,
-            },
-            WindowsAndMessaging::{
-                BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CREATESTRUCTW, CW_USEDEFAULT,
-                CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetClientRect,
-                GetDlgItem, GetWindowLongPtrW, GetWindowRect, HICON, HMENU, HWND_TOPMOST,
-                IDC_ARROW, IDI_APPLICATION, IsDialogMessageW, IsWindow, LoadCursorW, LoadIconW,
-                MSG, PostMessageW, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
-                SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetWindowLongPtrW,
-                SetWindowPos, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE,
-                WM_COMMAND, WM_CONTEXTMENU, WM_CTLCOLORBTN, WM_DPICHANGED, WM_ERASEBKGND,
-                WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WM_SETFONT, WM_SETTINGCHANGE, WM_THEMECHANGED,
-                WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
-                WS_TABSTOP, WS_VISIBLE,
-            },
+        WindowsAndMessaging::{
+            BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CREATESTRUCTW, CW_USEDEFAULT,
+            CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetClientRect,
+            GetDlgItem, GetWindowLongPtrW, GetWindowRect, HICON, HMENU, HWND_TOPMOST, IDC_ARROW,
+            IDI_APPLICATION, IsDialogMessageW, IsWindow, LoadCursorW, LoadIconW, MSG, PostMessageW,
+            RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+            SWP_NOZORDER, SendMessageW, SetWindowLongPtrW, SetWindowPos, SetWindowTextW,
+            ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU,
+            WM_CTLCOLORBTN, WM_DPICHANGED, WM_ERASEBKGND, WM_NCCREATE, WM_NCDESTROY, WM_PAINT,
+            WM_SETFONT, WM_SETTINGCHANGE, WM_THEMECHANGED, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN,
+            WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP, WS_TABSTOP, WS_VISIBLE,
         },
     },
-    core::{PCWSTR, w},
 };
+use windows_strings::{PCWSTR, w};
 #[path = "process_ranking_window/interactions.rs"]
 mod interactions;
 #[path = "process_ranking_window/options.rs"]
@@ -83,10 +80,10 @@ pub fn with_theme_brush_failure_for_test<T>(operation: impl FnOnce() -> T) -> T 
 }
 struct Brush(HBRUSH);
 impl Brush {
-    fn new(color: u32) -> windows::core::Result<Self> {
+    fn new(color: u32) -> windows_result::Result<Self> {
         #[cfg(test)]
         if FAIL_THEME_BRUSH.get() {
-            return Err(windows::core::Error::new(
+            return Err(windows_result::Error::new(
                 windows::Win32::Foundation::E_OUTOFMEMORY,
                 "private theme brush allocation failure",
             ));
@@ -94,7 +91,7 @@ impl Brush {
         // SAFETY: this owned brush outlives all HWND uses and is never left selected in a DC.
         let brush = unsafe { CreateSolidBrush(COLORREF(color)) };
         if brush.is_invalid() {
-            Err(windows::core::Error::from_thread())
+            Err(windows_result::Error::from_thread())
         } else {
             Ok(Self(brush))
         }
@@ -109,12 +106,12 @@ impl Drop for Brush {
 }
 struct DpiContext(DPI_AWARENESS_CONTEXT);
 impl DpiContext {
-    fn enter() -> windows::core::Result<Self> {
+    fn enter() -> windows_result::Result<Self> {
         // SAFETY: changes only this UI thread; Drop restores its exact previous context.
         let previous =
             unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
         if previous.0.is_null() {
-            Err(windows::core::Error::from_thread())
+            Err(windows_result::Error::from_thread())
         } else {
             Ok(Self(previous))
         }
@@ -176,7 +173,7 @@ impl ProcessRankingWindow {
         model: Rc<RefCell<ProcessRanking>>,
         preferences: Rc<RefCell<ProcessRankingSettings>>,
         root: PathBuf,
-    ) -> windows::core::Result<Self> {
+    ) -> windows_result::Result<Self> {
         let _dpi_context = DpiContext::enter()?;
         // SAFETY: reads this UI thread's owned parent; font and shared system resources are distinct.
         let dpi = unsafe { GetDpiForWindow(parent) }.max(96);
@@ -199,7 +196,7 @@ impl ProcessRankingWindow {
             )
         });
         if font.0.is_invalid() {
-            return Err(windows::core::Error::from_thread());
+            return Err(windows_result::Error::from_thread());
         }
         let theme_brushes =
             Brush::new(0x00f9_f9f9).and_then(|light| Ok([light, Brush::new(0x0020_2020)?]));
@@ -361,7 +358,7 @@ impl ProcessRankingWindow {
         }
     }
     /// Show beside an owned native anchor without activating an unrelated input window.
-    pub fn show_anchored(&self, anchor: HWND) -> windows::core::Result<()> {
+    pub fn show_anchored(&self, anchor: HWND) -> windows_result::Result<()> {
         let _dpi_context = DpiContext::enter()?;
         let mut bounds = RECT::default();
         // SAFETY: native handle and writable output; work area belongs to the anchor monitor.
@@ -375,7 +372,7 @@ impl ProcessRankingWindow {
         }));
         self.show_at(bounds)
     }
-    fn show_at(&self, bounds: RECT) -> windows::core::Result<()> {
+    fn show_at(&self, bounds: RECT) -> windows_result::Result<()> {
         if let Some(card) = self.state.hover_card.borrow().as_ref() {
             if !self.state.interaction.borrow().visible() {
                 self.state.interaction.borrow_mut().click(true);
@@ -471,14 +468,14 @@ impl ProcessRankingWindow {
     pub fn rendered_palette_for_test(&self) -> Option<(u32, u32)> {
         self.state.rendered_palette.get()
     }
-    pub fn show_options(&self) -> windows::core::Result<()> {
+    pub fn show_options(&self) -> windows_result::Result<()> {
         self.state.show_options()
     }
     /// Consume the shared saved preference immediately, independently of sampling/visibility.
-    pub fn apply_theme(&self) -> windows::core::Result<()> {
+    pub fn apply_theme(&self) -> windows_result::Result<()> {
         // SAFETY: retained HWND belongs to this UI thread; no state borrow crosses dispatch.
         if !unsafe { IsWindow(Some(self.hwnd)) }.as_bool() {
-            return Err(windows::core::Error::new(
+            return Err(windows_result::Error::new(
                 windows::Win32::Foundation::E_HANDLE,
                 l10n::text("ui.the_process_ranking_window_is_unavailable_for_theme_application"),
             ));
@@ -489,7 +486,7 @@ impl ProcessRankingWindow {
             InvalidateRect(Some(self.hwnd), None, true).ok()?;
         }
         if let Some(error) = &self.state.theme_error {
-            return Err(windows::core::Error::new(
+            return Err(windows_result::Error::new(
                 windows::Win32::Foundation::E_FAIL,
                 error.clone(),
             ));
@@ -508,7 +505,7 @@ impl Drop for ProcessRankingWindow {
     }
 }
 impl State {
-    fn place(&self, hwnd: HWND, bounds: RECT) -> windows::core::Result<()> {
+    fn place(&self, hwnd: HWND, bounds: RECT) -> windows_result::Result<()> {
         let _dpi_context = DpiContext::enter()?;
         let mut monitor = MONITORINFO {
             cbSize: u32::try_from(std::mem::size_of::<MONITORINFO>()).unwrap_or(0),
@@ -543,7 +540,7 @@ impl State {
         }
         Ok(())
     }
-    fn show_options(&self) -> windows::core::Result<()> {
+    fn show_options(&self) -> windows_result::Result<()> {
         if self.options.borrow().is_none() {
             let window = options::RankingOptionsWindow::create(
                 self.parent,
@@ -557,7 +554,7 @@ impl State {
         }
         Ok(())
     }
-    fn layout(&self, hwnd: HWND, monitor_dpi: u32) -> windows::core::Result<()> {
+    fn layout(&self, hwnd: HWND, monitor_dpi: u32) -> windows_result::Result<()> {
         let _dpi_context = DpiContext::enter()?;
         let mut monitor = MONITORINFO {
             cbSize: u32::try_from(std::mem::size_of::<MONITORINFO>()).unwrap_or(0),
@@ -592,7 +589,7 @@ impl State {
             )
         });
         if font.0.is_invalid() {
-            return Err(windows::core::Error::from_thread());
+            return Err(windows_result::Error::from_thread());
         }
         let mut controls = Vec::new();
         for (id, rect) in [
@@ -769,7 +766,7 @@ impl State {
             }),
         }
     }
-    fn paint(&self, hwnd: HWND, bounds: RECT) -> windows::core::Result<()> {
+    fn paint(&self, hwnd: HWND, bounds: RECT) -> windows_result::Result<()> {
         // Freeze the projection before graphics initialization; model/cache borrows do not cross it.
         let scene = self.scene();
         let mut renderer = self.renderer.borrow_mut();
@@ -811,7 +808,7 @@ fn child(
     dpi: u32,
     style: WINDOW_STYLE,
     font: HFONT,
-) -> windows::core::Result<HWND> {
+) -> windows_result::Result<HWND> {
     let title: Vec<_> = title.encode_utf16().chain(Some(0)).collect();
     let [x, y, width, height] = rect;
     // SAFETY: parent is live, text copied, and control ID is an integer.

@@ -23,16 +23,14 @@ use traffic_monitor_rs::{
     taskbar::TaskbarDisplay,
     user_data::UserData,
 };
-use windows::{
-    Win32::{
-        Foundation::{HWND, WPARAM},
-        UI::WindowsAndMessaging::{
-            BM_SETCHECK, BS_AUTOCHECKBOX, HMENU, SW_HIDE, SW_SHOWNORMAL, SendMessageW, SetTimer,
-            ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WS_CHILD, WS_TABSTOP, WS_VISIBLE,
-        },
+use windows::Win32::{
+    Foundation::{HWND, WPARAM},
+    UI::WindowsAndMessaging::{
+        BM_SETCHECK, BS_AUTOCHECKBOX, HMENU, SW_HIDE, SW_SHOWNORMAL, SendMessageW, SetTimer,
+        ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WS_CHILD, WS_TABSTOP, WS_VISIBLE,
     },
-    core::{PCWSTR, w},
 };
+use windows_strings::{PCWSTR, w};
 
 #[expect(
     clippy::too_many_lines,
@@ -265,19 +263,19 @@ pub(super) fn initialize(
     });
     // SAFETY: window is live, timer ID is private to this window, and no callback is supplied.
     if unsafe { SetTimer(Some(hwnd), SAMPLE_TIMER, 250, None) } == 0 {
-        return Err(windows::core::Error::from_thread().into());
+        return Err(windows_result::Error::from_thread().into());
     }
     // SAFETY: a separate UI timer bounds taskbar discovery/recovery retries to 250 ms.
     if unsafe { SetTimer(Some(hwnd), TASKBAR_TIMER, 250, None) } == 0 {
-        return Err(windows::core::Error::from_thread().into());
+        return Err(windows_result::Error::from_thread().into());
     }
     // SAFETY: same UI owner; the timer observes metadata and never waits for collection.
     if unsafe { SetTimer(Some(hwnd), RANKING_TIMER, 100, None) } == 0 {
-        return Err(windows::core::Error::from_thread().into());
+        return Err(windows_result::Error::from_thread().into());
     }
     // SAFETY: observes the shared admitted process view independently of base sampling/hover.
     if unsafe { SetTimer(Some(hwnd), PROCESS_DATA_TIMER, 100, None) } == 0 {
-        return Err(windows::core::Error::from_thread().into());
+        return Err(windows_result::Error::from_thread().into());
     }
     let details = localization::format(
         "ui.diagnostics_detailed_debugging_is_off_by_default_data_folder_current_log_each_log_is_lim",

@@ -22,7 +22,7 @@ fn decode(bytes: &[u8]) -> (u32, u32, Vec<u8>) {
     // SAFETY: WIC reads the borrowed PNG and copies decoded pixels before all local owners drop.
     unsafe {
         let factory: IWICImagingFactory =
-            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).unwrap();
+            windows_core::create_instance(&CLSID_WICImagingFactory).unwrap();
         let stream = SHCreateMemStream(Some(bytes)).unwrap();
         let decoder = factory
             .CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnLoad)

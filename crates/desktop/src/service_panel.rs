@@ -14,27 +14,25 @@ use traffic_monitor_rs::{
     process_monitor::{CaptureState, ProcessMonitorHandle, ProcessSnapshot},
     service::{ServiceAction, ServiceLocation},
 };
-use windows::{
-    Win32::{
-        Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM},
-        Graphics::Gdi::{COLOR_WINDOW, GetSysColorBrush},
-        System::LibraryLoader::GetModuleHandleW,
-        UI::{
-            Shell::ShellExecuteW,
-            WindowsAndMessaging::{
-                CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBS_DROPDOWNLIST, CREATESTRUCTW,
-                CW_USEDEFAULT, DefWindowProcW, DestroyWindow, ES_AUTOVSCROLL, ES_MULTILINE,
-                ES_READONLY, FindWindowW, GWLP_USERDATA, GetDlgItem, GetWindowLongPtrW, HMENU,
-                IDC_ARROW, KillTimer, LoadCursorW, PostMessageW, RegisterClassW, SW_RESTORE,
-                SW_SHOWNORMAL, SendMessageW, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
-                SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
-                WM_CREATE, WM_NCCREATE, WM_NCDESTROY, WM_TIMER, WNDCLASSW, WS_CHILD,
-                WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
-            },
+use windows::Win32::{
+    Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM},
+    Graphics::Gdi::{COLOR_WINDOW, GetSysColorBrush},
+    System::LibraryLoader::GetModuleHandleW,
+    UI::{
+        Shell::ShellExecuteW,
+        WindowsAndMessaging::{
+            CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBS_DROPDOWNLIST, CREATESTRUCTW,
+            CW_USEDEFAULT, DefWindowProcW, DestroyWindow, ES_AUTOVSCROLL, ES_MULTILINE,
+            ES_READONLY, FindWindowW, GWLP_USERDATA, GetDlgItem, GetWindowLongPtrW, HMENU,
+            IDC_ARROW, KillTimer, LoadCursorW, PostMessageW, RegisterClassW, SW_RESTORE,
+            SW_SHOWNORMAL, SendMessageW, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
+            SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
+            WM_CREATE, WM_NCCREATE, WM_NCDESTROY, WM_TIMER, WNDCLASSW, WS_CHILD,
+            WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
         },
     },
-    core::{PCWSTR, w},
 };
+use windows_strings::{PCWSTR, w};
 
 pub const OPEN: u16 = 40300;
 const TIMER: usize = 1400;
@@ -50,7 +48,7 @@ fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(Some(0)).collect()
 }
 
-pub fn show(owner: HWND, monitor: ProcessMonitorHandle) -> windows::core::Result<()> {
+pub fn show(owner: HWND, monitor: ProcessMonitorHandle) -> windows_result::Result<()> {
     // SAFETY: static class/title; HWND owner belongs to the desktop UI thread.
     unsafe {
         let existing = FindWindowW(w!("TrafficMonitorRs.Service.v1"), None).unwrap_or_default();

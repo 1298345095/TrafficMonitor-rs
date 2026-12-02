@@ -19,16 +19,14 @@ fn prepared(window: &process_import_window::ProcessImportWindow) -> PreparedImpo
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
 }
-use windows::{
-    Win32::{
-        System::{
-            StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop},
-            Threading::GetCurrentThreadId,
-        },
-        UI::WindowsAndMessaging::*,
+use windows::Win32::{
+    System::{
+        StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop},
+        Threading::GetCurrentThreadId,
     },
-    core::{PCWSTR, w},
+    UI::WindowsAndMessaging::*,
 };
+use windows_strings::{PCWSTR, w};
 
 #[test]
 #[allow(

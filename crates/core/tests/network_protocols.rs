@@ -6,12 +6,10 @@
 mod loopback_mdns;
 use loopback_mdns::{loopback_mdns_interval, loopback_mdns_topology};
 use traffic_monitor_core::process_monitor::{Direction, Protocol, decode_network_event};
-use windows::{
-    Win32::System::Diagnostics::Etw::{
-        EVENT_HEADER_FLAG_64_BIT_HEADER, EVENT_HEADER_FLAG_CLASSIC_HEADER, EVENT_RECORD,
-    },
-    core::GUID,
+use windows::Win32::System::Diagnostics::Etw::{
+    EVENT_HEADER_FLAG_64_BIT_HEADER, EVENT_HEADER_FLAG_CLASSIC_HEADER, EVENT_RECORD,
 };
+use windows_core::GUID;
 
 #[test]
 fn four_native_protocol_families_preserve_payload_owner_direction_and_endpoints() {

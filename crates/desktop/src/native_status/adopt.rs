@@ -32,7 +32,7 @@ use windows::Win32::{
         },
     },
 };
-use windows::core::{Error, Result};
+use windows_result::{Error, Result};
 
 const STATIC_STYLE_BITS: isize = 0xffff;
 const STATIC_NOPREFIX: isize = 0x0080;
@@ -145,7 +145,7 @@ fn subtract(rect: RECT, covered: RECT) -> Vec<RECT> {
 }
 
 pub(super) fn candidates(parent: HWND) -> Vec<HWND> {
-    unsafe extern "system" fn collect(hwnd: HWND, data: LPARAM) -> windows::core::BOOL {
+    unsafe extern "system" fn collect(hwnd: HWND, data: LPARAM) -> windows_result::BOOL {
         // SAFETY: synchronous enumeration borrows this vector and only queries live child metadata.
         unsafe {
             let mut name = [0; 32];
@@ -163,7 +163,7 @@ pub(super) fn candidates(parent: HWND) -> Vec<HWND> {
                 (*(data.0 as *mut Vec<HWND>)).push(hwnd);
             }
         }
-        windows::core::BOOL(1)
+        windows_result::BOOL(1)
     }
     let mut result = Vec::new();
     // SAFETY: the callback retains no reference to this vector after enumeration returns.

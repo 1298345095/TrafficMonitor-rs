@@ -24,4 +24,4 @@ pub(crate) use native::win;
 
 pub const PIPE_NAME: &str = r"\\.\pipe\TrafficMonitor-rs.Collection.v1";
 
-pub const SERVICE_NAME: windows::core::PCWSTR = windows::core::w!("TrafficMonitorRsCollector");
+pub const SERVICE_NAME: windows_strings::PCWSTR = windows_strings::w!("TrafficMonitorRsCollector");

@@ -4,39 +4,36 @@ use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
-use windows::{
-    Win32::{
-        Foundation::{ERROR_ALREADY_EXISTS, ERROR_SERVICE_NEVER_STARTED, HANDLE},
-        Security::{
-            DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION,
-            PROTECTED_DACL_SECURITY_INFORMATION, SECURITY_ATTRIBUTES, SetFileSecurityW,
-        },
-        Storage::FileSystem::{
-            CreateDirectoryW, DELETE, FILE_ATTRIBUTE_REPARSE_POINT, GetFileAttributesW,
-            INVALID_FILE_ATTRIBUTES,
-        },
-        System::{
-            Com::CoTaskMemFree,
-            Services::{
-                ChangeServiceConfig2W, ControlService, CreateServiceW, DeleteService,
-                OpenSCManagerW, OpenServiceW, QUERY_SERVICE_CONFIGW, QueryServiceConfigW,
-                QueryServiceStatusEx, SC_ACTION, SC_ACTION_RESTART, SC_HANDLE, SC_MANAGER_CONNECT,
-                SC_MANAGER_CREATE_SERVICE, SC_STATUS_PROCESS_INFO, SERVICE_ALL_ACCESS,
-                SERVICE_AUTO_START, SERVICE_CONFIG_FAILURE_ACTIONS, SERVICE_CONTROL_STOP,
-                SERVICE_ERROR_NORMAL, SERVICE_FAILURE_ACTIONSW, SERVICE_QUERY_CONFIG,
-                SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_START, SERVICE_START_PENDING,
-                SERVICE_STATUS, SERVICE_STATUS_PROCESS, SERVICE_STOP, SERVICE_STOP_PENDING,
-                SERVICE_STOPPED, SERVICE_WIN32_OWN_PROCESS, SetServiceObjectSecurity,
-                StartServiceW,
-            },
-        },
-        UI::Shell::{
-            FOLDERID_ProgramData, FOLDERID_ProgramFiles, KF_FLAG_DEFAULT, SHGetKnownFolderPath,
+use windows::Win32::{
+    Foundation::{ERROR_ALREADY_EXISTS, ERROR_SERVICE_NEVER_STARTED, HANDLE},
+    Security::{
+        DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION,
+        SECURITY_ATTRIBUTES, SetFileSecurityW,
+    },
+    Storage::FileSystem::{
+        CreateDirectoryW, DELETE, FILE_ATTRIBUTE_REPARSE_POINT, GetFileAttributesW,
+        INVALID_FILE_ATTRIBUTES,
+    },
+    System::{
+        Com::CoTaskMemFree,
+        Services::{
+            ChangeServiceConfig2W, ControlService, CreateServiceW, DeleteService, OpenSCManagerW,
+            OpenServiceW, QUERY_SERVICE_CONFIGW, QueryServiceConfigW, QueryServiceStatusEx,
+            SC_ACTION, SC_ACTION_RESTART, SC_HANDLE, SC_MANAGER_CONNECT, SC_MANAGER_CREATE_SERVICE,
+            SC_STATUS_PROCESS_INFO, SERVICE_ALL_ACCESS, SERVICE_AUTO_START,
+            SERVICE_CONFIG_FAILURE_ACTIONS, SERVICE_CONTROL_STOP, SERVICE_ERROR_NORMAL,
+            SERVICE_FAILURE_ACTIONSW, SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS, SERVICE_RUNNING,
+            SERVICE_START, SERVICE_START_PENDING, SERVICE_STATUS, SERVICE_STATUS_PROCESS,
+            SERVICE_STOP, SERVICE_STOP_PENDING, SERVICE_STOPPED, SERVICE_WIN32_OWN_PROCESS,
+            SetServiceObjectSecurity, StartServiceW,
         },
     },
-    core::{GUID, PCWSTR, w},
+    UI::Shell::{
+        FOLDERID_ProgramData, FOLDERID_ProgramFiles, KF_FLAG_DEFAULT, SHGetKnownFolderPath,
+    },
 };
-use windows_core::Owned;
+use windows_core::{GUID, Owned};
+use windows_strings::{PCWSTR, w};
 
 use super::SERVICE_NAME as NAME;
 
@@ -380,7 +377,7 @@ fn secured_directory(path: &Path) -> io::Result<Owned<HANDLE>> {
     .ok()
     .map_err(win)?;
     let security = Descriptor(security);
-    let mut owner_text = windows::core::PWSTR::null();
+    let mut owner_text = windows_strings::PWSTR::null();
     // SAFETY: descriptor keeps SID live; the converted SID string is copied then freed.
     unsafe { ConvertSidToStringSidW(owner, &raw mut owner_text) }.map_err(win)?;
     let owner_value = unsafe { owner_text.to_string() }.map_err(io::Error::other);
@@ -418,7 +415,7 @@ fn reject_reparse_ancestors(path: &Path) -> io::Result<()> {
         // SAFETY: terminated path, read-only attribute lookup.
         let attributes = unsafe { GetFileAttributesW(PCWSTR(name.as_ptr())) };
         if attributes == INVALID_FILE_ATTRIBUTES {
-            let error = win(windows::core::Error::from_thread());
+            let error = win(windows_result::Error::from_thread());
             if error.kind() == io::ErrorKind::NotFound {
                 continue;
             }

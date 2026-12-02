@@ -5,22 +5,19 @@ use std::path::PathBuf;
 use traffic_monitor_rs::history::LegacyHistoryImport;
 use traffic_monitor_rs::localization as l10n;
 use traffic_monitor_rs::native_ui_dpi::create_window;
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-        Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
-        UI::WindowsAndMessaging::{
-            CW_USEDEFAULT, DefWindowProcW, DestroyWindow, ES_AUTOHSCROLL, ES_AUTOVSCROLL,
-            ES_MULTILINE, ES_READONLY, GW_OWNER, GetDlgItem, GetWindow, GetWindowTextLengthW,
-            GetWindowTextW, HMENU, IDYES, IsDialogMessageW, MB_ICONQUESTION, MB_YESNO, MSG,
-            MessageBoxW, PostMessageW, RegisterClassW, SW_HIDE, SW_RESTORE, SetForegroundWindow,
-            SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
-            WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
-            WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
-        },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
+    UI::WindowsAndMessaging::{
+        CW_USEDEFAULT, DefWindowProcW, DestroyWindow, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE,
+        ES_READONLY, GW_OWNER, GetDlgItem, GetWindow, GetWindowTextLengthW, GetWindowTextW, HMENU,
+        IDYES, IsDialogMessageW, MB_ICONQUESTION, MB_YESNO, MSG, MessageBoxW, PostMessageW,
+        RegisterClassW, SW_HIDE, SW_RESTORE, SetForegroundWindow, SetWindowTextW, ShowWindow,
+        WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WNDCLASSW, WS_BORDER, WS_CAPTION,
+        WS_CHILD, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
     },
-    core::{PCWSTR, w},
 };
+use windows_strings::{PCWSTR, w};
 
 pub const OPEN_HISTORY_IMPORT: u16 = 40700;
 pub const PREVIEW_HISTORY_IMPORT: u16 = 40701;
@@ -41,8 +38,8 @@ impl std::fmt::Display for ImportPreviewError {
         f.write_str(&self.message)
     }
 }
-impl From<windows::core::Error> for ImportPreviewError {
-    fn from(error: windows::core::Error) -> Self {
+impl From<windows_result::Error> for ImportPreviewError {
+    fn from(error: windows_result::Error) -> Self {
         Self {
             message: error.to_string(),
             windows_error: Some(error.code().0),
@@ -50,7 +47,7 @@ impl From<windows::core::Error> for ImportPreviewError {
     }
 }
 impl HistoryImportWindow {
-    pub fn create(parent: HWND) -> windows::core::Result<Self> {
+    pub fn create(parent: HWND) -> windows_result::Result<Self> {
         let class = WNDCLASSW {
             lpfnWndProc: Some(window_proc),
             lpszClassName: w!("TrafficMonitorRs.HistoryImport.v1"),
@@ -60,7 +57,7 @@ impl HistoryImportWindow {
         // SAFETY: the class callback and static strings remain valid for the process lifetime.
         unsafe {
             if RegisterClassW(&raw const class) == 0 {
-                return Err(windows::core::Error::from_thread());
+                return Err(windows_result::Error::from_thread());
             }
             let hwnd = create_window(
                 WINDOW_EX_STYLE::default(),
@@ -122,7 +119,7 @@ impl HistoryImportWindow {
         width: i32,
         height: i32,
         style: WINDOW_STYLE,
-    ) -> windows::core::Result<()> {
+    ) -> windows_result::Result<()> {
         let text = wide(text);
         // SAFETY: buffers are copied synchronously; the parent owns every child control.
         unsafe {

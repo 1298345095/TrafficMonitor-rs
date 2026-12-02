@@ -14,15 +14,13 @@ use traffic_monitor_rs::{
     native_ui_dpi::create_window,
     user_data::{RunLog, UserData},
 };
-use windows::{
-    Win32::{
-        Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
-        UI::WindowsAndMessaging::{
-            CW_USEDEFAULT, RegisterClassW, WINDOW_EX_STYLE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
-        },
+use windows::Win32::{
+    Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
+    UI::WindowsAndMessaging::{
+        CW_USEDEFAULT, RegisterClassW, WINDOW_EX_STYLE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
     },
-    core::PCWSTR,
 };
+use windows_strings::PCWSTR;
 
 #[allow(
     clippy::too_many_lines,
@@ -66,7 +64,7 @@ pub fn run_with_data(data: &UserData) -> Result<(), Box<dyn Error>> {
     let result = run_desktop(data, &run_log);
     if let Err(error) = &result {
         let windows_error = error
-            .downcast_ref::<windows::core::Error>()
+            .downcast_ref::<windows_result::Error>()
             .map(|error| error.code().0)
             .or_else(|| {
                 error
@@ -106,7 +104,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     };
     // SAFETY: class and callback have static identifiers and remain valid throughout the loop.
     if unsafe { RegisterClassW(&raw const class) } == 0 {
-        return Err(windows::core::Error::from_thread().into());
+        return Err(windows_result::Error::from_thread().into());
     }
     // SAFETY: Box keeps state at a stable address until after window destruction; WM_NCDESTROY clears it.
     let window = DesktopWindow(unsafe {

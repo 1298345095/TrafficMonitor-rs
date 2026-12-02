@@ -16,7 +16,8 @@ use std::{
     io,
     time::{Duration, Instant},
 };
-use windows::{Win32::System::Diagnostics::Etw::EVENT_TRACE_PROPERTIES, core::GUID};
+use windows::Win32::System::Diagnostics::Etw::EVENT_TRACE_PROPERTIES;
+use windows_core::GUID;
 
 pub(super) struct Shared {
     pub(super) fixture: Option<FixtureHandle>,

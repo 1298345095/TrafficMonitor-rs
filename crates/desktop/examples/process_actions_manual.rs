@@ -25,18 +25,15 @@ use traffic_monitor_rs::{
         ProcessMonitorController, ProcessSnapshot, ProcessTraffic,
     },
 };
-use windows::{
-    Win32::{
-        Foundation::{FILETIME, HANDLE},
-        System::Threading::{CREATE_NO_WINDOW, GetProcessTimes},
-        UI::WindowsAndMessaging::{
-            CreateWindowExW, DestroyWindow, DispatchMessageW, GetMessageW, IsWindowVisible,
-            KillTimer, MSG, SetTimer, TranslateMessage, WINDOW_EX_STYLE, WM_TIMER,
-            WS_OVERLAPPEDWINDOW,
-        },
+use windows::Win32::{
+    Foundation::{FILETIME, HANDLE},
+    System::Threading::{CREATE_NO_WINDOW, GetProcessTimes},
+    UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, DispatchMessageW, GetMessageW, IsWindowVisible, KillTimer,
+        MSG, SetTimer, TranslateMessage, WINDOW_EX_STYLE, WM_TIMER, WS_OVERLAPPEDWINDOW,
     },
-    core::w,
 };
+use windows_strings::w;
 
 struct OwnedChild(Child);
 impl Drop for OwnedChild {

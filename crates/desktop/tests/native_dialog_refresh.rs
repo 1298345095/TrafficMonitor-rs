@@ -1,21 +1,19 @@
 #![allow(unsafe_code, reason = "private-desktop native control regression")]
 
 use std::{cell::Cell, thread};
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-        Graphics::Gdi::{GetUpdateRect, UpdateWindow},
-        System::StationsAndDesktops::{
-            CloseDesktop, CreateDesktopW, DESKTOP_CONTROL_FLAGS, GetThreadDesktop, SetThreadDesktop,
-        },
-        System::Threading::GetCurrentThreadId,
-        UI::{
-            Shell::{DefSubclassProc, SetWindowSubclass},
-            WindowsAndMessaging::*,
-        },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    Graphics::Gdi::{GetUpdateRect, UpdateWindow},
+    System::StationsAndDesktops::{
+        CloseDesktop, CreateDesktopW, DESKTOP_CONTROL_FLAGS, GetThreadDesktop, SetThreadDesktop,
     },
-    core::{PCWSTR, w},
+    System::Threading::GetCurrentThreadId,
+    UI::{
+        Shell::{DefSubclassProc, SetWindowSubclass},
+        WindowsAndMessaging::*,
+    },
 };
+use windows_strings::{PCWSTR, w};
 
 unsafe extern "system" fn count_text(
     hwnd: HWND,

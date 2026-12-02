@@ -4,22 +4,20 @@ use super::{
     geometry::VerticalMetrics, resources::DpiContext, wide,
 };
 use traffic_monitor_rs::{localization as l10n, process_details::ProcessDetailsSettings};
-use windows::{
-    Win32::{
-        Foundation::{HWND, RECT},
-        Graphics::Gdi::{RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE, RDW_UPDATENOW, RedrawWindow},
-        UI::{
-            HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow},
-            Input::KeyboardAndMouse::EnableWindow,
-            WindowsAndMessaging::{
-                GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetDlgItem, GetWindowLongW, GetWindowRect,
-                IsIconic, IsZoomed, MoveWindow, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER,
-                SetTimer, SetWindowPos, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE,
-            },
+use windows::Win32::{
+    Foundation::{HWND, RECT},
+    Graphics::Gdi::{RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE, RDW_UPDATENOW, RedrawWindow},
+    UI::{
+        HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow},
+        Input::KeyboardAndMouse::EnableWindow,
+        WindowsAndMessaging::{
+            GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetDlgItem, GetWindowLongW, GetWindowRect,
+            IsIconic, IsZoomed, MoveWindow, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER,
+            SetTimer, SetWindowPos, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE,
         },
     },
-    core::PCWSTR,
 };
+use windows_strings::PCWSTR;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Layout {
@@ -265,7 +263,7 @@ impl State {
         // SAFETY: this UI thread owns the live window; dimensions are validated outer DIPs.
         unsafe {
             if SetTimer(Some(hwnd), REFRESH_TIMER, settings.refresh_ms, None) == 0 {
-                return Err(std::io::Error::other(windows::core::Error::from_thread()));
+                return Err(std::io::Error::other(windows_result::Error::from_thread()));
             }
             let dpi = i32::try_from(GetDpiForWindow(hwnd).max(96)).unwrap_or(96);
             SetWindowPos(

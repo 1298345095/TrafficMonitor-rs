@@ -12,17 +12,15 @@ use traffic_monitor_rs::{
     },
     process_details::format_process_start,
 };
-use windows::{
-    Win32::{
-        Foundation::{HWND, POINT},
-        UI::WindowsAndMessaging::{
-            AppendMenuW, CreatePopupMenu, DestroyMenu, HMENU, IDYES, MB_DEFBUTTON2, MB_ICONWARNING,
-            MB_YESNO, MF_GRAYED, MF_SEPARATOR, MF_STRING, MessageBoxW, TPM_RETURNCMD,
-            TPM_RIGHTBUTTON, TrackPopupMenu,
-        },
+use windows::Win32::{
+    Foundation::{HWND, POINT},
+    UI::WindowsAndMessaging::{
+        AppendMenuW, CreatePopupMenu, DestroyMenu, HMENU, IDYES, MB_DEFBUTTON2, MB_ICONWARNING,
+        MB_YESNO, MF_GRAYED, MF_SEPARATOR, MF_STRING, MessageBoxW, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+        TrackPopupMenu,
     },
-    core::PCWSTR,
 };
+use windows_strings::PCWSTR;
 
 /// Native menu and confirmation are external UI boundaries, replaced only by controlled fixtures.
 pub trait ActionDialogs {

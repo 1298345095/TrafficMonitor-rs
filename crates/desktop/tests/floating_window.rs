@@ -69,21 +69,19 @@ fn floating_preferences_survive_restart_and_removed_monitor_positions_are_reacha
 )]
 fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_through() {
     use traffic_monitor_rs::{display_settings::DisplaySettings, floating::FloatingWindow};
-    use windows::{
-        Win32::{
-            Foundation::{LPARAM, WPARAM},
-            System::{StationsAndDesktops::*, Threading::GetCurrentThreadId},
-            UI::{
-                HiDpi::{
-                    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, DPI_AWARENESS_PER_MONITOR_AWARE,
-                    GetAwarenessFromDpiAwarenessContext, GetThreadDpiAwarenessContext,
-                    GetWindowDpiAwarenessContext, SetThreadDpiAwarenessContext,
-                },
-                WindowsAndMessaging::*,
+    use windows::Win32::{
+        Foundation::{LPARAM, WPARAM},
+        System::{StationsAndDesktops::*, Threading::GetCurrentThreadId},
+        UI::{
+            HiDpi::{
+                DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, DPI_AWARENESS_PER_MONITOR_AWARE,
+                GetAwarenessFromDpiAwarenessContext, GetThreadDpiAwarenessContext,
+                GetWindowDpiAwarenessContext, SetThreadDpiAwarenessContext,
             },
+            WindowsAndMessaging::*,
         },
-        core::{PCWSTR, w},
     };
+    use windows_strings::{PCWSTR, w};
     if std::env::var_os("TM_FLOATING_CHILD").is_none() {
         let result = std::process::Command::new(std::env::current_exe().unwrap())
             .args([

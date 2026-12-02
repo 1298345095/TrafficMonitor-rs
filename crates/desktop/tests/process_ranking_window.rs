@@ -11,17 +11,15 @@ use traffic_monitor_rs::{
     process_monitor::{CaptureState, ProcessIdentity, ProcessSnapshot, ProcessTraffic},
     process_ranking::{ProcessRanking, ProcessRankingSettings},
 };
-use windows::{
-    Win32::{
-        Foundation::{LPARAM, RECT, WPARAM},
-        System::{
-            StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop},
-            Threading::GetCurrentThreadId,
-        },
-        UI::WindowsAndMessaging::*,
+use windows::Win32::{
+    Foundation::{LPARAM, RECT, WPARAM},
+    System::{
+        StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS, SetThreadDesktop},
+        Threading::GetCurrentThreadId,
     },
-    core::{PCWSTR, w},
+    UI::WindowsAndMessaging::*,
 };
+use windows_strings::{PCWSTR, w};
 
 #[test]
 #[allow(

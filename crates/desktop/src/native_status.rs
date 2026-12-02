@@ -6,28 +6,26 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 use std::cell::{Cell, RefCell};
 use std::rc::Weak;
-use windows::{
-    Win32::{
-        Foundation::{HANDLE, HWND, LPARAM, LRESULT, RECT, WPARAM},
-        Graphics::Gdi::{
-            BeginPaint, COLOR_WINDOW, COLOR_WINDOWTEXT, DEFAULT_GUI_FONT, EndPaint, GetObjectW,
-            GetStockObject, GetSysColor, HFONT, InvalidateRect, LOGFONTW, PAINTSTRUCT,
-        },
-        UI::{
-            HiDpi::GetDpiForWindow,
-            Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
-            WindowsAndMessaging::{
-                CreateWindowExW, DestroyWindow, GWL_STYLE, GetClientRect, GetPropW,
-                GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, HMENU, IsWindowVisible,
-                RemovePropW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-                SWP_NOZORDER, SendMessageW, SetPropW, SetWindowPos, WM_ERASEBKGND, WM_GETFONT,
-                WM_NCDESTROY, WM_PAINT, WM_SETFONT, WM_SETREDRAW, WM_SETTEXT, WM_SIZE, WS_CHILD,
-                WS_EX_NOREDIRECTIONBITMAP, WS_VISIBLE,
-            },
+use windows::Win32::{
+    Foundation::{HANDLE, HWND, LPARAM, LRESULT, RECT, WPARAM},
+    Graphics::Gdi::{
+        BeginPaint, COLOR_WINDOW, COLOR_WINDOWTEXT, DEFAULT_GUI_FONT, EndPaint, GetObjectW,
+        GetStockObject, GetSysColor, HFONT, InvalidateRect, LOGFONTW, PAINTSTRUCT,
+    },
+    UI::{
+        HiDpi::GetDpiForWindow,
+        Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
+        WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, GWL_STYLE, GetClientRect, GetPropW, GetWindowLongPtrW,
+            GetWindowTextLengthW, GetWindowTextW, HMENU, IsWindowVisible, RemovePropW,
+            SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW,
+            SetPropW, SetWindowPos, WM_ERASEBKGND, WM_GETFONT, WM_NCDESTROY, WM_PAINT, WM_SETFONT,
+            WM_SETREDRAW, WM_SETTEXT, WM_SIZE, WS_CHILD, WS_EX_NOREDIRECTIONBITMAP, WS_VISIBLE,
         },
     },
-    core::{Error, PCWSTR, Result, w},
 };
+use windows_result::{Error, Result};
+use windows_strings::{PCWSTR, w};
 mod adopt;
 mod canvas;
 mod render;

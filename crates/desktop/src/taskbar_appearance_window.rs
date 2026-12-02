@@ -19,32 +19,29 @@ use traffic_monitor_rs::{
         Appearance, AppearanceStore, GraphHistory, MemoryFormat, SpeedUnit, ThemeState,
     },
 };
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
-        Graphics::Gdi::{COLOR_WINDOW, DeleteObject, HBRUSH, HFONT},
-        UI::{
-            HiDpi::{
-                DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
-                SetThreadDpiAwarenessContext,
-            },
-            WindowsAndMessaging::{
-                BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CB_ADDSTRING, CB_GETCURSEL,
-                CB_SETCURSEL, CBS_DROPDOWNLIST, CREATESTRUCTW, CW_USEDEFAULT, CreateWindowExW,
-                DefWindowProcW, DestroyWindow, ES_AUTOHSCROLL, ES_MULTILINE, ES_READONLY,
-                GWLP_USERDATA, GetDlgItem, GetWindowLongPtrW, GetWindowTextW, HMENU,
-                IsDialogMessageW, IsWindow, IsWindowVisible, MINMAXINFO, MSG, MoveWindow,
-                PostMessageW, RegisterClassW, SW_HIDE, SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE,
-                SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
-                SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
-                WM_DPICHANGED, WM_GETMINMAXINFO, WM_NCCREATE, WM_NCDESTROY, WM_SETFONT, WM_SIZE,
-                WNDCLASSW, WS_BORDER, WS_CHILD, WS_CLIPCHILDREN, WS_OVERLAPPEDWINDOW, WS_TABSTOP,
-                WS_VISIBLE, WS_VSCROLL,
-            },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
+    Graphics::Gdi::{COLOR_WINDOW, DeleteObject, HBRUSH, HFONT},
+    UI::{
+        HiDpi::{
+            DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
+            SetThreadDpiAwarenessContext,
+        },
+        WindowsAndMessaging::{
+            BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL,
+            CBS_DROPDOWNLIST, CREATESTRUCTW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW,
+            DestroyWindow, ES_AUTOHSCROLL, ES_MULTILINE, ES_READONLY, GWLP_USERDATA, GetDlgItem,
+            GetWindowLongPtrW, GetWindowTextW, HMENU, IsDialogMessageW, IsWindow, IsWindowVisible,
+            MINMAXINFO, MSG, MoveWindow, PostMessageW, RegisterClassW, SW_HIDE, SW_RESTORE,
+            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SendMessageW, SetForegroundWindow,
+            SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE,
+            WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_DPICHANGED, WM_GETMINMAXINFO, WM_NCCREATE,
+            WM_NCDESTROY, WM_SETFONT, WM_SIZE, WNDCLASSW, WS_BORDER, WS_CHILD, WS_CLIPCHILDREN,
+            WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
         },
     },
-    core::{PCWSTR, w},
 };
+use windows_strings::{PCWSTR, w};
 
 pub const OPEN_APPEARANCE: u16 = 42700;
 pub const APPEARANCE_CHANGED: u16 = 42701;
@@ -83,12 +80,12 @@ const CHECKS: [(i32, &str); 18] = [
 ];
 struct DpiContext(DPI_AWARENESS_CONTEXT);
 impl DpiContext {
-    fn enter() -> windows::core::Result<Self> {
+    fn enter() -> windows_result::Result<Self> {
         // SAFETY: only this UI thread changes awareness; the guard retains the previous context.
         let previous =
             unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
         if previous.0.is_null() {
-            Err(windows::core::Error::from_thread())
+            Err(windows_result::Error::from_thread())
         } else {
             Ok(Self(previous))
         }
@@ -135,7 +132,7 @@ impl AppearanceWindow {
         parent: HWND,
         root: PathBuf,
         saved: Rc<RefCell<Appearance>>,
-    ) -> windows::core::Result<Self> {
+    ) -> windows_result::Result<Self> {
         let _context = DpiContext::enter()?;
         let initial = saved.borrow().clone();
         let state = Box::new(State {
@@ -453,7 +450,7 @@ impl State {
         width: i32,
         height: i32,
         style: WINDOW_STYLE,
-    ) -> windows::core::Result<HWND> {
+    ) -> windows_result::Result<HWND> {
         // SAFETY: parent/IDs are UI-owned; class/title buffers survive synchronous creation.
         let control = unsafe {
             CreateWindowExW(
@@ -489,7 +486,7 @@ impl State {
         x: i32,
         y: i32,
         width: i32,
-    ) -> windows::core::Result<HWND> {
+    ) -> windows_result::Result<HWND> {
         self.control(
             parent,
             "STATIC",
@@ -509,7 +506,7 @@ impl State {
         x: i32,
         y: i32,
         width: i32,
-    ) -> windows::core::Result<HWND> {
+    ) -> windows_result::Result<HWND> {
         self.control(
             parent,
             "EDIT",
@@ -530,7 +527,7 @@ impl State {
         x: i32,
         y: i32,
         width: i32,
-    ) -> windows::core::Result<HWND> {
+    ) -> windows_result::Result<HWND> {
         self.control(
             parent,
             "BUTTON",
@@ -550,7 +547,7 @@ impl State {
         x: i32,
         y: i32,
         width: i32,
-    ) -> windows::core::Result<HWND> {
+    ) -> windows_result::Result<HWND> {
         self.raw_check(
             parent,
             id,
@@ -571,7 +568,7 @@ impl State {
         x: i32,
         y: i32,
         width: i32,
-    ) -> windows::core::Result<HWND> {
+    ) -> windows_result::Result<HWND> {
         self.control(
             parent,
             "BUTTON",
@@ -592,7 +589,7 @@ impl State {
         y: i32,
         width: i32,
         labels: &[&'static str],
-    ) -> windows::core::Result<HWND> {
+    ) -> windows_result::Result<HWND> {
         let control = self.control(
             parent,
             "COMBOBOX",

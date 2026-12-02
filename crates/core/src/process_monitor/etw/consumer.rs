@@ -11,16 +11,14 @@ use std::{
     sync::{Arc, Mutex},
     thread::JoinHandle,
 };
-use windows::{
-    Win32::System::{
-        Diagnostics::Etw::{
-            CloseTrace, EVENT_TRACE_LOGFILEW, OpenTraceW, PROCESS_TRACE_MODE_EVENT_RECORD,
-            PROCESS_TRACE_MODE_REAL_TIME, PROCESSTRACE_HANDLE, ProcessTrace,
-        },
-        Threading::GetCurrentThreadId,
+use windows::Win32::System::{
+    Diagnostics::Etw::{
+        CloseTrace, EVENT_TRACE_LOGFILEW, OpenTraceW, PROCESS_TRACE_MODE_EVENT_RECORD,
+        PROCESS_TRACE_MODE_REAL_TIME, PROCESSTRACE_HANDLE, ProcessTrace,
     },
-    core::PWSTR,
+    Threading::GetCurrentThreadId,
 };
+use windows_strings::PWSTR;
 
 pub(super) struct Consumer {
     handle: Option<PROCESSTRACE_HANDLE>,
@@ -47,7 +45,7 @@ impl Consumer {
         // SAFETY: descriptor/name stay owned here; the shared allocation outlives ProcessTrace.
         let handle = unsafe { OpenTraceW(&raw mut *logfile) };
         if handle.Value == u64::MAX {
-            let error = win(windows::core::Error::from_thread());
+            let error = win(windows_result::Error::from_thread());
             let _ = session.stop(session_id);
             return Err(error);
         }

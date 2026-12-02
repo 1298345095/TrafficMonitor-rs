@@ -9,10 +9,8 @@ use crate::process_monitor::{
     CaptureError, ProcessIdentity, Protocol, fixture_provenance::Accounting, heartbeat,
 };
 use std::sync::Mutex;
-use windows::{
-    Win32::System::Diagnostics::Etw::{EVENT_RECORD, EVENT_TRACE_LOGFILEW},
-    core::w,
-};
+use windows::Win32::System::Diagnostics::Etw::{EVENT_RECORD, EVENT_TRACE_LOGFILEW};
+use windows_strings::w;
 
 pub(super) unsafe extern "system" fn buffer_callback(logfile: *mut EVENT_TRACE_LOGFILEW) -> u32 {
     // SAFETY: ETW supplies a live logfile with our Arc-backed context until ProcessTrace returns.

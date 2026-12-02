@@ -10,22 +10,20 @@ use std::{
 };
 use traffic_monitor_rs::localization::{self, LanguageSettings, LanguageStore};
 use traffic_monitor_rs::native_ui_dpi::create_window;
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-        Graphics::Gdi::{COLOR_WINDOW, DEFAULT_GUI_FONT, GetStockObject, HBRUSH},
-        UI::WindowsAndMessaging::{
-            CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, CBS_DROPDOWNLIST,
-            CREATESTRUCTW, CW_USEDEFAULT, DefWindowProcW, DestroyWindow, ES_MULTILINE, ES_READONLY,
-            GWLP_USERDATA, GetWindowLongPtrW, HMENU, IsDialogMessageW, IsWindow, MSG,
-            RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SendMessageW, SetWindowLongPtrW,
-            SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
-            WM_NCCREATE, WM_NCDESTROY, WM_SETFONT, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD,
-            WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
-        },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    Graphics::Gdi::{COLOR_WINDOW, DEFAULT_GUI_FONT, GetStockObject, HBRUSH},
+    UI::WindowsAndMessaging::{
+        CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, CBS_DROPDOWNLIST, CREATESTRUCTW,
+        CW_USEDEFAULT, DefWindowProcW, DestroyWindow, ES_MULTILINE, ES_READONLY, GWLP_USERDATA,
+        GetWindowLongPtrW, HMENU, IsDialogMessageW, IsWindow, MSG, RegisterClassW, SW_HIDE,
+        SW_SHOWNOACTIVATE, SendMessageW, SetWindowLongPtrW, SetWindowTextW, ShowWindow,
+        WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_NCCREATE, WM_NCDESTROY, WM_SETFONT,
+        WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
+        WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
     },
-    core::{PCWSTR, w},
 };
+use windows_strings::{PCWSTR, w};
 
 pub const OPEN_LANGUAGE: u16 = 40920;
 const CHOICE: i32 = 2900;
@@ -47,7 +45,7 @@ impl LanguageWindow {
         clippy::too_many_lines,
         reason = "keep owned control creation adjacent to HWND/state lifetime proof"
     )]
-    pub fn create(parent: HWND, root: &Path) -> windows::core::Result<Self> {
+    pub fn create(parent: HWND, root: &Path) -> windows_result::Result<Self> {
         let store = LanguageStore::new(root);
         let (settings, status) = match store.load() {
             Ok(settings) => (
@@ -74,7 +72,7 @@ impl LanguageWindow {
         };
         // SAFETY: class name and callback are process-lifetime, and registration is on the UI thread.
         if unsafe { RegisterClassW(&raw const class) } == 0 {
-            return Err(windows::core::Error::from_thread());
+            return Err(windows_result::Error::from_thread());
         }
         let title = wide(localization::text("ui.interface_language"));
         // SAFETY: the stable boxed state outlives this owned modeless window; title is copied.
@@ -280,7 +278,7 @@ fn child(
     id: i32,
     bounds: [i32; 4],
     style: u32,
-) -> windows::core::Result<HWND> {
+) -> windows_result::Result<HWND> {
     let class = wide(class);
     let title = wide(title);
     // SAFETY: parent is live on this thread, strings live through creation, ID is parent-local.

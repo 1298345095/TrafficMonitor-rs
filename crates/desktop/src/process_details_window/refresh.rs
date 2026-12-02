@@ -9,21 +9,19 @@ use super::{
 use traffic_monitor_rs::{
     localization as l10n, process_details::ProcessSort, process_history::HistoryRange,
 };
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, WPARAM},
-        Graphics::Gdi::InvalidateRect,
-        UI::{
-            Controls::{
-                HDF_SORTDOWN, HDF_SORTUP, HDI_FORMAT, HDITEMW, HDM_GETITEMW, HDM_SETITEMW,
-                LVCF_TEXT, LVCOLUMNW, LVM_GETHEADER, LVM_SETCOLUMNW, LVM_SETITEMCOUNT,
-                LVSICF_NOINVALIDATEALL, LVSICF_NOSCROLL,
-            },
-            WindowsAndMessaging::{SendMessageW, SetWindowTextW},
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, WPARAM},
+    Graphics::Gdi::InvalidateRect,
+    UI::{
+        Controls::{
+            HDF_SORTDOWN, HDF_SORTUP, HDI_FORMAT, HDITEMW, HDM_GETITEMW, HDM_SETITEMW, LVCF_TEXT,
+            LVCOLUMNW, LVM_GETHEADER, LVM_SETCOLUMNW, LVM_SETITEMCOUNT, LVSICF_NOINVALIDATEALL,
+            LVSICF_NOSCROLL,
         },
+        WindowsAndMessaging::{SendMessageW, SetWindowTextW},
     },
-    core::{PCWSTR, PWSTR},
 };
+use windows_strings::{PCWSTR, PWSTR};
 
 struct PreparedFrame {
     table: TableUpdate,

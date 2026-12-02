@@ -435,7 +435,7 @@ impl ProcessPins {
 }
 impl ProcessPin {
     fn open(pid: u32) -> Result<Self, CaptureError> {
-        let convert = |operation: &str, value: windows::core::Error| {
+        let convert = |operation: &str, value: windows_result::Error| {
             let value = win(value);
             CaptureError {
                 operation: operation.into(),
@@ -480,7 +480,7 @@ impl ProcessPin {
             QueryFullProcessImageNameW(
                 *handle,
                 PROCESS_NAME_WIN32,
-                windows::core::PWSTR(path.as_mut_ptr()),
+                windows_strings::PWSTR(path.as_mut_ptr()),
                 &raw mut length,
             )
         }
