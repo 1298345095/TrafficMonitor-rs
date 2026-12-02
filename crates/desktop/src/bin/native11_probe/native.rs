@@ -151,6 +151,8 @@ impl Drop for Process {
 }
 
 fn version() -> OsVersion {
+    // Unlike desktop environment logging, this probe verifies manifest virtualization and
+    // the native NTSTATUS. windows-version does not expose those diagnostic readings.
     // SAFETY: all buffers are initialized writable SDK structs; loaded module handles are borrowed.
     unsafe {
         let mut reported = OSVERSIONINFOW {

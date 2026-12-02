@@ -12,7 +12,6 @@ use std::{
     cell::{Cell, RefCell},
     error::Error,
     fmt::Write as _,
-    mem::size_of,
     rc::Rc,
 };
 use traffic_monitor_rs::{
@@ -32,10 +31,7 @@ use traffic_monitor_rs::{
 use windows::{
     Win32::{
         Foundation::{HINSTANCE, HWND},
-        System::{
-            LibraryLoader::GetModuleHandleW,
-            SystemInformation::{GetVersionExW, OSVERSIONINFOW},
-        },
+        System::LibraryLoader::GetModuleHandleW,
         UI::WindowsAndMessaging::{HICON, IDC_ARROW, LoadCursorW, RegisterWindowMessageW},
     },
     core::w,
@@ -402,36 +398,21 @@ pub(super) fn prepare(
     monitor.set_cpu_usage_method(display_settings.cpu_usage_method());
     monitor.select_gpu(display_settings.gpu_device().map(str::to_owned));
     monitor.select_disk(display_settings.disk_device().map(str::to_owned));
-    let mut version = OSVERSIONINFOW {
-        dwOSVersionInfoSize: u32::try_from(size_of::<OSVERSIONINFOW>())
-            .expect("version structure fits DWORD"),
-        ..Default::default()
-    };
-    // SAFETY: version is writable and contains the required size. Our manifest declares Windows 10 compatibility.
-    match unsafe { GetVersionExW(&raw mut version) } {
-        Ok(()) => run_log.borrow_mut().record(Event {
-            level: Level::Info,
-            module: "desktop",
-            operation: "environment",
-            result: "ok",
-            windows_error: None,
-            details: &format!(
-                "Windows {}.{}.{} arch={}",
-                version.dwMajorVersion,
-                version.dwMinorVersion,
-                version.dwBuildNumber,
-                std::env::consts::ARCH
-            ),
-        })?,
-        Err(error) => run_log.borrow_mut().record(Event {
-            level: Level::Error,
-            module: "desktop",
-            operation: "environment",
-            result: "failed",
-            windows_error: Some(error.code().0),
-            details: &error.to_string(),
-        })?,
-    }
+    let version = windows_version::OsVersion::current();
+    run_log.borrow_mut().record(Event {
+        level: Level::Info,
+        module: "desktop",
+        operation: "environment",
+        result: "ok",
+        windows_error: None,
+        details: &format!(
+            "Windows {}.{}.{} arch={}",
+            version.major,
+            version.minor,
+            version.build,
+            std::env::consts::ARCH
+        ),
+    })?;
     // SAFETY: requesting this process module and system shared cursor requires no ownership transfer.
     let (instance, icon, cursor) = unsafe {
         (

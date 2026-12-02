@@ -19,6 +19,7 @@ windows-reactor = "0.101.0"
 windows-numerics = "0.101.0"
 windows-core.workspace = true
 windows-registry.workspace = true
+windows-version.workspace = true
 tracing.workspace = true
 serde.workspace = true
 semver = "1.0.28"
