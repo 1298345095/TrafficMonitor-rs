@@ -92,6 +92,8 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
                 "--test-threads=1",
             ])
             .env("TM_FLOATING_CHILD", "1")
+            // Temporary CI diagnostics; remove after the click-through style transition is verified.
+            .env("TM_FLOATING_STYLE_TRACE", "1")
             .output()
             .unwrap();
         assert!(
@@ -421,7 +423,13 @@ fn native_floating_view_preserves_content_and_recovers_from_hidden_and_mouse_thr
         settings.locked = true;
         settings.click_through = true;
         settings.hide_fullscreen = true;
+        eprintln!("floating-style click-through request: settings={settings:?}");
         view.apply(settings).unwrap();
+        eprintln!(
+            "floating-style after_apply: exstyle={:#010x}, settings={:?}",
+            u32::from_ne_bytes(GetWindowLongW(view.hwnd(), GWL_EXSTYLE).to_ne_bytes()),
+            view.settings()
+        );
         assert_eq!(
             SendMessageW(view.hwnd(), WM_NCHITTEST, None, None).0,
             isize::try_from(HTCLIENT).unwrap()

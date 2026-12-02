@@ -233,13 +233,53 @@ fn bitmap_region_uses_source_pixels_despite_embedded_image_dpi() {
     assert_eq!(pixel(&pixels, 4, 2, 2), [255, 0, 0, 255]);
 }
 
+#[test]
+fn bitmap_alpha_policies_preserve_source_rgb_and_keep_device_caches_separate() {
+    let shared = runtime::Shared::new(true).expect("create WARP graphics");
+    let fixture = BitmapFixture::with_alpha();
+    let bounds = Rect {
+        x: 0.0,
+        y: 0.0,
+        width: 3.0,
+        height: 1.0,
+    };
+    let render_alpha = || {
+        render_offscreen_using(&shared, 3, 1, 96, |frame| {
+            frame.clear(0, 0.0);
+            frame.bitmap(&fixture.path, bounds, 1.0)
+        })
+        .expect("preserve source image alpha")
+    };
+    let alpha = render_alpha();
+    assert_eq!(pixel(&alpha, 3, 0, 0), [0, 0, 0, 0]);
+    assert_pixel_near(pixel(&alpha, 3, 1, 0), [16, 52, 106, 128]);
+    assert_eq!(pixel(&alpha, 3, 2, 0), [31, 103, 211, 255]);
+
+    let opaque = render_offscreen_using(&shared, 3, 1, 96, |frame| {
+        frame.clear(0, 0.0);
+        frame.bitmap_opaque(&fixture.path, bounds, 1.0)
+    })
+    .expect("ignore source alpha without premultiplying its RGB");
+    assert!(
+        opaque
+            .chunks_exact(4)
+            .all(|pixel| pixel == [31, 103, 211, 255]),
+        "opaque image drawing must preserve source RGB for every alpha value"
+    );
+    assert_eq!(
+        render_alpha(),
+        alpha,
+        "the same device must retain the independent alpha-preserving cache entry"
+    );
+}
+
 struct BitmapFixture {
     directory: std::path::PathBuf,
     path: std::path::PathBuf,
 }
 
 impl BitmapFixture {
-    fn new() -> Self {
+    fn from_bytes(name: &str, bytes: &[u8]) -> Self {
         let nonce = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .expect("system time")
@@ -249,9 +289,13 @@ impl BitmapFixture {
             std::process::id()
         ));
         std::fs::create_dir(&directory).expect("create image fixture directory");
-        let path = directory.join("source-300dpi.bmp");
+        let path = directory.join(name);
         let fixture = Self { directory, path };
+        std::fs::write(&fixture.path, bytes).expect("write image fixture");
+        fixture
+    }
 
+    fn new() -> Self {
         // A 4x2, 24-bit BMP with a 40-byte BITMAPINFOHEADER. Four pixels occupy
         // twelve bytes, so neither scanline needs padding. 11811 pixels/metre
         // represents 300 DPI and must not rescale source-pixel crop coordinates.
@@ -270,8 +314,34 @@ impl BitmapFixture {
         for _ in 0..2 {
             bytes.extend_from_slice(&[0, 0, 255, 0, 0, 255, 255, 0, 0, 255, 0, 0]);
         }
-        std::fs::write(&fixture.path, bytes).expect("write image fixture");
-        fixture
+        Self::from_bytes("source-300dpi.bmp", &bytes)
+    }
+
+    fn with_alpha() -> Self {
+        // This WIC/Frame fixture is a 3x1 BITMAPV5HEADER with straight BGRA,
+        // explicit channel masks and sRGB. The drawing-boundary test varies
+        // only alpha, from 0 to 128 to 255, while preserving the same RGB.
+        let mut bytes = vec![0_u8; 138];
+        bytes[0..2].copy_from_slice(b"BM");
+        bytes[2..6].copy_from_slice(&150_u32.to_le_bytes());
+        bytes[10..14].copy_from_slice(&138_u32.to_le_bytes());
+        bytes[14..18].copy_from_slice(&124_u32.to_le_bytes());
+        bytes[18..22].copy_from_slice(&3_i32.to_le_bytes());
+        bytes[22..26].copy_from_slice(&1_i32.to_le_bytes());
+        bytes[26..28].copy_from_slice(&1_u16.to_le_bytes());
+        bytes[28..30].copy_from_slice(&32_u16.to_le_bytes());
+        bytes[30..34].copy_from_slice(&3_u32.to_le_bytes()); // BI_BITFIELDS
+        bytes[34..38].copy_from_slice(&12_u32.to_le_bytes());
+        bytes[54..58].copy_from_slice(&0x00ff_0000_u32.to_le_bytes());
+        bytes[58..62].copy_from_slice(&0x0000_ff00_u32.to_le_bytes());
+        bytes[62..66].copy_from_slice(&0x0000_00ff_u32.to_le_bytes());
+        bytes[66..70].copy_from_slice(&0xff00_0000_u32.to_le_bytes());
+        bytes[70..74].copy_from_slice(&0x7352_4742_u32.to_le_bytes()); // LCS_sRGB
+        bytes[122..126].copy_from_slice(&4_u32.to_le_bytes()); // LCS_GM_IMAGES
+        for alpha in [0, 128, 255] {
+            bytes.extend_from_slice(&[31, 103, 211, alpha]);
+        }
+        Self::from_bytes("source-alpha.bmp", &bytes)
     }
 }
 

@@ -18,7 +18,10 @@ use std::{
 };
 use windows::{
     Win32::{
-        Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM},
+        Foundation::{
+            ERROR_SUCCESS, GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, RECT, SetLastError,
+            WPARAM,
+        },
         Graphics::Gdi::{
             BeginPaint, EndPaint, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO,
             MonitorFromRect, MonitorFromWindow, UpdateWindow,
@@ -394,6 +397,20 @@ impl Drop for Busy<'_> {
 }
 
 impl State {
+    // Temporary CI diagnostics for the click-through transition; remove once the style loss is located.
+    fn trace_styles(&self, hwnd: HWND, stage: &str) {
+        if std::env::var_os("TM_FLOATING_STYLE_TRACE").is_none() {
+            return;
+        }
+        let settings = self.settings.borrow().clone();
+        // SAFETY: diagnostics read only this owned HWND's style; no pointers or borrows escape.
+        let style = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } as u32;
+        eprintln!(
+            "floating-style {stage}: exstyle={style:#010x}, layered={}, settings={settings:?}",
+            self.layered.get()
+        );
+    }
+
     fn release_presenter(&self) {
         let renderer = self.renderer.borrow_mut().take();
         let surface = self.layered_surface.borrow_mut().take();
@@ -417,6 +434,7 @@ impl State {
                 let _ = UpdateWindow(hwnd);
             }
         }
+        self.trace_styles(hwnd, "after_visibility");
     }
 
     fn request_render(&self, hwnd: HWND) {
@@ -444,21 +462,35 @@ impl State {
         if self.layered.replace(layered) != layered {
             self.release_presenter();
         }
-        let style = WS_EX_TOOLWINDOW
-            | WS_EX_NOACTIVATE
-            | if layered {
-                WS_EX_LAYERED
-            } else {
-                WS_EX_NOREDIRECTIONBITMAP
-            }
-            | if settings.click_through {
-                WS_EX_TRANSPARENT
-            } else {
-                WINDOW_EX_STYLE(0)
-            };
+        let presenter_style = if layered {
+            WS_EX_LAYERED
+        } else {
+            WS_EX_NOREDIRECTIONBITMAP
+        };
+        let input_style = if settings.click_through {
+            WS_EX_TRANSPARENT
+        } else {
+            WINDOW_EX_STYLE(0)
+        };
+        let style = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | presenter_style | input_style;
         // SAFETY: all Rust borrows are released before style/position messages can reenter this HWND.
         unsafe {
-            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style.0 as isize);
+            SetLastError(ERROR_SUCCESS);
+            let previous = SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style.0 as isize);
+            let last_error = GetLastError();
+            let result = if previous == 0 && last_error != ERROR_SUCCESS {
+                Err(windows::core::Error::from_thread())
+            } else {
+                Ok(())
+            };
+            if std::env::var_os("TM_FLOATING_STYLE_TRACE").is_some() {
+                eprintln!(
+                    "floating-style write: requested={:#010x}, previous={previous:#010x}, last_error={}",
+                    style.0, last_error.0
+                );
+            }
+            self.trace_styles(hwnd, "after_style_write");
+            result?;
             SetWindowPos(
                 hwnd,
                 Some(if settings.always_on_top {
@@ -473,6 +505,7 @@ impl State {
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
             )?;
         }
+        self.trace_styles(hwnd, "after_style_SetWindowPos");
         self.request_render(hwnd);
         Ok(())
     }
@@ -574,6 +607,7 @@ impl State {
                 size.1,
                 SWP_NOACTIVATE | SWP_NOZORDER,
             )?;
+            self.trace_styles(hwnd, "after_layout_SetWindowPos");
             self.settings.borrow_mut().position = Some(position);
             if let Some(skin) = skin.as_ref() {
                 skin.region(hwnd, settings.dpi)?;
@@ -581,6 +615,7 @@ impl State {
                 let _ = windows::Win32::Graphics::Gdi::SetWindowRgn(hwnd, None, true);
             }
         }
+        self.trace_styles(hwnd, "after_region");
         self.request_render(hwnd);
         Ok(())
     }
@@ -681,6 +716,7 @@ impl State {
             let mut surface = surface.expect("positive-size layered surface was allocated");
             surface.copy(&pixels);
             let result = present_layered(hwnd, &surface, settings.alpha());
+            self.trace_styles(hwnd, "after_UpdateLayeredWindow");
             self.layered_surface.replace(Some(surface));
             if result.is_ok() {
                 self.submitted_alpha.set(settings.alpha());

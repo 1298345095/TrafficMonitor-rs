@@ -32,7 +32,7 @@ jobs:
         run: cargo +1.95.0 check --all-targets --locked
       - name: Run library and boundary regressions
         run: >-
-          cargo +1.95.0 test --locked --lib
+          cargo +1.95.0 test --locked --no-fail-fast --lib
           --test settings_draft
           --test host_settings_import
           --test legacy_skins
