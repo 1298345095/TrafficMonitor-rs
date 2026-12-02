@@ -8,6 +8,7 @@ use super::{
 use std::{collections::BTreeSet, path::PathBuf};
 use traffic_monitor_rs::{
     display_settings::MonitorItem,
+    file_pickers,
     skins::{
         LegacySkin, SKIN_ITEMS, SkinFont, SkinSettings, SkinSettingsStore, SkinThemeSettings,
         SkinThemeStore,
@@ -77,6 +78,8 @@ pub enum Message {
     Reset,
     Save,
     ReadSkin,
+    Browse(Field),
+    Picked(Field, Result<Option<PathBuf>, String>),
 }
 struct LoadedSkin {
     settings: SkinSettings,
@@ -318,9 +321,41 @@ impl Editor {
         clippy::cast_sign_loss,
         reason = "NumberBox values are integral and checked against the destination field range before conversion"
     )]
-    pub fn update(&mut self, message: Message, input: &DialogInput) {
+    pub fn update(
+        &mut self,
+        message: Message,
+        input: &DialogInput,
+        context: &windows_reactor::ComponentContext<DialogWindow>,
+    ) {
         let skin = input.feature == Feature::Skin;
         match message {
+            Message::Browse(field) if self.pending.is_none() && self.skin_loading.is_none() => {
+                if !file_pickers::skin().request(context, move |result| {
+                    super::Message::Appearance(Message::Picked(
+                        field,
+                        result.map_err(|error| error.to_string()),
+                    ))
+                }) {
+                    self.error = true;
+                    self.status = tr("ui.the_window_is_not_ready_yet_try_again_shortly").into();
+                }
+            }
+            Message::Picked(field, result)
+                if self.pending.is_none() && self.skin_loading.is_none() =>
+            {
+                match result {
+                    Ok(Some(path)) => self.update(
+                        Message::Text(field, display_path(Some(&path))),
+                        input,
+                        context,
+                    ),
+                    Ok(None) => {}
+                    Err(error) => {
+                        self.error = true;
+                        self.status = error;
+                    }
+                }
+            }
             Message::Text(field, value) => match field {
                 Field::Directory => {
                     self.directory = value;
@@ -589,6 +624,24 @@ impl Editor {
                 .into()
         };
         let check = |title, field, value| toggle(context, title, field, value);
+        let browse = |field| {
+            Button::new()
+                .content(tr("ui.browse_path"))
+                .automation_id(format!("skin-browse-{field:?}"))
+                .vertical_alignment(windows_reactor::VerticalAlignment::Bottom)
+                .is_enabled(self.pending.is_none() && self.skin_loading.is_none())
+                .on_click(context.message(super::Message::Appearance(Message::Browse(field))))
+        };
+        let directory = |title, field, value: &str| -> View {
+            windows_reactor::Grid::new()
+                .columns([
+                    windows_reactor::GridLength::STAR,
+                    windows_reactor::GridLength::Auto,
+                ])
+                .column_spacing(12.0)
+                .children((text(title, field, value), browse(field).grid_column(1)))
+                .into()
+        };
         let number = |title, field, value| number(context, title, field, value);
         let choose = |title, field, values: &[&'static str], index| {
             ComboBox::new()
@@ -610,6 +663,7 @@ impl Editor {
                         .columns([
                             windows_reactor::GridLength::STAR,
                             windows_reactor::GridLength::Auto,
+                            windows_reactor::GridLength::Auto,
                         ])
                         .column_spacing(12.0)
                         .children((
@@ -618,8 +672,9 @@ impl Editor {
                                 Field::Directory,
                                 &self.directory,
                             ),
+                            browse(Field::Directory).grid_column(1),
                             Button::new()
-                                .grid_column(1)
+                                .grid_column(2)
                                 .vertical_alignment(windows_reactor::VerticalAlignment::Bottom)
                                 .content(tr("ui.load_skin"))
                                 .automation_id("skin-read")
@@ -665,12 +720,12 @@ impl Editor {
                     .into(),
                     check("ui.show_more_information_large_layout", Field::Large, self.skin.large),
                     check("ui.follow_system_light_dark_theme", Field::AutoTheme, self.theme.auto_adapt),
-                    text(
+                    directory(
                         "ui.dark_theme_skin_folder",
                         Field::DarkDirectory,
                         &display_path(self.theme.dark_directory.as_deref()),
                     ),
-                    text(
+                    directory(
                         "ui.light_theme_skin_folder",
                         Field::LightDirectory,
                         &display_path(self.theme.light_directory.as_deref()),

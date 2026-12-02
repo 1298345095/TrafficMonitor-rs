@@ -123,14 +123,11 @@ fn native_source_confirmation_cancel_commit_and_result_preserve_original_file() 
         .unwrap();
         let help = help_window::HelpWindow::create(parent, data.root().to_owned()).unwrap();
         let hwnd = FindWindowW(w!("TrafficMonitorRs.HostSettingsImport.v1"), None).unwrap();
+        assert!(GetDlgItem(Some(hwnd), 2203).is_ok());
         let set_source = |path: &std::path::Path| {
-            let text: Vec<_> = path
-                .as_os_str()
-                .to_string_lossy()
-                .encode_utf16()
-                .chain(Some(0))
-                .collect();
-            SetWindowTextW(GetDlgItem(Some(hwnd), 2200).unwrap(), PCWSTR(text.as_ptr())).unwrap();
+            traffic_monitor_rs::file_pickers::browse_native(hwnd, 2200, 2201, |_| {
+                Ok(Some(path.to_path_buf()))
+            });
         };
         set_source(&root.join("missing-config.ini"));
         assert!(
@@ -142,6 +139,20 @@ fn native_source_confirmation_cancel_commit_and_result_preserve_original_file() 
                 .contains("missing-config.ini")
         );
         set_source(&source);
+        let read = |id| {
+            let mut text = [0_u16; 2048];
+            let length = GetWindowTextW(GetDlgItem(Some(hwnd), id).unwrap(), &mut text);
+            String::from_utf16_lossy(&text[..usize::try_from(length).unwrap()])
+        };
+        let selected = read(2200);
+        let status = read(2201);
+        traffic_monitor_rs::file_pickers::browse_native(hwnd, 2200, 2201, |_| Ok(None));
+        assert_eq!(read(2200), selected);
+        assert_eq!(read(2201), status);
+        let error = windows_result::Error::from_hresult(windows::Win32::Foundation::E_ACCESSDENIED);
+        traffic_monitor_rs::file_pickers::browse_native(hwnd, 2200, 2201, |_| Err(error.clone()));
+        assert_eq!(read(2200), selected);
+        assert_eq!(read(2201), error.to_string());
         for button in [IDNO, IDYES] {
             let native_desktop = desktop.0 as usize;
             let dialog_driver = std::thread::spawn(move || {

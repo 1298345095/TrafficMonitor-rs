@@ -5,6 +5,7 @@
 )]
 #![deny(unsafe_op_in_unsafe_fn)]
 use std::path::PathBuf;
+use traffic_monitor_rs::file_pickers;
 use traffic_monitor_rs::localization as l10n;
 use traffic_monitor_rs::native_ui_dpi::create_window;
 use traffic_monitor_rs::skins::{SkinFont, SkinSettings, SkinThemeSettings};
@@ -33,6 +34,9 @@ const LABELS: i32 = 3407;
 const AUTO_THEME: i32 = 3408;
 const DARK_PATH: i32 = 3409;
 const LIGHT_PATH: i32 = 3410;
+const BROWSE_PATH: u16 = 3411;
+const BROWSE_DARK: u16 = 3412;
+const BROWSE_LIGHT: u16 = 3413;
 pub struct SkinWindow {
     hwnd: HWND,
     baseline: std::cell::RefCell<SkinSettings>,
@@ -71,8 +75,15 @@ impl SkinWindow {
                 w!("EDIT"),
                 "",
                 PATH,
-                (16, 74, 710, 28),
+                (16, 74, 590, 28),
                 WS_BORDER | WS_TABSTOP | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
+            )?;
+            view.control(
+                w!("BUTTON"),
+                l10n::text("ui.browse"),
+                i32::from(BROWSE_PATH),
+                (618, 74, 108, 28),
+                WS_TABSTOP,
             )?;
             view.control(
                 w!("BUTTON"),
@@ -139,9 +150,19 @@ impl SkinWindow {
                 (16, 346, 690, 26),
                 WS_TABSTOP | WINDOW_STYLE(BS_AUTOCHECKBOX as u32),
             )?;
-            for (label, id, y) in [
-                (l10n::text("ui.dark_theme_skin_folder"), DARK_PATH, 380),
-                (l10n::text("ui.light_theme_skin_folder"), LIGHT_PATH, 418),
+            for (label, id, browse, y) in [
+                (
+                    l10n::text("ui.dark_theme_skin_folder"),
+                    DARK_PATH,
+                    BROWSE_DARK,
+                    380,
+                ),
+                (
+                    l10n::text("ui.light_theme_skin_folder"),
+                    LIGHT_PATH,
+                    BROWSE_LIGHT,
+                    418,
+                ),
             ] {
                 self.control(
                     w!("STATIC"),
@@ -154,8 +175,15 @@ impl SkinWindow {
                     w!("EDIT"),
                     "",
                     id,
-                    (200, y, 526, 28),
+                    (200, y, 406, 28),
                     WS_BORDER | WS_TABSTOP | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
+                )?;
+                self.control(
+                    w!("BUTTON"),
+                    l10n::text("ui.browse"),
+                    i32::from(browse),
+                    (618, y, 108, 28),
+                    WS_TABSTOP,
                 )?;
             }
             self.control(
@@ -413,6 +441,22 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
             return LRESULT(0);
         }
         if message == WM_COMMAND {
+            let command = wp.0 & 0xffff;
+            let source = if command == usize::from(BROWSE_PATH) {
+                Some(PATH)
+            } else if command == usize::from(BROWSE_DARK) {
+                Some(DARK_PATH)
+            } else if command == usize::from(BROWSE_LIGHT) {
+                Some(LIGHT_PATH)
+            } else {
+                None
+            };
+            if let Some(source) = source {
+                file_pickers::browse_native(hwnd, source, RESULT, |owner| {
+                    file_pickers::skin().show_for_hwnd(owner)
+                });
+                return LRESULT(0);
+            }
             if let Ok(parent) = GetWindow(hwnd, GW_OWNER) {
                 let _ = PostMessageW(Some(parent), message, wp, lp);
             }

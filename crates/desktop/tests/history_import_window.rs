@@ -88,6 +88,7 @@ fn source_confirmation_import_result_and_restart_use_real_native_controls() {
         let window = HistoryImportWindow::create(parent).unwrap();
         window.show();
         let hwnd = FindWindowW(w!("TrafficMonitorRs.HistoryImport.v1"), None).unwrap();
+        assert!(GetDlgItem(Some(hwnd), 1802).is_ok());
         let missing = root.join("missing-history.dat");
         let missing_text: Vec<_> = missing
             .to_str()
@@ -107,17 +108,9 @@ fn source_confirmation_import_result_and_restart_use_real_native_controls() {
             fs::read(&missing).unwrap_err().raw_os_error()
         );
         assert!(!root.join("host-traffic.json").exists());
-        let source_text: Vec<_> = source
-            .to_str()
-            .unwrap()
-            .encode_utf16()
-            .chain(Some(0))
-            .collect();
-        SetWindowTextW(
-            GetDlgItem(Some(hwnd), 1800).unwrap(),
-            PCWSTR(source_text.as_ptr()),
-        )
-        .unwrap();
+        traffic_monitor_rs::file_pickers::browse_native(hwnd, 1800, 1801, |_| {
+            Ok(Some(source.clone()))
+        });
         let native_desktop = desktop.0 as usize;
         let confirmer = std::thread::spawn(move || {
             SetThreadDesktop(HDESK(native_desktop as *mut _)).unwrap();

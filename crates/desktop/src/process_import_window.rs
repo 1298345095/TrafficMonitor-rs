@@ -5,6 +5,7 @@ use std::{
     cell::{Cell, RefCell},
     path::{Path, PathBuf},
 };
+use traffic_monitor_rs::file_pickers;
 use traffic_monitor_rs::native_ui_dpi::create_window;
 use traffic_monitor_rs::{
     localization as l10n,
@@ -30,6 +31,7 @@ pub const CANCEL_PROCESS_IMPORT: u16 = 42802;
 const SOURCE: i32 = 3900;
 const RESULT: i32 = 3901;
 const REPLACE: i32 = 3902;
+const BROWSE: u16 = 3903;
 pub struct ProcessImportWindow {
     hwnd: HWND,
     result: std::cell::RefCell<String>,
@@ -81,9 +83,19 @@ impl ProcessImportWindow {
                 SOURCE,
                 16,
                 75,
-                790,
+                670,
                 28,
                 WS_BORDER | WS_TABSTOP | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
+            )?;
+            window.control(
+                w!("BUTTON"),
+                "ui.browse",
+                i32::from(BROWSE),
+                698,
+                75,
+                108,
+                28,
+                WS_TABSTOP,
             )?;
             window.control(
                 w!("BUTTON"),
@@ -185,7 +197,7 @@ impl ProcessImportWindow {
             destination_dpi,
             policy,
         )?;
-        self.busy.set(true);
+        self.set_busy(true);
         self.committing.set(false);
         self.set_result(l10n::text(
             "ui.reading_and_validating_sources_in_the_background_confirm_when_ready",
@@ -212,8 +224,17 @@ impl ProcessImportWindow {
         Ok(reply)
     }
     pub fn finish_operation(&self) {
-        self.busy.set(false);
+        self.set_busy(false);
         self.committing.set(false);
+    }
+    fn set_busy(&self, busy: bool) {
+        self.busy.set(busy);
+        // SAFETY: this UI thread owns the live button for the entire import operation.
+        unsafe {
+            if let Ok(button) = GetDlgItem(Some(self.hwnd), i32::from(BROWSE)) {
+                let _ = windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow(button, !busy);
+            }
+        }
     }
     pub fn confirm_prepared(&self, prepared: PreparedImport) -> std::io::Result<()> {
         if !self.busy.get() {
@@ -221,7 +242,7 @@ impl ProcessImportWindow {
         }
         self.set_result(&prepared.summary);
         if prepared.import.settings.is_err() && prepared.import.history.is_err() {
-            self.busy.set(false);
+            self.set_busy(false);
             return Ok(());
         }
         let text = wide(&confirmation_text(&prepared.summary));
@@ -243,14 +264,14 @@ impl ProcessImportWindow {
             self.committing.set(true);
             self.set_result(l10n::text("ui.saving_confirmed_settings_in_the_background_history_will_persist_independently_afterward"));
         } else {
-            self.busy.set(false);
+            self.set_busy(false);
             self.set_result(l10n::text("ui.cancelled_the_import_has_not_been_committed"));
         }
         Ok(())
     }
     pub fn cancel_preview(&self) {
         if !self.committing.get() {
-            self.busy.set(false);
+            self.set_busy(false);
             self.worker.borrow_mut().take();
             self.set_result(l10n::text("ui.cancelled_the_import_has_not_been_committed"));
         }
@@ -311,6 +332,12 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                 );
             }
             let _ = ShowWindow(hwnd, SW_HIDE);
+            return LRESULT(0);
+        }
+        if message == WM_COMMAND && wp.0 & 0xffff == usize::from(BROWSE) {
+            file_pickers::browse_native(hwnd, SOURCE, RESULT, |owner| {
+                file_pickers::process_data().show_for_hwnd(owner)
+            });
             return LRESULT(0);
         }
         if message == WM_COMMAND && (wp.0 & 0xffff) == usize::from(PREVIEW_PROCESS_IMPORT) {

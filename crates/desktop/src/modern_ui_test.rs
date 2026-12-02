@@ -512,6 +512,16 @@ fn close_to_tray_reopen_and_shutdown() {
                     use traffic_monitor_rs::{
                         display_settings::MonitorItem, skins::SkinSettingsStore,
                     };
+                    for id in [
+                        "skin-browse-Directory",
+                        "skin-browse-DarkDirectory",
+                        "skin-browse-LightDirectory",
+                    ] {
+                        assert!(
+                            find_automation(&automation, handle, id).is_some(),
+                            "missing {id}"
+                        );
+                    }
                     let skin_a = seed_fixture_skin(&feature_root, "skin-a");
                     let skin_b = seed_fixture_skin(&feature_root, "skin-b");
                     let read = |directory: &std::path::Path| {
@@ -949,6 +959,7 @@ fn close_to_tray_reopen_and_shutdown() {
                 dialogs::Feature::HistoryImport
                 | dialogs::Feature::HostImport
                 | dialogs::Feature::ProcessImport => {
+                    assert!(find_automation(&automation, handle, "import-browse").is_some());
                     let source = match feature {
                         dialogs::Feature::HistoryImport => history_source.clone(),
                         dialogs::Feature::HostImport => host_source.clone(),

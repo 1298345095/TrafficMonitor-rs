@@ -113,6 +113,7 @@ fn selected_native_source_previews_each_file_and_preserves_override_choice() {
         let window = process_import_window::ProcessImportWindow::create(owner).unwrap();
         let hwnd = FindWindowW(w!("TrafficMonitorRs.ProcessImport.v1"), None).unwrap();
         let source_control = GetDlgItem(Some(hwnd), 3900).unwrap();
+        let browse = GetDlgItem(Some(hwnd), 3903).unwrap();
         let button = GetDlgItem(
             Some(hwnd),
             i32::from(process_import_window::PREVIEW_PROCESS_IMPORT),
@@ -136,8 +137,10 @@ fn selected_native_source_previews_each_file_and_preserves_override_choice() {
             .collect();
         SetWindowTextW(source_control, PCWSTR(path.as_ptr())).unwrap();
         window.begin_preview(&target, 144).unwrap();
+        assert!(!windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(browse).as_bool());
         SendMessageW(hwnd, WM_CLOSE, None, None);
         window.cancel_preview();
+        assert!(windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(browse).as_bool());
         assert!(window.poll().unwrap().is_none());
         assert!(!target.join("process-import-settings.json").exists());
         window.begin_preview(&target, 144).unwrap();

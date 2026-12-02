@@ -2,6 +2,7 @@
 #![allow(unsafe_code, reason = "UI-thread-owned native import controls")]
 #![deny(unsafe_op_in_unsafe_fn)]
 use std::path::PathBuf;
+use traffic_monitor_rs::file_pickers;
 use traffic_monitor_rs::history::LegacyHistoryImport;
 use traffic_monitor_rs::localization as l10n;
 use traffic_monitor_rs::native_ui_dpi::create_window;
@@ -23,6 +24,7 @@ pub const OPEN_HISTORY_IMPORT: u16 = 40700;
 pub const PREVIEW_HISTORY_IMPORT: u16 = 40701;
 const SOURCE: i32 = 1800;
 const RESULT: i32 = 1801;
+const BROWSE: u16 = 1802;
 
 pub struct HistoryImportWindow {
     hwnd: HWND,
@@ -85,9 +87,19 @@ impl HistoryImportWindow {
                 SOURCE,
                 16,
                 74,
-                730,
+                610,
                 28,
                 WS_BORDER | WS_TABSTOP | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
+            )?;
+            window.control(
+                w!("BUTTON"),
+                l10n::text("ui.browse"),
+                i32::from(BROWSE),
+                638,
+                74,
+                108,
+                28,
+                WS_TABSTOP,
             )?;
             window.control(
                 w!("BUTTON"),
@@ -212,6 +224,12 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
     unsafe {
         if message == WM_CLOSE {
             let _ = ShowWindow(hwnd, SW_HIDE);
+            return LRESULT(0);
+        }
+        if message == WM_COMMAND && wp.0 & 0xffff == usize::from(BROWSE) {
+            file_pickers::browse_native(hwnd, SOURCE, RESULT, |owner| {
+                file_pickers::history().show_for_hwnd(owner)
+            });
             return LRESULT(0);
         }
         if message == WM_COMMAND && (wp.0 & 0xffff) == usize::from(PREVIEW_HISTORY_IMPORT) {

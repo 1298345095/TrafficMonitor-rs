@@ -20,6 +20,8 @@ core 的构建脚本经 build_support/provenance.rs 生成全局 Build ID，并�
 
 `windows-time::DateTime` 负责进程创建 FILETIME 的 UTC 显示，以及 ETW、UDP 和采集证据的系统时钟到 100ns tick 转换。UTC 显示保留原生 FILETIME 范围、秒精度和不可用提示；采集侧保留各自的 Unix epoch 钳制/拒绝策略及失败哨兵。UDP 的对外字段继续使用 u64。历史流量的本地日期、午夜和夏令时换算继续调用 Windows 时区 API；ETW 的生成绑定仍需要 `Win32_System_Time` feature。
 
+`windows-pickers` 负责配置和历史导入的文件选择，以及进程旧数据、皮肤和深浅色主题皮肤的目录选择。桌面仅启用其 `reactor` feature，关闭默认 feature，不引入 `windows-window`。Reactor 窗口通过 `request` 在更新发布后打开选择器；原生窗口使用现有 HWND，并在同步调用期间保留 STA guard。`file_pickers.rs` 共用筛选条件，原生薄适配仅回填路径控件，错误显示在已有状态区域。选择结果仅填写路径，不自动预览、导入或保存，取消保留原路径和预览；导入继续经过冻结预览和确认，皮肤继续经过加载与应用保存。
+
 共享 DirectComposition Surface 对渲染器提供 `windows-canvas::DrawingSession`。Surface 保留 HWND 的上下层关系、设备选择、一次设备丢失重试、资源 generation 和提交顺序；Canvas 借用已开始绘制的 Direct2D context，接管 DPI、atlas 偏移、局部变换、画刷、图形和作用域裁剪，不额外 BeginDraw/EndDraw。标签画布、原生提示、任务栏图表、普通悬浮窗和排行文字通过同一会话绘制。
 
 皮肤 GPU 路径直接接收 DrawingSession，用 Canvas Bitmap 缓存已解码的预乘 BGRA 背景，并通过 Canvas 完成纹理上传、缩放、中心裁剪和画刷绘制。缓存仍同时验证 Surface generation 与设备的 canonical COM identity，DPI、布局和字体变化不重复上传背景。该路径只为设备身份查询和已有 fallible DirectWrite layout 绘制保留原生接口；离屏兼容路径继续使用原生 WIC render target。原 GPU 绘制方式作为回归对照，验证硬件/WARP 在多种 DPI 下的采样和透明度。

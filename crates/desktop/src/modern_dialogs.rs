@@ -153,7 +153,7 @@ impl Component for DialogWindow {
             }
             Message::Appearance(message) => {
                 if let Model::Appearance(model) = &mut self.model {
-                    model.update(message, &self.input);
+                    model.update(message, &self.input, context);
                 }
             }
             Message::Process(message) => {
@@ -163,7 +163,7 @@ impl Component for DialogWindow {
             }
             Message::Import(message) => {
                 if let Model::Import(model) = &mut self.model {
-                    model.update(message, &self.input);
+                    model.update(message, &self.input, context);
                 }
             }
             Message::Form(message) => {

@@ -6,6 +6,7 @@ use super::{
 };
 use std::path::PathBuf;
 use traffic_monitor_rs::{
+    file_pickers,
     history::LegacyHistoryImport,
     host_settings::{HostSettingsImport, HostSettingsStore, ReimportPolicy},
     process_import::{ImportReply, PreparedImport, ProcessImportWorker, SettingsPolicy},
@@ -14,6 +15,8 @@ use traffic_monitor_rs::{
 #[derive(Clone)]
 pub enum Message {
     Source(String),
+    Browse,
+    Picked(Result<Option<PathBuf>, String>),
     Replace(bool),
     Preview,
     Confirm,
@@ -63,9 +66,42 @@ impl Import {
         clippy::too_many_lines,
         reason = "preview and confirmation transfer ownership of frozen imports"
     )]
-    pub fn update(&mut self, message: Message, input: &DialogInput) {
+    pub fn update(
+        &mut self,
+        message: Message,
+        input: &DialogInput,
+        context: &windows_reactor::ComponentContext<DialogWindow>,
+    ) {
         match message {
             Message::Dpi(dpi) => self.dpi = Some(dpi),
+            Message::Browse if !self.preparing && self.pending.is_none() => {
+                let picked = |result: windows_pickers::Result<Option<PathBuf>>| {
+                    super::Message::Import(Message::Picked(
+                        result.map_err(|error| error.to_string()),
+                    ))
+                };
+                let staged = match input.feature {
+                    Feature::HistoryImport => file_pickers::history().request(context, picked),
+                    Feature::ProcessImport => file_pickers::process_data().request(context, picked),
+                    _ => file_pickers::configuration().request(context, picked),
+                };
+                if !staged {
+                    self.error = true;
+                    self.summary = tr("ui.the_window_is_not_ready_yet_try_again_shortly").into();
+                }
+            }
+            Message::Picked(result) if !self.preparing && self.pending.is_none() => match result {
+                Ok(Some(path)) => self.update(
+                    Message::Source(path.to_string_lossy().into_owned()),
+                    input,
+                    context,
+                ),
+                Ok(None) => {}
+                Err(error) => {
+                    self.error = true;
+                    self.summary = error;
+                }
+            },
             Message::Source(value) => {
                 if self.pending.is_none() {
                     self.cancel();
@@ -243,14 +279,29 @@ impl Import {
         rows.push(forms::section(
             "ui.select_a_source",
             vec![
-                TextBox::new()
-                    .header(tr(title))
-                    .automation_id("import-source")
-                    .text(&self.source)
-                    .is_enabled(self.pending.is_none() && !self.preparing)
-                    .on_text_changed(context.callback(|v: std::rc::Rc<str>| {
-                        super::Message::Import(Message::Source(v.to_string()))
-                    }))
+                windows_reactor::Grid::new()
+                    .columns([
+                        windows_reactor::GridLength::STAR,
+                        windows_reactor::GridLength::Auto,
+                    ])
+                    .column_spacing(12.0)
+                    .children((
+                        TextBox::new()
+                            .header(tr(title))
+                            .automation_id("import-source")
+                            .text(&self.source)
+                            .is_enabled(self.pending.is_none() && !self.preparing)
+                            .on_text_changed(context.callback(|v: std::rc::Rc<str>| {
+                                super::Message::Import(Message::Source(v.to_string()))
+                            })),
+                        Button::new()
+                            .grid_column(1)
+                            .vertical_alignment(windows_reactor::VerticalAlignment::Bottom)
+                            .content(tr("ui.browse_path"))
+                            .automation_id("import-browse")
+                            .is_enabled(self.pending.is_none() && !self.preparing)
+                            .on_click(context.message(super::Message::Import(Message::Browse))),
+                    ))
                     .into(),
             ],
         ));

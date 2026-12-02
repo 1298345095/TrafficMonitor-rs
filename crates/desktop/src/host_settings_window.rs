@@ -2,6 +2,7 @@
 #![allow(unsafe_code, reason = "UI-thread-owned native import controls")]
 #![deny(unsafe_op_in_unsafe_fn)]
 use std::{io, path::PathBuf};
+use traffic_monitor_rs::file_pickers;
 use traffic_monitor_rs::host_settings::{HostSettingsImport, HostSettingsStore, ReimportPolicy};
 use traffic_monitor_rs::localization as l10n;
 use traffic_monitor_rs::native_ui_dpi::create_window;
@@ -25,6 +26,7 @@ pub const PREVIEW_HOST_SETTINGS_IMPORT: u16 = 41101;
 const SOURCE: i32 = 2200;
 const RESULT: i32 = 2201;
 const REPLACE: i32 = 2202;
+const BROWSE: u16 = 2203;
 
 pub struct HostSettingsWindow {
     hwnd: HWND,
@@ -71,8 +73,15 @@ impl HostSettingsWindow {
                 w!("EDIT"),
                 &source.to_string_lossy(),
                 SOURCE,
-                (16, 76, 770, 28),
+                (16, 76, 650, 28),
                 WS_BORDER | WS_TABSTOP | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
+            )?;
+            window.control(
+                w!("BUTTON"),
+                l10n::text("ui.browse"),
+                i32::from(BROWSE),
+                (678, 76, 108, 28),
+                WS_TABSTOP,
             )?;
             window.control(
                 w!("BUTTON"),
@@ -212,6 +221,12 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
     unsafe {
         if message == WM_CLOSE {
             let _ = ShowWindow(hwnd, SW_HIDE);
+            return LRESULT(0);
+        }
+        if message == WM_COMMAND && wp.0 & 0xffff == usize::from(BROWSE) {
+            file_pickers::browse_native(hwnd, SOURCE, RESULT, |owner| {
+                file_pickers::configuration().show_for_hwnd(owner)
+            });
             return LRESULT(0);
         }
         if message == WM_COMMAND && wp.0 & 0xffff == usize::from(PREVIEW_HOST_SETTINGS_IMPORT) {

@@ -5,6 +5,7 @@ pub use traffic_monitor_core::crashes;
 pub use traffic_monitor_core::diagnostics;
 pub mod display_content;
 pub mod display_settings;
+pub mod file_pickers;
 pub mod floating;
 pub mod geolocation;
 pub mod history;

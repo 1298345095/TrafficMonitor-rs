@@ -158,6 +158,7 @@
   "ui.bold": "Bold",
   "ui.bring_the_window_back_into_view": "Bring the window back into view",
   "ui.browse": "&Browse...",
+  "ui.browse_path": "Browse…",
   "ui.build": "Build: %{arg0}",
   "ui.build_label": "Build",
   "ui.bytes_b": "Bytes (B)",

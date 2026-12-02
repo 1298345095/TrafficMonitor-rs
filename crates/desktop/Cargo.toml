@@ -16,6 +16,7 @@ self-contained = ["dep:windows-reactor-setup"]
 [dependencies]
 traffic-monitor-core.workspace = true
 windows-reactor = "0.101.0"
+windows-pickers = { version = "0.101.0", default-features = false, features = ["reactor"] }
 windows-numerics = "0.101.0"
 windows-core.workspace = true
 windows-result.workspace = true

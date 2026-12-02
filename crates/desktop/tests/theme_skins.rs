@@ -132,6 +132,9 @@ fn native_skin_settings_and_synthetic_theme_targets_use_existing_bmp_and_png_ren
         settings_window.show(&manual);
         settings_window.set_theme(&preferences);
         let hwnd = FindWindowW(w!("TrafficMonitorRs.SkinSettings.v1"), None).unwrap();
+        for id in [3411, 3412, 3413] {
+            assert!(GetDlgItem(Some(hwnd), id).is_ok());
+        }
         let read_text = |window| {
             let mut text = vec![0; usize::try_from(GetWindowTextLengthW(window)).unwrap() + 1];
             let length = GetWindowTextW(window, &mut text);
