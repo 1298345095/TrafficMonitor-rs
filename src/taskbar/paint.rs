@@ -138,12 +138,8 @@ pub(super) fn measure(
     let layout = content
         .taskbar_frame()
         .map(|frame| &frame.appearance.layout);
-    for (index, (text, hint)) in content
-        .lines()
-        .iter()
-        .zip(content.width_hints())
-        .enumerate()
-    {
+    for (index, text) in content.lines().iter().enumerate() {
+        let hints = content.taskbar_width_hints_for_row(index);
         let column = if layout.is_some_and(|layout| layout.horizontal) {
             index
         } else {
@@ -152,10 +148,11 @@ pub(super) fn measure(
         if layout.is_some() && content.process_parts(index).is_none() {
             let value = &content.items()[index];
             labels[column] = labels[column].max(text_size(engine, dpi, &value.label)?.cx);
-            for text in [
-                value.value.as_str(),
-                hint.strip_prefix(&value.label).unwrap_or(hint),
-            ] {
+            for text in std::iter::once(value.value.as_str()).chain(
+                hints
+                    .iter()
+                    .map(|hint| hint.strip_prefix(&value.label).unwrap_or(hint)),
+            ) {
                 values[column] = values[column].max(text_size(engine, dpi, text)?.cx);
             }
             columns[column] = columns[column].max(labels[column] + values[column]);
@@ -164,7 +161,7 @@ pub(super) fn measure(
         let numeric = content
             .process_parts(index)
             .map(|(_, rate)| format!("{rate}    "));
-        for text in [numeric.as_ref().unwrap_or(text), hint] {
+        for text in std::iter::once(numeric.as_ref().unwrap_or(text)).chain(hints.iter()) {
             let size = text_size(engine, dpi, text)?;
             columns[column] = columns[column].max(size.cx);
         }

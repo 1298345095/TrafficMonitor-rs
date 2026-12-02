@@ -136,6 +136,74 @@ fn memory_content_with_unit(
     }))
 }
 
+#[test]
+fn automatic_rate_units_keep_the_same_taskbar_reservation_on_both_hosts() {
+    use traffic_monitor_rs::{
+        monitor::NetworkRate,
+        taskbar_appearance::{Appearance, ThemeState},
+    };
+    on_host(|host| {
+        for native in [false, true] {
+            if native {
+                host.native_bridge();
+            }
+            let appearance = Appearance::default();
+            let settings = DisplaySettings::new(
+                vec![MonitorItem::Upload, MonitorItem::Download],
+                NetworkUnit::AutomaticBytes,
+                MemoryUnit::Percent,
+                1000,
+            )
+            .unwrap();
+            let make_content = |rate: Option<f64>| {
+                let snapshot = BaseSnapshot {
+                    network: rate.map_or(Reading::Sampling, |rate| {
+                        Reading::Available(NetworkRate {
+                            upload_bytes_per_second: rate,
+                            download_bytes_per_second: rate * 0.7,
+                        })
+                    }),
+                    measured_traffic: None,
+                    interface_session_traffic: vec![],
+                    cpu_percent: Reading::Sampling,
+                    gpu: Default::default(),
+                    disk: Default::default(),
+                    cpu_frequency_ghz: Reading::Sampling,
+                    memory: MemoryReading::Unavailable { error_code: 0 },
+                    interfaces: vec![],
+                    selection: NetworkSelection::Automatic,
+                    effective_interfaces: vec![],
+                    interval: None,
+                };
+                appearance.content(
+                    settings.content(Some(&snapshot)),
+                    Some(&snapshot),
+                    1,
+                    ThemeState::default(),
+                )
+            };
+            let mut display = TaskbarDisplay::attach(host.root, make_content(None)).unwrap();
+            let initial = display.status().unwrap().view;
+            for rate in [
+                0.0,
+                311.9,
+                1024.0 * 12.7,
+                1_048_576.0 * 1.2,
+                1_073_741_824.0,
+                667.5,
+                0.0,
+            ] {
+                display.update(make_content(Some(rate))).unwrap();
+                display.reconcile().unwrap();
+                let status = display.status().unwrap();
+                assert_eq!(status.view, initial, "rate={rate}, text={}", status.text);
+                assert_pointer_coverage(&display);
+            }
+            display.detach().unwrap();
+        }
+    });
+}
+
 fn rejects_vertical_numeric_clipping(native: bool) {
     use traffic_monitor_rs::taskbar::DetachOutcome;
     use traffic_monitor_rs::taskbar_appearance::{Appearance, ThemeState};

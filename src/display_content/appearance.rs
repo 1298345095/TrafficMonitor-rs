@@ -7,6 +7,60 @@ use crate::{
     taskbar_appearance::{Appearance, MemoryFormat, ThemeState, item_index, size_value},
 };
 
+// One representative per binary scale also reaches every decimal bit-rate prefix.
+const UNIT_SAMPLES_BYTES_PER_SECOND: [f64; 5] = [
+    0.0,
+    1024.0,
+    1_048_576.0,
+    1_073_741_824.0,
+    1_099_511_627_776.0,
+];
+
+impl DisplayContent {
+    /// Reserve the selected digit budget for every unit the active formatter can produce.
+    /// The renderer measures each candidate with the actual font; suffix character counts are
+    /// insufficient for proportional fonts (for example, KiB/s and MiB/s have different widths).
+    pub(crate) fn taskbar_width_hints_for_row(&self, index: usize) -> Vec<String> {
+        let fallback = || vec![self.width_hints[index].clone()];
+        let Some(frame) = self.taskbar_frame() else {
+            return fallback();
+        };
+        let value = &self.items[index];
+        if !matches!(
+            value.item,
+            MonitorItem::Upload | MonitorItem::Download | MonitorItem::TotalSpeed
+        ) {
+            return fallback();
+        }
+        let appearance = &frame.appearance;
+        // Digits occupy their configured cells; the decimal point needs its own space too.
+        let digits = format!(
+            "{}.8",
+            "8".repeat(usize::from(appearance.layout.digits.saturating_sub(1)))
+        );
+        let mut hints = UNIT_SAMPLES_BYTES_PER_SECOND
+            .map(|bytes| {
+                let formatted = appearance.format.speed.map_or_else(
+                    || {
+                        appearance
+                            .format
+                            .native_network_value(self.network_unit, bytes)
+                    },
+                    |unit| appearance.format.network_value(unit, bytes),
+                );
+                let suffix = formatted.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.');
+                format!("{}{digits}{suffix}", value.label)
+            })
+            .to_vec();
+        // Collection state changes must not resize the numeric column either.
+        hints.extend(
+            ["ui.sampling", "ui.unavailable"]
+                .map(|key| format!("{}{}", value.label, l10n::text(key))),
+        );
+        hints
+    }
+}
+
 impl Appearance {
     /// Derives text and graph values from the same concrete snapshot.
     #[must_use]

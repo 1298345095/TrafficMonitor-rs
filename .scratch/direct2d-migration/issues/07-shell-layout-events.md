@@ -1,6 +1,6 @@
 # Explorer 恢复期间的任务栏短暂重叠
 
-Status: claimed
+Status: resolved
 Type: task
 
 ## 现场与失败信号
@@ -25,4 +25,6 @@ Type: task
 
 2026-12-01：新增回归先红后绿。60 项 `taskbar_display` 用例通过，其中三项覆盖不启用轮询时的连续宿主缩窄、按钮重置、旧监控/排行入口先隐藏、重排后无空白/重叠、原生命中保留、稳定后无自触发循环，以及原生桥接窗口连续三次重建后的 hook 重新关联。库 Clippy 沿用 issue 05 的既有抑制后通过；全目标编译通过（保留既有 `disable_process_lookups_for_test` 未使用警告）。
 
-真实 Explorer 重启的最后视觉复核待进行。
+真实 Explorer 重启复核：`manual-layout-v2/recovery.jsonl` 共 3189 个约 50ms 间隔样本，Shell PID 从 14624 变为 40536，`check-host-bounds.ps1` 未检出可见越界。用户确认恢复时短暂隐藏但无重叠。程序通过菜单命令正常退出（0）。事件响应的隐藏行为符合此次设计；不声称跨进程布局原子化或排除了采样间隔内的所有中间状态。
+
+用户同时发现速率数字变化导致宽度往返变化，记录显示 278/293/298px 三种宽度。这是独立的数值预留问题，转 [issue 08](08-stable-rate-width.md)，issue 04 继续保持 claimed。

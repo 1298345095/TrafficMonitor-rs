@@ -41,3 +41,5 @@ Blocked by: 03
 2026-12-01 首轮实际桌面观察发现透明区域保留旧应用按钮画面，重新打开验收；诊断和修复见 [issue 06](06-taskbar-backdrop.md)。原 109 项测试与代码迁移记录保留，不代表此次实际验收通过。
 
 2026-12-01 用户确认 issue 06 候选已无背景残留，真实 Explorer 重启后可恢复且稳定更新；通知区逐个恢复时仍会短暂重叠，追踪于 [issue 07](07-shell-layout-events.md)。继续保持 claimed，尚未记录完整实机 PASS。
+
+2026-12-01 用户确认事件响应版恢复过程中短暂隐藏但已无重叠，issue 07 resolved；新增速率单位切换引发的宽度变化，见 [issue 08](08-stable-rate-width.md)。

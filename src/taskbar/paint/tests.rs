@@ -140,6 +140,108 @@ fn memory(appearance: &Appearance, value: u64, sequence: u64) -> DisplayContent 
 }
 
 #[test]
+fn rate_unit_budget_is_stable_across_fonts_dpi_formats_and_collection_states() {
+    use crate::{monitor::NetworkRate, taskbar_appearance::SpeedUnit};
+    for face in ["Segoe UI", "Consolas"] {
+        let mut appearance = Appearance::default();
+        appearance.font.face = face.into();
+        let engine = super::super::create_font(&appearance.font).unwrap();
+        for dpi in [96, 144, 192] {
+            for horizontal in [false, true] {
+                appearance.layout.horizontal = horizontal;
+                for speed in std::iter::once(None).chain(SpeedUnit::ALL.map(Some)) {
+                    appearance.format.speed = speed;
+                    for (short, space, hide_unit) in [
+                        (false, true, false),
+                        (true, false, false),
+                        (false, false, true),
+                    ] {
+                        appearance.format.short = short;
+                        appearance.format.space = space;
+                        appearance.format.hide_unit = hide_unit;
+                        let settings = DisplaySettings::new(
+                            vec![
+                                MonitorItem::Upload,
+                                MonitorItem::Download,
+                                MonitorItem::TotalSpeed,
+                            ],
+                            NetworkUnit::AutomaticBytes,
+                            MemoryUnit::Percent,
+                            1000,
+                        )
+                        .unwrap();
+                        let mut snapshot = snapshot(40);
+                        let content = |snapshot: &BaseSnapshot| {
+                            appearance.content(
+                                settings.content(Some(snapshot)),
+                                Some(snapshot),
+                                1,
+                                ThemeState::default(),
+                            )
+                        };
+                        let initial = measure_layout(
+                            &engine.0,
+                            dpi,
+                            &content(&snapshot),
+                            Axis::Horizontal,
+                            60,
+                        )
+                        .unwrap();
+                        for rate in [
+                            0.0,
+                            311.9,
+                            12_345.0,
+                            1_250_000.0,
+                            1_073_741_823.0,
+                            2_345_678_900.0,
+                            100.0,
+                        ] {
+                            snapshot.network = Reading::Available(NetworkRate {
+                                upload_bytes_per_second: rate,
+                                download_bytes_per_second: rate * 0.7,
+                            });
+                            let content = content(&snapshot);
+                            // Fixed units may exceed the selected digit budget. They must retain
+                            // the existing expansion behavior so large numbers remain readable.
+                            if content.items().iter().any(|item| {
+                                item.value
+                                    .chars()
+                                    .take_while(|c| c.is_ascii_digit() || *c == '.')
+                                    .filter(char::is_ascii_digit)
+                                    .count()
+                                    > usize::from(appearance.layout.digits)
+                            }) {
+                                continue;
+                            }
+                            let current =
+                                measure_layout(&engine.0, dpi, &content, Axis::Horizontal, 60)
+                                    .unwrap();
+                            assert_eq!(
+                                current.extent,
+                                initial.extent,
+                                "{face} {dpi} horizontal={horizontal} speed={speed:?} text={}",
+                                content.text()
+                            );
+                            assert_eq!(current.items, initial.items);
+                        }
+                        snapshot.network = Reading::Unavailable("fixture gap".into());
+                        let gap = measure_layout(
+                            &engine.0,
+                            dpi,
+                            &content(&snapshot),
+                            Axis::Horizontal,
+                            60,
+                        )
+                        .unwrap();
+                        assert_eq!(gap.extent, initial.extent);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn presets_and_alpha_render_on_hardware_and_warp_without_color_key_holes() {
     for warp in [false, true] {
         let mut gpu = Gpu::new(warp);

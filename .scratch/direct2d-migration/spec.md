@@ -23,9 +23,9 @@ WIC 用于图像解码和离屏预览。普通窗口、BMP、PNG 皮肤与任务
 
 任务栏保留经典/原生桥接 HWND 的布局与空间租约。透明背景保存格式保持兼容，绘制时转换成背景 Alpha=0，前景不再受颜色键影响。监控与排行入口使用非 layered 的 composition 子窗口，并用 `WS_EX_TRANSPARENT` 保持下方 Shell GDI 背景可补绘；透明空白处仍保留矩形原生命中，不再需要近透明输入覆盖窗口。首次实际观察发现并修复的旧图标背景残留见 [issue 06](issues/06-taskbar-backdrop.md)。任务栏 HDC 预览是 WIC 离屏适配，背景显示所选 RGB；它不参与实时提交。宿主代际替换/重建已经由私有桌面 fixture 覆盖；修复候选的实际显示与鼠标操作已获用户确认，真实 Explorer 重启仍在验收中。
 
-## 已提交的早期 DC 过渡阶段
-
 Explorer 恢复时通知区逐步扩展还需响应宿主布局事件。任务栏显示订阅当前 Shell 进程的位置事件，成功布局后的宿主或按钮矩形失效时，先隐藏自有显示区并异步请求原有协调入口重排，避免等待下一次 250ms 轮询。hook 生命周期归 UI 线程的 view/state 所有；详细回归及仍待复核的真实恢复过程见 [issue 07](issues/07-shell-layout-events.md)。
+
+## 已提交的早期 DC 过渡阶段
 
 - 复用 `windows = 0.62.2`，只启用 Direct2D / DirectWrite 功能；不增加包装 crate。
 - `ID2D1DCRenderTarget` 接入现有 Buffered Paint DC。该互操作阶段仍依赖 GDI 的窗口提交，不宣称完成 GPU 呈现迁移。
