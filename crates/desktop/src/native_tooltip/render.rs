@@ -1,13 +1,12 @@
-use crate::rendering::{TextEngine, canvas_color, composition::Surface};
+use crate::rendering::{TextEngine, canvas_color, composition::Surface, logfont};
 use windows::Win32::{
-    Foundation::{E_INVALIDARG, HWND, RECT},
+    Foundation::{HWND, RECT},
     Graphics::{
         Direct2D::{D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_DRAW_TEXT_OPTIONS_NO_SNAP},
         DirectWrite::{
-            DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_METRICS, DWRITE_FONT_STRETCH_NORMAL,
-            DWRITE_FONT_STYLE_ITALIC, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT,
-            DWRITE_PARAGRAPH_ALIGNMENT_NEAR, DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE,
-            DWRITE_WORD_WRAPPING_WRAP, DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat,
+            DWRITE_FACTORY_TYPE_SHARED, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, DWRITE_TEXT_METRICS,
+            DWRITE_TEXT_RANGE, DWRITE_WORD_WRAPPING_WRAP, DWriteCreateFactory, IDWriteFactory,
+            IDWriteTextFormat,
         },
         Gdi::{COLOR_INFOBK, COLOR_INFOTEXT, COLOR_WINDOWFRAME, GetSysColor, LOGFONTW},
     },
@@ -17,8 +16,7 @@ use windows::Win32::{
     },
 };
 use windows_canvas::Rect;
-use windows_result::{Error, Result};
-use windows_strings::{PCWSTR, w};
+use windows_result::Result;
 
 const BASE_DPI: f32 = 96.0;
 const MAX_WIDTH_DIP: f32 = 480.0;
@@ -92,42 +90,16 @@ impl Renderer {
         reason = "system font pixel metrics convert to bounded DIPs"
     )]
     fn format(&self, snapshot: &Snapshot) -> Result<IDWriteTextFormat> {
-        let font = &snapshot.font;
-        let mut size = font.lfHeight.unsigned_abs().max(1) as f32;
-        // SAFETY: LOGFONT is copied metadata; returned DirectWrite objects are owned.
+        let mut font = snapshot.font;
+        // Tooltips retain their one-pixel minimum for an unspecified native font height.
+        if font.lfHeight == 0 {
+            font.lfHeight = -1;
+        }
+        let size =
+            logfont::em_height_pixels(&self.factory, &font)? * BASE_DPI / snapshot.dpi as f32;
+        let format = logfont::text_format(&self.factory, &font, size)?;
+        // SAFETY: this renderer owns the format and retains tooltip wrapping and alignment.
         unsafe {
-            if font.lfHeight > 0 {
-                let mut metrics = DWRITE_FONT_METRICS::default();
-                self.factory
-                    .GetGdiInterop()?
-                    .CreateFontFromLOGFONT(font)?
-                    .GetMetrics(&raw mut metrics);
-                let cell = f32::from(metrics.ascent) + f32::from(metrics.descent);
-                if cell == 0.0 {
-                    return Err(Error::from_hresult(E_INVALIDARG));
-                }
-                size *= f32::from(metrics.designUnitsPerEm) / cell;
-            }
-            let name: Vec<_> = font
-                .lfFaceName
-                .iter()
-                .copied()
-                .take_while(|ch| *ch != 0)
-                .chain(Some(0))
-                .collect();
-            let format = self.factory.CreateTextFormat(
-                PCWSTR(name.as_ptr()),
-                None,
-                DWRITE_FONT_WEIGHT(font.lfWeight.clamp(1, 999)),
-                if font.lfItalic == 0 {
-                    DWRITE_FONT_STYLE_NORMAL
-                } else {
-                    DWRITE_FONT_STYLE_ITALIC
-                },
-                DWRITE_FONT_STRETCH_NORMAL,
-                size * BASE_DPI / snapshot.dpi as f32,
-                w!(""),
-            )?;
             format.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP)?;
             format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR)?;
             Ok(format)

@@ -1,23 +1,21 @@
 //! One DirectWrite layout supplies both wrapped height and `DirectComposition` glyphs.
 use super::Snapshot;
-use crate::rendering::{TextEngine, canvas_color, composition::Surface};
+use crate::rendering::{TextEngine, canvas_color, composition::Surface, logfont};
 use windows::Win32::{
     Foundation::{E_INVALIDARG, HWND},
     Graphics::{
         Direct2D::{D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_DRAW_TEXT_OPTIONS_NO_SNAP},
         DirectWrite::{
-            DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_METRICS, DWRITE_FONT_STRETCH_NORMAL,
-            DWRITE_FONT_STYLE_ITALIC, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT,
-            DWRITE_PARAGRAPH_ALIGNMENT_NEAR, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_METRICS,
-            DWRITE_TEXT_RANGE, DWRITE_WORD_WRAPPING_WHOLE_WORD, DWRITE_WORD_WRAPPING_WRAP,
-            DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat, IDWriteTextLayout,
+            DWRITE_FACTORY_TYPE_SHARED, DWRITE_PARAGRAPH_ALIGNMENT_NEAR,
+            DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE,
+            DWRITE_WORD_WRAPPING_WHOLE_WORD, DWRITE_WORD_WRAPPING_WRAP, DWriteCreateFactory,
+            IDWriteFactory, IDWriteTextFormat, IDWriteTextLayout,
         },
         Gdi::LOGFONTW,
     },
 };
 use windows_canvas::{ColorF, Rect};
 use windows_result::{Error, Result};
-use windows_strings::{PCWSTR, w};
 const BASE_DPI: f32 = 96.0;
 const MAX_LAYOUT_HEIGHT_DIP: f32 = 1_000_000.0;
 const BOTTOM_ROUNDING_PIXELS: i32 = 1;
@@ -58,47 +56,10 @@ impl Renderer {
                 self.factory = Some(unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)? });
             }
             let factory = self.factory.as_ref().unwrap();
-            let mut size = font.lfHeight.unsigned_abs() as f32;
-            // Positive LOGFONT heights denote cell height, negative values denote em height.
-            // Only font metadata is bridged; no GDI DC or text measurement is used.
-            if font.lfHeight > 0 {
-                let mut metrics = DWRITE_FONT_METRICS::default();
-                // SAFETY: the copied LOGFONT and initialized font-metrics output remain live.
-                unsafe {
-                    factory
-                        .GetGdiInterop()?
-                        .CreateFontFromLOGFONT(font)?
-                        .GetMetrics(&raw mut metrics);
-                }
-                let cell = f32::from(metrics.ascent) + f32::from(metrics.descent);
-                if cell == 0.0 {
-                    return Err(Error::from_hresult(E_INVALIDARG));
-                }
-                size *= f32::from(metrics.designUnitsPerEm) / cell;
-            }
-            size *= BASE_DPI / snapshot.dpi as f32;
-            let name: Vec<_> = font
-                .lfFaceName
-                .iter()
-                .copied()
-                .take_while(|ch| *ch != 0)
-                .chain(Some(0))
-                .collect();
-            // SAFETY: the factory copies the terminated family name; format is retained by this renderer.
+            let size = logfont::em_height_pixels(factory, font)? * (BASE_DPI / snapshot.dpi as f32);
+            let format = logfont::text_format(factory, font, size)?;
+            // SAFETY: this renderer owns the format and retains each label's layout policy.
             let format = unsafe {
-                let format = factory.CreateTextFormat(
-                    PCWSTR(name.as_ptr()),
-                    None,
-                    DWRITE_FONT_WEIGHT(font.lfWeight.clamp(1, 999)),
-                    if font.lfItalic != 0 {
-                        DWRITE_FONT_STYLE_ITALIC
-                    } else {
-                        DWRITE_FONT_STYLE_NORMAL
-                    },
-                    DWRITE_FONT_STRETCH_NORMAL,
-                    size,
-                    w!(""),
-                )?;
                 format.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP)?;
                 format.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING)?;
                 format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR)?;

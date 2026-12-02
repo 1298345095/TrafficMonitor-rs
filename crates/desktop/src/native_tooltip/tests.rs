@@ -115,3 +115,33 @@ fn tooltip_glyphs_wrap_clear_resize_and_rebuild_on_hardware_and_warp_at_each_dpi
         }
     }
 }
+
+#[test]
+fn native_font_cell_and_zero_heights_preserve_tooltip_sizing_across_dpi() {
+    let window = Window::new();
+    let mut renderer = Renderer::new().unwrap();
+    let mut scene = Snapshot::read(
+        window.0,
+        "A native tooltip wraps its message font into multiple lines. ".repeat(3),
+        RECT {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1080,
+        },
+    )
+    .unwrap();
+    for dpi in [96, 120, 144, 168, 192] {
+        scene.dpi = dpi;
+        scene.font.lfHeight = -(12 * i32::try_from(dpi).unwrap() / 96);
+        let em_size = renderer.present(window.0, &scene).unwrap();
+        scene.font.lfHeight = -scene.font.lfHeight;
+        let cell_size = renderer.present(window.0, &scene).unwrap();
+        assert!(cell_size.1 > 0 && cell_size.1 <= em_size.1);
+
+        scene.font.lfHeight = 0;
+        let minimum_size = renderer.present(window.0, &scene).unwrap();
+        scene.font.lfHeight = -1;
+        assert_eq!(renderer.present(window.0, &scene).unwrap(), minimum_size);
+    }
+}

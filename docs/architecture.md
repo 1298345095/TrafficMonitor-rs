@@ -146,7 +146,9 @@ core 的构建脚本经 build_support/provenance.rs 生成全局 Build ID，并�
 顶部状态由 `native_status::StatusLabel` 拥有标准 STATIC 子 HWND 及稳定子类状态。
 STATIC 保留文本、借用字体与可访问名称；DirectWrite 负责实际换行高度和 GPU 字形。
 HFONT/LOGFONT 只桥接字体元数据，正 cell height 用 DirectWrite 字体度量换算，
-负 height 保持 em 高度。字体、字重、装饰、DPI 和窗口主题同步给同一个 renderer。
+负 height 保持 em 高度。状态标签和原生 tooltip 共用 `rendering/logfont.rs` 的 fallible
+字体转换；各自保留格式缓存、换行、装饰和裁剪规则，tooltip 的零高度字体仍使用
+1 像素 em 高度。字体、字重、装饰、DPI 和窗口主题同步给同一个 renderer。
 该标签跳过 GDI 缓冲子类；只读 EDIT、列表和按钮继续使用系统绘制。隐藏标签仅测量，
 显示父窗口前提交首帧，WM_NCDESTROY 解除表面绑定并移除 property/子类；父窗口
 先销毁子 HWND 时 owner 随后释放不再二次销毁。主动测量与呈现匹配 HWND 的 DPI
