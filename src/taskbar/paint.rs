@@ -222,16 +222,14 @@ pub(super) fn draw(
         .map_or_else(Colors::default, |frame| {
             frame.appearance.resolved_colors(frame.theme)
         });
-    // SAFETY: caller owns this active Direct2D draw scope. Alpha applies only to the background;
-    // matching foreground/graph RGB values are still drawn and retain their antialiased edges.
+    // Clear takes Option<*const COLOR_F>. Own the value across the native call: constructing a
+    // reference to a temporary inside an if-branch would return a pointer after that block ends.
+    let background =
+        (preview || !palette.is_background_transparent()).then(|| colorref(palette.background));
+    // SAFETY: caller owns the draw scope; the optional color stays alive through Clear. Alpha
+    // applies only to the background; matching foreground and graph RGB values remain visible.
     unsafe {
-        target.Clear(None);
-        if preview || !palette.is_background_transparent() {
-            // An opaque clear color alone did not reach the composed Shell child on the
-            // real desktop, despite passing texture readback. Submit an explicit primitive.
-            let brush = target.CreateSolidColorBrush(&colorref(palette.background), None)?;
-            target.FillRectangle(&dip(client, dpi), &brush);
-        }
+        target.Clear(background.as_ref().map(std::ptr::from_ref));
         target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
         target.SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
     }
