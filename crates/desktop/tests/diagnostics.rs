@@ -67,6 +67,141 @@ fn callers_record_correlated_failure_and_orderly_exit() {
 }
 
 #[test]
+fn ordinary_tracing_keeps_messages_errors_and_typed_fields_in_the_run_schema() {
+    let directory = TestData::new();
+    let mut log = RunLog::start(&directory.open()).unwrap();
+    let _scope = log.enter();
+    let error = std::io::Error::other("GPU unavailable\nretry");
+    tracing::warn!(target: "rendering", %error, dpi = 144_u32, hardware = false,
+        state = ?[1, 2], windows_error = -2_147_024_891_i32,
+        details = "previous frame retained", "frame {} failed", 7);
+    tracing::error!(module = %"native status", operation = %"resize", result = "failed",
+        windows_error = 5_u32, error = &error as &dyn std::error::Error,
+        "resize rejected");
+    log.normal_exit().unwrap();
+
+    let text = fs::read_to_string(log.path()).unwrap();
+    let warning = text
+        .lines()
+        .find(|line| line.contains("module=rendering "))
+        .unwrap();
+    for expected in [
+        "level=WARN",
+        "operation=tracing event=tracing result=observed",
+        "windows_error=-2147024891",
+        "frame 7 failed",
+        r"error=GPU unavailable\nretry",
+        "dpi=144",
+        "hardware=false",
+        "state=[1, 2]",
+        "previous frame retained",
+        "truncated=false",
+    ] {
+        assert!(warning.contains(expected), "missing {expected}: {warning}");
+    }
+    let failure = text
+        .lines()
+        .find(|line| line.contains("module=native_status "))
+        .unwrap();
+    assert!(failure.contains("operation=resize event=resize result=failed windows_error=5"));
+    assert!(failure.contains("resize rejected"));
+    assert!(failure.contains(r"GPU unavailable\nretry"));
+    for line in [warning, failure] {
+        assert!(line.contains(&format!("run_id={}", log.run_id())));
+        assert!(line.contains(&format!("build={BUILD_ID}")));
+        assert!(line.contains("tid="));
+    }
+}
+
+#[test]
+fn ordinary_tracing_filters_live_debug_changes_and_bounds_unicode_details() {
+    let directory = TestData::new();
+    let mut log = RunLog::start(&directory.open()).unwrap();
+    let _scope = log.enter();
+    let debug = |message: &str| tracing::debug!(message);
+    debug("hidden before enable");
+    log.set_debug(true).unwrap();
+    debug("visible while enabled");
+    log.set_debug(false).unwrap();
+    debug("hidden after disable");
+    tracing::warn!(target: "bounded", "{}END", "中\n".repeat(300));
+    log.normal_exit().unwrap();
+
+    let text = fs::read_to_string(log.path()).unwrap();
+    assert!(text.contains("visible while enabled"));
+    assert!(!text.contains("hidden before enable"));
+    assert!(!text.contains("hidden after disable"));
+    let bounded = text
+        .lines()
+        .find(|line| line.contains("module=bounded "))
+        .unwrap();
+    assert!(bounded.ends_with("truncated=true"));
+    assert!(bounded.contains(&"中\\n".repeat(128)));
+    assert!(!bounded.contains("END"));
+}
+
+#[test]
+fn tracing_scopes_restore_the_previous_run_and_can_be_propagated_to_a_worker() {
+    let directory = TestData::new();
+    let data = directory.open();
+    let mut desktop = RunLog::start(&data).unwrap();
+    let mut service = RunLog::start_service(data.root()).unwrap();
+    {
+        let _desktop_scope = desktop.enter();
+        tracing::warn!("desktop before nesting");
+        {
+            let _service_scope = service.enter();
+            tracing::error!("service nested event");
+        }
+        let dispatch = tracing::dispatcher::get_default(Clone::clone);
+        let worker = std::thread::spawn(move || {
+            let _scope = tracing::dispatcher::set_default(&dispatch);
+            for _ in 0..20 {
+                tracing::warn!("desktop worker event");
+            }
+        });
+        for _ in 0..20 {
+            desktop
+                .record(Event {
+                    level: Level::Info,
+                    module: "desktop",
+                    operation: "concurrent_critical",
+                    result: "ok",
+                    windows_error: None,
+                    details: "critical event alongside worker tracing",
+                })
+                .unwrap();
+        }
+        worker.join().unwrap();
+        tracing::warn!("desktop after nesting");
+    }
+    tracing::warn!("outside all run scopes");
+    desktop.normal_exit().unwrap();
+    service.normal_exit().unwrap();
+    let desktop_text = fs::read_to_string(desktop.path()).unwrap();
+    let service_text = fs::read_to_string(service.path()).unwrap();
+    assert_eq!(desktop_text.matches("desktop worker event").count(), 20);
+    assert_eq!(
+        desktop_text
+            .matches("operation=concurrent_critical ")
+            .count(),
+        20
+    );
+    for expected in [
+        "desktop before nesting",
+        "desktop worker event",
+        "desktop after nesting",
+    ] {
+        assert!(desktop_text.contains(expected));
+        assert!(!service_text.contains(expected));
+    }
+    assert!(service_text.contains("service nested event"));
+    assert!(!desktop_text.contains("service nested event"));
+    assert!(!desktop_text.contains("outside all run scopes"));
+    assert!(!service_text.contains("outside all run scopes"));
+}
+
+#[test]
 fn detailed_logging_is_opt_in_persistent_and_never_hides_failures() {
     let directory = TestData::new();
     let data = directory.open();
@@ -245,7 +380,9 @@ fn concurrent_dispatches_keep_run_fields_roles_and_newest_marker() {
     let newer_id = newer.run_id().to_owned();
     let service_id = service.run_id().to_owned();
     let record = |log: &mut RunLog, details: &str| {
+        let _scope = log.enter();
         for _ in 0..20 {
+            tracing::warn!(details, "ordinary concurrent event");
             log.record(Event {
                 level: Level::Error,
                 module: "isolation",

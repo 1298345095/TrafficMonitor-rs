@@ -5,7 +5,7 @@
 )]
 
 mod pipeline;
-use pipeline::{RunLayer, Sink};
+use pipeline::{Fields, RunLayer, Sink};
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -225,6 +225,13 @@ impl RunLog {
         &self.path
     }
 
+    /// Routes ordinary tracing events on this thread to this run until the guard drops.
+    /// Worker threads must enter their own scope; this never installs a global subscriber.
+    #[must_use]
+    pub fn enter(&self) -> tracing::dispatcher::DefaultGuard {
+        tracing::dispatcher::set_default(&self.dispatch)
+    }
+
     #[must_use]
     pub fn debug_enabled(&self) -> bool {
         self.debug_enabled.load(Ordering::Relaxed)
@@ -281,52 +288,35 @@ impl RunLog {
         })
     }
 
-    /// Dispatches, writes and flushes one correlated tracing event synchronously.
+    /// Writes and flushes one correlated event synchronously using the tracing sink.
     /// No queue or worker can accept and then silently lose a critical event.
     /// `flush` acknowledges an OS write, not power-loss durability (`sync_all`).
     /// # Errors
     /// Returns the actual write, rotation, cleanup or flush error. After an I/O
     /// failure the writer rejects later events because its byte state is uncertain.
     pub fn record(&mut self, event: Event<'_>) -> io::Result<()> {
-        let debug_filtered = event.level == Level::Debug && !self.debug_enabled();
+        if event.level == Level::Debug && !self.debug_enabled() {
+            return Ok(());
+        }
+        let level = match event.level {
+            Level::Debug => tracing::Level::DEBUG,
+            Level::Info => tracing::Level::INFO,
+            Level::Warning => tracing::Level::WARN,
+            Level::Error => tracing::Level::ERROR,
+        };
         self.sink
             .lock()
             .map_err(|_| io::Error::other("diagnostic sink poisoned"))?
-            .receipt = None;
-        tracing::dispatcher::with_default(&self.dispatch, || {
-            macro_rules! emit {
-                ($level:expr) => {
-                    tracing::event!(target: "traffic_monitor::diagnostics", $level,
-                        module = event.module, operation = event.operation,
-                        result = event.result, windows_error = event.windows_error,
-                        details = event.details)
-                };
-            }
-            match event.level {
-                Level::Debug => emit!(tracing::Level::DEBUG),
-                Level::Info => emit!(tracing::Level::INFO),
-                Level::Warning => emit!(tracing::Level::WARN),
-                Level::Error => emit!(tracing::Level::ERROR),
-            }
-        });
-        let receipt = self
-            .sink
-            .lock()
-            .map_err(|_| io::Error::other("diagnostic sink poisoned"))?
-            .receipt
-            .take();
-        match receipt {
-            Some(result) => result,
-            None if debug_filtered => Ok(()),
-            None => Err(io::Error::other("tracing event had no persistence receipt")),
-        }
+            .write_event(&Fields::from(event).line(level, &self.run_id))
     }
 }
+
+const MAX_TOKEN_CHARS: usize = 48;
 
 fn token(value: &str) -> String {
     value
         .chars()
-        .take(48)
+        .take(MAX_TOKEN_CHARS)
         .map(|character| {
             if character.is_ascii_alphanumeric() || "_.-".contains(character) {
                 character
@@ -366,7 +356,7 @@ mod tests {
     }
 
     #[test]
-    fn tracing_write_and_flush_failures_reach_caller_and_keep_running_marker() {
+    fn critical_write_and_flush_failures_reach_caller_and_keep_running_marker() {
         for step in [pipeline::FailurePoint::Write, pipeline::FailurePoint::Flush] {
             let directory = Directory::new();
             fs::create_dir_all(directory.0.join("logs")).unwrap();
@@ -393,18 +383,20 @@ mod tests {
     }
 
     #[test]
-    fn missing_tracing_receipt_cannot_acknowledge_a_critical_event() {
-        let directory = Directory::new();
-        fs::create_dir_all(directory.0.join("logs")).unwrap();
-        let data = &directory.0;
-        let mut log = RunLog::start(&data).unwrap();
-        log.dispatch = tracing::Dispatch::none();
-        let error = log.normal_exit().unwrap_err();
-        assert!(error.to_string().contains("no persistence receipt"));
-        assert_eq!(
-            fs::read_to_string(directory.0.join("last-desktop-run")).unwrap(),
-            format!("running {}\n", log.run_id())
-        );
+    fn ordinary_tracing_failures_prevent_a_normal_exit() {
+        for step in [pipeline::FailurePoint::Write, pipeline::FailurePoint::Flush] {
+            let directory = Directory::new();
+            fs::create_dir_all(directory.0.join("logs")).unwrap();
+            let mut log = RunLog::start(&&directory.0).unwrap();
+            let _scope = log.enter();
+            log.sink.lock().unwrap().fail_at = Some(step);
+            tracing::warn!("failed ordinary event");
+            assert!(log.normal_exit().is_err());
+            assert_eq!(
+                fs::read_to_string(directory.0.join("last-desktop-run")).unwrap(),
+                format!("running {}\n", log.run_id())
+            );
+        }
     }
 
     #[test]

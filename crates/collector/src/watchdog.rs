@@ -34,6 +34,7 @@ impl Watchdog {
         let shared = Arc::clone(&progress);
         let (stop, stopped) = mpsc::channel();
         let worker = std::thread::Builder::new().name("collector-watchdog".into()).spawn(move || {
+            let _diagnostics = log.enter();
             while matches!(stopped.recv_timeout(Duration::from_millis(250)), Err(mpsc::RecvTimeoutError::Timeout)) {
                 let now = u64::try_from(shared.origin.elapsed().as_millis()).unwrap_or(u64::MAX);
                 if shared.armed.load(Ordering::Acquire)

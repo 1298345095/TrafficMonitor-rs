@@ -34,6 +34,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
 /// Runs the desktop with an explicit independent data root.
 pub fn run_with_data(data: &UserData) -> Result<(), Box<dyn Error>> {
     let run_log = Rc::new(RefCell::new(RunLog::start(data)?));
+    let _diagnostics = run_log.borrow().enter();
     {
         let mut log = run_log.borrow_mut();
         let result = crashes::install(CrashConfig::new(

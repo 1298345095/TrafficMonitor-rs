@@ -96,6 +96,7 @@ fn run() {
     };
     let mut log = ServiceLocation::resolve()
         .and_then(|location| RunLog::start_service(&location.diagnostics));
+    let _diagnostics = log.as_ref().ok().map(RunLog::enter);
     let result = (|| -> io::Result<()> {
         report(handle, SERVICE_START_PENDING, 0)?;
         let log = log

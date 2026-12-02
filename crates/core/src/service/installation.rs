@@ -231,6 +231,7 @@ fn record_maintenance(
     state: &io::Result<ServiceState>,
 ) -> io::Result<()> {
     let mut log = crate::diagnostics::RunLog::start_maintenance(machine_root)?;
+    let _diagnostics = log.enter();
     let details = format!("action={action:?} result={result:?} actual_state={state:?}");
     log.record(crate::diagnostics::Event {
         level: if result.is_ok() {
@@ -252,6 +253,7 @@ fn record_maintenance(
 }
 fn record_recovery_policy(machine_root: &Path, result: &io::Result<()>) -> io::Result<()> {
     let mut log = crate::diagnostics::RunLog::start_maintenance(machine_root)?;
+    let _diagnostics = log.enter();
     log.record(crate::diagnostics::Event {
         level: if result.is_ok() { crate::diagnostics::Level::Info } else { crate::diagnostics::Level::Error },
         module: "maintenance", operation: "recovery_policy",

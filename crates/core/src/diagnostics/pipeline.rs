@@ -1,12 +1,13 @@
 //! The application schema and strict budget policy around a synchronous crate writer.
-use super::{BUILD_ID, LogLimits, timestamp_millis, token};
+use super::{BUILD_ID, Event, LogLimits, timestamp_millis, token};
 use flexi_logger::{
     Cleanup, Criterion, FileSpec, FlexiLoggerError, Naming, WriteMode,
     writers::{ArcFileLogWriter, FileLogWriter, FileLogWriterHandle},
 };
 use std::{
     collections::BTreeSet,
-    fmt, fs,
+    fmt::{self, Write as _},
+    fs,
     io::{self, Write},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -28,7 +29,6 @@ pub(super) struct Sink {
     limits: LogLimits,
     bytes: u64,
     failed: bool,
-    pub receipt: Option<io::Result<()>>,
     #[cfg(test)]
     pub fail_at: Option<FailurePoint>,
 }
@@ -78,7 +78,6 @@ impl Sink {
             limits,
             bytes: 0,
             failed: false,
-            receipt: None,
             #[cfg(test)]
             fail_at: None,
         })
@@ -88,7 +87,7 @@ impl Sink {
         &self.path
     }
 
-    fn write_event(&mut self, line: &str) -> io::Result<()> {
+    pub fn write_event(&mut self, line: &str) -> io::Result<()> {
         if self.failed {
             return Err(io::Error::other(
                 "diagnostic writer unavailable after a previous I/O failure",
@@ -126,7 +125,7 @@ impl Sink {
     }
 
     // A real Windows disk-full flush cannot be induced safely/reliably by the
-    // fixture. This test-only seam exercises the same synchronous error receipt
+    // fixture. This test-only seam exercises the same synchronous error handling
     // and marker policy for both failing I/O stages without replacing the writer.
     #[cfg(test)]
     fn inject_failure(&self, step: FailurePoint) -> io::Result<()> {
@@ -260,59 +259,86 @@ pub(super) struct RunLayer {
 
 impl<S: Subscriber> Layer<S> for RunLayer {
     fn on_event(&self, event: &tracing::Event<'_>, _context: Context<'_, S>) {
-        let mut fields = Fields::default();
+        let mut fields = Fields {
+            module: token(event.metadata().target()),
+            operation: "tracing".into(),
+            result: "observed".into(),
+            ..Fields::default()
+        };
         event.record(&mut fields);
-        // SAFETY: queries only the calling thread's numeric ID.
-        let thread_id = unsafe { GetCurrentThreadId() };
-        let details = &fields.details;
-        let line = format!(
-            "timestamp_unix_ms={} level={} version={} build={BUILD_ID} run_id={} pid={} tid={thread_id} module={} operation={} event={} result={} windows_error={} details={details:?} truncated={}\n",
-            timestamp_millis(),
-            event.metadata().level(),
-            env!("CARGO_PKG_VERSION"),
-            self.run_id,
-            std::process::id(),
-            fields.module,
-            fields.operation,
-            fields.operation,
-            fields.result,
-            fields
-                .windows_error
-                .map_or_else(|| "none".to_owned(), |code| code.to_string()),
-            fields.truncated
-        );
         if let Ok(mut sink) = self.sink.lock() {
-            sink.receipt = Some(sink.write_event(&line));
+            // tracing macros cannot return I/O errors. A failed write makes the shared
+            // sink reject later records, including the normal-exit acknowledgement.
+            let _ = sink.write_event(&fields.line(*event.metadata().level(), &self.run_id));
         }
     }
 }
 
+const MAX_DETAILS_CHARS: usize = 256;
+
 #[derive(Default)]
-struct Fields {
+pub(super) struct Fields {
     module: String,
     operation: String,
     result: String,
     details: String,
-    truncated: bool,
     windows_error: Option<i64>,
 }
+
+impl From<Event<'_>> for Fields {
+    fn from(event: Event<'_>) -> Self {
+        Self {
+            module: token(event.module),
+            operation: token(event.operation),
+            result: token(event.result),
+            details: event.details.into(),
+            windows_error: event.windows_error.map(i64::from),
+        }
+    }
+}
+
+impl Fields {
+    pub fn line(&self, level: tracing::Level, run_id: &str) -> String {
+        // SAFETY: queries only the calling thread's numeric ID.
+        let thread_id = unsafe { GetCurrentThreadId() };
+        let details: String = self.details.chars().take(MAX_DETAILS_CHARS).collect();
+        format!(
+            "timestamp_unix_ms={} level={} version={} build={BUILD_ID} run_id={} pid={} tid={thread_id} module={} operation={} event={} result={} windows_error={} details={details:?} truncated={}\n",
+            timestamp_millis(),
+            level,
+            env!("CARGO_PKG_VERSION"),
+            run_id,
+            std::process::id(),
+            self.module,
+            self.operation,
+            self.operation,
+            self.result,
+            self.windows_error
+                .map_or_else(|| "none".to_owned(), |code| code.to_string()),
+            details.len() < self.details.len()
+        )
+    }
+}
+
 impl Visit for Fields {
     fn record_str(&mut self, field: &Field, value: &str) {
         match field.name() {
             "module" => self.module = token(value),
             "operation" => self.operation = token(value),
             "result" => self.result = token(value),
-            "details" => {
-                self.details = value.chars().take(256).collect();
-                self.truncated = self.details.len() < value.len();
+            "windows_error" => self.windows_error = value.parse().ok(),
+            name => {
+                if !self.details.is_empty() {
+                    self.details.push_str("; ");
+                }
+                if name != "message" && name != "details" {
+                    let _ = write!(self.details, "{name}=");
+                }
+                self.details.push_str(value);
             }
-            _ => (),
         }
     }
-    fn record_i64(&mut self, field: &Field, value: i64) {
-        if field.name() == "windows_error" {
-            self.windows_error = Some(value);
-        }
+    fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
+        self.record_str(field, &format!("{value:?}"));
     }
-    fn record_debug(&mut self, _field: &Field, _value: &dyn fmt::Debug) {}
 }
