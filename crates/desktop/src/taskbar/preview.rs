@@ -1,5 +1,5 @@
 //! Dedicated composition child for the native appearance editor, sharing the live taskbar scene.
-use super::{Axis, Font, create_font, failure, measure, paint};
+use super::{Axis, DpiContext, Font, create_font, failure, measure, paint};
 use crate::{
     display_settings::{DisplayContent, DisplaySettings},
     rendering::composition::Surface,
@@ -10,6 +10,7 @@ use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
         Graphics::Gdi::{BeginPaint, EndPaint, InvalidateRect, PAINTSTRUCT},
+        UI::HiDpi::GetWindowDpiAwarenessContext,
         UI::WindowsAndMessaging::{
             CREATESTRUCTW, CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA,
             GetClientRect, GetWindowLongPtrW, HMENU, IDC_ARROW, IsWindow, IsWindowVisible,
@@ -143,7 +144,9 @@ impl AppearancePreview {
     /// Set physical child bounds in its parent's `PMv2` coordinate space.
     /// # Errors
     /// Returns a native positioning failure.
-    pub fn set_bounds(&self, bounds: RECT, dpi: u32) -> Result<()> {
+    pub fn set_bounds(&self, bounds: RECT, dpi: u32) -> std::result::Result<(), String> {
+        // SAFETY: match the retained child before interpreting physical coordinates, then restore.
+        let _context = unsafe { DpiContext::enter(GetWindowDpiAwarenessContext(self.hwnd))? };
         self.state.dpi.set(dpi);
         // SAFETY: the caller and owned child use the same UI thread and physical coordinates.
         unsafe {
@@ -157,6 +160,7 @@ impl AppearancePreview {
                 SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW,
             )
         }
+        .map_err(|error| failure("preview layout", error))
     }
     /// Replace frozen inputs. Returns whether a frame was presented immediately.
     /// Hidden pages defer GPU work until shown.
@@ -201,6 +205,8 @@ impl Drop for AppearancePreview {
 }
 impl State {
     fn render(&self, hwnd: HWND) -> std::result::Result<(), String> {
+        // SAFETY: proactive updates can arrive outside this HWND's procedure/DPI context.
+        let _context = unsafe { DpiContext::enter(GetWindowDpiAwarenessContext(hwnd))? };
         let mut bounds = RECT::default();
         // SAFETY: this initialized rectangle belongs to the callback's live owned HWND.
         unsafe { GetClientRect(hwnd, &raw mut bounds) }

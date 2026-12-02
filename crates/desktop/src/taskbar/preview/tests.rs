@@ -235,6 +235,48 @@ fn hidden_child_defers_gpu_initialization_and_teardown_destroys_its_hwnd() {
 }
 
 #[test]
+fn proactive_layout_and_presentation_match_the_hwnd_and_restore_an_unaware_caller() {
+    use windows::Win32::UI::HiDpi::{
+        AreDpiAwarenessContextsEqual, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+        DPI_AWARENESS_CONTEXT_UNAWARE, GetThreadDpiAwarenessContext,
+    };
+    // SAFETY: only this test thread changes awareness; guards restore both previous contexts.
+    let _creation =
+        unsafe { DpiContext::enter(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) }.unwrap();
+    let parent = Window::new();
+    let preview = AppearancePreview::create(parent.0, 43).unwrap();
+    preview.state.renderer.borrow_mut().surface.capture_frames();
+    // SAFETY: this independent caller context is restored before fixture window destruction.
+    let _caller = unsafe { DpiContext::enter(DPI_AWARENESS_CONTEXT_UNAWARE) }.unwrap();
+    preview
+        .set_bounds(
+            RECT {
+                left: 12,
+                top: 20,
+                right: 612,
+                bottom: 100,
+            },
+            96,
+        )
+        .unwrap();
+    preview.prepare_frame().unwrap();
+    assert_eq!(
+        preview.state.renderer.borrow().surface.pixels().len(),
+        600 * 80 * 4
+    );
+    // SAFETY: read-only DPI context queries; no input desktop or process-wide awareness changes.
+    assert!(
+        unsafe {
+            AreDpiAwarenessContextsEqual(
+                GetThreadDpiAwarenessContext(),
+                DPI_AWARENESS_CONTEXT_UNAWARE,
+            )
+        }
+        .as_bool()
+    );
+}
+
+#[test]
 fn simulated_target_dpis_scale_text_and_keep_paired_process_rows_in_their_hit_halves() {
     let mut appearance = Appearance::default();
     appearance.colors.background = 0xff_ff_ff;

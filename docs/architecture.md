@@ -118,7 +118,7 @@ core 的构建脚本经 build_support/provenance.rs 生成全局 Build ID，并�
 
 `geometry.rs` 统一最小客户区预算与控件摆放。连接面板展开时，按状态文字的实际换行高度，为两张列表各保留至少 60 DIP，并将标题栏、边框计入最小外窗尺寸。较小的关闭视图打开连接后会补足高度；同步 `WM_SIZE` 用重入标记限制为一次调整。关闭视图继续使用既有的 640 × 360 DIP 最小尺寸。
 
-## 原生排行窗口
+## 原生预览与排行窗口
 
 任务栏原生外观编辑器的预览由 `taskbar/preview.rs` 中的 `AppearancePreview`
 拥有：独立的非交互子 HWND、冻结快照、图表历史、按字体设置复用的 DirectWrite
