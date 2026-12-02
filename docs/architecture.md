@@ -18,6 +18,8 @@ core 的构建脚本经 build_support/provenance.rs 生成全局 Build ID，并�
 
 三个 workspace package 直接从 `windows-result` 使用错误和状态类型，从 `windows-strings` 使用 UTF-16/COM 字符串及字面量宏。COM 接口、GUID、所有权和 authoring 宏直接使用 `windows-core`；额外的 Windows API 继续使用 `windows` 生成绑定。所有 focused crates 保持同一 0.101 版本，这些类型与生成绑定转导出的类型相同。WIC、原生提示的辅助功能服务和 UIA 的进程内 COM 激活使用 `windows-core::create_instance`，保留现有 apartment guard、接口释放顺序和原始失败结果。
 
+`windows-time::DateTime` 负责进程创建 FILETIME 的 UTC 显示，以及 ETW、UDP 和采集证据的系统时钟到 100ns tick 转换。UTC 显示保留原生 FILETIME 范围、秒精度和不可用提示；采集侧保留各自的 Unix epoch 钳制/拒绝策略及失败哨兵。UDP 的对外字段继续使用 u64。历史流量的本地日期、午夜和夏令时换算继续调用 Windows 时区 API；ETW 的生成绑定仍需要 `Win32_System_Time` feature。
+
 共享 DirectComposition Surface 对渲染器提供 `windows-canvas::DrawingSession`。Surface 保留 HWND 的上下层关系、设备选择、一次设备丢失重试、资源 generation 和提交顺序；Canvas 借用已开始绘制的 Direct2D context，接管 DPI、atlas 偏移、局部变换、画刷、图形和作用域裁剪，不额外 BeginDraw/EndDraw。标签画布、原生提示、任务栏图表、普通悬浮窗和排行文字通过同一会话绘制。
 
 皮肤 GPU 路径直接接收 DrawingSession，用 Canvas Bitmap 缓存已解码的预乘 BGRA 背景，并通过 Canvas 完成纹理上传、缩放、中心裁剪和画刷绘制。缓存仍同时验证 Surface generation 与设备的 canonical COM identity，DPI、布局和字体变化不重复上传背景。该路径只为设备身份查询和已有 fallible DirectWrite layout 绘制保留原生接口；离屏兼容路径继续使用原生 WIC render target。原 GPU 绘制方式作为回归对照，验证硬件/WARP 在多种 DPI 下的采样和透明度。

@@ -24,6 +24,7 @@ dependencies = [
  "windows-registry",
  "windows-result",
  "windows-strings",
+ "windows-time",
  "windows-version",
 ]
 
@@ -1019,6 +1020,7 @@ dependencies = [
  "windows-core",
  "windows-result",
  "windows-strings",
+ "windows-time",
 ]
 
 [[package]]

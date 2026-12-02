@@ -52,15 +52,14 @@ fn last_wsa(operation: &str) -> CaptureError {
     error(operation, unsafe { WSAGetLastError() }.0)
 }
 pub(super) fn filetime_now() -> u64 {
-    u64::try_from(
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos()
-            / 100
-            + 116_444_736_000_000_000,
-    )
-    .unwrap_or(u64::MAX)
+    filetime_at(SystemTime::now())
+}
+fn filetime_at(time: SystemTime) -> u64 {
+    use windows_time::DateTime;
+    DateTime::try_from(time.max(UNIX_EPOCH))
+        .ok()
+        .and_then(|date| u64::try_from(date.ticks()).ok())
+        .unwrap_or(u64::MAX)
 }
 
 struct Winsock;
@@ -557,6 +556,18 @@ mod tests {
     use windows::Win32::NetworkManagement::IpHelper::{
         MIB_UDPROW_OWNER_MODULE, MIB_UDPTABLE_OWNER_MODULE,
     };
+
+    #[test]
+    fn receipt_time_keeps_the_unix_clamp_and_native_tick_precision() {
+        let epoch = u64::try_from(windows_time::DateTime::UNIX_EPOCH.ticks()).unwrap();
+        assert_eq!(filetime_at(UNIX_EPOCH - Duration::from_secs(1)), epoch);
+        assert_eq!(filetime_at(UNIX_EPOCH), epoch);
+        assert_eq!(
+            filetime_at(UNIX_EPOCH + Duration::new(1, 123_456_789)),
+            epoch + 11_234_567
+        );
+    }
+
     #[test]
     fn busy_non_udp_socket_cannot_starve_later_udp_and_unread_budget_is_a_gap() {
         use std::collections::VecDeque;

@@ -3,6 +3,75 @@ use traffic_monitor_rs::process_monitor::{
     CaptureState, ProcessIdentity, ProcessSnapshot, ProcessTraffic,
 };
 
+#[test]
+#[allow(
+    unsafe_code,
+    reason = "native UTC conversion is the compatibility oracle"
+)]
+fn utc_process_start_keeps_native_range_and_second_precision() {
+    use traffic_monitor_rs::process_details::format_process_start;
+    use windows::Win32::{
+        Foundation::{FILETIME, SYSTEMTIME},
+        System::Time::FileTimeToSystemTime,
+    };
+    use windows_time::DateTime;
+
+    fn native_format(ticks: u64) -> String {
+        let file = FILETIME {
+            dwLowDateTime: u32::try_from(ticks & u64::from(u32::MAX)).unwrap(),
+            dwHighDateTime: u32::try_from(ticks >> u32::BITS).unwrap(),
+        };
+        let mut date = SYSTEMTIME::default();
+        // SAFETY: the initialized, distinct FILETIME and SYSTEMTIME live through the call.
+        if unsafe { FileTimeToSystemTime(&raw const file, &raw mut date) }.is_err() {
+            return "时间不可用".into();
+        }
+        format!(
+            "{:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC",
+            date.wYear, date.wMonth, date.wDay, date.wHour, date.wMinute, date.wSecond
+        )
+    }
+
+    assert_eq!(format_process_start(None), "身份不可用");
+    assert_eq!(format_process_start(Some(0)), "1601-01-01 00:00:00 UTC");
+    let epoch = u64::try_from(DateTime::UNIX_EPOCH.ticks()).unwrap();
+    assert_eq!(format_process_start(Some(epoch)), "1970-01-01 00:00:00 UTC");
+    for ticks in [
+        0,
+        1,
+        9_999_999,
+        10_000_000,
+        epoch - 1,
+        epoch,
+        epoch + 9_999_999,
+        epoch + 10_000_000,
+        i64::MAX.unsigned_abs(),
+        i64::MAX.unsigned_abs() + 1,
+        u64::MAX,
+    ] {
+        assert_eq!(
+            format_process_start(Some(ticks)),
+            native_format(ticks),
+            "{ticks}"
+        );
+    }
+    // Century/leap-day boundaries and dates beyond the 32-bit Unix timestamp range.
+    for seconds in [
+        -2_208_988_800,
+        951_782_400,
+        1_709_164_800,
+        2_147_483_648,
+        253_402_300_799,
+    ] {
+        let ticks = u64::try_from(DateTime::from_unix_secs(seconds).ticks()).unwrap();
+        assert_eq!(
+            format_process_start(Some(ticks)),
+            native_format(ticks),
+            "{seconds}"
+        );
+    }
+}
+
 fn sample(sequence: u64, pid: u32, born: u64, name: &str, upload: u64) -> ProcessSnapshot {
     ProcessSnapshot {
         session_id: 7,

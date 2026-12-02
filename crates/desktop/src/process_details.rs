@@ -499,30 +499,23 @@ impl ActivityState {
 }
 
 #[must_use]
-#[allow(
-    unsafe_code,
-    reason = "read-only FILETIME conversion into a fully initialized SYSTEMTIME"
-)]
 pub fn format_process_start(value: Option<u64>) -> String {
-    use windows::Win32::{
-        Foundation::{FILETIME, SYSTEMTIME},
-        System::Time::FileTimeToSystemTime,
-    };
+    use windows_time::DateTime;
     let Some(value) = value else {
         return "身份不可用".into();
     };
-    let bytes = value.to_le_bytes();
-    let time = FILETIME {
-        dwLowDateTime: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
-        dwHighDateTime: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]),
-    };
-    let mut date = SYSTEMTIME::default();
-    // SAFETY: input/output are initialized, correctly sized and live for the synchronous conversion.
-    if unsafe { FileTimeToSystemTime(&raw const time, &raw mut date) }.is_err() {
+    // FileTimeToSystemTime accepts only FILETIMEs with the high bit clear.
+    let Ok(ticks) = i64::try_from(value) else {
         return "时间不可用".into();
-    }
+    };
+    let date = DateTime::from_ticks(ticks);
     format!(
         "{:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC",
-        date.wYear, date.wMonth, date.wDay, date.wHour, date.wMinute, date.wSecond
+        date.year(),
+        date.month(),
+        date.day(),
+        date.hour(),
+        date.minute(),
+        date.second()
     )
 }

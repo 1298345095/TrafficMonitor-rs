@@ -11,6 +11,7 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+use windows_time::DateTime;
 
 pub const MAX_RECORDS: usize = 1024;
 pub const MAX_BUCKETS: usize = 48;
@@ -583,13 +584,14 @@ fn flow_receipt(flow: &super::FlowTraffic, attribution: String) -> FixtureFlow {
     }
 }
 fn filetime_now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .ok()
-        .and_then(|value| u64::try_from(value.as_nanos() / 100).ok())
-        .and_then(|value| value.checked_add(116_444_736_000_000_000))
-        .and_then(|value| i64::try_from(value).ok())
-        .unwrap_or(i64::MAX)
+    filetime_at(SystemTime::now())
+}
+fn filetime_at(time: SystemTime) -> i64 {
+    // An invalid clock must not make pre-Unix evidence look fresh.
+    if time < UNIX_EPOCH {
+        return i64::MAX;
+    }
+    DateTime::try_from(time).map_or(i64::MAX, DateTime::ticks)
 }
 
 /// Queries only an explicitly supplied fixture process, never a global process table.
@@ -631,6 +633,17 @@ pub fn fixture_process_birth(pid: u32) -> io::Result<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invalid_fixture_clock_keeps_the_unavailable_cutoff() {
+        assert_eq!(filetime_at(UNIX_EPOCH - Duration::from_secs(1)), i64::MAX);
+        assert_eq!(filetime_at(UNIX_EPOCH), DateTime::UNIX_EPOCH.ticks());
+        assert_eq!(
+            filetime_at(UNIX_EPOCH + Duration::new(1, 123_456_789)),
+            DateTime::UNIX_EPOCH.ticks() + 11_234_567
+        );
+    }
+
     #[test]
     fn a_published_non_etw_frame_cannot_seal_pending_native_source_records() {
         let missing = super::super::TcpSampler::new(7).sample(Duration::from_secs(1), 1000);
