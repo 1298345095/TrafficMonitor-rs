@@ -251,6 +251,21 @@ unsafe fn probe_all_dialogs(controller: HWND, root: &std::path::Path) {
                 let mut name = [0; 64];
                 let length = usize::try_from(GetClassNameW(child, &mut name)).unwrap();
                 let name = String::from_utf16_lossy(&name[..length]);
+                if name.eq_ignore_ascii_case("STATIC") {
+                    if !traffic_monitor_rs::native_status::is_installed(child) {
+                        failures.push(format!(
+                            "{class} control {} retained GDI label painting",
+                            GetDlgCtrlID(child)
+                        ));
+                    }
+                } else if name.eq_ignore_ascii_case("EDIT")
+                    && traffic_monitor_rs::native_status::is_installed(child)
+                {
+                    failures.push(format!(
+                        "{class} EDIT {} lost its native editing behavior",
+                        GetDlgCtrlID(child)
+                    ));
+                }
                 if [
                     "Static",
                     "Edit",

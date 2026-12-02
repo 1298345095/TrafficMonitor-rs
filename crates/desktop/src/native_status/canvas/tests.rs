@@ -1,5 +1,6 @@
 use super::*;
 use crate::native_status::is_installed;
+use crate::native_status::snapshot;
 use crate::rendering::composition::{Layer, Surface, test_window::Window};
 use windows::Win32::{
     Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP},
@@ -17,6 +18,8 @@ fn scene(dpi: u32) -> Scene {
         colors: (0x00ff_ffff, 0),
         rows: (0..6)
             .map(|row| Row {
+                palette: None,
+                clips: None,
                 snapshot: super::super::tests::sample(
                     &format!(
                         "监控项目 {row}: CPU 42.5% upload 104.1 KiB/s {}",
@@ -140,7 +143,7 @@ fn native_labels_keep_ids_fonts_visibility_and_parent_owned_teardown() {
     );
     // Every label's own renderer remains lazy: the group owns the only GPU surface.
     assert!(
-        canvas.labels.borrow().iter().all(|label| !label
+        canvas.state.labels.borrow().iter().all(|label| !label
             .state
             .renderer
             .borrow()

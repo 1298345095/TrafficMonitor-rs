@@ -19,17 +19,20 @@ use windows::{
             WindowsAndMessaging::{
                 CreateWindowExW, DestroyWindow, GWL_STYLE, GetClientRect, GetPropW,
                 GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, HMENU, IsWindowVisible,
-                RemovePropW, SendMessageW, SetPropW, WM_ERASEBKGND, WM_GETFONT, WM_NCDESTROY,
-                WM_PAINT, WM_SETFONT, WM_SETREDRAW, WM_SETTEXT, WM_SIZE, WS_CHILD,
+                RemovePropW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+                SWP_NOZORDER, SendMessageW, SetPropW, SetWindowPos, WM_ERASEBKGND, WM_GETFONT,
+                WM_NCDESTROY, WM_PAINT, WM_SETFONT, WM_SETREDRAW, WM_SETTEXT, WM_SIZE, WS_CHILD,
                 WS_EX_NOREDIRECTIONBITMAP, WS_VISIBLE,
             },
         },
     },
     core::{Error, PCWSTR, Result, w},
 };
+mod adopt;
 mod canvas;
 mod render;
 pub use canvas::StatusCanvas;
+pub use canvas::install_dialog_labels;
 use render::Renderer;
 #[cfg(test)]
 mod tests;
@@ -39,6 +42,7 @@ const PROPERTY: PCWSTR = w!("TrafficMonitor.rs.DirectWriteStatus");
 pub struct StatusLabel {
     hwnd: HWND,
     state: Box<State>,
+    original_exstyle: Option<isize>,
 }
 struct State {
     alive: Cell<bool>,
@@ -51,6 +55,8 @@ struct Snapshot {
     text: String,
     font: LOGFONTW,
     dpi: u32,
+    prefix: Option<bool>,
+    native_static: bool,
 }
 
 /// Identify labels whose STATIC drawing has an owned DirectWrite replacement.
@@ -118,7 +124,11 @@ impl StatusLabel {
                 )?
             }
         };
-        let owner = Self { hwnd, state };
+        let owner = Self {
+            hwnd,
+            state,
+            original_exstyle: None,
+        };
         // SAFETY: the owner retains its stable Box until the HWND and subclass have been removed.
         unsafe {
             SetWindowSubclass(hwnd, Some(procedure), 1, (&raw const *owner.state) as usize).ok()?;
@@ -170,6 +180,31 @@ impl Drop for StatusLabel {
     fn drop(&mut self) {
         self.state.renderer.borrow_mut().detach();
         if self.state.alive.get() {
+            if let Some(style) = self.original_exstyle {
+                // SAFETY: adopted controls belong to their parent, not this owner. Stop callbacks
+                // before freeing state and restore native rendering if detached while still live.
+                unsafe {
+                    let _ = RemovePropW(self.hwnd, PROPERTY);
+                    let _ = RemoveWindowSubclass(self.hwnd, Some(procedure), 1);
+                    windows::Win32::UI::WindowsAndMessaging::SetWindowLongPtrW(
+                        self.hwnd,
+                        windows::Win32::UI::WindowsAndMessaging::GWL_EXSTYLE,
+                        style,
+                    );
+                    let _ = SetWindowPos(
+                        self.hwnd,
+                        None,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                    );
+                    let _ = crate::native_metric_label::install(self.hwnd);
+                    let _ = InvalidateRect(Some(self.hwnd), None, true);
+                }
+                return;
+            }
             // SAFETY: the owner retains the Box until native destruction finishes. This also
             // cleans up partial subclass/marker installation failures during create().
             unsafe {
@@ -215,6 +250,8 @@ fn snapshot(hwnd: HWND) -> Result<Snapshot> {
             text: String::from_utf16_lossy(&text),
             font: description,
             dpi: GetDpiForWindow(hwnd).max(96),
+            prefix: None,
+            native_static: false,
         })
     }
 }
@@ -268,6 +305,17 @@ unsafe extern "system" fn procedure(
             // SAFETY: the standard STATIC copies text synchronously. Disable its immediate GDI
             // drawing while preserving the exact visibility flag of hidden controls.
             unsafe {
+                let incoming = PCWSTR(lp.0 as *const u16);
+                if crate::native_metric_label::same_text(
+                    hwnd,
+                    if incoming.is_null() {
+                        &[]
+                    } else {
+                        incoming.as_wide()
+                    },
+                ) {
+                    return LRESULT(1);
+                }
                 let visible = GetWindowLongPtrW(hwnd, GWL_STYLE)
                     & isize::try_from(WS_VISIBLE.0).unwrap()
                     != 0;
@@ -296,8 +344,16 @@ unsafe extern "system" fn procedure(
             // SAFETY: resize invalidates this owned HWND without drawing or keeping pointers.
             state.invalidate(hwnd);
         }
-        windows::Win32::UI::WindowsAndMessaging::WM_SHOWWINDOW => {
+        windows::Win32::UI::WindowsAndMessaging::WM_SHOWWINDOW
+        | windows::Win32::UI::WindowsAndMessaging::WM_ENABLE => {
             state.invalidate(hwnd);
+        }
+        windows::Win32::UI::WindowsAndMessaging::WM_UPDATEUISTATE
+        | windows::Win32::UI::WindowsAndMessaging::WM_CHANGEUISTATE => {
+            // SAFETY: let the standard STATIC retain accelerator/focus-cue policy before repaint.
+            let result = unsafe { DefSubclassProc(hwnd, message, wp, lp) };
+            state.invalidate(hwnd);
+            return result;
         }
         WM_PAINT => {
             let mut paint = PAINTSTRUCT::default();

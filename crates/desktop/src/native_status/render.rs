@@ -14,8 +14,9 @@ use windows::{
                 DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_METRICS, DWRITE_FONT_STRETCH_NORMAL,
                 DWRITE_FONT_STYLE_ITALIC, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT,
                 DWRITE_PARAGRAPH_ALIGNMENT_NEAR, DWRITE_TEXT_ALIGNMENT_LEADING,
-                DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE, DWRITE_WORD_WRAPPING_WRAP,
-                DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat, IDWriteTextLayout,
+                DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE, DWRITE_WORD_WRAPPING_WHOLE_WORD,
+                DWRITE_WORD_WRAPPING_WRAP, DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat,
+                IDWriteTextLayout,
             },
             Gdi::LOGFONTW,
         },
@@ -122,7 +123,7 @@ impl Renderer {
     )]
     fn layout(&mut self, snapshot: &Snapshot, width: i32) -> Result<IDWriteTextLayout> {
         let format = self.format(snapshot)?.clone();
-        let wide: Vec<_> = snapshot.text.encode_utf16().collect();
+        let (wide, hotkeys) = text_content(snapshot)?;
         // SAFETY: DirectWrite copies UTF-16 input; decoration ranges refer to that exact input.
         unsafe {
             let layout = self.factory.as_ref().unwrap().CreateTextLayout(
@@ -140,6 +141,12 @@ impl Renderer {
             }
             if snapshot.font.lfStrikeOut != 0 {
                 layout.SetStrikethrough(true, range)?;
+            }
+            if snapshot.native_static {
+                layout.SetWordWrapping(DWRITE_WORD_WRAPPING_WHOLE_WORD)?;
+            }
+            for range in hotkeys {
+                layout.SetUnderline(true, range)?;
             }
             Ok(layout)
         }
@@ -222,8 +229,6 @@ impl Renderer {
             layouts.push(self.layout(&row.snapshot, row.bounds.right - row.bounds.left)?);
         }
         let ratio = BASE_DPI / scene.dpi as f32;
-        let background = colorref(scene.colors.0);
-        let foreground = colorref(scene.colors.1);
         let transparent = D2D1_COLOR_F::default();
         // SAFETY: every layout and scalar input outlives the backend's synchronous update/retry.
         unsafe {
@@ -231,9 +236,20 @@ impl Renderer {
                 .render(hwnd, scene.size, scene.dpi, 255, |target, _| {
                     target.Clear(Some(&raw const transparent));
                     target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-                    let background = target.CreateSolidColorBrush(&raw const background, None)?;
-                    let foreground = target.CreateSolidColorBrush(&raw const foreground, None)?;
                     for (row, layout) in scene.rows.iter().zip(&layouts) {
+                        let palette = row.palette.unwrap_or(super::adopt::Palette {
+                            background: Some(scene.colors.0),
+                            text: scene.colors.1,
+                        });
+                        let foreground_color = colorref(palette.text);
+                        let foreground =
+                            target.CreateSolidColorBrush(&raw const foreground_color, None)?;
+                        let background = if let Some(color) = palette.background {
+                            let color = colorref(color);
+                            Some(target.CreateSolidColorBrush(&raw const color, None)?)
+                        } else {
+                            None
+                        };
                         let rect = D2D_RECT_F {
                             left: row.bounds.left as f32 * ratio,
                             top: row.bounds.top as f32 * ratio,
@@ -243,18 +259,61 @@ impl Renderer {
                         if rect.right <= rect.left || rect.bottom <= rect.top {
                             continue;
                         }
-                        target.PushAxisAlignedClip(&raw const rect, D2D1_ANTIALIAS_MODE_ALIASED);
-                        target.FillRectangle(&raw const rect, &background);
-                        target.DrawTextLayout(
-                            windows_numerics::Vector2::new(rect.left, rect.top),
-                            layout,
-                            &foreground,
-                            D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_NO_SNAP,
-                        );
-                        target.PopAxisAlignedClip();
+                        let bounds = [row.bounds];
+                        let clips = row.clips.as_deref().unwrap_or(&bounds);
+                        for clip in clips {
+                            let clip = D2D_RECT_F {
+                                left: clip.left as f32 * ratio,
+                                top: clip.top as f32 * ratio,
+                                right: clip.right as f32 * ratio,
+                                bottom: clip.bottom as f32 * ratio,
+                            };
+                            target
+                                .PushAxisAlignedClip(&raw const clip, D2D1_ANTIALIAS_MODE_ALIASED);
+                            if let Some(background) = &background {
+                                target.FillRectangle(&raw const rect, background);
+                            }
+                            target.DrawTextLayout(
+                                windows_numerics::Vector2::new(rect.left, rect.top),
+                                layout,
+                                &foreground,
+                                D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_NO_SNAP,
+                            );
+                            target.PopAxisAlignedClip();
+                        }
                     }
                     Ok(())
                 })
         }
     }
+}
+
+fn text_content(snapshot: &Snapshot) -> Result<(Vec<u16>, Vec<DWRITE_TEXT_RANGE>)> {
+    let Some(hide_accelerators) = snapshot.prefix else {
+        return Ok((snapshot.text.encode_utf16().collect(), Vec::new()));
+    };
+    let mut text = Vec::new();
+    let mut underlines = Vec::new();
+    let mut source = snapshot.text.chars();
+    while let Some(mut ch) = source.next() {
+        let mut underline = false;
+        if ch == '&' {
+            let Some(next) = source.next() else {
+                break;
+            };
+            ch = next;
+            underline = next != '&' && !hide_accelerators;
+        }
+        let start = u32::try_from(text.len()).map_err(|_| Error::from_hresult(E_INVALIDARG))?;
+        let mut units = [0; 2];
+        let units = ch.encode_utf16(&mut units);
+        text.extend_from_slice(units);
+        if underline {
+            underlines.push(DWRITE_TEXT_RANGE {
+                startPosition: start,
+                length: u32::try_from(units.len()).unwrap(),
+            });
+        }
+    }
+    Ok((text, underlines))
 }

@@ -47,6 +47,16 @@ HDC 入口及 WIC→CopyPixels→SetDIBitsToDevice 提交；下文关于该 HDC 
 裁剪。隐藏标签不绘制，全部隐藏时解除合成绑定，不创建逐标签的图形设备。
 连接选择框、接口说明 EDIT 和其他原生设置控件继续保留系统绘制。
 
+[issue 16](issues/16-dialog-labels.md) 通过共同的 install_children 入口接管其他
+原生对话框的普通 SS_LEFT 标签。原 HWND、ID、原文、字体和布局基准保留；编辑框
+与特殊 STATIC 继续系统绘制。共享画布支持自动父窗口生命周期，并复用已有主监控
+画布。采用原生颜色/背景刷元数据，保留快捷键前缀和长单词裁剪。
+
+批量接管的画布使用 above-children 层，避免原生分组框遮住标签；每个标签按当前
+Z 序减去上层原生控件的矩形，分组框不遮挡内部标签，同组 GPU 标签从低到高绘制。
+表面其余部分保持透明，按钮、编辑框、组合框及 GPU 预览继续显示。颜色桥接仅
+读取 WM_CTLCOLORSTATIC/HDC 元数据，不使用 GDI 测量或绘制字形。
+
 ## 正式后端（用户已确认）
 
 使用 D3D11 + DXGI + DirectComposition，配合 Direct2D DeviceContext 与 DirectWrite。针对小面积、低频更新窗口，实时绘制目标采用 `IDCompositionSurface`，不使用交换链或 `HwndRenderTarget`。更新内容时调用 Surface `BeginDraw`，取得临时 `ID2D1DeviceContext`，处理返回的像素偏移、DPI 和更新区域裁剪，再 Surface `EndDraw`、设备 `Commit`。

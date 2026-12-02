@@ -68,16 +68,16 @@ pub fn install_children(parent: HWND) -> windows::core::Result<()> {
                         | STATIC_LEFT_NO_WRAP
                 );
             let readonly = class.eq_ignore_ascii_case("EDIT") && style & ES_READONLY as isize != 0;
-            if text_static || readonly {
-                if let Err(error) = install(hwnd) {
-                    *(data.0 as *mut windows::core::Result<()>) = Err(error);
-                    return BOOL(0);
-                }
+            if (text_static || readonly)
+                && let Err(error) = install(hwnd)
+            {
+                *(data.0 as *mut windows::core::Result<()>) = Err(error);
+                return BOOL(0);
             }
         }
         BOOL(1)
     }
-    let mut result = Ok(());
+    let mut result: windows::core::Result<()> = Ok(());
     // SAFETY: the callback borrows result only until this synchronous enumeration completes.
     unsafe {
         let _ = EnumChildWindows(
@@ -86,7 +86,15 @@ pub fn install_children(parent: HWND) -> windows::core::Result<()> {
             LPARAM((&raw mut result) as isize),
         );
     }
-    result
+    result?;
+    crate::native_status::install_dialog_labels(parent)
+}
+
+pub(crate) fn remove_buffer(hwnd: HWND) {
+    // SAFETY: this adapter removes only its own same-thread buffer subclass, if installed.
+    unsafe {
+        let _ = RemoveWindowSubclass(hwnd, Some(paint), 1);
+    }
 }
 
 /// Replace changed text on an installed UI-thread control without intermediate drawing.
@@ -103,7 +111,7 @@ pub fn update(label: HWND, text: &str) -> windows::core::Result<()> {
     }
 }
 
-fn same_text(hwnd: HWND, text: &[u16]) -> bool {
+pub(crate) fn same_text(hwnd: HWND, text: &[u16]) -> bool {
     // SAFETY: same-thread owned control; the buffer includes room for the terminating NUL.
     unsafe {
         if usize::try_from(GetWindowTextLengthW(hwnd)).ok() != Some(text.len()) {

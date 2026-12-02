@@ -20,6 +20,8 @@ pub(super) fn sample(text: &str, dpi: u32) -> Snapshot {
         text: text.into(),
         font,
         dpi,
+        prefix: None,
+        native_static: false,
     }
 }
 fn pixels(
@@ -176,6 +178,45 @@ fn positive_native_cell_height_uses_directwrite_font_metrics() {
         snapshot.font.lfHeight = -snapshot.font.lfHeight;
         let cell_height = renderer.measure(&snapshot, 200 * dpi as i32 / 96).unwrap();
         assert!(cell_height > 0 && cell_height <= em_height);
+    }
+}
+
+#[test]
+fn native_prefix_cues_and_long_word_clipping_are_rendered_without_changing_raw_text() {
+    for driver in [D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP] {
+        let window = Window::new();
+        let mut renderer = Renderer::new();
+        // SAFETY: hidden same-thread fixture retains the exact backend until after readback.
+        renderer.surface = unsafe {
+            crate::rendering::composition::Surface::with_driver(window.0, driver).unwrap()
+        };
+        renderer.surface.capture_frames();
+        let mut native = sample("保存(&S) && E&xit", 144);
+        native.native_static = true;
+        native.prefix = Some(true);
+        let mut expected = sample("保存(S) & Exit", 144);
+        expected.native_static = true;
+        let palette = (0x00ff_ffff, 0);
+        let hidden = pixels(&mut renderer, &window, (640, 80), &native, palette);
+        assert!(hidden == pixels(&mut renderer, &window, (640, 80), &expected, palette));
+        native.prefix = Some(false);
+        assert!(
+            hidden != pixels(&mut renderer, &window, (640, 80), &native, palette),
+            "visible keyboard cues must underline their exact characters"
+        );
+        native.prefix = None;
+        assert!(
+            hidden != pixels(&mut renderer, &window, (640, 80), &native, palette),
+            "SS_NOPREFIX must display literal ampersands"
+        );
+        assert_eq!(native.text, "保存(&S) && E&xit");
+        native.text = "abcdefghijklmnopqrstuvwxyz0123456789".repeat(5);
+        let native_height = renderer.measure(&native, 90).unwrap();
+        native.native_static = false;
+        assert!(
+            native_height < renderer.measure(&native, 90).unwrap(),
+            "native SS_LEFT clips a word wider than its box instead of splitting it across lines"
+        );
     }
 }
 

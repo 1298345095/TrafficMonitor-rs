@@ -245,7 +245,7 @@ fn closing_and_reopening_the_native_list_keeps_recording_without_duplicate_rows(
             .unwrap();
         window.refresh(&state(&recorder)).unwrap();
         wait_for_cell(hwnd, 1, 1, "未知");
-        wait_for_cell(hwnd, 1, 3, "3072 B");
+        wait_for_cell(hwnd, 1, 3, "3.00 KiB");
         let calendar = GetDlgItem(Some(hwnd), 1905).unwrap();
         let october = windows::Win32::Foundation::SYSTEMTIME {
             wYear: 2026,
@@ -268,13 +268,13 @@ fn closing_and_reopening_the_native_list_keeps_recording_without_duplicate_rows(
             None,
         );
         wait_for_cell(hwnd, 16, 3, "150 B");
-        wait_for_cell(hwnd, 17, 3, "3072 B");
+        wait_for_cell(hwnd, 17, 3, "3.00 KiB");
         assert_eq!(SendMessageW(list, LVM_GETITEMCOUNT, None, None).0, 31);
         let mut summary = [0u16; 512];
         let length = GetWindowTextW(GetDlgItem(Some(hwnd), 1906).unwrap(), &mut summary);
         assert!(
             String::from_utf16_lossy(&summary[..usize::try_from(length).unwrap()])
-                .contains("合计 3222 B")
+                .contains("合计 3.14 KiB")
         );
         let december = windows::Win32::Foundation::SYSTEMTIME {
             wYear: 2025,
@@ -345,7 +345,7 @@ fn closing_and_reopening_the_native_list_keeps_recording_without_duplicate_rows(
             Some(WPARAM(1600)),
             Some(LPARAM((&raw const header) as isize)),
         );
-        wait_for_cell(hwnd, 0, 3, "3072 B");
+        wait_for_cell(hwnd, 0, 3, "3.00 KiB");
         MoveWindow(hwnd, 0, 0, 760, 600, true).unwrap();
         let mut bounds = windows::Win32::Foundation::RECT::default();
         GetClientRect(list, &raw mut bounds).unwrap();
@@ -401,15 +401,15 @@ fn closing_and_reopening_the_native_list_keeps_recording_without_duplicate_rows(
             250,
             "sampling keeps recording while history query is pending"
         );
-        wait_for_cell(hwnd, 0, 3, "100000 B");
+        wait_for_cell(hwnd, 0, 3, "97.65 KiB");
         assert_eq!(SendMessageW(list, LVM_GETITEMCOUNT, None, None).0, 366);
         SendMessageW(hwnd, WM_COMMAND, Some(WPARAM(40803)), None);
-        wait_for_cell(hwnd, 0, 3, "99634 B");
+        wait_for_cell(hwnd, 0, 3, "97.29 KiB");
         for row in &mut long.rows {
             row.download_bytes += 7;
         }
         window.refresh(&long).unwrap();
-        wait_for_cell(hwnd, 0, 3, "99641 B");
+        wait_for_cell(hwnd, 0, 3, "97.30 KiB");
         let mut page = [0u16; 128];
         let length = GetWindowTextW(GetDlgItem(Some(hwnd), 1907).unwrap(), &mut page);
         assert!(
