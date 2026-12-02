@@ -118,6 +118,16 @@ core 的构建脚本经 build_support/provenance.rs 生成全局 Build ID，并�
 
 `geometry.rs` 统一最小客户区预算与控件摆放。连接面板展开时，按状态文字的实际换行高度，为两张列表各保留至少 60 DIP，并将标题栏、边框计入最小外窗尺寸。较小的关闭视图打开连接后会补足高度；同步 `WM_SIZE` 用重入标记限制为一次调整。关闭视图继续使用既有的 640 × 360 DIP 最小尺寸。
 
+顶部状态由 `native_status::StatusLabel` 拥有标准 STATIC 子 HWND 及稳定子类状态。
+STATIC 保留文本、借用字体与可访问名称；DirectWrite 负责实际换行高度和 GPU 字形。
+HFONT/LOGFONT 只桥接字体元数据，正 cell height 用 DirectWrite 字体度量换算，
+负 height 保持 em 高度。字体、字重、装饰、DPI 和窗口主题同步给同一个 renderer。
+该标签跳过 GDI 缓冲子类；只读 EDIT、列表和按钮继续使用系统绘制。隐藏标签仅测量，
+显示父窗口前提交首帧，WM_NCDESTROY 解除表面绑定并移除 property/子类；父窗口
+先销毁子 HWND 时 owner 随后释放不再二次销毁。主动测量与呈现匹配 HWND 的 DPI
+context，并在返回时恢复调用线程。GPU 字形用纹理读回验证，原生编辑框/按钮的
+父窗口重绘保留测试继续读取其已有 GDI 像素。
+
 ## 原生预览与排行窗口
 
 任务栏原生外观编辑器的预览由 `taskbar/preview.rs` 中的 `AppearancePreview`

@@ -44,6 +44,10 @@ impl State {
         }
         self.theme.dark.set(mode.is_dark());
         let (background, text) = self.theme.colors();
+        let label = self.controls.status_label.borrow().clone();
+        if let Some(label) = label {
+            label.set_colors(background, text)?;
+        }
         let background = isize::try_from(background).expect("24-bit COLORREF fits LPARAM");
         let text = isize::try_from(text).expect("24-bit COLORREF fits LPARAM");
         // SAFETY: scalar colors sent to live owned controls. No RefCell guard is

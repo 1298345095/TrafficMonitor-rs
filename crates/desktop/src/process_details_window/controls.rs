@@ -1,9 +1,12 @@
 //! Child controls and their column schema; the top-level HWND owns their destruction.
 use super::{
     ACTION_STATUS, CONNECTION_INFO, CONNECTION_LIST, CONNECTION_TOGGLE, DISABLE, ENABLE,
-    GEO_TOGGLE, HISTORY_RANGE, LIST, STATUS, metric_label, wide,
+    GEO_TOGGLE, HISTORY_RANGE, LIST, STATUS, wide,
 };
-use std::cell::Cell;
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 use traffic_monitor_rs::localization as l10n;
 use windows::{
     Win32::{
@@ -50,6 +53,7 @@ pub(super) const CONNECTION_COLUMNS: [(&str, i32); 5] = [
 pub(super) struct Controls {
     pub list: Cell<HWND>,
     pub status: Cell<HWND>,
+    pub status_label: RefCell<Option<Rc<traffic_monitor_rs::native_status::StatusLabel>>>,
     pub connection_list: Cell<HWND>,
     pub connection_info: Cell<HWND>,
     pub action_status: Cell<HWND>,
@@ -59,14 +63,13 @@ impl Controls {
     /// destroys the created children before dropping callback state or theme resources.
     pub fn create(&self, hwnd: HWND, geo_enabled: bool) -> windows::core::Result<Option<String>> {
         let mut theme_error = None;
-        self.status.set(child(
+        let status = Rc::new(traffic_monitor_rs::native_status::StatusLabel::create(
             hwnd,
-            "STATIC",
+            u16::try_from(STATUS).expect("control ID"),
             l10n::text("ui.waiting_for_a_sample"),
-            STATUS,
-            WS_CHILD | WS_VISIBLE,
         )?);
-        metric_label::install(self.status.get())?;
+        self.status.set(status.hwnd());
+        self.status_label.replace(Some(status));
         self.action_status.set(child(
             hwnd,
             "EDIT",

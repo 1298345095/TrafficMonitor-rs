@@ -38,6 +38,9 @@ const STATIC_LEFT_NO_WRAP: isize = 12;
 /// # Errors
 /// Returns the native subclass installation failure.
 pub fn install(hwnd: HWND) -> windows::core::Result<()> {
+    if crate::native_status::is_installed(hwnd) {
+        return Ok(());
+    }
     // SAFETY: owned UI-thread STATIC/read-only EDIT; no borrowed callback data escapes.
     unsafe { SetWindowSubclass(hwnd, Some(paint), 1, 0).ok() }
 }

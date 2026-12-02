@@ -1,0 +1,207 @@
+//! One DirectWrite layout supplies both wrapped height and `DirectComposition` glyphs.
+use super::Snapshot;
+use crate::rendering::{colorref, composition::Surface};
+use windows::{
+    Win32::{
+        Foundation::{E_INVALIDARG, HWND},
+        Graphics::{
+            Direct2D::{
+                D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_DRAW_TEXT_OPTIONS_NO_SNAP,
+                D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
+            },
+            DirectWrite::{
+                DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_METRICS, DWRITE_FONT_STRETCH_NORMAL,
+                DWRITE_FONT_STYLE_ITALIC, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT,
+                DWRITE_PARAGRAPH_ALIGNMENT_NEAR, DWRITE_TEXT_ALIGNMENT_LEADING,
+                DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE, DWRITE_WORD_WRAPPING_WRAP,
+                DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat, IDWriteTextLayout,
+            },
+            Gdi::LOGFONTW,
+        },
+    },
+    core::{Error, PCWSTR, Result, w},
+};
+const BASE_DPI: f32 = 96.0;
+const MAX_LAYOUT_HEIGHT_DIP: f32 = 1_000_000.0;
+const BOTTOM_ROUNDING_PIXELS: i32 = 1;
+pub(super) struct Renderer {
+    pub(super) surface: Surface,
+    text: Option<Text>,
+    factory: Option<IDWriteFactory>,
+}
+struct Text {
+    font: LOGFONTW,
+    dpi: u32,
+    format: IDWriteTextFormat,
+}
+impl Renderer {
+    pub(super) fn new() -> Self {
+        Self {
+            surface: Surface::new(),
+            text: None,
+            factory: None,
+        }
+    }
+    pub(super) fn detach(&mut self) {
+        self.surface.detach();
+    }
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "native font pixel heights become DirectWrite DIPs"
+    )]
+    fn format(&mut self, snapshot: &Snapshot) -> Result<&IDWriteTextFormat> {
+        let font = &snapshot.font;
+        if self
+            .text
+            .as_ref()
+            .is_none_or(|old| old.font != *font || old.dpi != snapshot.dpi)
+        {
+            if self.factory.is_none() {
+                // SAFETY: DirectWrite returns an owned shared factory without COM apartment activation.
+                self.factory = Some(unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)? });
+            }
+            let factory = self.factory.as_ref().unwrap();
+            let mut size = font.lfHeight.unsigned_abs() as f32;
+            // Positive LOGFONT heights denote cell height, negative values denote em height.
+            // Only font metadata is bridged; no GDI DC or text measurement is used.
+            if font.lfHeight > 0 {
+                let mut metrics = DWRITE_FONT_METRICS::default();
+                // SAFETY: the copied LOGFONT and initialized font-metrics output remain live.
+                unsafe {
+                    factory
+                        .GetGdiInterop()?
+                        .CreateFontFromLOGFONT(font)?
+                        .GetMetrics(&raw mut metrics);
+                }
+                let cell = f32::from(metrics.ascent) + f32::from(metrics.descent);
+                if cell == 0.0 {
+                    return Err(Error::from_hresult(E_INVALIDARG));
+                }
+                size *= f32::from(metrics.designUnitsPerEm) / cell;
+            }
+            size *= BASE_DPI / snapshot.dpi as f32;
+            let name: Vec<_> = font
+                .lfFaceName
+                .iter()
+                .copied()
+                .take_while(|ch| *ch != 0)
+                .chain(Some(0))
+                .collect();
+            // SAFETY: the factory copies the terminated family name; format is retained by this renderer.
+            let format = unsafe {
+                let format = factory.CreateTextFormat(
+                    PCWSTR(name.as_ptr()),
+                    None,
+                    DWRITE_FONT_WEIGHT(font.lfWeight.clamp(1, 999)),
+                    if font.lfItalic != 0 {
+                        DWRITE_FONT_STYLE_ITALIC
+                    } else {
+                        DWRITE_FONT_STYLE_NORMAL
+                    },
+                    DWRITE_FONT_STRETCH_NORMAL,
+                    size,
+                    w!(""),
+                )?;
+                format.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP)?;
+                format.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING)?;
+                format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR)?;
+                format
+            };
+            self.text = Some(Text {
+                font: *font,
+                dpi: snapshot.dpi,
+                format,
+            });
+        }
+        Ok(&self.text.as_ref().unwrap().format)
+    }
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "bounded physical label width converts to DIPs"
+    )]
+    fn layout(&mut self, snapshot: &Snapshot, width: i32) -> Result<IDWriteTextLayout> {
+        let format = self.format(snapshot)?.clone();
+        let wide: Vec<_> = snapshot.text.encode_utf16().collect();
+        // SAFETY: DirectWrite copies UTF-16 input; decoration ranges refer to that exact input.
+        unsafe {
+            let layout = self.factory.as_ref().unwrap().CreateTextLayout(
+                &wide,
+                &format,
+                width.max(1) as f32 * BASE_DPI / snapshot.dpi as f32,
+                MAX_LAYOUT_HEIGHT_DIP,
+            )?;
+            let range = DWRITE_TEXT_RANGE {
+                startPosition: 0,
+                length: u32::try_from(wide.len()).map_err(|_| Error::from_hresult(E_INVALIDARG))?,
+            };
+            if snapshot.font.lfUnderline != 0 {
+                layout.SetUnderline(true, range)?;
+            }
+            if snapshot.font.lfStrikeOut != 0 {
+                layout.SetStrikethrough(true, range)?;
+            }
+            Ok(layout)
+        }
+    }
+    #[allow(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        reason = "round measured DIPs upward into bounded physical control pixels"
+    )]
+    pub(super) fn measure(&mut self, snapshot: &Snapshot, width: i32) -> Result<i32> {
+        if snapshot.text.is_empty() {
+            return Ok(0);
+        }
+        let layout = self.layout(snapshot, width)?;
+        let mut metrics = DWRITE_TEXT_METRICS::default();
+        // SAFETY: the owned layout writes its measured wrapped-text height to initialized storage.
+        unsafe {
+            layout.GetMetrics(&raw mut metrics)?;
+        }
+        Ok(
+            (metrics.height * snapshot.dpi as f32 / BASE_DPI).ceil() as i32
+                + BOTTOM_ROUNDING_PIXELS,
+        )
+    }
+    /// # Safety
+    /// Retain the same-thread owned HWND and frozen snapshot through presentation.
+    pub(super) unsafe fn present(
+        &mut self,
+        hwnd: HWND,
+        size: (u32, u32),
+        snapshot: &Snapshot,
+        colors: (u32, u32),
+    ) -> Result<()> {
+        let layout = if snapshot.text.is_empty() {
+            None
+        } else {
+            Some(self.layout(
+                snapshot,
+                i32::try_from(size.0).map_err(|_| Error::from_hresult(E_INVALIDARG))?,
+            )?)
+        };
+        let background = colorref(colors.0);
+        // SAFETY: HWND and immutable scene inputs remain live for the backend's device-loss retry.
+        unsafe {
+            self.surface
+                .render(hwnd, size, snapshot.dpi, 255, |target, _| {
+                    target.Clear(Some(&raw const background));
+                    target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+                    if let Some(layout) = &layout {
+                        let foreground = colorref(colors.1);
+                        let brush = target.CreateSolidColorBrush(&raw const foreground, None)?;
+                        // The composition atlas offset can change between frames. Keep
+                        // DirectWrite's fractional baseline in label-local coordinates
+                        // instead of snapping it against the temporary atlas origin.
+                        target.DrawTextLayout(
+                            windows_numerics::Vector2::new(0.0, 0.0),
+                            layout,
+                            &brush,
+                            D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_NO_SNAP,
+                        );
+                    }
+                    Ok(())
+                })
+        }
+    }
+}

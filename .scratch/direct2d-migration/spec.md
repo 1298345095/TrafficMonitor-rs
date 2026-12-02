@@ -34,6 +34,13 @@ HDC 入口及 WIC→CopyPixels→SetDIBitsToDevice 提交；下文关于该 HDC 
 系统重定向，预览自身使用无重定向的 composition 窗口。隐藏页面延迟初始化 GPU，
 显示父窗口前提交首帧，父/子窗口销毁时解除合成绑定。
 
+[issue 14](issues/14-directwrite-status.md) 将详情顶部状态文字的测量和绘制一起
+迁移到 DirectWrite/DirectComposition。标准 STATIC 继续承载文本、字体消息和
+可访问名称；有类型的 StatusLabel owner 管理子类、合成表面和销毁。HFONT/LOGFONT
+仅用于字体元数据兼容，不再用 HDC/DrawTextW 测量状态。状态高度与字形使用同一
+字体及换行规则，主题同步自详情窗口，隐藏时延迟初始化 GPU。原生只读 EDIT、列表
+和按钮继续保留系统绘制及选择/复制行为。
+
 ## 正式后端（用户已确认）
 
 使用 D3D11 + DXGI + DirectComposition，配合 Direct2D DeviceContext 与 DirectWrite。针对小面积、低频更新窗口，实时绘制目标采用 `IDCompositionSurface`，不使用交换链或 `HwndRenderTarget`。更新内容时调用 Surface `BeginDraw`，取得临时 `ID2D1DeviceContext`，处理返回的像素偏移、DPI 和更新区域裁剪，再 Surface `EndDraw`、设备 `Commit`。

@@ -150,6 +150,12 @@ impl ProcessDetailsWindow {
         };
         self.state.presentation.visible.set(true);
         self.refresh();
+        let status = self.state.controls.status_label.borrow().clone();
+        if let Some(status) = status
+            && let Err(error) = status.prepare_frame()
+        {
+            tracing::warn!(%error,"initial details status frame failed");
+        }
         // SAFETY: HWND is owned and live on this UI thread.
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_RESTORE);
@@ -167,6 +173,14 @@ impl ProcessDetailsWindow {
     #[cfg(test)]
     pub(crate) fn disable_process_lookups_for_test(&self) {
         self.state.signatures.cache.replace(None);
+    }
+    #[cfg(test)]
+    #[allow(
+        dead_code,
+        reason = "focused wrapping fixture measures the production DirectWrite layout"
+    )]
+    pub fn measured_status_height_for_test(&self, width: i32) -> i32 {
+        self.state.status_height(width, 0)
     }
     /// Apply the one already saved process theme without changing collection or view state.
     pub fn apply_color_mode(&self, mode: RankingColorMode) -> windows::core::Result<()> {

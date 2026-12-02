@@ -678,7 +678,9 @@ unsafe fn verify_parent_repaint(pair: &Pair) -> bool {
             FindWindowExW(None, None, w!("TrafficMonitorRs.ProcessRanking.v1"), None).unwrap();
         SendMessageW(ranking, WM_CLOSE, None, None);
         let details = pair.details.hwnd();
-        let status = GetDlgItem(Some(details), 2801).unwrap();
+        // The top status uses composition. Keep this GDI pixel-preservation assertion
+        // on the native read-only action EDIT, which still needs the parent's clipping.
+        let status = GetDlgItem(Some(details), 2807).unwrap();
         let text: Vec<_> = "Not installed. Basic monitoring remains available; installation requires administrator authorization.\r\nConfirmed identities with traffic remain for this application run; incomplete identities show only the current interval.".encode_utf16().chain(Some(0)).collect();
         SetWindowTextW(status, PCWSTR(text.as_ptr())).unwrap();
         let dpi = i32::try_from(windows::Win32::UI::HiDpi::GetDpiForWindow(details)).unwrap();
@@ -692,7 +694,7 @@ unsafe fn verify_parent_repaint(pair: &Pair) -> bool {
             SWP_NOACTIVATE | SWP_NOZORDER,
         )
         .unwrap();
-        let details_ok = child_survives_parent_repaint(details, status, "Details status");
+        let details_ok = child_survives_parent_repaint(details, status, "Details action EDIT");
         SendMessageW(details, WM_CLOSE, None, None);
         pair.ranking.show();
         SetWindowPos(

@@ -7,18 +7,14 @@ use traffic_monitor_rs::{localization as l10n, process_details::ProcessDetailsSe
 use windows::{
     Win32::{
         Foundation::{HWND, RECT},
-        Graphics::Gdi::{
-            DT_CALCRECT, DT_WORDBREAK, DrawTextW, GetDC, HGDIOBJ, RDW_ALLCHILDREN, RDW_ERASE,
-            RDW_INVALIDATE, RDW_UPDATENOW, RedrawWindow, ReleaseDC, SelectObject,
-        },
+        Graphics::Gdi::{RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE, RDW_UPDATENOW, RedrawWindow},
         UI::{
             HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow},
             Input::KeyboardAndMouse::EnableWindow,
             WindowsAndMessaging::{
                 GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetDlgItem, GetWindowLongW, GetWindowRect,
-                GetWindowTextLengthW, GetWindowTextW, IsIconic, IsZoomed, MoveWindow, SW_HIDE,
-                SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SendMessageW, SetTimer, SetWindowPos,
-                SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_GETFONT,
+                IsIconic, IsZoomed, MoveWindow, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER,
+                SetTimer, SetWindowPos, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE,
             },
         },
     },
@@ -101,32 +97,10 @@ impl State {
             }));
     }
     pub(super) fn status_height(&self, width: i32, minimum: i32) -> i32 {
-        // SAFETY: layout runs on the owning UI thread. The status buffer/font and RECT
-        // remain live through synchronous measurement; the borrowed font is restored
-        // and the acquired status DC is released before returning, with no fallible exits.
-        unsafe {
-            let status = self.controls.status.get();
-            let mut text = vec![0; usize::try_from(GetWindowTextLengthW(status)).unwrap_or(0) + 1];
-            let count = usize::try_from(GetWindowTextW(status, &mut text)).unwrap_or(0);
-            if count == 0 {
-                return minimum;
-            }
-            text.truncate(count);
-            let dc = GetDC(Some(status));
-            if dc.is_invalid() {
-                return minimum;
-            }
-            let font = HGDIOBJ(SendMessageW(status, WM_GETFONT, None, None).0 as *mut _);
-            let previous = SelectObject(dc, font);
-            let mut bounds = RECT {
-                right: width.max(1),
-                ..Default::default()
-            };
-            let height = DrawTextW(dc, &mut text, &raw mut bounds, DT_CALCRECT | DT_WORDBREAK);
-            SelectObject(dc, previous);
-            ReleaseDC(Some(status), dc);
-            minimum.max(height)
-        }
+        let label = self.controls.status_label.borrow().clone();
+        label
+            .and_then(|label| label.measure_height(width).ok())
+            .map_or(minimum, |height| minimum.max(height))
     }
     pub(super) fn layout(&self, hwnd: HWND) {
         if self.controls.list.get().is_invalid() {

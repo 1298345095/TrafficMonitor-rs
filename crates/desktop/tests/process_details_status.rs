@@ -19,9 +19,6 @@ use traffic_monitor_rs::{
 use windows::{
     Win32::{
         Foundation::{HWND, RECT},
-        Graphics::Gdi::{
-            DT_CALCRECT, DT_WORDBREAK, DrawTextW, GetDC, HGDIOBJ, ReleaseDC, SelectObject,
-        },
         System::StationsAndDesktops::*,
         UI::{HiDpi::*, WindowsAndMessaging::*},
     },
@@ -113,7 +110,7 @@ fn english_status_fits_its_actual_wrapping_label_and_reflows_following_controls(
                 controller.handle(),
             )
             .unwrap();
-            verify_wrapping(view.hwnd());
+            verify_wrapping(&view);
             drop(view);
             drop(controller);
             DestroyWindow(parent).unwrap();
@@ -126,7 +123,8 @@ fn english_status_fits_its_actual_wrapping_label_and_reflows_following_controls(
     }
 }
 
-unsafe fn verify_wrapping(hwnd: HWND) {
+unsafe fn verify_wrapping(view: &process_details_window::ProcessDetailsWindow) {
+    let hwnd = view.hwnd();
     // SAFETY: this GUI thread owns the actual Details HWND and all of its controls.
     // No timer dispatch can replace the supported status payload during synchronous measurement.
     unsafe {
@@ -167,7 +165,7 @@ unsafe fn verify_wrapping(hwnd: HWND) {
                 SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOZORDER,
             )
             .unwrap();
-            assert_status_fits(status, dpi, width);
+            assert_status_fits(view, status, dpi, width);
             assert_eq!(SendMessageW(status, WM_GETFONT, None, None), font);
             let status_bounds = bounds(status);
             let buttons =
@@ -203,37 +201,28 @@ unsafe fn verify_wrapping(hwnd: HWND) {
         }
         SetWindowTextW(status, w!("Ready.")).unwrap();
         SendMessageW(hwnd, WM_SIZE, None, None);
-        assert_status_fits(status, dpi, WIDE_WINDOW_WIDTH_DIP);
+        assert_status_fits(view, status, dpi, WIDE_WINDOW_WIDTH_DIP);
         assert_eq!(bounds(status).bottom - bounds(status).top, short_minimum);
         assert_eq!(SendMessageW(status, WM_GETFONT, None, None), font);
     }
 }
 
-unsafe fn assert_status_fits(status: HWND, dpi: i32, width: i32) {
-    // SAFETY: buffers and borrowed native font remain live for synchronous text measurement.
-    // Restore the HDC selection and release it before any metric assertion can panic.
+unsafe fn assert_status_fits(
+    view: &process_details_window::ProcessDetailsWindow,
+    status: HWND,
+    dpi: i32,
+    width: i32,
+) {
+    // SAFETY: read the owned label's actual client bounds; the production DirectWrite
+    // layout supplies required height. GPU glyph coverage is tested by native_status.
     unsafe {
         let mut client = RECT::default();
         GetClientRect(status, &raw mut client).unwrap();
-        let mut text = vec![0; usize::try_from(GetWindowTextLengthW(status)).unwrap() + 1];
-        let count = usize::try_from(GetWindowTextW(status, &mut text)).unwrap();
-        text.truncate(count);
-        let font = HGDIOBJ(SendMessageW(status, WM_GETFONT, None, None).0 as *mut _);
-        let dc = GetDC(Some(status));
-        assert!(!dc.is_invalid());
-        let previous = SelectObject(dc, font);
-        let mut measured = RECT {
-            right: client.right,
-            ..Default::default()
-        };
-        let height = DrawTextW(dc, &mut text, &raw mut measured, DT_CALCRECT | DT_WORDBREAK);
-        SelectObject(dc, previous);
-        ReleaseDC(Some(status), dc);
-        eprintln!("status {width}DIP/{dpi}DPI: required={measured:?} client={client:?}");
+        let height = view.measured_status_height_for_test(client.right);
+        eprintln!("status {width}DIP/{dpi}DPI: required={height} client={client:?}");
         assert!(
-            height > 0 && measured.bottom <= client.bottom && measured.right <= client.right,
-            "complete status text must fit its actual STATIC client: required={measured:?}, client={client:?}, text={}",
-            String::from_utf16_lossy(&text)
+            height > 0 && height <= client.bottom,
+            "complete status text must fit its actual STATIC client: required={height}, client={client:?}"
         );
     }
 }
