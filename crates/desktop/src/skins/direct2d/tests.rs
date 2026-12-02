@@ -28,9 +28,7 @@ fn capture(
                 dpi,
                 255,
                 |canvas, generation| {
-                    let target = canvas
-                        .as_interface::<windows::Win32::Graphics::Direct2D::ID2D1DeviceContext>();
-                    renderer.draw_gpu(target, generation, model, settings, content, dpi)
+                    renderer.draw_gpu(canvas, generation, model, settings, content, dpi)
                 },
             )
             .unwrap();
@@ -42,6 +40,126 @@ fn background_model() -> LegacySkin {
     model.small.items.clear();
     model.large.items.clear();
     model
+}
+
+fn patterned_background(png: bool) -> (LegacySkin, Renderer) {
+    let mut model = background_model();
+    model.png = png;
+    model.small.width = 37;
+    model.small.height = 23;
+    model.large.width = 31;
+    model.large.height = 41;
+    let mut renderer = Renderer::new(&model).unwrap();
+    // Distinct BGRA channels and alpha expose channel swaps, sampling and blend changes.
+    let palette = [
+        [0, 0, 0, 0],
+        [0, 0, 1, 1],
+        [0, 0, 64, 64],
+        [0, 96, 0, 128],
+        [192, 0, 0, 192],
+        [32, 96, 128, 255],
+    ];
+    for image in &mut renderer.images {
+        image.width = 5;
+        image.height = 3;
+        image.pixels = (0..15)
+            .flat_map(|index| {
+                let mut pixel = palette[index % palette.len()];
+                if !png {
+                    pixel[3] = 255;
+                }
+                pixel
+            })
+            .collect();
+    }
+    (model, renderer)
+}
+
+fn native_background(
+    surface: &mut Surface,
+    window: &Window,
+    renderer: &Renderer,
+    model: &LegacySkin,
+    settings: &SkinSettings,
+    dpi: u32,
+) -> Vec<u8> {
+    let (width, height) = pixel_size(model, settings, dpi).unwrap();
+    surface.capture_frames();
+    // SAFETY: the fixture retains this same-thread HWND through drawing and readback;
+    // the context and uploaded textures are used only inside the active drawing scope.
+    unsafe {
+        surface
+            .render(
+                window.0,
+                (
+                    u32::try_from(width).unwrap(),
+                    u32::try_from(height).unwrap(),
+                ),
+                dpi,
+                255,
+                |canvas, _| {
+                    let target = canvas.as_interface::<ID2D1DeviceContext>();
+                    let backgrounds = renderer.create_backgrounds(target)?;
+                    renderer.draw_background(
+                        target,
+                        &backgrounds,
+                        (width, height, dpi),
+                        settings,
+                        model.png,
+                    );
+                    Ok(())
+                },
+            )
+            .unwrap();
+    }
+    surface.pixels().to_vec()
+}
+
+#[test]
+fn canvas_bitmaps_match_native_background_scaling_crop_and_alpha_on_hardware_and_warp() {
+    use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
+
+    for driver in [D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP] {
+        let window = Window::new();
+        // SAFETY: this fixture retains its same-thread hidden HWND until after the surface.
+        let mut surface = unsafe { Surface::with_driver(window.0, driver) }.unwrap();
+        for png in [false, true] {
+            let (model, renderer) = patterned_background(png);
+            let content = DisplaySettings::default().content(None);
+            for large in [false, true] {
+                let settings = SkinSettings {
+                    large,
+                    ..Default::default()
+                };
+                for dpi in [96, 120, 144, 192] {
+                    let reference =
+                        native_background(&mut surface, &window, &renderer, &model, &settings, dpi);
+                    let actual = capture(
+                        &mut surface,
+                        &window,
+                        &renderer,
+                        &model,
+                        &settings,
+                        &content,
+                        dpi,
+                    );
+                    assert_eq!(actual.len(), reference.len());
+                    let max_difference = actual
+                        .iter()
+                        .zip(&reference)
+                        .map(|(actual, expected)| actual.abs_diff(*expected))
+                        .max()
+                        .unwrap();
+                    // Compare the migrated GPU path to its original native GPU behavior.
+                    assert_eq!(
+                        max_difference, 0,
+                        "driver={driver:?}, png={png}, large={large}, dpi={dpi}, max difference={max_difference}"
+                    );
+                }
+            }
+            assert_eq!(renderer.uploads.get(), 1);
+        }
+    }
 }
 
 #[test]

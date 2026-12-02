@@ -10,7 +10,7 @@ use crate::{
 };
 use windows::Win32::{
     Foundation::{HWND, RECT},
-    Graphics::{Direct2D::ID2D1DeviceContext, DirectWrite::DWRITE_TEXT_ALIGNMENT_LEADING},
+    Graphics::DirectWrite::DWRITE_TEXT_ALIGNMENT_LEADING,
 };
 use windows_canvas::{ColorF, DrawingSession, Rect};
 use windows_result::Result;
@@ -87,12 +87,7 @@ impl Renderer {
                     Scene::Plain(content, columns) => {
                         draw_scene(text, canvas, dpi, content, columns)
                     }
-                    Scene::Skin(skin, content) => skin.draw_gpu(
-                        canvas.as_interface::<ID2D1DeviceContext>(),
-                        generation,
-                        content,
-                        dpi,
-                    ),
+                    Scene::Skin(skin, content) => skin.draw_gpu(canvas, generation, content, dpi),
                 })
         }
     }

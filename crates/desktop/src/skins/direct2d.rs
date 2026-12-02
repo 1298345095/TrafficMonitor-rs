@@ -7,7 +7,7 @@
 use super::{LegacySkin, RenderedSkin, SkinSettings};
 use crate::{
     display_settings::DisplayContent,
-    rendering::{Apartment, Font, TextEngine, draw_frame, hit_mask::Mask},
+    rendering::{Apartment, Font, TextEngine, canvas_color, draw_frame, hit_mask::Mask},
 };
 use std::{cell::RefCell, os::windows::ffi::OsStrExt, path::Path};
 use windows::Win32::{
@@ -16,9 +16,9 @@ use windows::Win32::{
         Direct2D::{
             Common::{D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT},
             D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, D2D1_BITMAP_PROPERTIES,
-            D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_RENDER_TARGET_PROPERTIES,
-            D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateFactory, ID2D1Bitmap, ID2D1DeviceContext,
-            ID2D1Factory, ID2D1RenderTarget,
+            D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_FACTORY_TYPE_SINGLE_THREADED,
+            D2D1_RENDER_TARGET_PROPERTIES, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateFactory,
+            ID2D1Bitmap, ID2D1DeviceContext, ID2D1Factory, ID2D1RenderTarget,
         },
         DirectWrite::{
             DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
@@ -32,7 +32,9 @@ use windows::Win32::{
         },
     },
 };
+use windows_canvas::{Bitmap, ColorF, DrawingSession, Rect};
 use windows_core::{IUnknown, Interface};
+use windows_numerics::Vector2;
 use windows_result::{Error, Result};
 use windows_strings::PCWSTR;
 #[cfg(test)]
@@ -127,7 +129,7 @@ struct BackgroundCoverage {
     mask: Mask,
 }
 struct GpuImages {
-    backgrounds: [ID2D1Bitmap; 2],
+    backgrounds: [Bitmap; 2],
     // Keeping the canonical COM identity alive prevents pointer reuse by a later device.
     device: IUnknown,
     generation: u64,
@@ -202,7 +204,7 @@ impl Renderer {
     /// Draws into an already active composition update, without allocating a CPU frame.
     pub fn draw_gpu(
         &self,
-        target: &ID2D1DeviceContext,
+        canvas: &DrawingSession<'_>,
         generation: u64,
         model: &LegacySkin,
         settings: &SkinSettings,
@@ -213,14 +215,21 @@ impl Renderer {
         self.prepare_text(model, settings)?;
         // SAFETY: the context belongs to the caller's active update; only owned device/bitmap
         // resources are cached, never the temporary context or its composition target.
-        let device: IUnknown = unsafe { target.GetDevice()?.cast()? };
+        let device: IUnknown = unsafe {
+            canvas
+                .as_interface::<ID2D1DeviceContext>()
+                .GetDevice()?
+                .cast()?
+        };
         let replace = self
             .gpu
             .borrow()
             .as_ref()
             .is_none_or(|cache| cache.generation != generation || cache.device != device);
         if replace {
-            let backgrounds = self.create_backgrounds(target)?;
+            let load =
+                |image: &Image| canvas.create_bitmap(&image.pixels, image.width, image.height);
+            let backgrounds = [load(&self.images[0])?, load(&self.images[1])?];
             self.gpu.replace(Some(GpuImages {
                 backgrounds,
                 device,
@@ -233,14 +242,30 @@ impl Renderer {
         let cache = cache.as_ref().expect("GPU skin backgrounds initialized");
         let text = self.text.borrow();
         let text = text.as_ref().expect("skin text initialized");
-        self.draw_background(
-            target,
-            &cache.backgrounds,
-            (width, height, dpi),
-            settings,
-            model.png,
+        canvas.clear(ColorF::TRANSPARENT);
+        canvas.draw_bitmap(
+            &cache.backgrounds[usize::from(settings.large)],
+            &self.background_bounds((width, height, dpi), settings, model.png),
+            1.0,
         );
-        draw_labels(target, text, model, settings, content, dpi)
+        visit_labels(
+            text,
+            model,
+            settings,
+            content,
+            dpi,
+            |layout, rect, color| {
+                let brush = canvas.create_solid_brush(canvas_color(color))?;
+                TextEngine::draw_canvas_layout(
+                    canvas,
+                    &layout,
+                    Vector2::new(rect.left, rect.top),
+                    &brush,
+                    D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                );
+                Ok(())
+            },
+        )
     }
     #[allow(
         clippy::cast_precision_loss,
@@ -351,6 +376,17 @@ impl Renderer {
         clippy::cast_precision_loss,
         reason = "bounded image geometry and DPI become DIPs"
     )]
+    fn background_bounds(&self, size: (i32, i32, u32), settings: &SkinSettings, png: bool) -> Rect {
+        let ratio = size.2 as f32 / 96.0;
+        let image = &self.images[usize::from(settings.large)];
+        let geometry = background_rect(image, (size.0, size.1), png);
+        Rect {
+            left: geometry.left as f32 / ratio,
+            top: geometry.top as f32 / ratio,
+            right: geometry.right as f32 / ratio,
+            bottom: geometry.bottom as f32 / ratio,
+        }
+    }
     fn draw_background(
         &self,
         target: &ID2D1RenderTarget,
@@ -359,19 +395,16 @@ impl Renderer {
         settings: &SkinSettings,
         png: bool,
     ) {
-        let dpi = size.2;
-        let ratio = dpi as f32 / 96.0;
+        let bounds = self.background_bounds(size, settings, png);
         // SAFETY: target and cached bitmaps share this frame's lifetime and drawing scope.
         unsafe {
             target.Clear(None);
             target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-            let image = &self.images[usize::from(settings.large)];
-            let geometry = background_rect(image, (size.0, size.1), png);
             let rect = D2D_RECT_F {
-                left: geometry.left as f32 / ratio,
-                top: geometry.top as f32 / ratio,
-                right: geometry.right as f32 / ratio,
-                bottom: geometry.bottom as f32 / ratio,
+                left: bounds.left,
+                top: bounds.top,
+                right: bounds.right,
+                bottom: bounds.bottom,
             };
             target.DrawBitmap(
                 &backgrounds[usize::from(settings.large)],

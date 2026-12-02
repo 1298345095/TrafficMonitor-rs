@@ -141,16 +141,7 @@ fn png_skin_keeps_premultiplied_alpha_and_input_coverage_on_hardware_and_warp() 
             let output = resources
                 .draw(
                     dpi,
-                    |canvas| {
-                        renderer.draw_gpu(
-                            canvas.as_interface::<ID2D1DeviceContext>(),
-                            1,
-                            &model,
-                            &settings,
-                            &content,
-                            dpi,
-                        )
-                    },
+                    |canvas| renderer.draw_gpu(canvas, 1, &model, &settings, &content, dpi),
                     true,
                 )
                 .unwrap();

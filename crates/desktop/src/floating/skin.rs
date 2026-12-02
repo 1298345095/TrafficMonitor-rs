@@ -28,13 +28,13 @@ impl NativeSkin {
     }
     pub fn draw_gpu(
         &self,
-        target: &windows::Win32::Graphics::Direct2D::ID2D1DeviceContext,
+        canvas: &windows_canvas::DrawingSession<'_>,
         generation: u64,
         content: &DisplayContent,
         dpi: u32,
     ) -> windows_result::Result<()> {
         self.renderer.draw_gpu(
-            target,
+            canvas,
             generation,
             &self.model,
             &self.settings,
@@ -141,7 +141,7 @@ mod tests {
                     ),
                     dpi,
                     255,
-                    |canvas, generation| skin.draw_gpu(canvas.as_interface::<windows::Win32::Graphics::Direct2D::ID2D1DeviceContext>(), generation, content, dpi),
+                    |canvas, generation| skin.draw_gpu(canvas, generation, content, dpi),
                 )
                 .unwrap();
         }
