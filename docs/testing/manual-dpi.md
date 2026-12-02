@@ -62,7 +62,7 @@ The observer now waits for the original process's actual direct child 1002 and v
 The narrow regression executes the **actual** observer native binding/readiness function against real window/control lifetimes on invisible private desktops. Delayed child creation must become ready; a controller from the wrong process and a valid but stalled target must fail. It starts no visible fixture and never calls `SwitchDesktop`:
 
 ```powershell
-pwsh -NoProfile -File tests/taskbar-startup.ps1
+pwsh -NoProfile -File crates/desktop/tests/taskbar-startup.ps1
 ```
 
 The updated-observer attempt then passed diagnostic readiness but stopped before READY at an independent initial-memory assertion: the taskbar said `内存 不可用`, while desktop1001 said `内存：采样中…`. Both raw records and cleanup are retained separately from the first failure. Neither attempt changed scaling or captured pixels. These are the product's distinct initial texts before numeric sampling, not proof of a broken worker or a DPI failure.

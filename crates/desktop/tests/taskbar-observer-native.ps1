@@ -2,7 +2,7 @@ param()
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $tokens=$null; $errors=$null
-$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot '../scripts/smoke-taskbar.ps1'),[ref]$tokens,[ref]$errors)
+$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot '../../../scripts/smoke-taskbar.ps1'),[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw 'Observer parse failed' }
 foreach ($name in @('Assert-TaskbarReservation','Assert-NativeTaskbarReservation','Get-SmokeTaskbarHost','Find-SmokeTaskbarView','Find-SmokeRankingArea','Get-StableInitialGeometry','Get-Geometry')) {
     $definition=@($ast.FindAll({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name},$true))

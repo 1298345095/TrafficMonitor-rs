@@ -1,7 +1,7 @@
 param([Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{40}$')][string]$CoreRevision)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
-$repository=Join-Path $PSScriptRoot '..'
+$repository=Join-Path $PSScriptRoot '../../..'
 $tokens=$null;$errors=$null
 $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $repository 'scripts/smoke-taskbar.ps1'),[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw 'Observer parse failed' }

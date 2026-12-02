@@ -2,7 +2,7 @@ param([Parameter(Mandatory)][string]$CapturedRun)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $tokens=$null;$errors=$null
-$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot '../scripts/smoke-taskbar.ps1'),[ref]$tokens,[ref]$errors)
+$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot '../../../scripts/smoke-taskbar.ps1'),[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw 'Observer parse failed' }
 $branches=@($ast.FindAll({param($node)$node -is [Management.Automation.Language.IfStatementAst] -and $node.ElseClause -and @($node.Clauses | Where-Object { $_.Item1.Extent.Text -eq '$ExpectOccupied' }).Count -eq 1 -and @($node.ElseClause.FindAll({param($call)$call -is [Management.Automation.Language.CommandAst] -and $call.GetCommandName() -eq 'Wait-OwnedNumericSamples'},$true)).Count -eq 1},$true))
 if ($branches.Count -ne 1) { throw 'Expected the actual occupied/nonoccupied startup branch' }

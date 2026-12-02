@@ -8,7 +8,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
-$observerPath = Join-Path $PSScriptRoot '../scripts/smoke-taskbar.ps1'
+$observerPath = Join-Path $PSScriptRoot '../../../scripts/smoke-taskbar.ps1'
 $tokens=$null; $errors=$null
 $sourceAst=[Management.Automation.Language.Parser]::ParseFile($observerPath,[ref]$tokens,[ref]$errors)
 foreach($name in @('Wait-OwnedDiagnosticText','Get-MemoryBracketState','Read-OwnedMemoryBracket','Read-OwnedMemoryText','Wait-OwnedNumericSamples','Get-DiagnosticLogPath','Assert-IndependentDataRoot','Assert-TaskbarReservation','Get-StableInitialGeometry','Get-Geometry','Open-OwnedDesktop')) {
