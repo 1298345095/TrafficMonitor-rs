@@ -182,6 +182,17 @@ impl ProcessDetailsWindow {
     pub fn measured_status_height_for_test(&self, width: i32) -> i32 {
         self.state.status_height(width, 0)
     }
+    #[cfg(test)]
+    #[allow(
+        dead_code,
+        reason = "focused background fixtures inspect successful GPU submissions"
+    )]
+    pub fn background_for_test(&self) -> (usize, Option<u32>) {
+        (
+            self.state.presentation.background_frames.get(),
+            self.state.presentation.background_color.get(),
+        )
+    }
     /// Apply the one already saved process theme without changing collection or view state.
     pub fn apply_color_mode(&self, mode: RankingColorMode) -> windows::core::Result<()> {
         self.state.apply_color_mode(self.hwnd, mode)

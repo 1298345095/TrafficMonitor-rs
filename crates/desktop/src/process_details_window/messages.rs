@@ -8,7 +8,7 @@ use traffic_monitor_rs::{
 };
 use windows::Win32::{
     Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
-    Graphics::Gdi::{FillRect, HDC, ScreenToClient, SetBkColor, SetTextColor},
+    Graphics::Gdi::{HDC, ScreenToClient, SetBkColor, SetTextColor, ValidateRect},
     UI::{
         Controls::{
             LVHITTESTINFO, LVIF_TEXT, LVM_GETNEXTITEM, LVM_SUBITEMHITTEST, LVN_COLUMNCLICK,
@@ -17,11 +17,11 @@ use windows::Win32::{
         },
         WindowsAndMessaging::{
             CB_GETCURSEL, CBN_SELCHANGE, CREATESTRUCTW, DefWindowProcW, GW_OWNER, GWLP_USERDATA,
-            GetClientRect, GetDlgItem, GetWindow, GetWindowLongPtrW, GetWindowRect, MINMAXINFO,
-            PostMessageW, SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetWindowLongPtrW,
-            SetWindowPos, ShowWindow, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CTLCOLORBTN,
-            WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED,
-            WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_NCCREATE, WM_NCDESTROY, WM_NOTIFY,
+            GetDlgItem, GetWindow, GetWindowLongPtrW, GetWindowRect, MINMAXINFO, PostMessageW,
+            SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetWindowLongPtrW, SetWindowPos,
+            ShowWindow, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CTLCOLORBTN, WM_CTLCOLOREDIT,
+            WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND,
+            WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_NCCREATE, WM_NCDESTROY, WM_NOTIFY, WM_PAINT,
             WM_SETTINGCHANGE, WM_SIZE, WM_THEMECHANGED, WM_TIMER,
         },
     },
@@ -60,12 +60,17 @@ pub(super) unsafe extern "system" fn procedure(
                 }
                 return LRESULT(0);
             }
-            WM_ERASEBKGND => {
-                let mut bounds = RECT::default();
-                if GetClientRect(hwnd, &raw mut bounds).is_ok() {
-                    FillRect(HDC(wp.0 as *mut _), &raw const bounds, state.theme.brush());
+            WM_ERASEBKGND | WM_PAINT => {
+                if let Err(error) = state.present_background(hwnd) {
+                    tracing::warn!(%error, "details background paint failed");
+                    // Retain the class's system background if the GPU cannot submit a frame.
+                    return DefWindowProcW(hwnd, message, wp, lp);
+                }
+                if message == WM_ERASEBKGND {
                     return LRESULT(1);
                 }
+                let _ = ValidateRect(Some(hwnd), None);
+                return LRESULT(0);
             }
             WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX | WM_CTLCOLORBTN => {
                 let (background, text) = state.theme.colors();
@@ -86,6 +91,9 @@ pub(super) unsafe extern "system" fn procedure(
             }
             WM_SIZE => {
                 state.layout(hwnd);
+                if let Err(error) = state.present_background(hwnd) {
+                    tracing::warn!(%error, "details background resize failed");
+                }
                 return LRESULT(0);
             }
             WM_GETMINMAXINFO => {
@@ -132,6 +140,7 @@ pub(super) unsafe extern "system" fn procedure(
                 state.save(hwnd);
             }
             WM_NCDESTROY => {
+                state.background.borrow_mut().detach();
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
             }
             _ => {}

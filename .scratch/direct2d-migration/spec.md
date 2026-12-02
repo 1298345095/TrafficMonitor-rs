@@ -59,6 +59,13 @@ Z 序减去上层原生控件的矩形，分组框不遮挡内部标签，同组
 
 ## 正式后端（用户已确认）
 
+[issue 18](issues/18-details-background.md) 将原生进程详情父窗口的背景填充也迁入
+共享 Surface 的 below-children 层。背景在首次显示前提交，颜色/尺寸/DPI 变化
+或设备失效时更新，稳定采样复用已提交画面。父窗口继续保留系统重定向，列表、
+只读 EDIT、按钮及其主题刷/字体仍由系统绘制；上层标签画布可以同时存在。
+正常 WM_ERASEBKGND/WM_PAINT 不再使用 HDC 填充背景，GPU 提交失败时保留窗口
+类原有的系统背景处理；WM_NCDESTROY 先解绑自有背景目标再结束窗口。
+
 [issue 17](issues/17-hover-tip.md) 将原生回退排行的悬停文字提示迁入共享 GPU
 后端。独立非激活 HWND 使用 DirectWrite 测量并冻结文字、系统提示字体、颜色、
 DPI 和工作区预算，再通过 IDCompositionSurface 提交背景、边框与字形；不再

@@ -187,6 +187,12 @@ anchor DPI 和工作区尺寸冻结后，经相同 Surface 绘制背景、边框
 先提交首帧，在 WM_NCDESTROY 中解绑合成资源。模型、图标缓存和偏好借用不跨越
 图形初始化；窗口可见性仍不拥有采集请求。
 
+原生进程详情父窗口的背景由 `native_background::Renderer` 通过 below-children
+Surface 填充，和标准子控件以及上层标签画布各自合成。`State` 持有背景 renderer，
+在实际显示前准备首帧，并协调主题、尺寸、DPI 与设备失效；稳定采样不重复提交。
+隐藏创建不初始化该 GPU 目标，WM_NCDESTROY 在结束 HWND 前解绑它。原生子控件
+继续使用原有主题刷、字体与系统重定向；正常背景绘制不再调用 FillRect。
+
 ## ETW 原生边界
 
 `crates/core/src/process_monitor/etw.rs` 保留采集器与解码器公开入口。`collector.rs` 协调会话、consumer 和采样；`session.rs` 区分 Owned 控制权限与 Attached 只读身份；`consumer.rs` 同时拥有 OpenTrace handle、回调上下文、logger name、logfile 和线程。

@@ -313,7 +313,12 @@ unsafe fn probe_all_dialogs(controller: HWND, root: &std::path::Path) {
                 let seed = windows::Win32::Foundation::COLORREF(0x00e1_27b3);
                 SetPixel(dc, 1, 1, seed);
                 SendMessageW(window, WM_ERASEBKGND, Some(WPARAM(dc.0 as usize)), None);
-                if GetPixel(dc, 1, 1) == seed {
+                let retained = GetPixel(dc, 1, 1) == seed;
+                if class == "TrafficMonitorRs.ProcessDetails.v1" && !retained {
+                    failures.push(format!(
+                        "{class} GPU background unexpectedly painted the supplied HDC"
+                    ));
+                } else if class != "TrafficMonitorRs.ProcessDetails.v1" && retained {
                     failures.push(format!("{class} retained pixels behind its background"));
                 }
                 SelectObject(dc, old);

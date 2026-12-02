@@ -7,16 +7,49 @@ use super::{
 };
 use traffic_monitor_rs::{localization as l10n, process_ranking::RankingColorMode};
 use windows::Win32::{
-    Foundation::{HWND, LPARAM, WPARAM},
+    Foundation::{HWND, LPARAM, RECT, WPARAM},
     Graphics::Gdi::{DeleteObject, InvalidateRect},
     UI::{
         Controls::{LVM_SETBKCOLOR, LVM_SETCOLUMNWIDTH, LVM_SETTEXTBKCOLOR, LVM_SETTEXTCOLOR},
         HiDpi::GetDpiForWindow,
-        WindowsAndMessaging::{GetDlgItem, IsWindow, SendMessageW, WM_SETFONT},
+        WindowsAndMessaging::{GetClientRect, GetDlgItem, IsWindow, SendMessageW, WM_SETFONT},
     },
 };
 
 impl State {
+    pub(super) fn present_background(&self, hwnd: HWND) -> windows::core::Result<()> {
+        if !self.presentation.visible.get() {
+            return Ok(());
+        }
+        let mut client = RECT::default();
+        // SAFETY: query the live UI-thread window before borrowing the renderer for submission.
+        let dpi = unsafe {
+            GetClientRect(hwnd, &raw mut client)?;
+            GetDpiForWindow(hwnd).max(96)
+        };
+        let size = (
+            client.right.max(0).cast_unsigned(),
+            client.bottom.max(0).cast_unsigned(),
+        );
+        let color = self.theme.colors().0;
+        // SAFETY: the window owns the renderer and detaches it in WM_NCDESTROY.
+        let changed = unsafe {
+            self.background
+                .borrow_mut()
+                .present(hwnd, size, dpi, color)?
+        };
+        #[cfg(test)]
+        if changed {
+            self.presentation
+                .background_frames
+                .set(self.presentation.background_frames.get() + 1);
+            self.presentation.background_color.set(Some(color));
+        }
+        #[cfg(not(test))]
+        let _ = changed;
+        Ok(())
+    }
+
     pub(super) fn apply_color_mode(
         &self,
         hwnd: HWND,
@@ -81,6 +114,7 @@ impl State {
             }
             InvalidateRect(Some(hwnd), None, true).ok()?;
         }
+        self.present_background(hwnd)?;
         if let Some(error) = self.theme.error.borrow().as_ref() {
             return Err(windows::core::Error::new(
                 windows::Win32::Foundation::E_FAIL,

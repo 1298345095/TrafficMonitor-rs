@@ -34,11 +34,16 @@ pub(super) struct State {
     pub actions: ActionState,
     pub controls: Controls,
     pub theme: ThemeResources,
+    pub background: RefCell<traffic_monitor_rs::native_background::Renderer>,
     pub presentation: Presentation,
     pub log: RefCell<Option<Rc<RefCell<RunLog>>>>,
 }
 #[derive(Default)]
 pub(super) struct Presentation {
+    #[cfg(test)]
+    pub background_frames: Cell<usize>,
+    #[cfg(test)]
+    pub background_color: Cell<Option<u32>>,
     pub visible: Cell<bool>,
     pub error: RefCell<Option<String>>,
     pub status_text: RefCell<String>,
@@ -95,6 +100,7 @@ impl State {
             actions: ActionState::new(actions, action_dialogs),
             controls: Controls::default(),
             theme,
+            background: RefCell::new(traffic_monitor_rs::native_background::Renderer::default()),
             presentation: Presentation {
                 error: RefCell::new(error),
                 ..Presentation::default()

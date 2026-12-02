@@ -34,6 +34,9 @@ struct PreparedFrame {
 
 impl State {
     pub(super) fn render(&self, hwnd: HWND) {
+        if let Err(error) = self.present_background(hwnd) {
+            tracing::warn!(%error, "details background submission failed");
+        }
         let frame = self.prepare_frame();
         self.apply_table_update(&frame.table);
         // SAFETY: the frozen frame owns every label buffer, and preparation released all

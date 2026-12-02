@@ -315,6 +315,11 @@ fn run_private(evidence: PathBuf, desktop: usize) -> (usize, usize, String) {
         let widget =
             window::ProcessDetailsWindow::create(owner, root.clone(), Rc::clone(&model), handle)
                 .unwrap();
+        assert_eq!(
+            widget.background_for_test(),
+            (0, None),
+            "hidden creation must not initialize the GPU backdrop"
+        );
         widget.disable_process_lookups_for_test();
         let snapshot = ProcessSnapshot {
             session_id: 1,
@@ -337,6 +342,10 @@ fn run_private(evidence: PathBuf, desktop: usize) -> (usize, usize, String) {
         };
         model.borrow_mut().update(Some(&snapshot));
         widget.show();
+        assert!(
+            widget.background_for_test().0 > 0,
+            "first background is submitted before show returns"
+        );
         let hwnd = widget.hwnd();
         let list = GetDlgItem(Some(hwnd), 2800).unwrap();
         let mut expand = NMITEMACTIVATE {
@@ -465,11 +474,17 @@ fn run_private(evidence: PathBuf, desktop: usize) -> (usize, usize, String) {
         assert!(SetWindowSubclass(hwnd, Some(count_paints), 1, 0).as_bool());
         assert!(SetWindowSubclass(list, Some(count_paints), 2, 0).as_bool());
         STABLE_PAINTS.with(|count| count.set(0));
+        let stable_background = widget.background_for_test();
         for _ in 0..3 {
             widget.refresh();
             pump();
         }
         let stable_paints = STABLE_PAINTS.with(Cell::get);
+        assert_eq!(
+            widget.background_for_test(),
+            stable_background,
+            "unchanged samples do not resubmit the background"
+        );
         assert!(RemoveWindowSubclass(hwnd, Some(count_paints), 1).as_bool());
         assert!(RemoveWindowSubclass(list, Some(count_paints), 2).as_bool());
         drop(widget);

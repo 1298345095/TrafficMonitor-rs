@@ -215,6 +215,12 @@ fn saved_shared_mode_colors_new_details_without_changing_details_settings() {
             SetWindowLongPtrW(parent, GWLP_USERDATA, (&raw const *pair) as isize);
             pair.details.show();
             pair.ranking.show();
+            assert!(pair.details.background_for_test().0 > 0);
+            assert_eq!(
+                pair.details.background_for_test().1,
+                Some(GetSysColor(COLOR_WINDOW)),
+                "GPU backdrop must use the same readable fallback palette as native controls"
+            );
             let list = GetDlgItem(Some(pair.details.hwnd()), 2800).unwrap();
             let ranking =
                 FindWindowExW(None, None, w!("TrafficMonitorRs.ProcessRanking.v1"), None).unwrap();
@@ -436,6 +442,11 @@ fn saved_shared_mode_colors_new_details_without_changing_details_settings() {
             } else {
                 0x00f9_f9f9
             };
+            assert_eq!(
+                pair.details.background_for_test().1,
+                Some(u32::try_from(background).unwrap()),
+                "Options must commit the GPU backdrop without a sampling refresh"
+            );
             let text = if mode.is_dark() {
                 0x00f0_f0f0
             } else {
