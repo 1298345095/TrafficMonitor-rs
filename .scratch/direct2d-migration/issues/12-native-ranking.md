@@ -1,6 +1,6 @@
 # 迁移原生 Top 5 排行窗口正文
 
-Status: claimed
+Status: resolved
 Type: task
 
 继续用户授权的渐进迁移。将旧原生 Top 5 窗口的背景、文字、速率测量和图标绘制
@@ -40,7 +40,21 @@ HDC GetPixel 不再读取排行 GPU 正文；相关主题断言改为成功提�
 Clippy 命令完成，修改的生产绘制模块没有告警，仓库其他既有告警保留。
 
 日志和后续冻结包目录：`E:/RIIR/TrafficMonitor-rs-notes/native-ranking-20261202/`。
-正式包核验完成后补充源提交及回执。
+
+## Answer
+
+已在 codex/direct2d-native-ranking 完成，冻结源提交为
+e8bfc7240984f9e1edd0631bf06b69b2e8214e8f。Build ID 为
+0.1.0-e8bfc7240984-1796222931398，两个产品构建均从 core 提供同一身份。
+EXE/PDB GUID+age、外置符号和解压后 52 文件清单/哈希校验通过。
+
+桌面 EXE 12,704,256 B、服务 EXE 1,616,384 B、ZIP 5,877,123 B；两个产品仍使用
+动态 VCRUNTIME140.dll，导入表无 gdiplus.dll。没有启动真实产品做人工界面观察。
+
+正式包回执：`package-e8bfc72/receipt.json`；汇总：`verification-summary.json`；
+源代码检查：`source-audit.json`，均位于上述 notes 目录。ZIP SHA256：
+EAAE638955A62CBAEDA6894F61B3253CDF16A36186F4B01FC91BE3A800870A04。
+收尾提交只更新验收记录，不改变冻结产品代码。
 
 参考：[合成层与子 HWND 的顺序](https://learn.microsoft.com/en-us/windows/win32/api/dcomp/nf-dcomp-idcompositiondevice-createtargetforhwnd)、
 [WIC 预乘格式与 Direct2D](https://learn.microsoft.com/en-us/windows/win32/api/wincodec/nf-wincodec-iwicformatconverter-initialize)。
