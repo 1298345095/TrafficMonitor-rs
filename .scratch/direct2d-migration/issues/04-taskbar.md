@@ -1,6 +1,6 @@
 # 任务栏绘制迁移
 
-Status: resolved
+Status: claimed
 Type: task
 Blocked by: 03
 
@@ -45,3 +45,5 @@ Blocked by: 03
 2026-12-01 用户确认事件响应版恢复过程中短暂隐藏但已无重叠，issue 07 resolved；新增速率单位切换引发的宽度变化，见 [issue 08](08-stable-rate-width.md)。
 
 2026-12-01 宽度修复版实机观察通过，issue 08 resolved。任务栏阶段已完成：实际透明背景、悬停/右键入口、Explorer 恢复、稳定宽度均有本轮或前轮观察记录。恢复时采用短暂隐藏后异步重排；不将该行为描述为无中断恢复。最后验证程序已正常退出，租约释放，日常用户数据校验未变化。包源提交 `252dbef`，回执与证据见 issue 08。
+
+2026-12-01 用户补充关闭透明后背景仍透明，重新打开实机验收，追踪 [issue 09](09-opaque-taskbar-background.md)。前轮透明模式与恢复记录不覆盖这个新发现的不透明背景问题。

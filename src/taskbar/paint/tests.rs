@@ -242,6 +242,37 @@ fn rate_unit_budget_is_stable_across_fonts_dpi_formats_and_collection_states() {
 }
 
 #[test]
+fn opaque_backgrounds_cover_the_surface_and_toggle_back_to_transparency() {
+    for warp in [false, true] {
+        let mut gpu = Gpu::new(warp);
+        let mut appearance = Appearance::default();
+        for dpi in [96, 144, 192] {
+            for background in [0, 0xff_ff_ff, 0x12_34_56] {
+                appearance.colors.set_background(background);
+                appearance.colors.per_item = false;
+                appearance.colors.items[0] = [if background == 0 { 0xff_ff_ff } else { 0 }; 2];
+                for transparent in [false, true, false] {
+                    appearance.colors.set_background_transparent(transparent);
+                    let frame = gpu.draw(
+                        &memory(&appearance, 40, 1),
+                        &GraphHistory::default(),
+                        dpi,
+                        Axis::Horizontal,
+                        48 * i32::try_from(dpi).unwrap() / 96,
+                    );
+                    if transparent {
+                        assert_eq!(frame.pixel(1, 1)[3], 0, "opaque background survived toggle");
+                    } else {
+                        assert!(frame.pixels.chunks_exact(4).all(|pixel| pixel[3] == 255));
+                        assert!(frame.count_color(background) > frame.pixels.len() / 8);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn presets_and_alpha_render_on_hardware_and_warp_without_color_key_holes() {
     for warp in [false, true] {
         let mut gpu = Gpu::new(warp);

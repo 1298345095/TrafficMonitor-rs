@@ -225,11 +225,13 @@ pub(super) fn draw(
     // SAFETY: caller owns this active Direct2D draw scope. Alpha applies only to the background;
     // matching foreground/graph RGB values are still drawn and retain their antialiased edges.
     unsafe {
-        target.Clear(if !preview && palette.is_background_transparent() {
-            None
-        } else {
-            Some(&colorref(palette.background))
-        });
+        target.Clear(None);
+        if preview || !palette.is_background_transparent() {
+            // An opaque clear color alone did not reach the composed Shell child on the
+            // real desktop, despite passing texture readback. Submit an explicit primitive.
+            let brush = target.CreateSolidColorBrush(&colorref(palette.background), None)?;
+            target.FillRectangle(&dip(client, dpi), &brush);
+        }
         target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
         target.SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
     }
