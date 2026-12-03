@@ -74,6 +74,8 @@ WIC 解码工厂在背景复制为冻结 BGRA 后释放。离屏预览的 WIC/Di
 
 `desktop/ui_protocol.rs` 定义跨线程传递的 Rust 值：快照、功能命令、回复和界面 action。它不依赖 Reactor 组件、HWND 或数字菜单 ID。
 
+共享快照使用 `ArcSwap` 发布，各组件持有 `Arc<Snapshot>`。桌面先比较有效采样、发布身份、配置和本地日期等输入，变化时再构造快照；不变的基础数据及设备选择列表继续共享。快照、写入门、最新请求槽和按需工作线程的具体边界见 [ADR 0013](adr/0013-immutable-snapshot-publication.md)。
+
 `modern_ui.rs` 组合以下适配器：
 
 - `modern_ui/runtime.rs` 拥有 STA 线程、通道及 join。
@@ -119,13 +121,15 @@ WIC 解码工厂在背景复制为冻结 BGRA 后释放。离屏预览的 WIC/Di
 
 `process_monitor/controller.rs` 是桌面的采集句柄与线程生命周期入口。`controller/worker.rs` 协调服务恢复、选择 epoch、会话进度与新鲜度；`pending.rs` 用单个请求状态及 deadline 表示正在等待的回复；`projection.rs` 拥有历史接纳、详情与排行累计和快照发布；`view.rs` 定义公开投影。
 
+`view.rs` 的读者直接加载不可变 `Arc`，UI 保存失败与后台发布通过同一个短写入门串行读改写。进程历史 worker 按数据、范围、日期、平均速率分母和排序参数缓存投影，实际变化时发布新版本；入账、逐区间保存和退出排空仍由该 worker 串行执行。
+
 一次 IPC batch 的历史接纳 token 在读取分支内持有，管理服务的回调在该作用域之外执行。改变网卡选择时保留 crossing interval fence；重新连接不会重放已经消费的区间。
 
 ## 采样与历史记录
 
 `history::MeasuredTraffic` 表示已测量的一个流量区间，只包含序号与上传、下载字节数。`HistoryRecorder` 接收这个窄输入，按序号去重，并按区间结束时的本地日期累计。历史领域不读取 `BaseSnapshot`；已有 `observe(&snapshot, date)` 调用通过监控层的转换继续工作。
 
-`history/owner.rs` 中的 `HistoryOwner` 持有 recorder，负责加载、保存重试、导入、错误去重及结果发布。`HistoryReader` 只提供缓存快照、诊断事件和导入结果。两者之间的缓存读取使用 `try_lock`，界面读取不触发磁盘操作。
+`history/owner.rs` 中的 `HistoryOwner` 持有 recorder，负责加载、保存重试、导入、错误去重及结果发布。`HistoryReader` 从 `ArcSwapOption` 加载共享缓存快照，通过独立 `mpsc` 通道取得诊断事件和导入完成结果。界面读取使用已有发布内容。
 
 `monitor/worker.rs` 保留原有单线程执行顺序：完成历史区间处理后发布监控快照，等待下一条命令或采样周期。导入依次提交文件、更新历史缓存、发送 import 事件、发布完成结果，因此完成通知出现时界面能够读取已提交的数据。保存失败后的待写区间保留原日期，缺失新采样时仍可重试。
 
