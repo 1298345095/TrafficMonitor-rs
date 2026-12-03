@@ -31,6 +31,9 @@ pub(super) struct Mailbox {
     bytes: usize,
     lost: u64,
     oversized: bool,
+    // The encoded reply owns these intervals while a write is pending. Some may
+    // leave the bounded queue before that write completes; only the rest are acked.
+    sending: Option<usize>,
 }
 impl Mailbox {
     pub fn push(&mut self, snapshot: ProcessSnapshot) {
@@ -43,7 +46,11 @@ impl Mailbox {
         while self.pending.len() >= MAX_INTERVALS || self.bytes + size > MAX_PENDING_BYTES {
             if let Some((_, size)) = self.pending.pop_front() {
                 self.bytes -= size;
-                self.lost = self.lost.saturating_add(1);
+                if let Some(remaining) = self.sending.as_mut().filter(|count| **count > 0) {
+                    *remaining -= 1;
+                } else {
+                    self.lost = self.lost.saturating_add(1);
+                }
             }
         }
         self.bytes += size;
@@ -80,11 +87,20 @@ impl Mailbox {
         }
         Ok((reply, count))
     }
-    pub fn delivered(&mut self, count: usize) {
-        for (_, size) in self.pending.drain(..count) {
-            self.bytes -= size;
-        }
+    pub fn sending(&mut self, count: usize) {
+        debug_assert!(self.sending.is_none());
+        debug_assert!(count <= self.pending.len());
+        self.sending = Some(count);
+        // This loss count is now owned by the encoded reply. New losses belong
+        // to the next reply, including when the current frame contains no rows.
         self.lost = 0;
+    }
+    pub fn delivered(&mut self) {
+        if let Some(remaining) = self.sending.take() {
+            for (_, size) in self.pending.drain(..remaining) {
+                self.bytes -= size;
+            }
+        }
     }
 }
 
@@ -155,9 +171,10 @@ mod tests {
             decoded.snapshots.iter().map(|s| s.sequence).collect::<Vec<_>>(),
             [1, 2]
         );
+        mailbox.sending(count);
         // A completed interval arriving before acknowledgement must survive it.
         mailbox.push(snapshot(4, "new.exe".into()));
-        mailbox.delivered(count);
+        mailbox.delivered();
         let (reply, count) = mailbox.reply(500).unwrap();
         assert_eq!(count, 2);
         let decoded: IntervalBatch = serde_json::from_slice(&reply).unwrap();
@@ -166,8 +183,109 @@ mod tests {
             [3, 4]
         );
         assert_eq!(decoded.lost_intervals, 0);
-        mailbox.delivered(count);
+        mailbox.sending(count);
+        mailbox.delivered();
         assert_eq!(mailbox.pending.len(), 0);
         assert_eq!(mailbox.bytes, 0);
+    }
+
+    fn sequences(mailbox: &Mailbox) -> Vec<u64> {
+        mailbox.pending.iter().map(|(item, _)| item.sequence).collect()
+    }
+
+    #[test]
+    fn an_empty_pending_reply_preserves_intervals_arriving_before_completion() {
+        let mut mailbox = Mailbox {
+            lost: 7,
+            ..Mailbox::default()
+        };
+        let (reply, count) = mailbox.reply(500).unwrap();
+        assert_eq!(count, 0);
+        mailbox.sending(count);
+        assert_eq!(mailbox.sending, Some(0));
+        mailbox.push(snapshot(1, "new.exe".into()));
+        mailbox.delivered();
+        assert_eq!(sequences(&mailbox), [1]);
+        assert_eq!(mailbox.lost, 0);
+        let decoded: IntervalBatch = serde_json::from_slice(&reply).unwrap();
+        assert!(decoded.snapshots.is_empty());
+        assert_eq!(decoded.lost_intervals, 7);
+    }
+
+    #[test]
+    fn pending_write_acknowledges_only_the_original_prefix_still_in_the_queue() {
+        let mut mailbox = Mailbox::default();
+        for sequence in 1..=32 {
+            mailbox.push(snapshot(sequence, "old.exe".into()));
+        }
+        let (reply, count) = mailbox.reply(500).unwrap();
+        mailbox.sending(count);
+        for sequence in 33..=37 {
+            mailbox.push(snapshot(sequence, "new.exe".into()));
+        }
+        assert_eq!(mailbox.pending.len(), MAX_INTERVALS);
+        mailbox.delivered();
+        assert_eq!(sequences(&mailbox), (33..=37).collect::<Vec<_>>());
+        assert_eq!(mailbox.lost, 0);
+        let decoded: IntervalBatch = serde_json::from_slice(&reply).unwrap();
+        assert_eq!(decoded.snapshots.len(), 32);
+        assert_eq!(decoded.snapshots.first().unwrap().sequence, 1);
+        assert_eq!(decoded.snapshots.last().unwrap().sequence, 32);
+        assert_eq!(
+            mailbox.bytes,
+            mailbox.pending.iter().map(|(_, size)| size).sum::<usize>()
+        );
+    }
+
+    #[test]
+    fn pending_write_keeps_new_losses_after_the_entire_encoded_prefix_is_evicted() {
+        let mut mailbox = Mailbox::default();
+        for sequence in 1..=35 {
+            mailbox.push(snapshot(sequence, "old.exe".into()));
+        }
+        let (reply, count) = mailbox.reply(500).unwrap();
+        mailbox.sending(count);
+        for sequence in 36..=75 {
+            mailbox.push(snapshot(sequence, "new.exe".into()));
+        }
+        assert_eq!(mailbox.sending, Some(0));
+        mailbox.delivered();
+        assert_eq!(sequences(&mailbox), (44..=75).collect::<Vec<_>>());
+        let decoded: IntervalBatch = serde_json::from_slice(&reply).unwrap();
+        assert_eq!(decoded.lost_intervals, 3);
+        assert_eq!(decoded.snapshots.first().unwrap().sequence, 4);
+        assert_eq!(decoded.snapshots.last().unwrap().sequence, 35);
+        let (next, count) = mailbox.reply(500).unwrap();
+        assert_eq!(count, 32);
+        let next: IntervalBatch = serde_json::from_slice(&next).unwrap();
+        assert_eq!(next.lost_intervals, 8);
+    }
+
+    #[test]
+    fn byte_budget_evictions_distinguish_encoded_intervals_from_unsent_intervals() {
+        let mut mailbox = Mailbox::default();
+        let name = "\"\\\n".repeat(MAX_MESSAGE / 16);
+        for sequence in 1..=3 {
+            mailbox.push(snapshot(sequence, name.clone()));
+        }
+        let (reply, count) = mailbox.reply(500).unwrap();
+        assert_eq!(count, 2);
+        mailbox.sending(count);
+        for sequence in 4..=8 {
+            mailbox.push(snapshot(sequence, name.clone()));
+            assert!(mailbox.bytes <= MAX_PENDING_BYTES);
+        }
+        mailbox.delivered();
+        assert_eq!(sequences(&mailbox), (4..=8).collect::<Vec<_>>());
+        assert_eq!(mailbox.lost, 1);
+        assert_eq!(
+            mailbox.bytes,
+            mailbox.pending.iter().map(|(_, size)| size).sum::<usize>()
+        );
+        let decoded: IntervalBatch = serde_json::from_slice(&reply).unwrap();
+        assert_eq!(
+            decoded.snapshots.iter().map(|s| s.sequence).collect::<Vec<_>>(),
+            [1, 2]
+        );
     }
 }
