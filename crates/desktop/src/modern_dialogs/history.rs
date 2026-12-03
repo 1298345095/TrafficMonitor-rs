@@ -20,26 +20,19 @@ pub struct QueryResult {
     calendar: Option<CalendarMonth>,
     maximum: u128,
 }
-#[derive(Clone)]
 struct Query {
     source: Option<Arc<HistorySnapshot>>,
     request: BrowserQuery,
     calendar: bool,
 }
 impl Query {
-    fn matches(&self, other: &Self) -> bool {
-        let same_source = match (&self.source, &other.source) {
-            (Some(source), Some(other)) => Arc::ptr_eq(source, other),
-            (None, None) => true,
-            _ => false,
-        };
-        same_source && self.request == other.request && self.calendar == other.calendar
-    }
     fn run(&self) -> Result<QueryResult, String> {
-        let browser = self.source.as_ref().map_or_else(
-            || HistoryBrowser::new(Vec::new()),
-            |source| HistoryBrowser::from_snapshot(Arc::clone(source)),
-        );
+        // The UI hands off only its publication; row ownership is prepared on the worker.
+        let rows = self
+            .source
+            .as_ref()
+            .map_or_else(Vec::new, |source| source.rows.clone());
+        let browser = HistoryBrowser::new(rows);
         let (table, calendar) = if self.calendar {
             let calendar = browser
                 .calendar(
@@ -89,10 +82,7 @@ pub struct History {
     loaded: bool,
     start: String,
     end: String,
-    publication: Option<Arc<HistorySnapshot>>,
     source: Option<Arc<HistorySnapshot>>,
-    today: LocalDate,
-    query: Option<Query>,
     result: Option<Arc<BrowserResult>>,
     calendar_month: Option<Arc<CalendarMonth>>,
     maximum: u128,
@@ -122,7 +112,7 @@ impl History {
                 .history
                 .as_ref()
                 .map_or(&[][..], |source| source.rows.as_slice()),
-            snapshot.local_date,
+            LocalDate::now,
         );
         let loaded = error.is_empty();
         Self {
@@ -130,10 +120,7 @@ impl History {
             settings,
             start: start.to_string(),
             end: end.to_string(),
-            publication: snapshot.history.clone(),
             source: snapshot.history.clone(),
-            today: snapshot.local_date,
-            query: None,
             result: None,
             calendar_month: None,
             maximum: 0,
@@ -233,21 +220,7 @@ impl History {
                     self.revision += 1;
                 }
             }
-            Message::All => {
-                let (start, end) = date_range(
-                    self.source
-                        .as_ref()
-                        .map_or(&[][..], |source| source.rows.as_slice()),
-                    self.today,
-                );
-                self.start = start.to_string();
-                self.end = end.to_string();
-                self.dirty = true;
-                if self.page != 0 {
-                    self.page = 0;
-                    self.revision += 1;
-                }
-            }
+            Message::All => self.select_all_dates(LocalDate::now),
             Message::Sort(index) => {
                 let sort = [
                     SortColumn::Date,
@@ -291,10 +264,7 @@ impl History {
                             }
                             self.revision += 1;
                         }
-                        Err(error) => {
-                            self.query = None;
-                            self.error = error;
-                        }
+                        Err(error) => self.error = error,
                     }
                 }
             }
@@ -304,13 +274,27 @@ impl History {
             self.save_dirty = true;
         }
     }
+    fn select_all_dates(&mut self, now: impl FnOnce() -> LocalDate) {
+        let (start, end) = date_range(
+            self.source
+                .as_ref()
+                .map_or(&[][..], |source| source.rows.as_slice()),
+            now,
+        );
+        self.start = start.to_string();
+        self.end = end.to_string();
+        self.dirty = true;
+        if self.page != 0 {
+            self.page = 0;
+            self.revision += 1;
+        }
+    }
     fn receive_snapshot(&mut self, snapshot: &super::super::Snapshot) {
-        self.today = snapshot.local_date;
         let Some(next) = &snapshot.history else {
             return;
         };
         if self
-            .publication
+            .source
             .as_ref()
             .is_some_and(|previous| Arc::ptr_eq(previous, next))
         {
@@ -322,10 +306,9 @@ impl History {
             .as_ref()
             .is_none_or(|source| source.rows != next.rows)
         {
-            self.source = Some(Arc::clone(next));
             self.dirty = true;
         }
-        self.publication = Some(Arc::clone(next));
+        self.source = Some(Arc::clone(next));
     }
     fn take_query(&mut self) -> Option<(u64, Query)> {
         if !self.dirty {
@@ -343,7 +326,6 @@ impl History {
             Ok(dates) => dates,
             Err(error) => {
                 self.generation = self.generation.wrapping_add(1);
-                self.query = None;
                 self.error = tr(error).into();
                 return None;
             }
@@ -360,15 +342,7 @@ impl History {
             },
             calendar: self.settings.calendar,
         };
-        if self
-            .query
-            .as_ref()
-            .is_some_and(|previous| previous.matches(&query))
-        {
-            return None;
-        }
         self.generation = self.generation.wrapping_add(1);
-        self.query = Some(query.clone());
         Some((self.generation, query))
     }
     fn complete_save(&mut self, result: Result<String, String>) {
@@ -651,9 +625,10 @@ impl History {
     }
 }
 
-fn date_range(rows: &[DailyTraffic], today: LocalDate) -> (LocalDate, LocalDate) {
+fn date_range(rows: &[DailyTraffic], now: impl FnOnce() -> LocalDate) -> (LocalDate, LocalDate) {
     let mut dates = rows.iter().map(|row| row.date);
     let Some(first) = dates.next() else {
+        let today = now();
         return (today, today);
     };
     dates.fold((first, first), |(start, end), date| {

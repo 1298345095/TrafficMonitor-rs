@@ -25,15 +25,17 @@ fn unchanged_publications_and_presentation_choices_do_not_requery() {
     let source = Arc::clone(model.source.as_ref().unwrap());
     for _ in 0..3 {
         model.receive_snapshot(&snapshot);
-        model.update(Message::Apply);
         assert!(!finish_query(&mut model, &calls));
     }
     Arc::make_mut(snapshot.history.as_mut().unwrap()).status = "save recovered".into();
     model.receive_snapshot(&snapshot);
-    model.update(Message::All);
     assert!(!finish_query(&mut model, &calls));
     assert_eq!(model.status, "save recovered");
-    assert!(Arc::ptr_eq(&source, model.source.as_ref().unwrap()));
+    assert!(!Arc::ptr_eq(&source, model.source.as_ref().unwrap()));
+    assert!(Arc::ptr_eq(
+        snapshot.history.as_ref().unwrap(),
+        model.source.as_ref().unwrap()
+    ));
 
     let revision = model.revision;
     let unit = Unit::ALL.iter().position(|unit| *unit == Unit::KiB).unwrap();
@@ -49,6 +51,24 @@ fn unchanged_publications_and_presentation_choices_do_not_requery() {
         result.rows.iter().map(|row| row.traffic.total_bytes).max().unwrap()
     );
     assert_eq!(calls.get(), 1);
+}
+
+#[test]
+fn apply_and_all_repeat_the_memory_query_even_when_its_inputs_are_unchanged() {
+    let snapshot = snapshot();
+    let mut model = History::new(&snapshot);
+    let calls = Cell::new(0);
+    assert!(finish_query(&mut model, &calls));
+    let initial = Arc::clone(model.result.as_ref().unwrap());
+    for message in [Message::Apply, Message::All] {
+        let generation = model.generation;
+        model.update(message);
+        assert!(finish_query(&mut model, &calls));
+        assert_eq!(model.generation, generation + 1);
+        assert_eq!(model.result.as_ref().unwrap().as_ref(), initial.as_ref());
+        assert!(!finish_query(&mut model, &calls));
+    }
+    assert_eq!(calls.get(), 3);
 }
 
 #[test]
@@ -81,7 +101,7 @@ fn presentation_save_recovery_clears_only_its_error_without_a_query() {
 }
 
 #[test]
-fn shared_queries_refresh_imports_and_dates_and_reject_late_results() {
+fn query_inputs_retain_publications_and_reject_late_results() {
     let mut snapshot = snapshot();
     let first_date = LocalDate::new(2025, 12, 31).unwrap();
     let last_date = LocalDate::new(2026, 1, 2).unwrap();
@@ -106,7 +126,9 @@ fn shared_queries_refresh_imports_and_dates_and_reject_late_results() {
     let imported = Arc::clone(model.result.as_ref().unwrap());
     assert_eq!(imported.summary.total_bytes, original_total + 1024);
     assert!(imported.summary.upload_bytes.is_none());
-    model.update(Message::Result(old_generation, old_query.run().map(Box::new)));
+    let old_result = old_query.run().unwrap();
+    assert_eq!(old_result.table.summary.total_bytes, original_total);
+    model.update(Message::Result(old_generation, Ok(Box::new(old_result))));
     assert!(Arc::ptr_eq(&imported, model.result.as_ref().unwrap()));
 
     let next_date = LocalDate::new(2026, 1, 3).unwrap();
@@ -211,7 +233,7 @@ fn page_ranges_and_new_results_keep_shared_rows_and_valid_offsets() {
     model.update(Message::Apply);
     assert_eq!(model.page, 0);
     assert_eq!(model.revision, revision + 1);
-    assert!(model.take_query().is_none());
+    assert!(model.take_query().is_some());
     model.page = 1;
     Arc::make_mut(snapshot.history.as_mut().unwrap()).rows[0].upload_bytes += 1;
     model.receive_snapshot(&snapshot);
@@ -221,15 +243,19 @@ fn page_ranges_and_new_results_keep_shared_rows_and_valid_offsets() {
 }
 
 #[test]
-fn empty_all_dates_follow_the_published_local_date() {
+fn empty_all_reads_the_click_time_without_waiting_for_a_new_publication() {
     let mut snapshot = snapshot();
     Arc::make_mut(snapshot.history.as_mut().unwrap()).rows.clear();
     snapshot.local_date = LocalDate::new(2025, 12, 31).unwrap();
     let mut model = History::new(&snapshot);
+    model.select_all_dates(|| LocalDate::new(2025, 12, 31).unwrap());
     assert_eq!(model.start, "2025-12-31");
-    snapshot.local_date = LocalDate::new(2026, 1, 1).unwrap();
-    model.receive_snapshot(&snapshot);
-    model.update(Message::All);
+    // The source and its published date have not changed since the previous click.
+    model.select_all_dates(|| LocalDate::new(2026, 1, 1).unwrap());
     assert_eq!(model.start, "2026-01-01");
     assert_eq!(model.end, "2026-01-01");
+    assert!(Arc::ptr_eq(
+        snapshot.history.as_ref().unwrap(),
+        model.source.as_ref().unwrap()
+    ));
 }
