@@ -210,6 +210,8 @@ pub struct ProcessHistory {
     data: Stored,
     dirty: bool,
     revision: u64,
+    #[cfg(test)]
+    save_observer: Option<Box<dyn FnMut(bool) + Send>>,
 }
 struct HistoryTotal {
     name: String,
@@ -267,6 +269,8 @@ impl ProcessHistory {
             data,
             dirty: false,
             revision: 0,
+            #[cfg(test)]
+            save_observer: None,
         })
     }
     /// Consumes a completed measured interval once, independently of any view.
@@ -280,6 +284,12 @@ impl ProcessHistory {
         snapshot: &ProcessSnapshot,
         date: LocalDate,
     ) -> io::Result<()> {
+        self.record_date(snapshot, date)?;
+        self.save()
+    }
+    /// The worker may combine adjacent queued intervals before calling `save`.
+    /// Each interval still updates its own date and session watermark atomically.
+    fn record_date(&mut self, snapshot: &ProcessSnapshot, date: LocalDate) -> io::Result<()> {
         if snapshot.state == CaptureState::Available
             && snapshot.interval_ns > 0
             && snapshot.sequence
@@ -320,7 +330,7 @@ impl ProcessHistory {
                 self.revision = self.revision.wrapping_add(1);
             }
         }
-        self.save()
+        Ok(())
     }
     /// Retries a pending save without adding traffic.
     /// # Errors
@@ -342,9 +352,17 @@ impl ProcessHistory {
         })();
         if let Err(error) = result {
             let _ = fs::remove_file(&temporary);
+            #[cfg(test)]
+            if let Some(observer) = &mut self.save_observer {
+                observer(false);
+            }
             return Err(crate::history::at_path(&self.path, error));
         }
         self.dirty = false;
+        #[cfg(test)]
+        if let Some(observer) = &mut self.save_observer {
+            observer(true);
+        }
         Ok(())
     }
     #[must_use]

@@ -12,6 +12,9 @@ use std::{
     sync::{Arc, Mutex, mpsc},
     time::Duration,
 };
+mod batch;
+#[cfg(test)]
+mod batch_tests;
 
 enum Command {
     Observe(Box<ProcessSnapshot>),
@@ -296,10 +299,6 @@ fn publish(
     }));
 }
 
-#[allow(
-    clippy::too_many_lines,
-    reason = "one serial worker orders observations, imports, persistence and view publication"
-)]
 fn run(
     root: &std::path::Path,
     receiver: &mpsc::Receiver<Command>,
@@ -308,15 +307,41 @@ fn run(
     import_results: &Mutex<VecDeque<Result<String, String>>>,
     before_query: &mut impl FnMut(),
 ) {
-    let mut recorder = ProcessHistory::open(root);
+    run_owner(
+        root,
+        ProcessHistory::open(root),
+        receiver,
+        output,
+        diagnostics,
+        import_results,
+        before_query,
+    );
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "one serial worker orders observations, imports, persistence and view publication"
+)]
+fn run_owner(
+    root: &std::path::Path,
+    mut recorder: std::io::Result<ProcessHistory>,
+    receiver: &mpsc::Receiver<Command>,
+    output: &ArcSwap<ProcessHistoryView>,
+    diagnostics: &Mutex<VecDeque<HistoryDiagnostic>>,
+    import_results: &Mutex<VecDeque<Result<String, String>>>,
+    before_query: &mut impl FnMut(),
+) {
     let mut query = (HistoryRange::Today, ProcessSort::Download, true);
     let mut projection = Projection::default();
     let mut previous_error = None;
     let mut initial = true;
+    let mut pending = None;
     loop {
         let command = if initial {
             initial = false;
             None
+        } else if let Some(command) = pending.take() {
+            Some(command)
         } else {
             Some(receiver.recv_timeout(Duration::from_secs(1)))
         };
@@ -325,8 +350,20 @@ fn run(
         let result = match command {
             Some(Ok(Command::Observe(snapshot))) => {
                 if let Ok(recorder) = &mut recorder {
-                    HistoryTime::date_from_unix_ms(snapshot.sampled_at_unix_ms)
-                        .and_then(|date| recorder.observe_date(&snapshot, date))
+                    let outcome = batch::observe(recorder, *snapshot, receiver);
+                    pending = outcome.next;
+                    if let Some(error) = outcome.record_error {
+                        diagnostics
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .push_back(HistoryDiagnostic {
+                                operation: "record",
+                                result: "failed",
+                                message: error.to_string(),
+                                windows_error: crate::history::windows_error(&error),
+                            });
+                    }
+                    outcome.result
                 } else {
                     Ok(())
                 }
@@ -416,7 +453,7 @@ mod tests {
     use crate::process_import::{LegacyClock, ProcessHistoryImport};
     use crate::process_monitor::{CaptureState, ProcessIdentity, ProcessTraffic};
 
-    fn history() -> (PathBuf, ProcessHistory) {
+    pub(super) fn history() -> (PathBuf, ProcessHistory) {
         let root = std::env::temp_dir().join(format!(
             "tm-history-projection-{}-{}",
             std::process::id(),
@@ -436,7 +473,7 @@ mod tests {
             previous_day_seconds: [86_400; 29],
         }
     }
-    fn sample(sequence: u64, upload_bytes: u64) -> ProcessSnapshot {
+    pub(super) fn sample(sequence: u64, upload_bytes: u64) -> ProcessSnapshot {
         ProcessSnapshot {
             session_id: 1,
             sequence,
@@ -454,7 +491,7 @@ mod tests {
             ..ProcessSnapshot::idle()
         }
     }
-    fn output() -> ArcSwap<ProcessHistoryView> {
+    pub(super) fn output() -> ArcSwap<ProcessHistoryView> {
         ArcSwap::from_pointee(ProcessHistoryView {
             revision: 0,
             range: HistoryRange::Today,
@@ -465,7 +502,7 @@ mod tests {
             windows_error: None,
         })
     }
-    fn import(
+    pub(super) fn import(
         root: &std::path::Path,
         name: &str,
         timestamp: u64,
