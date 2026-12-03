@@ -16,6 +16,15 @@ pub struct IntervalBatch {
     pub snapshots: Vec<ProcessSnapshot>,
 }
 
+// Encoding borrows the queued intervals; delivery acknowledgement owns their removal.
+// Keep the wire fields identical to the owned decoding type above.
+#[derive(Serialize)]
+struct IntervalBatchRef<'a> {
+    refresh_ms: u32,
+    lost_intervals: u64,
+    snapshots: Vec<&'a ProcessSnapshot>,
+}
+
 #[derive(Default)]
 pub(super) struct Mailbox {
     pending: VecDeque<(ProcessSnapshot, usize)>,
@@ -55,10 +64,10 @@ impl Mailbox {
                 bytes += size;
                 bytes <= MAX_MESSAGE
             })
-            .map(|(snapshot, _)| snapshot.clone())
+            .map(|(snapshot, _)| snapshot)
             .collect::<Vec<_>>();
         let count = snapshots.len();
-        let reply = serde_json::to_vec(&IntervalBatch {
+        let reply = serde_json::to_vec(&IntervalBatchRef {
             refresh_ms,
             lost_intervals: self.lost,
             snapshots,
@@ -76,5 +85,89 @@ impl Mailbox {
             self.bytes -= size;
         }
         self.lost = 0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::process_monitor::{ProcessIdentity, ProcessTraffic};
+
+    fn snapshot(sequence: u64, name: String) -> ProcessSnapshot {
+        let mut snapshot = ProcessSnapshot::idle();
+        snapshot.session_id = 7;
+        snapshot.sequence = sequence;
+        snapshot.processes.push(ProcessTraffic {
+            identity: ProcessIdentity {
+                pid: 12,
+                started_at_100ns: Some(34),
+                name,
+            },
+            upload_bytes: 56,
+            download_bytes: 78,
+        });
+        snapshot
+    }
+
+    #[test]
+    fn borrowed_reply_preserves_the_owned_wire_format_and_pending_intervals() {
+        let snapshots = vec![
+            snapshot(1, "quoted\"\\\n进程.exe".into()),
+            snapshot(2, "next.exe".into()),
+        ];
+        let mut mailbox = Mailbox::default();
+        for snapshot in &snapshots {
+            mailbox.push(snapshot.clone());
+        }
+        mailbox.lost = u64::MAX;
+        let pending_bytes = mailbox.bytes;
+        let expected = IntervalBatch {
+            refresh_ms: u32::MAX,
+            lost_intervals: u64::MAX,
+            snapshots,
+        };
+        let (reply, count) = mailbox.reply(u32::MAX).unwrap();
+        assert_eq!(reply, serde_json::to_vec(&expected).unwrap());
+        assert_eq!(count, 2);
+        let decoded: IntervalBatch = serde_json::from_slice(&reply).unwrap();
+        assert_eq!(decoded.refresh_ms, expected.refresh_ms);
+        assert_eq!(decoded.lost_intervals, expected.lost_intervals);
+        assert_eq!(decoded.snapshots, expected.snapshots);
+        assert_eq!(mailbox.reply(u32::MAX).unwrap(), (reply, count));
+        assert_eq!(mailbox.pending.len(), count);
+        assert_eq!(mailbox.bytes, pending_bytes);
+    }
+
+    #[test]
+    fn bounded_reply_acknowledges_only_the_encoded_prefix() {
+        let mut mailbox = Mailbox::default();
+        // Escaping doubles these characters; three intervals fit the mailbox,
+        // while only two fit one frame.
+        let name = "\"\\\n".repeat(MAX_MESSAGE / 16);
+        for sequence in 1..=3 {
+            mailbox.push(snapshot(sequence, name.clone()));
+        }
+        let (reply, count) = mailbox.reply(500).unwrap();
+        assert_eq!(count, 2);
+        assert!(reply.len() <= MAX_MESSAGE);
+        let decoded: IntervalBatch = serde_json::from_slice(&reply).unwrap();
+        assert_eq!(
+            decoded.snapshots.iter().map(|s| s.sequence).collect::<Vec<_>>(),
+            [1, 2]
+        );
+        // A completed interval arriving before acknowledgement must survive it.
+        mailbox.push(snapshot(4, "new.exe".into()));
+        mailbox.delivered(count);
+        let (reply, count) = mailbox.reply(500).unwrap();
+        assert_eq!(count, 2);
+        let decoded: IntervalBatch = serde_json::from_slice(&reply).unwrap();
+        assert_eq!(
+            decoded.snapshots.iter().map(|s| s.sequence).collect::<Vec<_>>(),
+            [3, 4]
+        );
+        assert_eq!(decoded.lost_intervals, 0);
+        mailbox.delivered(count);
+        assert_eq!(mailbox.pending.len(), 0);
+        assert_eq!(mailbox.bytes, 0);
     }
 }
