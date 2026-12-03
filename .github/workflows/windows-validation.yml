@@ -20,17 +20,17 @@ jobs:
       - name: Use the runner's temporary build cache
         shell: pwsh
         run: '"CARGO_TARGET_DIR=$env:RUNNER_TEMP/trafficmonitor-target" >> $env:GITHUB_ENV'
-      - name: Install the project toolchain
-        run: rustup toolchain install 1.95.0 --profile minimal
+      - name: Install the stable Rust toolchain
+        run: rustup toolchain install stable --profile minimal
       - name: Check all application, service, test and example targets
-        run: cargo +1.95.0 check --workspace --all-targets --locked
+        run: cargo +stable check --workspace --all-targets --locked
       - name: Check the standalone collector dependency set
-        run: cargo +1.95.0 check --package traffic-monitor-collector --locked
+        run: cargo +stable check --package traffic-monitor-collector --locked
       - name: Run core and collector regressions
-        run: cargo +1.95.0 test --package traffic-monitor-core --package traffic-monitor-collector --lib --tests --locked -- --test-threads=1
+        run: cargo +stable test --package traffic-monitor-core --package traffic-monitor-collector --lib --tests --locked -- --test-threads=1
       - name: Run library and boundary regressions
         run: >-
-          cargo +1.95.0 test --package TrafficMonitor-rs --locked --lib
+          cargo +stable test --package TrafficMonitor-rs --locked --lib
           --test build_identity
           --test capture_description
           --test source_handoff_history
@@ -54,7 +54,7 @@ jobs:
           -- --test-threads=1
       - name: Exercise desktop lifecycle and retained native displays
         run: >-
-          cargo +1.95.0 test --package TrafficMonitor-rs --locked --no-fail-fast
+          cargo +stable test --package TrafficMonitor-rs --locked --no-fail-fast
           --test desktop_exit
           --test taskbar_display
           --test ranking_interactions
