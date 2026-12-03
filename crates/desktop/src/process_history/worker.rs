@@ -1,9 +1,11 @@
 //! A desktop-owned worker consumes every interval before any view coalescing.
-use super::{HistoryRange, HistoryTime, ProcessHistory};
+use super::{HistoryRange, HistoryTime, HistoryTotal, ProcessHistory};
 use crate::{
+    history::LocalDate,
     process_details::{ProcessDetailsRow, ProcessSort},
     process_monitor::ProcessSnapshot,
 };
+use arc_swap::ArcSwap;
 use std::{
     collections::VecDeque,
     path::PathBuf,
@@ -68,7 +70,7 @@ pub struct ProcessHistoryView {
 pub struct ProcessHistoryHandle {
     // UI/control admission closes promptly; current IPC-batch tokens finish independently.
     commands: Arc<Mutex<Option<mpsc::SyncSender<Command>>>>,
-    view: Arc<Mutex<Arc<ProcessHistoryView>>>,
+    view: Arc<ArcSwap<ProcessHistoryView>>,
     diagnostics: Arc<Mutex<VecDeque<HistoryDiagnostic>>>,
     thread: Arc<Mutex<Option<std::thread::JoinHandle<()>>>>,
     import_results: Arc<Mutex<VecDeque<Result<String, String>>>>,
@@ -92,7 +94,7 @@ impl ProcessHistoryHandle {
         mut before_query: impl FnMut() + Send + 'static,
     ) -> std::io::Result<Self> {
         let (commands, receiver) = mpsc::sync_channel(32);
-        let view = Arc::new(Mutex::new(Arc::new(ProcessHistoryView {
+        let view = Arc::new(ArcSwap::from_pointee(ProcessHistoryView {
             revision: 0,
             range: HistoryRange::Today,
             sort: ProcessSort::Download,
@@ -100,7 +102,7 @@ impl ProcessHistoryHandle {
             rows: Vec::new(),
             error: None,
             windows_error: None,
-        })));
+        }));
         let output = Arc::clone(&view);
         let diagnostics = Arc::new(Mutex::new(VecDeque::new()));
         let events = Arc::clone(&diagnostics);
@@ -128,12 +130,7 @@ impl ProcessHistoryHandle {
     }
     #[must_use]
     pub fn snapshot(&self) -> Arc<ProcessHistoryView> {
-        Arc::clone(
-            &self
-                .view
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-        )
+        self.view.load_full()
     }
     pub fn query(&self, range: HistoryRange, sort: ProcessSort, descending: bool) {
         self.send(Command::Query(range, sort, descending));
@@ -225,6 +222,80 @@ impl ProcessHistoryHandle {
         Ok(())
     }
 }
+
+#[derive(Default)]
+struct Projection {
+    totals_key: Option<(u64, HistoryRange, LocalDate)>,
+    totals: Vec<HistoryTotal>,
+    rows_key: Option<(u64, ProcessSort, bool)>,
+    clock: Option<(u64, HistoryRange, HistoryTime)>,
+}
+impl Projection {
+    fn time(&mut self, timestamp: u64, range: HistoryRange) -> std::io::Result<HistoryTime> {
+        let second = timestamp / 1000;
+        if let Some((previous, previous_range, time)) = self.clock
+            && previous == second
+            && previous_range == range
+        {
+            return Ok(time);
+        }
+        let time = HistoryTime::for_range(timestamp, range)?;
+        self.clock = Some((second, range, time));
+        Ok(time)
+    }
+    fn rows(
+        &mut self,
+        history: &ProcessHistory,
+        time: HistoryTime,
+        query: (HistoryRange, ProcessSort, bool),
+    ) -> Option<Vec<ProcessDetailsRow>> {
+        let totals_key = (history.revision, query.0, time.date);
+        if self.totals_key != Some(totals_key) {
+            self.totals = history.totals(query.0, time.date);
+            self.totals_key = Some(totals_key);
+            self.rows_key = None;
+        }
+        let rows_key = (time.seconds(query.0), query.1, query.2);
+        if self.rows_key == Some(rows_key) {
+            return None;
+        }
+        self.rows_key = Some(rows_key);
+        Some(super::project_rows(
+            &self.totals,
+            rows_key.0,
+            query.1,
+            query.2,
+        ))
+    }
+}
+
+fn publish(
+    output: &ArcSwap<ProcessHistoryView>,
+    query: (HistoryRange, ProcessSort, bool),
+    rows: Option<Vec<ProcessDetailsRow>>,
+    error: Option<String>,
+    windows_error: Option<i32>,
+) {
+    let previous = output.load();
+    if previous.revision != 0
+        && (previous.range, previous.sort, previous.descending) == query
+        && rows.as_ref().is_none_or(|rows| *rows == previous.rows)
+        && previous.error == error
+        && previous.windows_error == windows_error
+    {
+        return;
+    }
+    output.store(Arc::new(ProcessHistoryView {
+        revision: previous.revision.wrapping_add(1),
+        range: query.0,
+        sort: query.1,
+        descending: query.2,
+        rows: rows.unwrap_or_else(|| previous.rows.clone()),
+        error,
+        windows_error,
+    }));
+}
+
 #[allow(
     clippy::too_many_lines,
     reason = "one serial worker orders observations, imports, persistence and view publication"
@@ -232,14 +303,14 @@ impl ProcessHistoryHandle {
 fn run(
     root: &std::path::Path,
     receiver: &mpsc::Receiver<Command>,
-    output: &Mutex<Arc<ProcessHistoryView>>,
+    output: &ArcSwap<ProcessHistoryView>,
     diagnostics: &Mutex<VecDeque<HistoryDiagnostic>>,
     import_results: &Mutex<VecDeque<Result<String, String>>>,
     before_query: &mut impl FnMut(),
 ) {
     let mut recorder = ProcessHistory::open(root);
     let mut query = (HistoryRange::Today, ProcessSort::Download, true);
-    let mut revision = 1_u64;
+    let mut projection = Projection::default();
     let mut previous_error = None;
     let mut initial = true;
     loop {
@@ -254,8 +325,8 @@ fn run(
         let result = match command {
             Some(Ok(Command::Observe(snapshot))) => {
                 if let Ok(recorder) = &mut recorder {
-                    HistoryTime::from_unix_ms(snapshot.sampled_at_unix_ms)
-                        .and_then(|time| recorder.observe(&snapshot, time))
+                    HistoryTime::date_from_unix_ms(snapshot.sampled_at_unix_ms)
+                        .and_then(|date| recorder.observe_date(&snapshot, date))
                 } else {
                     Ok(())
                 }
@@ -292,51 +363,282 @@ fn run(
             }
             _ => recorder.as_mut().map_or(Ok(()), ProcessHistory::save),
         };
-        let error = recorder.as_ref().err().or(result.as_ref().err());
-        let mut next = ProcessHistoryView {
-            revision,
-            range: query.0,
-            sort: query.1,
-            descending: query.2,
-            rows: Vec::new(),
-            error: error.map(ToString::to_string),
-            windows_error: error.and_then(crate::history::windows_error),
-        };
+        let failure = recorder.as_ref().err().or(result.as_ref().err());
+        let mut error = failure.map(ToString::to_string);
+        let mut windows_error = failure.and_then(crate::history::windows_error);
+        let mut rows = Some(Vec::new());
         if let Ok(recorder) = &recorder {
-            match HistoryTime::now() {
-                Ok(time) => next.rows = recorder.rows(query.0, time, query.1, query.2),
-                Err(error) => next.error = Some(error.to_string()),
+            match super::now_unix_ms().and_then(|timestamp| projection.time(timestamp, query.0)) {
+                Ok(time) => rows = projection.rows(recorder, time, query),
+                Err(failure) => {
+                    projection.rows_key = None;
+                    error = Some(failure.to_string());
+                    windows_error = crate::history::windows_error(&failure);
+                }
             }
         }
-        if opening || next.error != previous_error {
+        if opening || error != previous_error {
             diagnostics
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .push_back(HistoryDiagnostic {
                     operation: if opening { "open" } else { "record" },
-                    result: if next.error.is_some() {
+                    result: if error.is_some() {
                         "failed"
                     } else if opening {
                         "loaded"
                     } else {
                         "recovered"
                     },
-                    message: next.error.clone().unwrap_or_else(|| {
+                    message: error.clone().unwrap_or_else(|| {
                         format!(
                             "{}: process history ready",
                             root.join(super::HISTORY_FILE).display()
                         )
                     }),
-                    windows_error: next.windows_error,
+                    windows_error,
                 });
-            previous_error.clone_from(&next.error);
+            previous_error.clone_from(&error);
         }
-        revision = revision.wrapping_add(1);
-        *output
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Arc::new(next);
+        publish(output, query, rows, error, windows_error);
         if shutdown {
             break;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        Arc, ArcSwap, HistoryRange, HistoryTime, LocalDate, PathBuf, ProcessHistory,
+        ProcessHistoryView, ProcessSnapshot, ProcessSort, Projection, publish,
+    };
+    use crate::process_import::{LegacyClock, ProcessHistoryImport};
+    use crate::process_monitor::{CaptureState, ProcessIdentity, ProcessTraffic};
+
+    fn history() -> (PathBuf, ProcessHistory) {
+        let root = std::env::temp_dir().join(format!(
+            "tm-history-projection-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let history = ProcessHistory::open(&root).unwrap();
+        (root, history)
+    }
+    fn time(day: u16, elapsed_seconds: u64) -> HistoryTime {
+        HistoryTime {
+            date: LocalDate::new(2026, 10, day).unwrap(),
+            elapsed_seconds,
+            previous_day_seconds: [86_400; 29],
+        }
+    }
+    fn sample(sequence: u64, upload_bytes: u64) -> ProcessSnapshot {
+        ProcessSnapshot {
+            session_id: 1,
+            sequence,
+            interval_ns: 1_000_000_000,
+            state: CaptureState::Available,
+            processes: vec![ProcessTraffic {
+                identity: ProcessIdentity {
+                    pid: 42,
+                    started_at_100ns: Some(100),
+                    name: "worker.exe".into(),
+                },
+                upload_bytes,
+                download_bytes: 0,
+            }],
+            ..ProcessSnapshot::idle()
+        }
+    }
+    fn output() -> ArcSwap<ProcessHistoryView> {
+        ArcSwap::from_pointee(ProcessHistoryView {
+            revision: 0,
+            range: HistoryRange::Today,
+            sort: ProcessSort::Upload,
+            descending: false,
+            rows: Vec::new(),
+            error: None,
+            windows_error: None,
+        })
+    }
+    fn import(
+        root: &std::path::Path,
+        name: &str,
+        timestamp: u64,
+        upload: u64,
+    ) -> ProcessHistoryImport {
+        let mut bytes = Vec::new();
+        for value in [0x504e_4d48_u32, 4, 1] {
+            bytes.extend(value.to_le_bytes());
+        }
+        for value in ["imported.exe", "C:\\fixture\\imported.exe"] {
+            let text: Vec<_> = value.encode_utf16().collect();
+            bytes.extend(u32::try_from(text.len()).unwrap().to_le_bytes());
+            for character in text {
+                bytes.extend(character.to_le_bytes());
+            }
+        }
+        bytes.extend(1_u32.to_le_bytes());
+        for value in [timestamp, 0, upload] {
+            bytes.extend(value.to_le_bytes());
+        }
+        for _ in 0..3 {
+            bytes.extend(0_u32.to_le_bytes());
+        }
+        let path = root.join(name);
+        std::fs::write(&path, bytes).unwrap();
+        ProcessHistoryImport::read(
+            &path,
+            LegacyClock {
+                wall_unix_ms: timestamp,
+                uptime_ms: 0,
+            },
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn view_identity_changes_for_data_query_clock_and_errors_without_recounting_intervals() {
+        let (root, mut history) = history();
+        let interval = sample(1, 120);
+        history.observe(&interval, time(24, 60)).unwrap();
+        let mut projection = Projection::default();
+        let output = output();
+        let query = (HistoryRange::Today, ProcessSort::Upload, false);
+        publish(
+            &output,
+            query,
+            projection.rows(&history, time(24, 60), query),
+            None,
+            None,
+        );
+        let first = output.load_full();
+        assert_eq!(first.rows[0].upload_rate, Some(2.0));
+
+        history.observe(&interval, time(24, 60)).unwrap();
+        let unchanged = projection.rows(&history, time(24, 60), query);
+        assert!(unchanged.is_none());
+        publish(&output, query, unchanged, None, None);
+        assert!(Arc::ptr_eq(&first, &output.load_full()));
+
+        publish(
+            &output,
+            query,
+            projection.rows(&history, time(24, 120), query),
+            None,
+            None,
+        );
+        let later = output.load_full();
+        assert_eq!(later.rows[0].upload_total, 120);
+        assert_eq!(later.rows[0].upload_rate, Some(1.0));
+        assert_eq!(later.revision, first.revision + 1);
+
+        let sorted = (HistoryRange::Today, ProcessSort::Name, true);
+        publish(
+            &output,
+            sorted,
+            projection.rows(&history, time(24, 120), sorted),
+            None,
+            None,
+        );
+        assert_eq!(output.load().sort, ProcessSort::Name);
+        publish(&output, sorted, None, Some("save failed".into()), Some(5));
+        let failed = output.load_full();
+        assert_eq!(failed.rows[0].upload_total, 120);
+        publish(&output, sorted, None, Some("save failed".into()), Some(5));
+        assert!(Arc::ptr_eq(&failed, &output.load_full()));
+        publish(&output, sorted, None, None, None);
+        assert!(output.load().error.is_none());
+
+        publish(
+            &output,
+            sorted,
+            projection.rows(&history, time(25, 1), sorted),
+            None,
+            None,
+        );
+        assert!(output.load().rows.is_empty());
+        history.observe(&sample(2, 15), time(25, 1)).unwrap();
+        publish(
+            &output,
+            sorted,
+            projection.rows(&history, time(25, 1), sorted),
+            None,
+            None,
+        );
+        assert_eq!(output.load().rows[0].upload_total, 15);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn yesterday_ignores_today_elapsed_time_and_keeps_full_local_day_divisor() {
+        let (root, mut history) = history();
+        history.observe(&sample(1, 82_800), time(23, 10)).unwrap();
+        let mut projection = Projection::default();
+        let query = (HistoryRange::Yesterday, ProcessSort::Name, false);
+        let mut clock = time(24, 60);
+        clock.previous_day_seconds[0] = 82_800;
+        let rows = projection.rows(&history, clock, query).unwrap();
+        assert_eq!(rows[0].upload_rate, Some(1.0));
+        clock.elapsed_seconds = 3600;
+        assert!(projection.rows(&history, clock, query).is_none());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn same_second_import_invalidates_totals_while_receipt_only_changes_keep_the_view() {
+        let (root, mut history) = history();
+        let timestamp = 1_792_800_000_000;
+        let clock = HistoryTime::from_unix_ms(timestamp).unwrap();
+        let query = (HistoryRange::Today, ProcessSort::UploadTotal, false);
+        let mut projection = Projection::default();
+        let output = output();
+        history
+            .import(&import(&root, "first.dat", timestamp, 120))
+            .unwrap();
+        publish(
+            &output,
+            query,
+            projection.rows(&history, clock, query),
+            None,
+            None,
+        );
+        let first = output.load_full();
+        assert_eq!(first.rows[0].upload_total, 120);
+
+        history
+            .import(&import(&root, "moved.dat", timestamp, 120))
+            .unwrap();
+        let unchanged = projection.rows(&history, clock, query);
+        assert!(unchanged.is_none());
+        publish(&output, query, unchanged, None, None);
+        assert!(Arc::ptr_eq(&first, &output.load_full()));
+        let saved: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(root.join(super::super::HISTORY_FILE)).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            saved["imported"]["source"],
+            serde_json::to_value(root.join("moved.dat")).unwrap()
+        );
+
+        history
+            .import(&import(&root, "updated.dat", timestamp, 240))
+            .unwrap();
+        publish(
+            &output,
+            query,
+            projection.rows(&history, clock, query),
+            None,
+            None,
+        );
+        let updated = output.load_full();
+        assert_eq!(updated.rows[0].upload_total, 240);
+        assert_eq!(updated.revision, first.revision + 1);
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

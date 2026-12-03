@@ -302,3 +302,29 @@ fn exact_process_names_aggregate_members_without_claiming_a_live_lifetime() {
     );
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn multi_day_average_uses_the_full_sum_even_when_displayed_total_saturates() {
+    let root = root();
+    let mut history = ProcessHistory::open(&root).unwrap();
+    history
+        .observe(&sample(1, 100, u64::MAX, 0), time(23, 1))
+        .unwrap();
+    history
+        .observe(&sample(2, 100, u64::MAX, 0), time(24, 1))
+        .unwrap();
+    let rows = history.rows(
+        HistoryRange::Last3Days,
+        time(24, 1),
+        ProcessSort::Upload,
+        false,
+    );
+    assert_eq!(rows[0].upload_total, u64::MAX);
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "matches the displayed approximate average"
+    )]
+    let expected = (u128::from(u64::MAX) * 2) as f64 / 172_801.0;
+    assert_eq!(rows[0].upload_rate, Some(expected));
+    fs::remove_dir_all(root).unwrap();
+}
