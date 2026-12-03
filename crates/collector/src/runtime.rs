@@ -5,6 +5,13 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use traffic_monitor_core::service::{PIPE_NAME, PipeServer, SERVICE_NAME as NAME, ServiceLocation};
+use traffic_monitor_core::windows_bindings::scm::{
+    RegisterServiceCtrlHandlerExW, SERVICE_ACCEPT_SHUTDOWN, SERVICE_ACCEPT_STOP,
+    SERVICE_CONTROL_INTERROGATE, SERVICE_CONTROL_SHUTDOWN, SERVICE_CONTROL_STOP, SERVICE_RUNNING,
+    SERVICE_START_PENDING, SERVICE_STATUS, SERVICE_STATUS_HANDLE, SERVICE_STOP_PENDING,
+    SERVICE_STOPPED, SERVICE_TABLE_ENTRYW, SERVICE_WIN32_OWN_PROCESS, SetServiceStatus,
+    StartServiceCtrlDispatcherW,
+};
 use traffic_monitor_core::{
     crashes::{self, CrashConfig},
     diagnostics::{Event, Level, RunLog},
@@ -12,13 +19,6 @@ use traffic_monitor_core::{
         CaptureCollector, CaptureError, CaptureSource, CaptureState, ConnectionMonitor,
         NetworkTopology, ProcessSnapshot,
     },
-};
-use windows::Win32::System::Services::{
-    RegisterServiceCtrlHandlerExW, SERVICE_ACCEPT_SHUTDOWN, SERVICE_ACCEPT_STOP,
-    SERVICE_CONTROL_INTERROGATE, SERVICE_CONTROL_SHUTDOWN, SERVICE_CONTROL_STOP, SERVICE_RUNNING,
-    SERVICE_START_PENDING, SERVICE_STATUS, SERVICE_STATUS_CURRENT_STATE, SERVICE_STATUS_HANDLE,
-    SERVICE_STOP_PENDING, SERVICE_STOPPED, SERVICE_TABLE_ENTRYW, SERVICE_WIN32_OWN_PROCESS,
-    SetServiceStatus, StartServiceCtrlDispatcherW,
 };
 use windows_strings::PWSTR;
 
@@ -36,7 +36,9 @@ pub fn dispatch() -> io::Result<()> {
         SERVICE_TABLE_ENTRYW::default(),
     ];
     // SAFETY: service table is terminated and remains live throughout the blocking dispatcher.
-    unsafe { StartServiceCtrlDispatcherW(table.as_ptr()) }.map_err(win)
+    unsafe { StartServiceCtrlDispatcherW(table.as_ptr()) }
+        .ok()
+        .map_err(win)
 }
 unsafe extern "system" fn control(
     code: u32,
@@ -44,7 +46,7 @@ unsafe extern "system" fn control(
     _: *mut core::ffi::c_void,
     _: *mut core::ffi::c_void,
 ) -> u32 {
-    match code {
+    match code.cast_signed() {
         SERVICE_CONTROL_STOP | SERVICE_CONTROL_SHUTDOWN => {
             STOP.store(true, Ordering::Release);
             0
@@ -59,16 +61,12 @@ unsafe extern "system" fn service_main(_: u32, _: *mut PWSTR) {
         std::process::abort();
     }
 }
-fn report(
-    handle: SERVICE_STATUS_HANDLE,
-    state: SERVICE_STATUS_CURRENT_STATE,
-    error: u32,
-) -> io::Result<()> {
-    let value = SERVICE_STATUS {
-        dwServiceType: SERVICE_WIN32_OWN_PROCESS,
-        dwCurrentState: state,
+fn report(handle: SERVICE_STATUS_HANDLE, state: i32, error: u32) -> io::Result<()> {
+    let mut value = SERVICE_STATUS {
+        dwServiceType: SERVICE_WIN32_OWN_PROCESS.cast_unsigned(),
+        dwCurrentState: state.cast_unsigned(),
         dwControlsAccepted: if state == SERVICE_RUNNING {
-            SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN
+            (SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN).cast_unsigned()
         } else {
             0
         },
@@ -82,7 +80,9 @@ fn report(
         ..Default::default()
     };
     // SAFETY: handler registration owns this status handle until ServiceMain returns.
-    unsafe { SetServiceStatus(handle, &raw const value) }.map_err(win)
+    unsafe { SetServiceStatus(handle, &raw mut value) }
+        .ok()
+        .map_err(win)
 }
 #[allow(
     clippy::too_many_lines,
@@ -91,9 +91,10 @@ fn report(
 fn run() {
     STOP.store(false, Ordering::Release);
     // SAFETY: callback has the SCM ABI; no context pointer is used.
-    let Ok(handle) = (unsafe { RegisterServiceCtrlHandlerExW(NAME, Some(control), None) }) else {
+    let handle = unsafe { RegisterServiceCtrlHandlerExW(NAME, Some(control), None) };
+    if handle.is_null() {
         return;
-    };
+    }
     let mut log = ServiceLocation::resolve()
         .and_then(|location| RunLog::start_service(&location.diagnostics));
     let _diagnostics = log.as_ref().ok().map(RunLog::enter);
@@ -343,6 +344,23 @@ fn win(error: windows_result::Error) -> io::Error {
 mod tests {
     use super::*;
     use std::{cell::Cell, fs};
+
+    #[test]
+    fn generated_dispatcher_retains_the_not_launched_by_scm_error() {
+        const ERROR_FAILED_SERVICE_CONTROLLER_CONNECT: i32 = 1063;
+        let error = dispatch().unwrap_err();
+        assert_eq!(
+            error.raw_os_error(),
+            Some(ERROR_FAILED_SERVICE_CONTROLLER_CONNECT)
+        );
+    }
+
+    #[test]
+    fn generated_status_report_retains_invalid_handle_errors() {
+        const ERROR_INVALID_HANDLE: i32 = 6;
+        let error = report(std::ptr::null_mut(), SERVICE_RUNNING, 0).unwrap_err();
+        assert_eq!(error.raw_os_error(), Some(ERROR_INVALID_HANDLE));
+    }
 
     #[test]
     fn failed_runtime_flushes_diagnostic_then_exits_without_reporting_stopped() {
