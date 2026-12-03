@@ -179,6 +179,7 @@ struct ViewState {
     font: Font,
     font_spec: TaskbarFont,
     content: RefCell<DisplayContent>,
+    update_pending: Cell<bool>,
     graphs: RefCell<GraphHistory>,
     layout: Cell<paint::MeasuredLayout>,
 }
@@ -401,14 +402,23 @@ impl TaskbarDisplay {
     /// # Errors
     /// Returns an error when the owned child is gone or Win32 cannot update its content.
     pub fn update(&self, content: DisplayContent) -> Result<(), String> {
-        let text = wide(&content.text());
-        if let Some(frame) = content.taskbar_frame() {
-            self.state.graphs.borrow_mut().observe(frame);
+        if *self.state.content.borrow() != content {
+            if let Some(frame) = content.taskbar_frame() {
+                self.state.graphs.borrow_mut().observe(frame);
+            }
+            self.state.content.replace(content);
+            self.state.update_pending.set(true);
         }
-        self.state.content.replace(content);
         if !self.owns_window() {
             return Err("taskbar child no longer exists".into());
         }
+        if !self.state.update_pending.get() && self.state.surface.borrow().is_valid() {
+            return Ok(());
+        }
+        // Retain failed submissions for the next tick even when the surface is still valid.
+        // Frame equality includes the observation, so equal readings still advance graphs.
+        self.state.update_pending.set(true);
+        let text = wide(&self.state.content.borrow().text());
         // SAFETY: only this owner's child is updated; the text buffer lasts through the call.
         unsafe {
             SetWindowTextW(self.window, PCWSTR(text.as_ptr()))
@@ -419,6 +429,7 @@ impl TaskbarDisplay {
         }
         self.state.present(self.window)?;
         self.sync_input()?;
+        self.state.update_pending.set(false);
         Ok(())
     }
 
@@ -854,6 +865,7 @@ fn view_state(
         font,
         font_spec,
         content: RefCell::new(content),
+        update_pending: Cell::new(false),
         graphs: RefCell::new(graphs),
         layout: Cell::new(layout),
     })
