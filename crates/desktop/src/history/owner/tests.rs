@@ -27,6 +27,31 @@ fn legacy(root: &Path) -> LegacyHistoryImport {
 }
 
 #[test]
+fn readers_share_one_publication_and_keep_it_after_replacement() {
+    let (publisher, reader) = channel();
+    assert!(reader.snapshot().is_none());
+    publisher.publish(HistorySnapshot {
+        rows: Vec::new(),
+        status: "first publication".into(),
+        error: None,
+    });
+    let first = reader.snapshot().unwrap();
+    let repeated = reader.snapshot().unwrap();
+    assert!(Arc::ptr_eq(&first, &repeated));
+
+    publisher.publish(HistorySnapshot {
+        rows: Vec::new(),
+        status: "replacement".into(),
+        error: Some("save failed".into()),
+    });
+    let replacement = reader.snapshot().unwrap();
+    assert!(!Arc::ptr_eq(&first, &replacement));
+    assert_eq!(first.status, "first publication");
+    assert!(first.error.is_none());
+    assert_eq!(replacement.error.as_deref(), Some("save failed"));
+}
+
+#[test]
 fn committed_import_rows_are_visible_before_its_event_and_completion() {
     let root = root();
     let import = legacy(&root);
@@ -40,14 +65,11 @@ fn committed_import_rows_are_visible_before_its_event_and_completion() {
     );
 
     thread::scope(|scope| {
-        // Hold only the completion slot: the committed projection and its event
-        // must still be published while acknowledgement waits for this reader.
-        let completion = reader.import_result.lock().unwrap();
         let task = scope.spawn(|| owner.import(&import));
+        let completion = reader.import_result.recv_timeout(Duration::from_secs(3));
         let event = reader.events.recv_timeout(Duration::from_secs(3));
         let visible = reader.snapshot();
         let persisted = HistoryRecorder::open(&root).unwrap().rows();
-        drop(completion);
         task.join().unwrap();
 
         let event = event.unwrap();
@@ -57,9 +79,36 @@ fn committed_import_rows_are_visible_before_its_event_and_completion() {
         assert!(visible.error.is_none());
         assert_eq!(visible.rows, expected);
         assert_eq!(persisted, expected);
-        assert!(reader.take_import_result().unwrap().unwrap().changed);
+        assert!(completion.unwrap().unwrap().changed);
+        assert!(reader.take_import_result().is_none());
         assert_eq!(reader.snapshot().unwrap().rows, expected);
     });
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn consecutive_import_completions_are_delivered_in_order_without_overwriting() {
+    let root = root();
+    let import = legacy(&root);
+    let (publisher, reader) = channel();
+    let mut owner = HistoryOwner::open(Some(&root), publisher);
+    reader.events();
+
+    owner.import(&import);
+    owner.import(&import);
+    let first = reader.take_import_result().unwrap().unwrap();
+    let repeated = reader.take_import_result().unwrap().unwrap();
+    assert!(first.changed);
+    assert!(!repeated.changed);
+    assert!(reader.take_import_result().is_none());
+    assert_eq!(reader.snapshot().unwrap().rows, import.rows());
+    let events = reader.events();
+    assert_eq!(events.len(), 2);
+    assert!(
+        events
+            .iter()
+            .all(|event| event.operation == "import" && event.error.is_none())
+    );
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -102,8 +151,9 @@ fn failed_import_retains_the_published_native_rows_and_can_be_retried() {
     fs::remove_dir(&backup).unwrap();
     owner.import(&import);
     assert!(reader.take_import_result().unwrap().unwrap().changed);
-    let rows = reader.snapshot().unwrap().rows;
+    let snapshot = reader.snapshot().unwrap();
+    let rows = &snapshot.rows;
     assert_eq!((rows[0].date, rows[0].total_bytes()), (date, 5138));
-    assert_eq!(HistoryRecorder::open(&root).unwrap().rows(), rows);
+    assert_eq!(&HistoryRecorder::open(&root).unwrap().rows(), rows);
     fs::remove_dir_all(root).unwrap();
 }

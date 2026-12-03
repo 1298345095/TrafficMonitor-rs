@@ -3,11 +3,12 @@ use super::{
     DailyTraffic, HISTORY_FILE, HistoryRecorder, LegacyHistoryImport, LegacyImportResult,
     LocalDate, MeasuredTraffic, windows_error,
 };
+use arc_swap::ArcSwapOption;
 use std::{
     io,
     path::Path,
     sync::{
-        Arc, Mutex,
+        Arc,
         mpsc::{self, Receiver, Sender},
     },
 };
@@ -41,13 +42,13 @@ pub struct HistoryEvent {
 
 /// Cached projections and completion notices; this side never opens a history file.
 pub(crate) struct HistoryReader {
-    snapshot: Arc<Mutex<Option<HistorySnapshot>>>,
+    snapshot: Arc<ArcSwapOption<HistorySnapshot>>,
     events: Receiver<HistoryEvent>,
-    import_result: Arc<Mutex<Option<Result<LegacyImportResult, String>>>>,
+    import_result: Receiver<Result<LegacyImportResult, String>>,
 }
 impl HistoryReader {
-    pub(crate) fn snapshot(&self) -> Option<HistorySnapshot> {
-        self.snapshot.try_lock().ok()?.clone()
+    pub(crate) fn snapshot(&self) -> Option<Arc<HistorySnapshot>> {
+        self.snapshot.load_full()
     }
 
     pub(crate) fn events(&self) -> Vec<HistoryEvent> {
@@ -55,21 +56,19 @@ impl HistoryReader {
     }
 
     pub(crate) fn take_import_result(&self) -> Option<Result<LegacyImportResult, String>> {
-        self.import_result.try_lock().ok()?.take()
+        self.import_result.try_recv().ok()
     }
 }
 
 /// Moved to the existing sampling thread before any history I/O is performed.
 pub(crate) struct HistoryPublisher {
-    snapshot: Arc<Mutex<Option<HistorySnapshot>>>,
+    snapshot: Arc<ArcSwapOption<HistorySnapshot>>,
     events: Sender<HistoryEvent>,
-    import_result: Arc<Mutex<Option<Result<LegacyImportResult, String>>>>,
+    import_result: Sender<Result<LegacyImportResult, String>>,
 }
 impl HistoryPublisher {
     fn publish(&self, snapshot: HistorySnapshot) {
-        if let Ok(mut slot) = self.snapshot.lock() {
-            *slot = Some(snapshot);
-        }
+        self.snapshot.store(Some(Arc::new(snapshot)));
     }
 
     fn event(&self, event: HistoryEvent) {
@@ -77,26 +76,26 @@ impl HistoryPublisher {
     }
 
     fn import_result(&self, result: io::Result<LegacyImportResult>) {
-        if let Ok(mut slot) = self.import_result.lock() {
-            *slot = Some(result.map_err(|error| error.to_string()));
-        }
+        let _ = self
+            .import_result
+            .send(result.map_err(|error| error.to_string()));
     }
 }
 
 pub(crate) fn channel() -> (HistoryPublisher, HistoryReader) {
-    let snapshot = Arc::new(Mutex::new(None));
-    let import_result = Arc::new(Mutex::new(None));
+    let snapshot = Arc::new(ArcSwapOption::empty());
+    let (import_result, import_results) = mpsc::channel();
     let (sender, events) = mpsc::channel();
     (
         HistoryPublisher {
             snapshot: Arc::clone(&snapshot),
             events: sender,
-            import_result: Arc::clone(&import_result),
+            import_result,
         },
         HistoryReader {
             snapshot,
             events,
-            import_result,
+            import_result: import_results,
         },
     )
 }

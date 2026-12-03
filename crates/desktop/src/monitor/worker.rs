@@ -3,6 +3,7 @@ use crate::history::{
     HistoryEvent, HistorySnapshot, LegacyHistoryImport, LegacyImportResult, LocalDate,
     owner::{self, HistoryOwner, HistoryReader},
 };
+use arc_swap::ArcSwapOption;
 use std::{
     io,
     path::PathBuf,
@@ -23,14 +24,14 @@ enum Command {
     Stop,
 }
 
-/// A single-slot snapshot mailbox. Windows queries never run while holding its lock.
+/// An immutable latest observation. Windows queries remain on the sampling owners.
 pub struct MonitorWorker {
     disk: super::disk::DiskWorker,
     disk_device: Mutex<Option<String>>,
     gpu: super::gpu::GpuWorker,
     gpu_device: Mutex<(Option<String>, Option<String>)>,
     commands: Sender<Command>,
-    latest: Arc<Mutex<Option<(Instant, BaseSnapshot)>>>,
+    latest: Arc<ArcSwapOption<(Instant, BaseSnapshot)>>,
     history: HistoryReader,
     thread: Option<thread::JoinHandle<()>>,
 }
@@ -55,7 +56,7 @@ impl MonitorWorker {
         let gpu = super::gpu::GpuWorker::start()?;
         let (commands, receiver) = mpsc::channel();
         let (history_output, history) = owner::channel();
-        let latest = Arc::new(Mutex::new(None));
+        let latest = Arc::new(ArcSwapOption::empty());
         let output = Arc::clone(&latest);
         let thread = thread::Builder::new()
             .name("base-monitor".into())
@@ -70,9 +71,7 @@ impl MonitorWorker {
                     snapshot.cpu_percent = cpu.sample(snapshot.cpu_percent);
                     let observed_at = Instant::now();
                     history.observe(snapshot.measured_traffic, LocalDate::now());
-                    if let Ok(mut slot) = output.lock() {
-                        *slot = Some((observed_at, snapshot));
-                    }
+                    output.store(Some(Arc::new((observed_at, snapshot))));
                     match receiver.recv_timeout(refresh_interval) {
                         Ok(Command::Select(selection)) => monitor.select(selection),
                         Ok(Command::CpuUsage(method)) => cpu.select(method),
@@ -167,7 +166,7 @@ impl MonitorWorker {
             .map_err(|_| "基础采样线程已停止。".into())
     }
     #[must_use]
-    pub fn history_snapshot(&self) -> Option<HistorySnapshot> {
+    pub fn history_snapshot(&self) -> Option<Arc<HistorySnapshot>> {
         self.history.snapshot()
     }
 
@@ -176,7 +175,7 @@ impl MonitorWorker {
         self.history.events()
     }
 
-    /// A busy mailbox never stalls the UI; old data is explicitly unavailable.
+    /// Reads the latest observation without taking a publication lock; old data is unavailable.
     #[must_use]
     pub fn snapshot(&self) -> Option<BaseSnapshot> {
         self.snapshot_observation().map(|(_, snapshot)| snapshot)
@@ -185,8 +184,8 @@ impl MonitorWorker {
     /// This is not a complete sequence of raw samples; the mailbox still coalesces publications.
     #[must_use]
     pub fn snapshot_observation(&self) -> Option<(Instant, BaseSnapshot)> {
-        let slot = self.latest.try_lock().ok()?;
-        let (at, snapshot) = slot.as_ref()?;
+        let observation = self.latest.load_full()?;
+        let (at, snapshot) = observation.as_ref();
         let mut snapshot = snapshot.clone();
         if let Ok(selected) = self.disk_device.try_lock() {
             snapshot.disk = self.disk.snapshot(selected.as_deref());

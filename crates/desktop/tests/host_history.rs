@@ -262,7 +262,7 @@ fn worker_exposes_actionable_load_failure_for_ui_and_diagnostics() {
         );
         std::thread::sleep(Duration::from_millis(25));
     };
-    assert!(state.error.unwrap().contains("host-traffic.json"));
+    assert!(state.error.as_deref().unwrap().contains("host-traffic.json"));
     assert!(state.status.contains("重启"));
     let events = worker.history_events();
     assert!(

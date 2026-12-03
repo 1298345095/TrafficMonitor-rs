@@ -1,9 +1,10 @@
 use super::{GpuCounters, GpuSnapshot, SystemGpuCounters};
 use crate::monitor::Reading;
+use arc_swap::ArcSwapOption;
 use std::{
     io,
     sync::{
-        Arc, Mutex,
+        Arc,
         mpsc::{self, Sender},
     },
     thread,
@@ -18,13 +19,13 @@ enum Command {
 
 pub(in crate::monitor) struct GpuWorker {
     commands: Sender<Command>,
-    latest: Arc<Mutex<Option<(Instant, GpuCounters)>>>,
+    latest: Arc<ArcSwapOption<(Instant, GpuCounters)>>,
 }
 
 impl GpuWorker {
     pub fn start() -> io::Result<Self> {
         let (commands, receiver) = mpsc::channel();
-        let latest = Arc::new(Mutex::new(None));
+        let latest = Arc::new(ArcSwapOption::empty());
         let output = Arc::clone(&latest);
         thread::Builder::new()
             .name("gpu-monitor".into())
@@ -33,9 +34,7 @@ impl GpuWorker {
                 let mut interval = Duration::from_secs(1);
                 loop {
                     let counters = source.sample();
-                    if let Ok(mut slot) = output.lock() {
-                        *slot = Some((Instant::now(), counters));
-                    }
+                    output.store(Some(Arc::new((Instant::now(), counters))));
                     match receiver.recv_timeout(interval) {
                         Ok(Command::Reset) => source.reset(),
                         Ok(Command::Interval(value)) => interval = value,
@@ -54,12 +53,10 @@ impl GpuWorker {
         let _ = self.commands.send(Command::Interval(interval));
     }
     pub fn snapshot(&self, selected: Option<&str>, current_luid: Option<&str>) -> GpuSnapshot {
-        let Some(slot) = self.latest.try_lock().ok() else {
+        let Some(observation) = self.latest.load_full() else {
             return GpuSnapshot::default();
         };
-        let Some((at, counters)) = slot.as_ref() else {
-            return GpuSnapshot::default();
-        };
+        let (at, counters) = observation.as_ref();
         let mut snapshot = counters.snapshot_for_device(selected, current_luid);
         if at.elapsed() > Duration::from_secs(5) {
             snapshot.percent = Reading::Unavailable("GPU 采样已中断；其他监控继续工作".into());

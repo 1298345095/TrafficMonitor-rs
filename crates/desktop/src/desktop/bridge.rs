@@ -76,11 +76,7 @@ impl WindowState {
             base: snapshot
                 .as_ref()
                 .map(|snapshot| std::sync::Arc::new(snapshot.clone())),
-            history: self
-                .sampling
-                .worker
-                .history_snapshot()
-                .map(std::sync::Arc::new),
+            history: self.sampling.worker.history_snapshot(),
             diagnostics: {
                 let log = self.run_log.borrow();
                 format!(

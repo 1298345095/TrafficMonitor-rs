@@ -1,9 +1,10 @@
 use super::{DiskCounters, DiskSnapshot, SystemDiskCounters};
 use crate::monitor::Reading;
+use arc_swap::ArcSwapOption;
 use std::{
     io,
     sync::{
-        Arc, Mutex,
+        Arc,
         mpsc::{self, Sender},
     },
     thread,
@@ -16,12 +17,12 @@ enum Command {
 }
 pub(in crate::monitor) struct DiskWorker {
     commands: Sender<Command>,
-    latest: Arc<Mutex<Option<(Instant, DiskCounters)>>>,
+    latest: Arc<ArcSwapOption<(Instant, DiskCounters)>>,
 }
 impl DiskWorker {
     pub fn start() -> io::Result<Self> {
         let (commands, receiver) = mpsc::channel();
-        let latest = Arc::new(Mutex::new(None));
+        let latest = Arc::new(ArcSwapOption::empty());
         let output = Arc::clone(&latest);
         thread::Builder::new()
             .name("disk-monitor".into())
@@ -37,9 +38,7 @@ impl DiskWorker {
                         );
                         source.reset();
                     }
-                    if let Ok(mut slot) = output.lock() {
-                        *slot = Some((Instant::now(), counters));
-                    }
+                    output.store(Some(Arc::new((Instant::now(), counters))));
                     match receiver.recv_timeout(interval) {
                         Ok(Command::Reset) => source.reset(),
                         Ok(Command::Interval(value)) => interval = value,
@@ -57,12 +56,10 @@ impl DiskWorker {
         let _ = self.commands.send(Command::Interval(interval));
     }
     pub fn snapshot(&self, selected: Option<&str>) -> DiskSnapshot {
-        let Some(slot) = self.latest.try_lock().ok() else {
+        let Some(observation) = self.latest.load_full() else {
             return DiskSnapshot::default();
         };
-        let Some((at, counters)) = slot.as_ref() else {
-            return DiskSnapshot::default();
-        };
+        let (at, counters) = observation.as_ref();
         let mut snapshot = counters.snapshot(selected);
         if at.elapsed() > Duration::from_secs(5) {
             snapshot.percent = Reading::Unavailable("磁盘采样已中断；其他监控继续工作".into());
