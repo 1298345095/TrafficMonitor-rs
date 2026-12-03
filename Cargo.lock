@@ -6,6 +6,7 @@ version = 4
 name = "TrafficMonitor-rs"
 version = "0.1.0"
 dependencies = [
+ "arc-swap",
  "embed-resource",
  "log",
  "native-tls",
