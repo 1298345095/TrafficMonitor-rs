@@ -3,6 +3,7 @@ use super::super::ui_protocol::Feature;
 use super::{Action, HoverAction, Input, ShellMessage, Snapshot, dialogs, tr};
 use std::{
     collections::{BTreeMap, BTreeSet},
+    sync::Arc,
     time::Duration,
 };
 use traffic_monitor_rs::{
@@ -37,7 +38,7 @@ pub(super) enum Message {
 }
 pub(super) struct HoverWindow {
     input: HoverInput,
-    snapshot: Snapshot,
+    snapshot: Arc<Snapshot>,
     presentation: HoverCardPresentation,
     timer: Option<ComponentTimer>,
     icons: Option<ProcessIconCache>,
@@ -57,7 +58,7 @@ impl Component for HoverWindow {
         });
         Self {
             input: input.clone(),
-            snapshot: input.common.snapshot.lock().expect("snapshot lock").clone(),
+            snapshot: input.common.snapshot.load_full(),
             presentation: HoverCardPresentation::default(),
             timer: Some(context.set_timeout(POLL_INTERVAL, Message::Poll)),
             icons: None,
@@ -76,13 +77,7 @@ impl Component for HoverWindow {
             Message::Poll => {
                 self.presentation = self.input.common.hover.presentation();
                 if self.presentation.visible {
-                    self.snapshot = self
-                        .input
-                        .common
-                        .snapshot
-                        .lock()
-                        .expect("snapshot lock")
-                        .clone();
+                    self.snapshot = self.input.common.snapshot.load_full();
                     self.refresh_icons();
                 }
                 let presentation = self.presentation;

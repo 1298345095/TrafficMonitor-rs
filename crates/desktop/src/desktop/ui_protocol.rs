@@ -27,6 +27,8 @@ pub(super) struct DeviceChoice {
     reason = "read-only projection of independent monitoring, logging and startup preferences"
 )]
 pub(super) struct Snapshot {
+    /// Date-sensitive projections must refresh even if all sampler values are unchanged.
+    pub local_date: traffic_monitor_rs::history::LocalDate,
     pub display: DisplaySettings,
     pub silent_startup: bool,
     pub root: Option<std::path::PathBuf>,
@@ -45,8 +47,8 @@ pub(super) struct Snapshot {
     pub metrics: Vec<(String, String)>,
     pub networks: Vec<(NetworkSelection, String)>,
     pub network: NetworkSelection,
-    pub gpus: Vec<DeviceChoice>,
-    pub disks: Vec<DeviceChoice>,
+    pub gpus: Arc<[DeviceChoice]>,
+    pub disks: Arc<[DeviceChoice]>,
     pub collection: bool,
     pub debug: bool,
     pub gpu_session: Option<String>,

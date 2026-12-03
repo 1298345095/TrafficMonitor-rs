@@ -1,6 +1,7 @@
 //! Owns the settings STA thread and the value-only controller channels.
 use super::super::ui_protocol::Feature;
 use super::{Action, SavedSettings, Snapshot, hover, native, shell::Shell};
+use arc_swap::ArcSwap;
 use std::{
     sync::{Arc, Mutex, mpsc},
     thread::{self, JoinHandle},
@@ -34,7 +35,7 @@ impl Controller {
 /// The controller retains the thread until the desktop exits, including while settings are hidden.
 pub(in super::super) struct ModernUi {
     hover: traffic_monitor_rs::ranking_interactions::HoverCardBridge,
-    snapshot: Arc<Mutex<Snapshot>>,
+    snapshot: Arc<ArcSwap<Snapshot>>,
     events: mpsc::Sender<Event>,
     actions: mpsc::Receiver<Action>,
     thread: Option<JoinHandle<()>>,
@@ -43,7 +44,7 @@ pub(in super::super) struct ModernUi {
 impl ModernUi {
     pub fn start(snapshot: Snapshot, window: isize, visible: bool) -> std::io::Result<Self> {
         let hover = traffic_monitor_rs::ranking_interactions::HoverCardBridge::default();
-        let snapshot = Arc::new(Mutex::new(snapshot));
+        let snapshot = Arc::new(ArcSwap::from_pointee(snapshot));
         let (events, receiver) = mpsc::channel();
         let (sender, actions) = mpsc::channel();
         let controller = Controller { sender, window };
@@ -87,12 +88,16 @@ impl ModernUi {
     }
 
     pub fn publish(&self, snapshot: Snapshot) {
-        *self.snapshot.lock().expect("snapshot lock") = snapshot;
+        self.snapshot.store(Arc::new(snapshot));
+    }
+
+    pub fn current_snapshot(&self) -> Arc<Snapshot> {
+        self.snapshot.load_full()
     }
 
     #[cfg(test)]
     pub(super) fn snapshot(&self) -> Snapshot {
-        self.snapshot.lock().expect("snapshot lock").clone()
+        (*self.current_snapshot()).clone()
     }
 
     pub fn show(&self) -> bool {
@@ -137,7 +142,7 @@ impl Drop for ModernUi {
 #[derive(Clone)]
 pub(in super::super) struct Input {
     pub(super) hover: traffic_monitor_rs::ranking_interactions::HoverCardBridge,
-    pub(super) snapshot: Arc<Mutex<Snapshot>>,
+    pub(super) snapshot: Arc<ArcSwap<Snapshot>>,
     pub(super) events: Arc<Mutex<mpsc::Receiver<Event>>>,
     pub(super) controller: Controller,
     pub(super) visible: bool,

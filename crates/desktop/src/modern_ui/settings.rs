@@ -3,7 +3,10 @@ use super::{
     Action, DesktopCommand, DeviceChoice, Feature, FloatingPreference, Input, ShellMessage,
     Snapshot, dialogs, native, runtime::Event,
 };
-use std::{sync::mpsc, time::Duration};
+use std::{
+    sync::{Arc, mpsc},
+    time::Duration,
+};
 use traffic_monitor_rs::{
     display_settings::{MemoryUnit, MonitorItem, NetworkUnit},
     localization::text as tr,
@@ -62,7 +65,7 @@ pub(super) enum Message {
 
 pub(super) struct SettingsWindow {
     page: String,
-    snapshot: Snapshot,
+    snapshot: Arc<Snapshot>,
     draft: Draft,
     timer: Option<ComponentTimer>,
     status: String,
@@ -82,7 +85,7 @@ impl Component for SettingsWindow {
             native::install_close_policy(window.as_raw(), visible, controller);
             Message::Ready
         });
-        let snapshot = input.snapshot.lock().expect("snapshot lock").clone();
+        let snapshot = input.snapshot.load_full();
         Self {
             page: "overview".into(),
             draft: Draft::load(
@@ -296,12 +299,7 @@ impl SettingsWindow {
                 }
             }
         }
-        let snapshot = context
-            .input()
-            .snapshot
-            .lock()
-            .expect("snapshot lock")
-            .clone();
+        let snapshot = context.input().snapshot.load_full();
         if !self.saving {
             self.draft.refresh(
                 &snapshot.display,

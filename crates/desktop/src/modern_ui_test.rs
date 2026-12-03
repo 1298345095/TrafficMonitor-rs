@@ -129,6 +129,7 @@ fn process_fixture() -> Arc<traffic_monitor_rs::process_monitor::ProcessMonitorV
 
 pub(super) fn snapshot() -> Snapshot {
     Snapshot {
+        local_date: traffic_monitor_rs::history::LocalDate::now(),
         display: DisplaySettings::default(),
         silent_startup: true,
         root: None,
@@ -184,12 +185,14 @@ pub(super) fn snapshot() -> Snapshot {
             key: None,
             session: None,
             label: tr("ui.automatic_all_hardware_gpus").into(),
-        }],
+        }]
+        .into(),
         disks: vec![DeviceChoice {
             key: None,
             session: None,
             label: tr("ui.all_physical_disks").into(),
-        }],
+        }]
+        .into(),
         collection: false,
         debug: false,
         gpu_session: None,

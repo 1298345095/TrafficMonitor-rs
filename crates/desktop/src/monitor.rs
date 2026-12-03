@@ -71,7 +71,7 @@ impl NetworkRate {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct BaseSnapshot {
     pub interface_session_traffic: Vec<InterfaceSessionTraffic>,
     /// Exact bytes from one validated interval, never reconstructed from display rates.
@@ -96,7 +96,7 @@ impl From<&BaseSnapshot> for Option<MeasuredTraffic> {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InterfaceSessionTraffic {
     pub id: u64,
     pub download_bytes: u64,

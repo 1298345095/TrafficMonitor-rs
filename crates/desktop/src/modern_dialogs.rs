@@ -1,6 +1,9 @@
 //! Ordinary feature windows share Reactor's application lifetime and typed controller boundary.
-use super::{DesktopCommand, Input, ShellMessage};
-use std::{sync::mpsc, time::Duration};
+use super::{DesktopCommand, Input, ShellMessage, Snapshot};
+use std::{
+    sync::{Arc, mpsc},
+    time::Duration,
+};
 use traffic_monitor_rs::{
     host_shortcuts::{Host, ShortcutChoice},
     localization::text as tr,
@@ -46,6 +49,7 @@ pub(super) enum Message {
 
 pub(super) struct DialogWindow {
     input: DialogInput,
+    snapshot: Arc<Snapshot>,
     model: Model,
     timer: Option<ComponentTimer>,
 }
@@ -82,7 +86,7 @@ impl Component for DialogWindow {
             super::native::set_icon(window.as_raw(), &controller);
             Message::Import(imports::Message::Dpi(super::native::dpi(window.as_raw())))
         });
-        let snapshot = input.common.snapshot.lock().expect("snapshot lock").clone();
+        let snapshot = input.common.snapshot.load_full();
         let model = match input.feature {
             Feature::Hover => unreachable!("hover has a dedicated passive component"),
             Feature::Network => Model::Network(network::Network::new()),
@@ -98,7 +102,9 @@ impl Component for DialogWindow {
             Feature::Skin | Feature::Appearance => {
                 Model::Appearance(appearance::Editor::new(&snapshot, input.feature))
             }
-            Feature::Details | Feature::Ranking => Model::Process(process::Process::new(&snapshot, input.feature)),
+            Feature::Details | Feature::Ranking => {
+                Model::Process(process::Process::new(&snapshot, input.feature))
+            }
             Feature::HostImport | Feature::ProcessImport | Feature::HistoryImport => {
                 Model::Import(imports::Import::new())
             }
@@ -108,11 +114,14 @@ impl Component for DialogWindow {
             .then(|| context.set_timeout(Duration::from_millis(200), Message::Poll));
         Self {
             input: input.clone(),
+            snapshot,
             model,
             timer,
         }
     }
     fn update(&mut self, message: Message, context: &ComponentContext<Self>) {
+        // Event handling and the following frame use the same immutable publication.
+        self.snapshot = self.input.common.snapshot.load_full();
         match message {
             Message::Close => {
                 self.timer = None;
@@ -128,21 +137,15 @@ impl Component for DialogWindow {
             }
             Message::Poll => {
                 self.timer = None;
-                let snapshot = self
-                    .input
-                    .common
-                    .snapshot
-                    .lock()
-                    .expect("snapshot lock")
-                    .clone();
+                let snapshot = self.snapshot.as_ref();
                 match &mut self.model {
-                    Model::Network(model) => model.poll(&snapshot),
-                    Model::History(model) => model.poll(&snapshot, &self.input, context),
+                    Model::Network(model) => model.poll(snapshot),
+                    Model::History(model) => model.poll(snapshot, &self.input, context),
                     Model::Form(model) => model.poll(),
                     Model::Service(model) => model.poll(),
                     Model::Auxiliary(model) => model.poll(),
                     Model::Appearance(model) => model.poll(),
-                    Model::Process(model) => model.poll(&snapshot, &self.input),
+                    Model::Process(model) => model.poll(snapshot, &self.input),
                     Model::Import(model) => model.poll(),
                 }
             }
@@ -200,13 +203,7 @@ impl Component for DialogWindow {
         reason = "one frame renders the complete set of feature variants"
     )]
     fn view(&self, _: &DialogInput, context: &mut ViewContext<Self>) -> View {
-        let snapshot = self
-            .input
-            .common
-            .snapshot
-            .lock()
-            .expect("snapshot lock")
-            .clone();
+        let snapshot = self.snapshot.as_ref();
         let theme = if matches!(
             self.input.feature,
             Feature::Details | Feature::Ranking | Feature::RankingOptions
@@ -254,12 +251,12 @@ impl Component for DialogWindow {
                 .backdrop(SystemBackdrop::Mica),
         );
         let (body, actions) = match &self.model {
-            Model::Network(model) => (model.view(&snapshot, context), View::from("")),
+            Model::Network(model) => (model.view(snapshot, context), View::from("")),
             Model::History(model) => (model.view(context), model.actions(context)),
             Model::Form(model) => (model.view(context), model.actions(context)),
-            Model::Service(model) => (model.view(&snapshot, context), View::from("")),
+            Model::Service(model) => (model.view(snapshot, context), View::from("")),
             Model::Auxiliary(model) => (
-                model.view(&self.input, &snapshot, context),
+                model.view(&self.input, snapshot, context),
                 if self.input.feature == Feature::Diagnostics {
                     View::from("")
                 } else {
@@ -267,11 +264,11 @@ impl Component for DialogWindow {
                 },
             ),
             Model::Appearance(model) => (
-                model.view(self.input.feature, &snapshot, context),
+                model.view(self.input.feature, snapshot, context),
                 model.actions(context),
             ),
             Model::Process(model) => (
-                model.view(self.input.feature, &snapshot, context),
+                model.view(self.input.feature, snapshot, context),
                 View::from(""),
             ),
             Model::Import(model) => (

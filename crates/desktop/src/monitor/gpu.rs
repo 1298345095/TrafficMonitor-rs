@@ -30,7 +30,7 @@ pub struct GpuCounters {
     pub engines: Reading<Vec<GpuEngineCounter>>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct GpuSnapshot {
     pub devices: Vec<GpuDevice>,
     pub selected_device: Option<String>,

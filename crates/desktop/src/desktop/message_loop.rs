@@ -22,9 +22,7 @@ pub(super) fn run(state: &WindowState, hwnd: HWND) -> windows_result::Result<()>
         }
         state.poll_updates();
         state.finish_deferred_import_exit(hwnd);
-        if let Some(ui) = state.modern.ui.borrow().as_ref() {
-            ui.publish(state.modern_snapshot());
-        }
+        state.publish_modern_snapshot();
     }
     Ok(())
 }

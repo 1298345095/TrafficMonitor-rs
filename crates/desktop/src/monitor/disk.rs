@@ -26,7 +26,7 @@ pub struct DiskCounters {
     pub idle: Reading<Vec<DiskIdleCounter>>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct DiskSnapshot {
     pub devices: Vec<DiskDevice>,
     pub selected_device: Option<String>,
