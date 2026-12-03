@@ -14,13 +14,13 @@ use crate::{
 use projection::Publisher;
 use std::{
     sync::{
-        Arc, Mutex,
+        Arc,
         atomic::{AtomicBool, Ordering},
         mpsc::{self, Receiver, Sender},
     },
     time::Duration,
 };
-use view::SharedView;
+use view::{SharedView, ViewPublication};
 pub use view::{ProcessMonitorView, ProcessRefreshStatus};
 use worker::worker_with_service;
 
@@ -67,14 +67,12 @@ impl ProcessMonitorHandle {
                 .send(Command::DataRefresh(Ok(settings)))
                 .map_err(|_| std::io::Error::other("process monitor worker closed")),
             Err(error) => {
-                let mut current = self
-                    .view
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                let mut next = (**current).clone();
-                next.refresh.error = Some(format!("process refresh save failed: {error}"));
-                next.revision = next.revision.wrapping_add(1);
-                *current = Arc::new(next);
+                self.view.update(|current| {
+                    let mut next = current.clone();
+                    next.refresh.error = Some(format!("process refresh save failed: {error}"));
+                    next.revision = next.revision.wrapping_add(1);
+                    Some(next)
+                });
                 Err(error)
             }
         }
@@ -114,12 +112,7 @@ impl ProcessMonitorHandle {
     }
     #[must_use]
     pub fn snapshot(&self) -> Arc<ProcessMonitorView> {
-        Arc::clone(
-            &self
-                .view
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-        )
+        self.view.snapshot()
     }
     pub fn request_collection(&self, enabled: bool) {
         if self.stopped.load(Ordering::Acquire) {
@@ -216,7 +209,7 @@ impl ProcessMonitorController {
         );
         let (commands, requests) = mpsc::channel();
         let (events, receiver) = mpsc::channel();
-        let view = Arc::new(Mutex::new(Arc::new(ProcessMonitorView::initial(refresh))));
+        let view = Arc::new(ViewPublication::new(ProcessMonitorView::initial(refresh)));
         let stopped = Arc::new(AtomicBool::new(false));
         let publisher = Publisher::new(
             history.clone(),

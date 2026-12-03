@@ -71,8 +71,7 @@ impl Publisher {
 
     pub(super) fn refresh_ms(&self) -> u32 {
         self.view
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .snapshot()
             .refresh
             .settings
             .as_ref()
@@ -94,37 +93,33 @@ impl Publisher {
     }
 
     pub(super) fn refresh_settings(&self, settings: Result<ProcessRefreshSettings, String>) {
-        let mut current = self
-            .view
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut next = (**current).clone();
-        match settings {
-            Ok(settings) => {
-                next.refresh.settings = Some(settings);
-                next.refresh.error = None;
+        self.view.update(|current| {
+            let mut next = current.clone();
+            match settings {
+                Ok(settings) => {
+                    next.refresh.settings = Some(settings);
+                    next.refresh.error = None;
+                }
+                Err(error) => {
+                    next.refresh.error = Some(error);
+                }
             }
-            Err(error) => {
-                next.refresh.error = Some(error);
-            }
-        }
-        next.refresh.effective_ms = None;
-        next.revision = next.revision.wrapping_add(1);
-        *current = Arc::new(next);
+            next.refresh.effective_ms = None;
+            next.revision = next.revision.wrapping_add(1);
+            Some(next)
+        });
     }
     pub(super) fn cadence(&self, effective_ms: Option<u32>, lost: u64) {
-        let mut current = self
-            .view
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if current.refresh.effective_ms == effective_ms && lost == 0 {
-            return;
-        }
-        let mut next = (**current).clone();
-        next.refresh.effective_ms = effective_ms;
-        next.refresh.lost_intervals = next.refresh.lost_intervals.saturating_add(lost);
-        next.revision = next.revision.wrapping_add(1);
-        *current = Arc::new(next);
+        self.view.update(|current| {
+            if current.refresh.effective_ms == effective_ms && lost == 0 {
+                return None;
+            }
+            let mut next = current.clone();
+            next.refresh.effective_ms = effective_ms;
+            next.refresh.lost_intervals = next.refresh.lost_intervals.saturating_add(lost);
+            next.revision = next.revision.wrapping_add(1);
+            Some(next)
+        });
     }
     fn ranked_activity(
         &self,
@@ -147,16 +142,12 @@ impl Publisher {
         self.send_projection(update, true);
     }
     fn send_projection(&self, update: Update, live: bool) {
-        // This worker is the sole publisher. Copy the scalar request state under a
-        // short read lock, then perform bounded copy-on-write work outside the view lock.
-        let requested = self
-            .view
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .requested;
+        // Only this worker changes requested. Retained-state work stays outside
+        // the short publication gate shared with immediate UI error updates.
+        let requested = self.view.snapshot().requested;
         let ranking = self.ranked_activity(update.tcp.as_ref(), requested, live);
         // Every accepted interval is consumed before latest-view coalescing. Copy-on-write
-        // retained-state work stays on this worker, outside the UI's short view lock.
+        // retained-state work stays on this worker, outside the publication gate.
         let details = {
             let mut activity = self.activity.borrow_mut();
             activity.update(update.tcp.as_ref());
@@ -165,37 +156,35 @@ impl Publisher {
             }
             Arc::new(activity.clone())
         };
-        let mut current = self
-            .view
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut text = update.text;
-        if current.refresh.lost_intervals > 0 {
-            text.push_str(&crate::localization::format(
-                "ui.delivery_lost_intervals_totals_include_only_admitted_data_2",
-                &[&current.refresh.lost_intervals.to_string()],
-            ));
-        }
-        let next = ProcessMonitorView {
-            revision: current.revision.wrapping_add(1),
-            text,
-            operation: update.operation,
-            windows_error: update.error,
-            tcp: update
-                .tcp
-                .filter(|snapshot| live && snapshot.state == CaptureState::Available)
-                .map(Arc::new),
-            requested: current.requested,
-            details,
-            ranking,
-            refresh: current.refresh.clone(),
-        };
-        // Busy data admission is a coalescible projection update, not a recurring
-        // control/error event. It must not create an unbounded per-interval log queue.
-        if !matches!(next.operation, "tcp_sample" | "history_admission_paused") {
-            let _ = self.events.send(next.clone());
-        }
-        *current = Arc::new(next);
+        self.view.update(|current| {
+            let mut text = update.text;
+            if current.refresh.lost_intervals > 0 {
+                text.push_str(&crate::localization::format(
+                    "ui.delivery_lost_intervals_totals_include_only_admitted_data_2",
+                    &[&current.refresh.lost_intervals.to_string()],
+                ));
+            }
+            let next = ProcessMonitorView {
+                revision: current.revision.wrapping_add(1),
+                text,
+                operation: update.operation,
+                windows_error: update.error,
+                tcp: update
+                    .tcp
+                    .filter(|snapshot| live && snapshot.state == CaptureState::Available)
+                    .map(Arc::new),
+                requested: current.requested,
+                details,
+                ranking,
+                refresh: current.refresh.clone(),
+            };
+            // Busy data admission is a coalescible projection update, not a recurring
+            // control/error event. It must not create an unbounded per-interval log queue.
+            if !matches!(next.operation, "tcp_sample" | "history_admission_paused") {
+                let _ = self.events.send(next.clone());
+            }
+            Some(next)
+        });
     }
     pub(super) fn send_admitted(
         &self,
@@ -260,18 +249,16 @@ impl Publisher {
             activity.update(None);
             Arc::new(activity.clone())
         };
-        let mut current = self
-            .view
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut next = (**current).clone();
-        next.requested = requested;
-        next.refresh.effective_ms = None;
-        next.tcp = None;
-        next.details = details;
-        next.ranking = ranking;
-        next.revision = next.revision.wrapping_add(1);
-        *current = Arc::new(next);
+        self.view.update(|current| {
+            let mut next = current.clone();
+            next.requested = requested;
+            next.refresh.effective_ms = None;
+            next.tcp = None;
+            next.details = details;
+            next.ranking = ranking;
+            next.revision = next.revision.wrapping_add(1);
+            Some(next)
+        });
     }
 }
 
