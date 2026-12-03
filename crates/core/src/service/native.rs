@@ -4,31 +4,29 @@
 use super::protocol::MAX_MESSAGE;
 use std::io;
 use windows::Win32::{
-    Foundation::{
-        ERROR_NO_DATA, ERROR_PIPE_CONNECTED, ERROR_PIPE_LISTENING, HANDLE, HLOCAL,
-        INVALID_HANDLE_VALUE, LocalFree,
-    },
+    Foundation::{ERROR_NO_DATA, HANDLE, HLOCAL, LocalFree},
     Security::{
         Authorization::{
             ConvertStringSecurityDescriptorToSecurityDescriptorW, ConvertStringSidToSidW,
         },
-        CheckTokenMembership, PSECURITY_DESCRIPTOR, PSID, RevertToSelf, SECURITY_ATTRIBUTES,
+        CheckTokenMembership, PSECURITY_DESCRIPTOR, PSID, RevertToSelf,
     },
     Storage::FileSystem::{
-        CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_MODE,
-        OPEN_EXISTING, PIPE_ACCESS_DUPLEX, ReadFile, SECURITY_IDENTIFICATION,
+        CreateFileW, FILE_SHARE_MODE, OPEN_EXISTING, ReadFile, SECURITY_IDENTIFICATION,
         SECURITY_SQOS_PRESENT, WriteFile,
     },
     System::Pipes::{
-        ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeClientProcessId,
-        GetNamedPipeClientSessionId, GetNamedPipeServerProcessId, ImpersonateNamedPipeClient,
-        PIPE_NOWAIT, PIPE_READMODE_MESSAGE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_MESSAGE,
-        PeekNamedPipe, SetNamedPipeHandleState,
+        GetNamedPipeClientProcessId, GetNamedPipeClientSessionId, GetNamedPipeServerProcessId,
+        ImpersonateNamedPipeClient, PIPE_NOWAIT, PIPE_READMODE_MESSAGE, PeekNamedPipe,
+        SetNamedPipeHandleState,
     },
 };
 use windows_core::Owned;
 use windows_result::BOOL;
 use windows_strings::{PCWSTR, w};
+
+mod server;
+pub(super) use server::ServerPipe;
 
 pub(crate) fn wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(Some(0)).collect()
@@ -64,52 +62,9 @@ impl Drop for Descriptor {
     }
 }
 
-/// Owns one synchronous message-pipe instance. No raw handles leave this transport.
+/// Owns a synchronous, nonblocking client endpoint. No raw handles leave this transport.
 pub(super) struct Pipe(Owned<HANDLE>);
 impl Pipe {
-    pub(super) fn bind(name: &str) -> io::Result<Vec<Self>> {
-        let name = wide(name);
-        // Interactive users may read/write, but FILE_CREATE_PIPE_INSTANCE is deliberately absent.
-        let descriptor =
-            Descriptor::new("D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;OW)(A;;0x12019b;;;IU)")?;
-        let attributes = SECURITY_ATTRIBUTES {
-            nLength: u32::try_from(size_of::<SECURITY_ATTRIBUTES>()).unwrap_or(0),
-            lpSecurityDescriptor: descriptor.0.0,
-            bInheritHandle: false.into(),
-        };
-        let mut connections = Vec::new();
-        for index in 0..8 {
-            let flags = PIPE_ACCESS_DUPLEX
-                | if index == 0 {
-                    FILE_FLAG_FIRST_PIPE_INSTANCE
-                } else {
-                    FILE_FLAGS_AND_ATTRIBUTES(0)
-                };
-            // SAFETY: name and security descriptor remain alive during creation; returned handle is owned.
-            let pipe = unsafe {
-                CreateNamedPipeW(
-                    PCWSTR(name.as_ptr()),
-                    flags,
-                    PIPE_TYPE_MESSAGE
-                        | PIPE_READMODE_MESSAGE
-                        | PIPE_NOWAIT
-                        | PIPE_REJECT_REMOTE_CLIENTS,
-                    8,
-                    u32::try_from(MAX_MESSAGE).unwrap_or(0),
-                    u32::try_from(MAX_MESSAGE).unwrap_or(0),
-                    0,
-                    Some(&raw const attributes),
-                )
-            };
-            if pipe == INVALID_HANDLE_VALUE {
-                return Err(win(windows_result::Error::from_thread()));
-            }
-            // SAFETY: successful creation returns a unique pipe handle, released on every exit path.
-            connections.push(Self(unsafe { Owned::new(pipe) }));
-        }
-        Ok(connections)
-    }
-
     pub(super) fn connect(name: &str, expected_pid: u32) -> io::Result<Self> {
         let name = wide(name);
         // SECURITY_IDENTIFICATION limits what a compromised server can do with the desktop token.
@@ -142,25 +97,6 @@ impl Pipe {
         unsafe { SetNamedPipeHandleState(*pipe, Some(&raw const mode), None, None) }
             .map_err(win)?;
         Ok(Self(pipe))
-    }
-
-    pub(super) fn accept(&self) -> io::Result<bool> {
-        // SAFETY: this pipe is live, nonblocking, and has no outstanding overlapped operation.
-        match unsafe { ConnectNamedPipe(*self.0, None) } {
-            Ok(()) => Ok(true),
-            Err(error) if error.code() == ERROR_PIPE_CONNECTED.to_hresult() => Ok(true),
-            Err(error) if error.code() == ERROR_PIPE_LISTENING.to_hresult() => Ok(false),
-            Err(error) => Err(win(error)),
-        }
-    }
-
-    pub(super) fn disconnect(&self) {
-        // SAFETY: disconnect only this owned pipe instance; pending messages are discarded.
-        let _ = unsafe { DisconnectNamedPipe(*self.0) };
-    }
-
-    pub(super) fn interactive_peer(&self) -> Option<u32> {
-        interactive_peer(*self.0)
     }
 
     pub(super) fn read(&self) -> io::Result<Option<Vec<u8>>> {
