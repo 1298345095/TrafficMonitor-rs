@@ -112,8 +112,7 @@ WIC 解码工厂在背景复制为冻结 BGRA 后释放。离屏预览的 WIC/Di
 | 模块 | 职责 |
 | --- | --- |
 | `service/protocol.rs` | 请求和状态帧的唯一编解码定义；保留 TMR1/TMS1 布局 |
-| `service/native.rs` | 客户端非阻塞 I/O、句柄和身份校验 |
-| `service/native/server.rs` | 服务端顺序 Overlapped I/O、完成确认与取消清理 |
+| `service/native.rs` | 服务端与客户端的同步 NOWAIT I/O、句柄和身份校验 |
 | `service/client.rs` | 客户端操作与类型化请求发送 |
 | `service/server.rs` | 连接轮询、请求分派与 fixture 会话 |
 | `service/lease.rs` | 每连接采集请求、刷新周期、网卡选择和区间隔离 |
@@ -126,7 +125,9 @@ WIC 解码工厂在背景复制为冻结 BGRA 后释放。离屏预览的 WIC/Di
 
 进程历史 worker 按数据、范围、日期、平均速率分母和排序参数缓存投影，实际变化时发布新版本。入账、保存和退出排空由该 worker 串行执行；每条 Observe 入账后立即保存，队列积压时也保留逐条保存点。查询和导入按 FIFO 执行，失败保存保留 dirty 数据并沿原路径重试。具体边界见 [ADR 0014](adr/0014-shared-tables-and-bounded-history-batches.md)。
 
-服务端每个管道实例串行推进 connect/read/write，使用一个稳定的 OVERLAPPED 和 manual-reset event；待写期间只跳过当前连接。完整写出后确认区间消费，等待期间新增的采样与丢失计数留在邮箱。客户端保持同步 NOWAIT 请求 API，采集循环保留既有 20ms 等待。取消后确认内核完成，再释放缓冲和句柄，详见 [ADR 0015](adr/0015-preserve-behavior-and-overlapped-pipes.md)。
+服务端与客户端继续使用同步 `PIPE_NOWAIT` 消息管道。服务端逐实例接受连接、读取完整请求并写出回复；完整帧同步写出成功后，在同一次分派中确认区间消费。常规回复遇到管道空间不足或写入失败时断开当前连接，其他实例继续轮询。现有 NOWAIT 路径已经提供这种非阻塞隔离。
+
+服务循环保留每轮末尾的 20ms 等待。桌面 IPC worker 在已请求采集且已连接时使用 40ms 通道等待，否则使用 200ms；命令到达可提前唤醒。正常桌面控制器保持单请求在途和两秒回复期限。Overlapped I/O 放入独立分支 `codex/overlapped-pipe-experiment`，评估写入拥塞时保留连接及回复的收益，具体决策见 [ADR 0015](adr/0015-preserve-behavior-and-overlapped-pipes.md)，实现与验证由该分支的[实验说明](https://github.com/1298345095/TrafficMonitor-rs/blob/codex/overlapped-pipe-experiment/docs/experiments/overlapped-pipes.md)维护。
 
 一次 IPC batch 的历史接纳 token 在读取分支内持有，管理服务的回调在该作用域之外执行。改变网卡选择时保留 crossing interval fence；重新连接不会重放已经消费的区间。
 

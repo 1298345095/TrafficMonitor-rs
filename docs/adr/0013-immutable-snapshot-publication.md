@@ -38,7 +38,7 @@ Ranking 按需创建图标缓存。Details 在存在选中进程及实际路径�
 
 入账仅把 interval 结束时间转换为本地日期。查询按范围计算必要的本地日长度，同一秒和范围复用时间转换结果。聚合缓存使用可见数据 revision、查询范围和本地日期；行投影另外跟踪实际平均速率分母及排序参数。因此午夜、范围切换、数据或导入变化、平均速率随时间变化和错误恢复仍能发布新视图。
 
-本轮每个已接纳 interval 继续走原保存路径；session 去重、保存失败保留 dirty 状态、关闭 admission 后排空队列和最终保存的顺序保持一致。后续 [ADR 0014](0014-shared-tables-and-bounded-history-batches.md) 将有积压时的相邻 Observe 改为最多 32 条后保存一次，并说明该调整的持久化边界。
+本轮每个已接纳 interval 继续走原保存路径；session 去重、保存失败保留 dirty 状态、关闭 admission 后排空队列和最终保存的顺序保持一致。后续 [ADR 0014](0014-shared-tables-and-bounded-history-batches.md) 记录连接表共享、UI 投影缓存与这一逐条持久化边界；行为保持和实验分离的决策见 [ADR 0015](0015-preserve-behavior-and-overlapped-pipes.md)。
 
 ## Windows 验证入口
 

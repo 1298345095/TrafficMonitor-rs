@@ -1,6 +1,6 @@
 # 连接表共享、界面投影缓存与历史持久化边界
 
-沿用 [ADR 0013](0013-immutable-snapshot-publication.md) 的不可变快照与单个工作线程拥有可变状态的边界。保留连接表在采样与 lease 间共享，以及 200ms UI 轮询中的投影缓存。后续行为审查恢复逐条历史保存和显式查询，收敛连接表发布槽；调整依据及服务端 Overlapped I/O 见 [ADR 0015](0015-preserve-behavior-and-overlapped-pipes.md)。本文描述调整后的当前实现。
+沿用 [ADR 0013](0013-immutable-snapshot-publication.md) 的不可变快照与单个工作线程拥有可变状态的边界。保留连接表在采样与 lease 间共享，以及 200ms UI 轮询中的投影缓存。后续行为审查恢复逐条历史保存和显式查询，收敛连接表发布槽；调整依据与独立 IPC 实验的边界见 [ADR 0015](0015-preserve-behavior-and-overlapped-pipes.md)。本文描述主优化分支的当前实现。
 
 ## 连接表发布与回复预算
 
@@ -12,7 +12,7 @@
 
 Serde 保留 `rc` feature，core 移除直接 `arc-swap` 依赖。desktop 中已有的 `arc-swap` 发布继续沿用 ADR 0013。Serde 对 Arc 序列化其内部值，JSON 字段及对象结构保持一致；接收端仍按帧解码为自己的对象，Arc 共享发生在各进程内部。参见 [Serde feature 文档](https://serde.rs/feature-flags.html#-features-rc)。
 
-区间邮箱的回复用私有借用视图 `IntervalBatchRef` 编码 `&ProcessSnapshot`，公共解码类型 `IntervalBatch` 保持原字段。编码只读取队列；开始写入后记录已编码前缀中仍留在队列的条数，完整帧写出成功后再确认消费。写入等待期间队列继续按 32 条、2 MiB 上限接纳；已经由回复字节持有的旧前缀被移出队列时减少待确认条数，其余驱逐继续累计丢失。当前回复携带开始发送前的丢失数，新丢失数留给下一帧。
+区间邮箱的回复用私有借用视图 `IntervalBatchRef` 编码 `&ProcessSnapshot`，公共解码类型 `IntervalBatch` 保持原字段。编码只读取队列；完整帧通过同步 NOWAIT 写入成功后，在同一次分派中消费已编码前缀并清除本次报告的丢失数。编码、写入和确认由服务端 owner 连续执行，写入失败走当前连接的断开路径。邮箱继续按 32 条、2 MiB 上限接纳采样，超限驱逐累计丢失数。
 
 ## UI 投影失效条件
 
