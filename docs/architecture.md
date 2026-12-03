@@ -10,6 +10,8 @@ TrafficMonitor-rs 由普通权限桌面进程和可选采集服务组成。桌�
 
 普通日志通过 `log` 的键值宏进入进程路由，按线程的 `LogContext` 写入各自 RunLog 的同步 flexi_logger writer。嵌套作用域和 WinUI 线程传递保留；需要检查写入结果的关键事件直接调用 `RunLog::record`。具体字段、动态过滤、轮转与退出确认见 [运行诊断管线](diagnostics.md)。
 
+桌面的更新检查、公网 IP 查询与地理数据库下载共用 `http_client::tls_config`，显式选择 ureq 的 NativeTls 和 Windows 证书库。ureq 关闭默认 features，仅启用 native-tls-no-default、gzip 和 socks-proxy；Windows 目标不携带 Rustls/ring 或 Mozilla 根证书集合。请求超时、响应大小、重定向、代理选择与认证仍由各入口持有；地理数据库的有界 SOCKS 握手之后连接 NativeTlsConnector。TLS 实现与系统根信任随 Windows 版本、补丁和策略变化，企业根证书也进入其信任范围。测试与手动公网验证见 [HTTP/TLS 回归](testing/http-tls.md)。
+
 根 Cargo.toml 统一版本、lint 和依赖版本，保留原有 release profile；Cargo.lock 和 target 缓存共用。`windows` features 由各 package 按自己的原生调用声明，根依赖只统一版本；桌面测试专用的私有 desktop、窗口像素采样和诊断绑定放在 dev-dependencies。core、collector 和 desktop 分别编译检查，避免 workspace 的 feature 合并掩盖缺项。根目录的默认成员是 desktop，正式构建显式选择两个产品 package，不依赖 desktop feature 开关。
 
 core 的构建脚本经 build_support/provenance.rs 生成全局 Build ID，并跟踪三个 package 的源文件及 Git ref。两个 EXE 从 core 引用同一常量；打包指定一个共同 ID，并从两个产品构建的 Cargo 消息验证 core 身份来源，再检查两个 EXE。

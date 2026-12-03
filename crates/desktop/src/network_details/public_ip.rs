@@ -82,6 +82,7 @@ impl PublicIpLookup {
 
 fn fetch(source: &str, ipv6: bool) -> Result<PublicIp, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
+        .tls_config(crate::http_client::tls_config())
         .timeout_global(Some(Duration::from_secs(5)))
         .max_redirects(0)
         .build()

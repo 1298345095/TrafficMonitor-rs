@@ -8,7 +8,8 @@ use std::{
 use ureq::unversioned::{
     resolver::DefaultResolver,
     transport::{
-        ConnectionDetails, Connector, NextTimeout, RustlsConnector, TcpConnector, TransportAdapter,
+        ConnectionDetails, Connector, NativeTlsConnector, NextTimeout, TcpConnector,
+        TransportAdapter,
     },
 };
 
@@ -19,6 +20,7 @@ pub(super) fn agent(proxy: &str, connect: Duration, global: Duration) -> io::Res
         .as_ref()
         .is_some_and(|proxy| proxy.protocol() == ureq::ProxyProtocol::Socks5);
     let config = ureq::Agent::config_builder()
+        .tls_config(crate::http_client::tls_config())
         .proxy(proxy.proxy)
         .ip_family(ureq::config::IpFamily::Ipv4Only)
         .timeout_connect(Some(connect))
@@ -31,7 +33,7 @@ pub(super) fn agent(proxy: &str, connect: Duration, global: Duration) -> io::Res
             BoundedSocks {
                 credentials: proxy.socks_credentials,
             }
-            .chain(RustlsConnector::default()),
+            .chain(NativeTlsConnector::default()),
             DefaultResolver::default(),
         )
     } else {
@@ -308,7 +310,7 @@ mod tests {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let proxy = format!("socks5h://user:pass@{}", listener.local_addr().unwrap());
             let worker = thread::spawn(move || {
-                let (mut stream, _) = listener.accept().unwrap();
+                let mut stream = crate::http_client::tests::accept(&listener);
                 stream
                     .set_read_timeout(Some(Duration::from_secs(2)))
                     .unwrap();
@@ -358,7 +360,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let proxy = format!("socks5h://{}", listener.local_addr().unwrap());
         let worker = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
+            let mut stream = crate::http_client::tests::accept(&listener);
             stream
                 .set_read_timeout(Some(Duration::from_secs(2)))
                 .unwrap();

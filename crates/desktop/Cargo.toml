@@ -31,7 +31,7 @@ semver = "1.0.28"
 serde_json.workspace = true
 rust-i18n = "4.2.4"
 roxmltree = "0.21.2"
-ureq = { version = "3.5.2", features = ["socks-proxy"] }
+ureq = { version = "3.5.2", default-features = false, features = ["native-tls-no-default", "gzip", "socks-proxy"] }
 windows = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Globalization",
@@ -84,6 +84,7 @@ serde_json.workspace = true
 windows-reactor-setup = { version = "0.101.0", optional = true }
 
 [dev-dependencies]
+native-tls = { version = "0.2.14", default-features = false }
 windows = { workspace = true, features = [
     "Win32_Storage_Xps",
     "Win32_System_Diagnostics_Debug",

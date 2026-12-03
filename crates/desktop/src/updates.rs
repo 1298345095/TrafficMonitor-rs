@@ -141,6 +141,7 @@ pub fn check_release(source: Option<&str>, current: &str) -> UpdateStatus {
 
 fn fetch_release(source: &str, current: &str) -> Result<UpdateStatus, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
+        .tls_config(crate::http_client::tls_config())
         .timeout_global(Some(Duration::from_secs(10)))
         .max_redirects(0)
         .build()
