@@ -27,7 +27,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Cannot identify the root Cargo package; inspect metadata.log' }
     $metadata = Get-Content -LiteralPath (Join-Path $output 'cargo-metadata.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     $productPackages = @{}
-    foreach ($role in @('desktop','collector','core')) {
+    foreach ($role in @('desktop','service','core')) {
         $manifest = [IO.Path]::GetFullPath((Join-Path $sourceRoot "crates/$role/Cargo.toml"))
         $matches = @($metadata.packages | Where-Object { [IO.Path]::GetFullPath($_.manifest_path) -eq $manifest })
         if ($matches.Count -ne 1) { throw "Expected one $role workspace package" }
@@ -42,7 +42,7 @@ try {
     if ($SelfContained) { $desktopArguments += @('--features', 'self-contained') }
     & cargo @desktopArguments 1> (Join-Path $output 'desktop-build.jsonl') 2> (Join-Path $output 'desktop-build.log')
     if ($LASTEXITCODE -ne 0) { throw "Desktop release build failed: inspect $output/desktop-build.log" }
-    $serviceArguments = $commonArguments + @('--package', $productPackages['collector'].name, '--bin', 'traffic-monitor-service')
+    $serviceArguments = $commonArguments + @('--package', $productPackages['service'].name, '--bin', 'traffic-monitor-service')
     & cargo @serviceArguments 1> (Join-Path $output 'service-build.jsonl') 2> (Join-Path $output 'service-build.log')
     if ($LASTEXITCODE -ne 0) { throw "Service release build failed: inspect $output/service-build.log" }
     $release = Join-Path $TargetDirectory 'x86_64-pc-windows-msvc/release'

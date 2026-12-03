@@ -64,7 +64,7 @@ Compare the desktop executable with the frozen pre-migration package from commit
 `f98e396`, using the same Rust compiler, x64 MSVC target, release profile and
 dynamic CRT. Keep frozen executables, measurements, and build logs outside the
 shared target cache. Do not compare PDB sizes as application distribution size.
-The collector has no ureq dependency and is not the target of this optimization.
+The service crate has no ureq dependency and is not the target of this optimization.
 
 Measured on 2026-12-02 with rustc 1.100.1, release `debug = 2`, `strip = "none"`,
 unchanged Rust flags and dynamic MSVC CRT:

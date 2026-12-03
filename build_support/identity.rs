@@ -1,4 +1,4 @@
-//! One package identity can be shared by desktop and collector feature builds.
+//! One package identity can be shared by desktop and service builds.
 pub fn resolve(
     version: &str,
     revision: &str,

@@ -24,10 +24,10 @@ jobs:
         run: rustup toolchain install stable --profile minimal
       - name: Check all application, service, test and example targets
         run: cargo +stable check --workspace --all-targets --locked
-      - name: Check the standalone collector dependency set
-        run: cargo +stable check --package traffic-monitor-collector --locked
-      - name: Run core and collector regressions
-        run: cargo +stable test --package traffic-monitor-core --package traffic-monitor-collector --lib --tests --locked -- --test-threads=1
+      - name: Check the standalone service dependency set
+        run: cargo +stable check --package traffic-monitor-service --locked
+      - name: Run core and service regressions
+        run: cargo +stable test --package traffic-monitor-core --package traffic-monitor-service --lib --tests --locked -- --test-threads=1
       - name: Run library and boundary regressions
         run: >-
           cargo +stable test --package TrafficMonitor-rs --locked --lib

@@ -1108,17 +1108,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "06bdbd8cfc056b8d2e2e85f29b56a3bdbecb527cef81eb39e3e7b98af4652770"
 
 [[package]]
-name = "traffic-monitor-collector"
-version = "0.1.0"
-dependencies = [
- "embed-resource",
- "traffic-monitor-core",
- "windows",
- "windows-result",
- "windows-strings",
-]
-
-[[package]]
 name = "traffic-monitor-core"
 version = "0.1.0"
 dependencies = [
@@ -1131,6 +1120,17 @@ dependencies = [
  "windows-result",
  "windows-strings",
  "windows-time",
+]
+
+[[package]]
+name = "traffic-monitor-service"
+version = "0.1.0"
+dependencies = [
+ "embed-resource",
+ "traffic-monitor-core",
+ "windows",
+ "windows-result",
+ "windows-strings",
 ]
 
 [[package]]

@@ -1,5 +1,5 @@
-use traffic_monitor_collector::dispatch;
 use traffic_monitor_core::service::{ServiceAction, manage, query};
+use traffic_monitor_service::dispatch;
 
 fn main() {
     let arguments: Vec<_> = std::env::args().skip(1).collect();

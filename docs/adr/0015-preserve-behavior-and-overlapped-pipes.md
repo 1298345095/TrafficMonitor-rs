@@ -54,6 +54,6 @@ cargo test -p TrafficMonitor-rs --test process_history --test process_import --t
 ## 实现依据
 
 - [优化分支的管道 I/O 与帧写入](https://github.com/1298345095/TrafficMonitor-rs/blob/codex/performance-snapshots-first-batch/crates/core/src/service/native.rs)
-- [服务循环](https://github.com/1298345095/TrafficMonitor-rs/blob/codex/performance-snapshots-first-batch/crates/collector/src/runtime.rs)、[桌面 IPC worker](https://github.com/1298345095/TrafficMonitor-rs/blob/codex/performance-snapshots-first-batch/crates/desktop/src/process_monitor/controller/worker.rs)和[单请求在途状态](https://github.com/1298345095/TrafficMonitor-rs/blob/codex/performance-snapshots-first-batch/crates/desktop/src/process_monitor/controller/pending.rs)
+- [服务循环](https://github.com/1298345095/TrafficMonitor-rs/blob/codex/performance-snapshots-first-batch/crates/service/src/runtime.rs)、[桌面 IPC worker](https://github.com/1298345095/TrafficMonitor-rs/blob/codex/performance-snapshots-first-batch/crates/desktop/src/process_monitor/controller/worker.rs)和[单请求在途状态](https://github.com/1298345095/TrafficMonitor-rs/blob/codex/performance-snapshots-first-batch/crates/desktop/src/process_monitor/controller/pending.rs)
 - [Win32 管道类型、读取和等待模式](https://learn.microsoft.com/en-us/windows/win32/ipc/named-pipe-type-read-and-wait-modes)
 - [Win32 同步与 Overlapped I/O](https://learn.microsoft.com/en-us/windows/win32/ipc/synchronous-and-overlapped-input-and-output)

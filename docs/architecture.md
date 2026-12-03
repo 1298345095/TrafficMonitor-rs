@@ -4,7 +4,7 @@ TrafficMonitor-rs 由普通权限桌面进程和可选采集服务组成。桌�
 
 ## Cargo workspace
 
-工作区含三个 package，依赖方向为 desktop → core ← collector，详见 [ADR 0011](adr/0011-three-package-workspace.md)。desktop（包名 TrafficMonitor-rs）拥有桌面 lib、主程序和原生任务栏观察工具；core（traffic-monitor-core）拥有共享采集模型、采集引擎、网卡查询、管道协议和诊断；collector（traffic-monitor-collector）拥有 SCM 生命周期、服务 watchdog 和 traffic-monitor-service EXE。
+工作区含三个 package，依赖方向为 desktop → core ← service，详见 [ADR 0011](adr/0011-three-package-workspace.md)。desktop（包名 TrafficMonitor-rs）拥有桌面 lib、主程序和原生任务栏观察工具；core（traffic-monitor-core）拥有共享采集模型、采集引擎、网卡查询、管道协议和诊断；service（traffic-monitor-service）拥有 SCM 生命周期、服务 watchdog 和同名 EXE。`collector` 用于 core 中的采集器实现。
 
 共享能力在 core 中只有一份实现。桌面通过重导出保留现有公共模块路径；CaptureDescription 扩展 trait 在桌面上为共享状态生成本地化描述。日志使用标准 AsRef<Path> 输入，不依赖桌面 UserData。原生句柄仍由原有 RAII owner 持有，跨包接口不暴露其内部指针。
 
@@ -12,7 +12,7 @@ TrafficMonitor-rs 由普通权限桌面进程和可选采集服务组成。桌�
 
 桌面的更新检查、公网 IP 查询与地理数据库下载共用 `http_client::tls_config`，显式选择 ureq 的 NativeTls 和 Windows 证书库。ureq 关闭默认 features，仅启用 native-tls-no-default、gzip 和 socks-proxy；Windows 目标不携带 Rustls/ring 或 Mozilla 根证书集合。请求超时、响应大小、重定向、代理选择与认证仍由各入口持有；地理数据库的有界 SOCKS 握手之后连接 NativeTlsConnector。TLS 实现与系统根信任随 Windows 版本、补丁和策略变化，企业根证书也进入其信任范围。测试与手动公网验证见 [HTTP/TLS 回归](testing/http-tls.md)。
 
-根 Cargo.toml 统一版本、lint 和依赖版本，保留原有 release profile；Cargo.lock 和 target 缓存共用。`windows` features 由各 package 按自己的原生调用声明，根依赖只统一版本；桌面测试专用的私有 desktop、窗口像素采样和诊断绑定放在 dev-dependencies。core、collector 和 desktop 分别编译检查，避免 workspace 的 feature 合并掩盖缺项。根目录的默认成员是 desktop，正式构建显式选择两个产品 package，不依赖 desktop feature 开关。
+根 Cargo.toml 统一版本、lint 和依赖版本，保留原有 release profile；Cargo.lock 和 target 缓存共用。`windows` features 由各 package 按自己的原生调用声明，根依赖只统一版本；桌面测试专用的私有 desktop、窗口像素采样和诊断绑定放在 dev-dependencies。core、service 和 desktop 分别编译检查，避免 workspace 的 feature 合并掩盖缺项。根目录的默认成员是 desktop，正式构建显式选择两个产品 package，不依赖 desktop feature 开关。
 
 core 的构建脚本经 build_support/provenance.rs 生成全局 Build ID，并跟踪三个 package 的源文件及 Git ref。两个 EXE 从 core 引用同一常量；打包指定一个共同 ID，并从两个产品构建的 Cargo 消息验证 core 身份来源，再检查两个 EXE。
 
@@ -182,8 +182,8 @@ WIC 解码工厂在背景复制为冻结 BGRA 后释放。离屏预览的 WIC/Di
 ```powershell
 $env:CARGO_TARGET_DIR = 'E:\cargo-targets\trafficmonitor'
 cargo check --workspace --all-targets --locked
-cargo check -p traffic-monitor-collector --locked
-cargo test -p traffic-monitor-core -p traffic-monitor-collector --lib --tests --locked -- --test-threads=1
+cargo check -p traffic-monitor-service --locked
+cargo test -p traffic-monitor-core -p traffic-monitor-service --lib --tests --locked -- --test-threads=1
 cargo test --locked --lib --test settings_draft --test host_settings_import --test legacy_skins --test taskbar_appearance_import --test theme_skins --test total_today_import --test floating_import --test taskbar_target_import --test build_identity --test capture_description --test source_handoff_history --test network_ranking_protocol -- --test-threads=1
 cargo test --locked --test display_settings --test display_projection --test taskbar_appearance --test total_today_display --test process_ranking --test process_details --test host_history --test host_history_import --test history_recovery -- --test-threads=1
 cargo test --locked --bin TrafficMonitor-rs --test taskbar_display --test ranking_interactions --test process_connections --test process_actions --test process_import --test notifications --test updates -- --test-threads=1
