@@ -12,13 +12,14 @@ use std::{
     time::Instant,
 };
 use traffic_monitor_rs::{
+    display_settings::NetworkUnit,
     geolocation::{GeoCache, GeoLanguage, GeoPaths, GeoResult, GeoSettings, classify},
     process_actions::{Action, ActionOutcome, ActionRequest, ActionTarget, ActionWorker},
     process_details::{
         ProcessDetailsModel, ProcessDetailsRow, ProcessDetailsSettings, ProcessSort,
         format_process_start,
     },
-    process_history::HistoryRange,
+    process_history::{HistoryRange, ProcessHistoryView},
     process_icons::ProcessIconCache,
     process_monitor::{Direction, ProcessIdentity, ProcessMonitorView, Protocol},
     process_ranking::RankedProcess,
@@ -26,6 +27,8 @@ use traffic_monitor_rs::{
         ProcessSignatureCache, SignatureResult, SignatureTarget, signature_group_text,
     },
 };
+mod projection;
+use projection::{RankingProjection, RowsKey, RowsProjection};
 #[derive(Clone)]
 pub enum Message {
     Range(Option<usize>),
@@ -45,16 +48,22 @@ pub struct Process {
     feature: Feature,
     monitor: Option<traffic_monitor_rs::process_monitor::ProcessMonitorHandle>,
     activity: Arc<ProcessDetailsModel>,
+    activity_source: Option<Arc<ProcessDetailsModel>>,
     view: Option<Arc<ProcessMonitorView>>,
     rows: Arc<Vec<ProcessDetailsRow>>,
+    rows_projection: RowsProjection,
+    ranking: RankingProjection,
     settings: ProcessDetailsSettings,
     external_settings: Option<ProcessDetailsSettings>,
     loaded: bool,
     expanded: BTreeSet<String>,
+    expanded_revision: u64,
+    exit_revision: u64,
     selected: Option<String>,
     range: Option<HistoryRange>,
     connections: bool,
     revision: u64,
+    unit: NetworkUnit,
     icons: Option<ProcessIconCache>,
     images: BTreeMap<ProcessIdentity, EncodedImage>,
     signatures: Option<ProcessSignatureCache>,
@@ -100,14 +109,20 @@ impl Process {
             loaded,
             monitor: snapshot.monitor.clone(),
             activity: Arc::new(ProcessDetailsModel::default()),
+            activity_source: None,
             view: None,
             rows: Arc::new(Vec::new()),
+            rows_projection: RowsProjection::default(),
+            ranking: RankingProjection::default(),
             settings,
             expanded: BTreeSet::new(),
+            expanded_revision: 0,
+            exit_revision: 0,
             selected: None,
             range: None,
             connections: true,
             revision: 0,
+            unit: snapshot.display.network_unit(),
             icons: None,
             images: BTreeMap::new(),
             signatures: None,
@@ -174,6 +189,7 @@ impl Process {
                     if !self.expanded.remove(&key) {
                         self.expanded.insert(key);
                     }
+                    self.expanded_revision = self.expanded_revision.wrapping_add(1);
                 }
             }
             Message::Connections(value) => self.connections = value,
@@ -237,10 +253,94 @@ impl Process {
             self.last_query = Instant::now();
         }
     }
-    #[allow(
-        clippy::too_many_lines,
-        reason = "polling updates one retained view and its dependent metadata caches"
-    )]
+    fn receive_view(&mut self, snapshot: &super::super::Snapshot) {
+        let unit = snapshot.display.network_unit();
+        if self.unit != unit {
+            self.unit = unit;
+            self.revision = self.revision.wrapping_add(1);
+        }
+        let Some(view) = &snapshot.process else {
+            return;
+        };
+        self.view = Some(Arc::clone(view));
+        if self.feature == Feature::Ranking {
+            self.ranking.refresh(&view.ranking, || {
+                [
+                    view.ranking.top(Direction::Upload),
+                    view.ranking.top(Direction::Download),
+                ]
+            });
+        } else if !self
+            .activity_source
+            .as_ref()
+            .is_some_and(|source| Arc::ptr_eq(source, &view.details))
+        {
+            // Keep confirmed exits local while replacing only authoritative traffic state.
+            Arc::make_mut(&mut self.activity).replace_activity((*view.details).clone());
+            self.activity_source = Some(Arc::clone(&view.details));
+        }
+    }
+    /// Whether the published history already satisfies the selected query.
+    fn project_rows(&mut self, history: Option<&Arc<ProcessHistoryView>>) -> bool {
+        if self.feature != Feature::Details {
+            return true;
+        }
+        let (sort, descending) = self.sort();
+        let (rows, matches) = if let Some(range) = self.range {
+            let matches = history.is_some_and(|view| {
+                view.range == range && view.sort == sort && view.descending == descending
+            });
+            let key = RowsKey::History {
+                source: history.cloned(),
+                range,
+                sort,
+                descending,
+            };
+            let rows = self.rows_projection.project(key, || {
+                history
+                    .filter(|_| matches)
+                    .map_or_else(Vec::new, |view| view.rows.clone())
+            });
+            if matches
+                && let Some(error) = history.and_then(|view| view.error.as_ref())
+            {
+                self.error.clone_from(error);
+            }
+            (rows, matches)
+        } else if let Some(source) = &self.activity_source {
+            let key = RowsKey::Live {
+                source: Arc::clone(source),
+                sort,
+                descending,
+                expanded: self.expanded_revision,
+                exits: self.exit_revision,
+            };
+            (
+                self.rows_projection.project(key, || {
+                    self.activity.rows(sort, descending, &self.expanded)
+                }),
+                true,
+            )
+        } else {
+            (None, true)
+        };
+        if let Some(rows) = rows
+            && *self.rows != rows
+        {
+            self.rows = Arc::new(rows);
+            self.revision = self.revision.wrapping_add(1);
+        }
+        matches
+    }
+    fn confirm_exit(&mut self, identity: &ProcessIdentity) {
+        if self.activity.is_exited(identity) {
+            return;
+        }
+        Arc::make_mut(&mut self.activity).mark_exited(identity);
+        if self.activity.is_exited(identity) {
+            self.exit_revision = self.exit_revision.wrapping_add(1);
+        }
+    }
     pub fn poll(&mut self, snapshot: &super::super::Snapshot, input: &DialogInput) {
         if self.feature == Feature::Details
             && self.external_settings != snapshot.process_settings
@@ -255,49 +355,27 @@ impl Process {
                 self.query();
             }
         }
-        if let Some(view) = &snapshot.process {
-            self.view = Some(Arc::clone(view));
-        }
-        if self.feature == Feature::Details
-            && let Some(view) = &snapshot.process
-        {
-            self.activity = Arc::clone(&view.details);
-            let (sort, descending) = self.sort();
-            let rows = if let Some(range) = self.range {
-                let history = self.monitor.as_ref().and_then(
-                    traffic_monitor_rs::process_monitor::ProcessMonitorHandle::history_snapshot,
-                );
-                let matches = history.as_ref().is_some_and(|h| {
-                    h.range == range && h.sort == sort && h.descending == descending
-                });
-                let rows = if matches {
-                    history.as_ref().map_or_else(Vec::new, |h| h.rows.clone())
-                } else {
-                    Vec::new()
-                };
-                if matches && let Some(error) = history.and_then(|h| h.error.clone()) {
-                    self.error = error;
-                }
-                if self.last_query.elapsed() >= Duration::from_secs(2) {
-                    self.query();
-                }
-                rows
-            } else {
-                self.activity.rows(sort, descending, &self.expanded)
-            };
-            if *self.rows != rows {
-                self.rows = Arc::new(rows);
-                self.revision += 1;
-            }
-        }
-        self.refresh_metadata(snapshot);
+        self.receive_view(snapshot);
         if let Some(result) = self.actions.as_mut().and_then(ActionWorker::poll) {
             self.action_pending = false;
             self.status = result.text();
             if matches!(result.outcome, ActionOutcome::Terminated) {
-                Arc::make_mut(&mut self.activity).mark_exited(&result.request.target.identity);
+                self.confirm_exit(&result.request.target.identity);
             }
         }
+        let history = self.range.and_then(|_| {
+            self.monitor.as_ref().and_then(
+                traffic_monitor_rs::process_monitor::ProcessMonitorHandle::history_snapshot,
+            )
+        });
+        if !self.project_rows(history.as_ref())
+            && self.last_query.elapsed() >= Duration::from_secs(2)
+        {
+            // A full worker queue may reject a query; retry until its publication acknowledges it.
+            // Matched queries keep refreshing on the worker's clock without another UI command.
+            self.query();
+        }
+        self.refresh_metadata(snapshot);
         if let Some(result) = self.save_reply.as_ref().and_then(|r| r.try_recv().ok()) {
             self.save_reply = None;
             if let Err(error) = result {
@@ -386,14 +464,12 @@ impl Process {
     }
     fn refresh_icons(&mut self) {
         let targets: Vec<_> = if self.feature == Feature::Ranking {
-            self.view.as_ref().map_or_else(Vec::new, |view| {
-                [Direction::Upload, Direction::Download]
-                    .into_iter()
-                    .flat_map(|direction| {
-                        view.ranking.top(direction).into_iter().map(|p| p.identity)
-                    })
-                    .collect()
-            })
+            [Direction::Upload, Direction::Download]
+                .into_iter()
+                .flat_map(|direction| {
+                    self.ranking.rows(direction).iter().map(|p| p.identity.clone())
+                })
+                .collect()
         } else {
             self.rows
                 .iter()
@@ -522,7 +598,7 @@ impl Process {
         let keys = Arc::clone(&rows);
         let images = self.images.clone();
         let selected = self.selected.clone();
-        let unit = snapshot.display.network_unit();
+        let unit = self.unit;
         let source = VirtualSource::new(
             self.revision,
             rows.len(),
@@ -857,8 +933,8 @@ impl Process {
             .enumerate()
         {
             let mut rows = vec![];
-            if let Some(view) = &self.view {
-                for (i, item) in view.ranking.top(direction).iter().enumerate() {
+            if self.view.is_some() {
+                for (i, item) in self.ranking.rows(direction).iter().enumerate() {
                     rows.push(ranking_row(
                         i + 1,
                         column,
@@ -1012,6 +1088,9 @@ fn process_image(source: Option<&EncodedImage>) -> View {
             .into()
     }
 }
+
+#[cfg(test)]
+mod projection_tests;
 
 #[cfg(test)]
 mod tests {
