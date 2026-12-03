@@ -109,6 +109,12 @@ impl WindowState {
                 .borrow()
                 .as_ref()
                 .is_some_and(|m| m.settings().enabled),
+            geo_database_revision: self
+                .geolocation
+                .updates
+                .borrow()
+                .as_ref()
+                .map_or(0, |manager| manager.database_revision()),
             floating: self
                 .floating
                 .window

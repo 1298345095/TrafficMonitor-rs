@@ -98,7 +98,7 @@ impl Component for DialogWindow {
             Feature::Skin | Feature::Appearance => {
                 Model::Appearance(appearance::Editor::new(&snapshot, input.feature))
             }
-            Feature::Details | Feature::Ranking => Model::Process(process::Process::new(&snapshot)),
+            Feature::Details | Feature::Ranking => Model::Process(process::Process::new(&snapshot, input.feature)),
             Feature::HostImport | Feature::ProcessImport | Feature::HistoryImport => {
                 Model::Import(imports::Import::new())
             }

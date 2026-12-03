@@ -162,6 +162,7 @@ pub(super) fn snapshot() -> Snapshot {
         })),
         geo: None,
         geo_enabled: false,
+        geo_database_revision: 0,
         diagnostics: "Isolated WinUI fixture".into(),
         process: Some(process_fixture()),
         process_settings: None,

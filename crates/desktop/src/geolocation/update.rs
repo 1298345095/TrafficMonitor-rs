@@ -139,9 +139,57 @@ struct Reply {
     generation: u64,
     status: GeoUpdateStatus,
 }
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum DatabaseStamp {
+    Missing,
+    Present {
+        bytes: u64,
+        modified: Option<SystemTime>,
+    },
+}
+impl DatabaseStamp {
+    fn read(path: &Path) -> io::Result<Self> {
+        match std::fs::metadata(path) {
+            Ok(metadata) => Ok(Self::Present {
+                bytes: metadata.len(),
+                modified: metadata.modified().ok(),
+            }),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Self::Missing),
+            Err(error) => Err(error),
+        }
+    }
+}
+#[derive(Default)]
+struct DatabaseFiles {
+    ipv4: Option<DatabaseStamp>,
+    ipv6: Option<DatabaseStamp>,
+}
+impl DatabaseFiles {
+    fn slot(&mut self, family: IpFamily) -> &mut Option<DatabaseStamp> {
+        match family {
+            IpFamily::V4 => &mut self.ipv4,
+            IpFamily::V6 => &mut self.ipv6,
+        }
+    }
+}
 struct InstallState {
-    gate: Mutex<()>,
+    gate: Mutex<DatabaseFiles>,
     committed: AtomicU64,
+    revision: AtomicU64,
+}
+impl InstallState {
+    /// Metadata is read on the updater thread, before entering the installation gate.
+    fn observe(&self, family: IpFamily, stamp: DatabaseStamp) {
+        let mut files = self
+            .gate
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let previous = files.slot(family);
+        if previous.as_ref() != Some(&stamp) {
+            self.revision.fetch_add(1, Ordering::Release);
+        }
+        *previous = Some(stamp);
+    }
 }
 /// One desktop owner drives policy even while the details window is hidden.
 pub struct GeoUpdateManager {
@@ -151,6 +199,7 @@ pub struct GeoUpdateManager {
     active: Arc<AtomicU64>,
     install: Arc<InstallState>,
     observed_install: u64,
+    observed_revision: u64,
     requests: SyncSender<Job>,
     replies: Receiver<Reply>,
     checked: Option<SystemTime>,
@@ -189,8 +238,9 @@ impl GeoUpdateManager {
         let active = Arc::new(AtomicU64::new(0));
         let worker_active = Arc::clone(&active);
         let install = Arc::new(InstallState {
-            gate: Mutex::new(()),
+            gate: Mutex::new(DatabaseFiles::default()),
             committed: AtomicU64::new(0),
+            revision: AtomicU64::new(0),
         });
         let worker_install = Arc::clone(&install);
         let worker_root = root.clone();
@@ -219,6 +269,7 @@ impl GeoUpdateManager {
             active,
             install,
             observed_install: 0,
+            observed_revision: 0,
             requests,
             replies,
             checked: None,
@@ -238,6 +289,12 @@ impl GeoUpdateManager {
     #[must_use]
     pub fn status(&self) -> &GeoUpdateStatus {
         &self.status
+    }
+    /// Changes on initial file observation, installation, or local file replacement/removal.
+    /// Progress, failed downloads and settings generations leave lookup caches intact.
+    #[must_use]
+    pub fn database_revision(&self) -> u64 {
+        self.observed_revision
     }
     /// Cancellation is cooperative; this remains true until an old in-flight I/O call returns.
     #[must_use]
@@ -310,7 +367,8 @@ impl GeoUpdateManager {
         self.status.ipv6.phase = UpdatePhase::Checking;
         true
     }
-    /// Consumes committed replacements independently of cancellable progress/settings generations.
+    /// Consumes committed installs independently of cancellable progress/settings generations.
+    /// The database revision also reflects initial observations and external file changes.
     pub fn poll(&mut self) -> bool {
         while let Ok(reply) = self.replies.try_recv() {
             if reply.generation == self.epoch.load(Ordering::Acquire) {
@@ -318,6 +376,7 @@ impl GeoUpdateManager {
             }
         }
         let committed = self.install.committed.load(Ordering::Acquire);
+        self.observed_revision = self.install.revision.load(Ordering::Acquire);
         let changed = committed != self.observed_install;
         self.observed_install = committed;
         changed

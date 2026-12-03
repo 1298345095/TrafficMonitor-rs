@@ -12,7 +12,7 @@ use std::{
     time::Instant,
 };
 use traffic_monitor_rs::{
-    geolocation::{GeoCache, GeoLanguage, GeoPaths, GeoSettings},
+    geolocation::{GeoCache, GeoLanguage, GeoPaths, GeoResult, GeoSettings, classify},
     process_actions::{Action, ActionOutcome, ActionRequest, ActionTarget, ActionWorker},
     process_details::{
         ProcessDetailsModel, ProcessDetailsRow, ProcessDetailsSettings, ProcessSort,
@@ -22,7 +22,9 @@ use traffic_monitor_rs::{
     process_icons::ProcessIconCache,
     process_monitor::{Direction, ProcessIdentity, ProcessMonitorView, Protocol},
     process_ranking::RankedProcess,
-    process_signatures::{ProcessSignatureCache, SignatureTarget, signature_group_text},
+    process_signatures::{
+        ProcessSignatureCache, SignatureResult, SignatureTarget, signature_group_text,
+    },
 };
 #[derive(Clone)]
 pub enum Message {
@@ -40,6 +42,7 @@ pub enum Message {
     reason = "independent connection visibility, loaded draft, save and action states"
 )]
 pub struct Process {
+    feature: Feature,
     monitor: Option<traffic_monitor_rs::process_monitor::ProcessMonitorHandle>,
     activity: Arc<ProcessDetailsModel>,
     view: Option<Arc<ProcessMonitorView>>,
@@ -56,7 +59,8 @@ pub struct Process {
     images: BTreeMap<ProcessIdentity, EncodedImage>,
     signatures: Option<ProcessSignatureCache>,
     geo: Option<GeoCache>,
-    geo_status: Option<traffic_monitor_rs::geolocation::update::GeoUpdateStatus>,
+    geo_database_revision: u64,
+    geo_enabled: bool,
     actions: Option<ActionWorker>,
     confirmation: Option<ActionTarget>,
     action_pending: bool,
@@ -67,47 +71,31 @@ pub struct Process {
     last_query: Instant,
 }
 impl Process {
-    pub fn new(snapshot: &super::super::Snapshot) -> Self {
+    pub fn new(snapshot: &super::super::Snapshot, feature: Feature) -> Self {
         let mut error = String::new();
-        let settings = snapshot
-            .root
-            .as_deref()
-            .map(ProcessDetailsSettings::load)
-            .transpose()
-            .unwrap_or_else(|e| {
-                error = e.to_string();
-                None
-            })
-            .unwrap_or_default();
-        let icons = if snapshot.monitor.is_some() {
-            ProcessIconCache::start()
-                .map_err(|e| error = e.to_string())
-                .ok()
+        let settings = if feature == Feature::Details {
+            snapshot
+                .root
+                .as_deref()
+                .map(ProcessDetailsSettings::load)
+                .transpose()
+                .unwrap_or_else(|e| {
+                    error = e.to_string();
+                    None
+                })
+                .unwrap_or_default()
         } else {
-            None
+            ProcessDetailsSettings::default()
         };
-        let signatures = if snapshot.monitor.is_some() {
-            ProcessSignatureCache::start()
-                .map_err(|e| error = e.to_string())
-                .ok()
-        } else {
-            None
-        };
-        let actions = if snapshot.monitor.is_some() {
-            ActionWorker::start()
-                .map_err(|e| error = e.to_string())
-                .ok()
-        } else {
-            None
-        };
-        let geo = snapshot.root.as_deref().and_then(|root| {
-            GeoSettings::load(root)
-                .and_then(|s| GeoCache::start(GeoPaths::in_root(root), s.enabled))
-                .map_err(|e| error = e.to_string())
-                .ok()
-        });
+        if feature == Feature::Details
+            && let Some(root) = snapshot.root.as_deref()
+            && let Err(failure) = GeoSettings::load(root)
+        {
+            error = failure.to_string();
+        }
         let loaded = error.is_empty();
         Self {
+            feature,
             external_settings: snapshot.process_settings.clone(),
             loaded,
             monitor: snapshot.monitor.clone(),
@@ -120,12 +108,13 @@ impl Process {
             range: None,
             connections: true,
             revision: 0,
-            icons,
+            icons: None,
             images: BTreeMap::new(),
-            signatures,
-            geo,
-            geo_status: None,
-            actions,
+            signatures: None,
+            geo: None,
+            geo_database_revision: snapshot.geo_database_revision,
+            geo_enabled: snapshot.geo_enabled,
+            actions: None,
             confirmation: None,
             action_pending: false,
             status: String::new(),
@@ -215,6 +204,22 @@ impl Process {
         }
     }
     fn submit(&mut self, action: Action, target: ActionTarget) {
+        if self.feature != Feature::Details || self.range.is_some() {
+            return;
+        }
+        if self.monitor.is_none() {
+            self.error = tr("ui.collection_service_disconnected").into();
+            return;
+        }
+        if self.actions.is_none() {
+            match ActionWorker::start() {
+                Ok(worker) => self.actions = Some(worker),
+                Err(error) => {
+                    self.error = error.to_string();
+                    return;
+                }
+            }
+        }
         if let Some(worker) = &mut self.actions {
             match worker.submit(ActionRequest { action, target }) {
                 Ok(()) => {
@@ -237,7 +242,8 @@ impl Process {
         reason = "polling updates one retained view and its dependent metadata caches"
     )]
     pub fn poll(&mut self, snapshot: &super::super::Snapshot, input: &DialogInput) {
-        if self.external_settings != snapshot.process_settings
+        if self.feature == Feature::Details
+            && self.external_settings != snapshot.process_settings
             && !self.save
             && self.save_reply.is_none()
         {
@@ -250,8 +256,10 @@ impl Process {
             }
         }
         if let Some(view) = &snapshot.process {
-            self.activity = Arc::clone(&view.details);
             self.view = Some(Arc::clone(view));
+        }
+        if self.feature == Feature::Details && let Some(view) = &snapshot.process {
+            self.activity = Arc::clone(&view.details);
             let (sort, descending) = self.sort();
             let rows = if let Some(range) = self.range {
                 let history = self.monitor.as_ref().and_then(
@@ -280,83 +288,7 @@ impl Process {
                 self.revision += 1;
             }
         }
-        if let Some(worker) = &mut self.icons {
-            worker.poll();
-            let targets: Vec<_> = if input.feature == Feature::Ranking {
-                self.view.as_ref().map_or_else(Vec::new, |view| {
-                    [Direction::Upload, Direction::Download]
-                        .into_iter()
-                        .flat_map(|direction| {
-                            view.ranking.top(direction).into_iter().map(|p| p.identity)
-                        })
-                        .collect()
-                })
-            } else {
-                self.rows
-                    .iter()
-                    .filter_map(|row| row.identity.clone())
-                    .take(512)
-                    .collect()
-            };
-            let current: BTreeSet<_> = targets.iter().cloned().collect();
-            self.images.retain(|key, _| current.contains(key));
-            for identity in targets {
-                if self.images.contains_key(&identity) {
-                    continue;
-                }
-                if let Some(icon) = worker.icon(&identity) {
-                    match super::icons::encode(icon) {
-                        Ok(image) => {
-                            self.images.insert(identity.clone(), image);
-                            self.revision += 1;
-                        }
-                        Err(error) => self.error = error.to_string(),
-                    }
-                } else if !worker.resolved(&identity) {
-                    worker.request(&identity);
-                }
-            }
-        }
-        let selected = self.selected().cloned();
-        if let Some(cache) = &mut self.signatures {
-            cache.poll();
-            let targets = selected.as_ref().map_or_else(Vec::new, |row| {
-                self.activity
-                    .members(row)
-                    .into_iter()
-                    .filter_map(|identity| {
-                        let path = self
-                            .activity
-                            .connection_details(&identity)?
-                            .path
-                            .as_ref()?
-                            .into();
-                        Some(SignatureTarget { identity, path })
-                    })
-                    .collect()
-            });
-            cache.refresh(&targets, Instant::now());
-        }
-        if let Some(cache) = &mut self.geo {
-            if self.geo_status != snapshot.geo {
-                if let Some(root) = snapshot.root.as_deref() {
-                    cache.reload(GeoPaths::in_root(root));
-                }
-                self.geo_status.clone_from(&snapshot.geo);
-            }
-            cache.set_enabled(snapshot.geo_enabled);
-            let addresses = selected
-                .as_ref()
-                .and_then(|row| row.identity.as_ref())
-                .and_then(|id| self.activity.connection_details(id))
-                .map_or_else(Vec::new, |d| {
-                    d.rows
-                        .iter()
-                        .filter_map(|row| row.remote.map(|r| r.ip()))
-                        .collect()
-                });
-            cache.refresh(&addresses);
-        }
+        self.refresh_metadata(snapshot);
         if let Some(result) = self.actions.as_mut().and_then(ActionWorker::poll) {
             self.action_pending = false;
             self.status = result.text();
@@ -376,6 +308,123 @@ impl Process {
                 input,
                 Command::DetailsSettings(self.settings.clone()),
             ));
+        }
+    }
+    fn refresh_metadata(&mut self, snapshot: &super::super::Snapshot) {
+        self.refresh_icons();
+        if self.feature != Feature::Details {
+            return;
+        }
+        let selected = self.selected().cloned();
+        let targets: Vec<_> = selected.as_ref().map_or_else(Vec::new, |row| {
+            self.activity
+                .members(row)
+                .into_iter()
+                .filter(|identity| identity.started_at_100ns.is_some())
+                .filter_map(|identity| {
+                    let path = self
+                        .activity
+                        .connection_details(&identity)?
+                        .path
+                        .as_ref()?
+                        .into();
+                    Some(SignatureTarget { identity, path })
+                })
+                .collect()
+        });
+        if self.signatures.is_none() && self.monitor.is_some() && !targets.is_empty() {
+            match ProcessSignatureCache::start() {
+                Ok(cache) => self.signatures = Some(cache),
+                Err(error) => self.error = error.to_string(),
+            }
+        }
+        if let Some(cache) = &mut self.signatures {
+            cache.refresh(&targets, Instant::now());
+        }
+
+        let addresses: Vec<_> = if self.connections && self.range.is_none() {
+            selected
+                .as_ref()
+                .and_then(|row| row.identity.as_ref())
+                .and_then(|id| self.activity.connection_details(id))
+                .map_or_else(Vec::new, |details| {
+                    details
+                        .rows
+                        .iter()
+                        .filter_map(|row| row.remote.map(|remote| remote.ip()))
+                        .collect()
+                })
+        } else {
+            Vec::new()
+        };
+        self.geo_enabled = snapshot.geo_enabled;
+        if self.geo.is_none()
+            && self.geo_enabled
+            && addresses.iter().any(|address| classify(*address).is_none())
+            && let Some(root) = snapshot.root.as_deref()
+        {
+            match GeoCache::start(GeoPaths::in_root(root), true) {
+                Ok(cache) => {
+                    self.geo = Some(cache);
+                    self.geo_database_revision = snapshot.geo_database_revision;
+                }
+                Err(error) => self.error = error.to_string(),
+            }
+        }
+        if let Some(cache) = &mut self.geo {
+            if self.geo_database_revision != snapshot.geo_database_revision {
+                if let Some(root) = snapshot.root.as_deref() {
+                    cache.reload(GeoPaths::in_root(root));
+                }
+                self.geo_database_revision = snapshot.geo_database_revision;
+            }
+            cache.set_enabled(self.geo_enabled);
+            cache.refresh(&addresses);
+        }
+    }
+    fn refresh_icons(&mut self) {
+        let targets: Vec<_> = if self.feature == Feature::Ranking {
+            self.view.as_ref().map_or_else(Vec::new, |view| {
+                [Direction::Upload, Direction::Download]
+                    .into_iter()
+                    .flat_map(|direction| {
+                        view.ranking.top(direction).into_iter().map(|p| p.identity)
+                    })
+                    .collect()
+            })
+        } else {
+            self.rows
+                .iter()
+                .filter_map(|row| row.identity.clone())
+                .take(512)
+                .collect()
+        };
+        let current: BTreeSet<_> = targets.iter().cloned().collect();
+        self.images.retain(|key, _| current.contains(key));
+        if self.icons.is_none() && self.monitor.is_some() && !targets.is_empty() {
+            match ProcessIconCache::start() {
+                Ok(worker) => self.icons = Some(worker),
+                Err(error) => self.error = error.to_string(),
+            }
+        }
+        if let Some(worker) = &mut self.icons {
+            worker.poll();
+            for identity in targets {
+                if self.images.contains_key(&identity) {
+                    continue;
+                }
+                if let Some(icon) = worker.icon(&identity) {
+                    match super::icons::encode(icon) {
+                        Ok(image) => {
+                            self.images.insert(identity.clone(), image);
+                            self.revision += 1;
+                        }
+                        Err(error) => self.error = error.to_string(),
+                    }
+                } else if !worker.resolved(&identity) {
+                    worker.request(&identity);
+                }
+            }
         }
     }
     #[allow(
@@ -727,17 +776,7 @@ impl Process {
                             };
                             let geo = connection
                                 .remote
-                                .and_then(|remote| {
-                                    self.geo.as_ref().map(|cache| {
-                                        cache.result(remote.ip()).text(
-                                            if traffic_monitor_rs::localization::is_chinese() {
-                                                GeoLanguage::Chinese
-                                            } else {
-                                                GeoLanguage::English
-                                            },
-                                        )
-                                    })
-                                })
+                                .map(|remote| self.geo_text(remote.ip()))
                                 .unwrap_or_default();
                             body.push(
                                 TextBlock::new()
@@ -756,39 +795,54 @@ impl Process {
                 }
             }
         }
-        if let Some(cache) = &self.signatures {
-            let results = self
-                .activity
-                .members(row)
-                .into_iter()
-                .map(|identity| {
-                    self.activity
-                        .connection_details(&identity)
-                        .and_then(|d| d.path.as_ref())
-                        .map_or(
-                            traffic_monitor_rs::process_signatures::SignatureResult::Unavailable {
-                                operation: tr("ui.path_unavailable").into(),
-                                status: None,
-                            },
-                            |path| {
-                                cache.result(&SignatureTarget {
+        let results = self
+            .activity
+            .members(row)
+            .into_iter()
+            .map(|identity| {
+                self.activity
+                    .connection_details(&identity)
+                    .and_then(|details| details.path.as_ref())
+                    .map_or(
+                        SignatureResult::Unavailable {
+                            operation: tr("ui.path_unavailable").into(),
+                            status: None,
+                        },
+                        |path| {
+                            self.signatures.as_ref().map_or(
+                                SignatureResult::Pending,
+                                |cache| cache.result(&SignatureTarget {
                                     identity: identity.clone(),
                                     path: path.into(),
-                                })
-                            },
-                        )
-                })
-                .collect::<Vec<_>>();
-            if !results.is_empty() {
-                body.push(
-                    TextBlock::new()
-                        .text(signature_group_text(&results))
-                        .text_wrapping(TextWrapping::Wrap)
-                        .into(),
-                );
-            }
+                                }),
+                            )
+                        },
+                    )
+            })
+            .collect::<Vec<_>>();
+        if !results.is_empty() {
+            body.push(
+                TextBlock::new()
+                    .text(signature_group_text(&results))
+                    .text_wrapping(TextWrapping::Wrap)
+                    .into(),
+            );
         }
         forms::section("ui.selected_process", body)
+    }
+    fn geo_text(&self, address: std::net::IpAddr) -> String {
+        if !self.geo_enabled {
+            return String::new();
+        }
+        let result = self.geo.as_ref().map_or_else(
+            || classify(address).map_or(GeoResult::Pending, GeoResult::Special),
+            |cache| cache.result(address),
+        );
+        result.text(if traffic_monitor_rs::localization::is_chinese() {
+            GeoLanguage::Chinese
+        } else {
+            GeoLanguage::English
+        })
     }
     fn ranking(
         &self,
@@ -959,11 +1013,114 @@ fn process_image(source: Option<&EncodedImage>) -> View {
 
 #[cfg(test)]
 mod tests {
-    use super::{Action, Arc, BTreeSet, Message, Process, ProcessSort, row_key};
+    use super::{Action, Arc, BTreeSet, Feature, Message, Process, ProcessSort, row_key};
+
+    #[test]
+    fn opening_ranking_or_unselected_details_leaves_metadata_workers_unstarted() {
+        let root = std::env::temp_dir().join(format!(
+            "tm-process-lazy-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let mut snapshot = super::super::super::native_tests::snapshot();
+        snapshot.root = Some(root.clone());
+        snapshot.geo_enabled = true;
+        // A retired real handle preserves the constructor's Some(monitor) boundary
+        // without requesting collection or attaching a view to live service data.
+        let controller = traffic_monitor_rs::process_monitor::ProcessMonitorController::start();
+        let monitor = controller.handle();
+        monitor.shutdown(traffic_monitor_rs::process_monitor::CollectionStopReason::UserExit);
+        snapshot.monitor = Some(monitor);
+        for feature in [Feature::Ranking, Feature::Details] {
+            let mut model = Process::new(&snapshot, feature);
+            model.refresh_metadata(&snapshot);
+            assert!(model.icons.is_none());
+            assert!(model.signatures.is_none());
+            assert!(model.geo.is_none());
+            assert!(model.actions.is_none());
+        }
+        let mut model = Process::new(&snapshot, Feature::Details);
+        model.geo_enabled = true;
+        assert_eq!(model.geo_text("127.0.0.1".parse().unwrap()), "-");
+        assert!(model.geo.is_none(), "local addresses do not require a database owner");
+        drop(model);
+        drop(snapshot);
+        drop(controller);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn geolocation_progress_keeps_loaded_database_until_its_revision_changes() {
+        use std::{
+            sync::atomic::{AtomicUsize, Ordering},
+            time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+        };
+        use traffic_monitor_rs::geolocation::{
+            GeoCache, GeoDatabase, GeoPaths, GeoResult,
+            update::{GeoUpdateStatus, UpdatePhase},
+        };
+        let root = std::env::temp_dir().join(format!(
+            "tm-process-geolocation-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let mut snapshot = super::super::super::native_tests::snapshot();
+        snapshot.root = Some(root.clone());
+        snapshot.geo_enabled = true;
+        let mut model = Process::new(&snapshot, Feature::Details);
+        let loads = Arc::new(AtomicUsize::new(0));
+        let loaded = Arc::clone(&loads);
+        model.geo = Some(GeoCache::with_loader(
+            GeoPaths::in_root(&root),
+            true,
+            move |paths| {
+                loaded.fetch_add(1, Ordering::Relaxed);
+                GeoDatabase::load(paths)
+            },
+        ).unwrap());
+        let finish_query = |model: &mut Process| {
+            let address = "8.8.8.8".parse().unwrap();
+            let deadline = Instant::now() + Duration::from_secs(3);
+            loop {
+                let cache = model.geo.as_mut().unwrap();
+                cache.refresh(&[address]);
+                if cache.result(address) != GeoResult::Pending {
+                    break;
+                }
+                assert!(Instant::now() < deadline, "local database query did not finish");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        model.refresh_metadata(&snapshot);
+        finish_query(&mut model);
+        assert_eq!(loads.load(Ordering::Relaxed), 1);
+        for phase in [UpdatePhase::Checking, UpdatePhase::Downloading, UpdatePhase::Failed] {
+            let status = snapshot.geo.get_or_insert_with(GeoUpdateStatus::default);
+            status.ipv4.phase = phase;
+            model.refresh_metadata(&snapshot);
+            finish_query(&mut model);
+            assert_eq!(loads.load(Ordering::Relaxed), 1);
+        }
+        snapshot.geo_database_revision += 1;
+        model.refresh_metadata(&snapshot);
+        finish_query(&mut model);
+        assert_eq!(loads.load(Ordering::Relaxed), 2);
+        snapshot.geo_enabled = false;
+        model.refresh_metadata(&snapshot);
+        assert!(model.geo_text("8.8.8.8".parse().unwrap()).is_empty());
+        drop(model);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn termination_confirmation_retains_the_explicit_member_when_selection_changes() {
         let snapshot = super::super::super::native_tests::snapshot();
-        let mut model = Process::new(&snapshot);
+        let mut model = Process::new(&snapshot, Feature::Details);
         model.activity = Arc::clone(&snapshot.process.unwrap().details);
         model.rows = Arc::new(model.activity.rows(
             ProcessSort::Pid,
@@ -986,10 +1143,12 @@ mod tests {
         );
         model.update(Message::Select(first));
         model.update(Message::Action(Action::Terminate { confirmed: false }));
+        assert!(model.actions.is_none(), "confirmation does not start an action worker");
         model.update(Message::Select(second));
         assert_eq!(model.confirmation.as_ref().unwrap().identity, identity);
         model.update(Message::Confirm(false));
         assert!(model.confirmation.is_none());
         assert!(!model.action_pending);
+        assert!(model.actions.is_none());
     }
 }

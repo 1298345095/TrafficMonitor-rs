@@ -409,6 +409,99 @@ fn finish(manager: &mut GeoUpdateManager) -> bool {
 }
 
 #[test]
+fn database_revision_ignores_progress_and_tracks_external_replacements_and_removal() {
+    let root = Root::new("database-revision");
+    let paths = GeoPaths::in_root(&root.0);
+    std::fs::create_dir_all(paths.ipv4.parent().unwrap()).unwrap();
+    std::fs::write(&paths.ipv4, xdb(false, "Initial")).unwrap();
+    std::fs::write(&paths.ipv6, xdb(true, "Initial")).unwrap();
+    let mut manager = GeoUpdateManager::with_sources(
+        root.0.clone(),
+        GeoUpdateSettings::default(),
+        GeoSources {
+            ipv4: vec![],
+            ipv6: vec![],
+        },
+    )
+    .unwrap();
+    let now = SystemTime::now();
+    manager.tick(now);
+    assert!(!finish(&mut manager));
+    assert_eq!(manager.status().ipv4.phase, UpdatePhase::Current);
+    let original = manager.database_revision();
+    assert!(original > 0, "initial observation publishes a database generation");
+
+    assert!(manager.request_update(now));
+    assert_eq!(manager.status().ipv4.phase, UpdatePhase::Checking);
+    assert!(!finish(&mut manager));
+    assert_eq!(manager.status().ipv4.phase, UpdatePhase::Failed);
+    assert_eq!(manager.database_revision(), original);
+
+    let mut settings = manager.settings().clone();
+    settings.update_days = 8;
+    manager.save_settings(settings).unwrap();
+    manager.tick(now);
+    assert!(!finish(&mut manager));
+    assert_eq!(manager.database_revision(), original);
+
+    // A different length makes the replacement observable without filesystem timestamp sleeps.
+    std::fs::write(&paths.ipv4, xdb(false, "External replacement")).unwrap();
+    manager.tick(now + Duration::from_secs(61));
+    assert!(!finish(&mut manager));
+    let replaced = manager.database_revision();
+    assert_eq!(replaced, original + 1);
+    manager.tick(now + Duration::from_secs(122));
+    assert!(!finish(&mut manager));
+    assert_eq!(manager.database_revision(), replaced);
+
+    std::fs::remove_file(&paths.ipv6).unwrap();
+    manager.tick(now + Duration::from_secs(183));
+    assert!(!finish(&mut manager));
+    assert_eq!(manager.database_revision(), replaced + 1);
+    assert!(!manager.status().ipv6.available);
+}
+
+#[test]
+fn initial_observation_invalidates_a_cache_loaded_before_the_first_database_scan() {
+    let root = Root::new("initial-database-generation");
+    let paths = GeoPaths::in_root(&root.0);
+    std::fs::create_dir_all(paths.ipv4.parent().unwrap()).unwrap();
+    std::fs::write(&paths.ipv4, xdb(false, "Previous")).unwrap();
+    std::fs::write(&paths.ipv6, xdb(true, "Previous")).unwrap();
+    let mut manager = GeoUpdateManager::with_sources(
+        root.0.clone(),
+        GeoUpdateSettings::default(),
+        GeoSources {
+            ipv4: vec![],
+            ipv6: vec![],
+        },
+    )
+    .unwrap();
+    let mut cache = GeoCache::start(paths.clone(), true).unwrap();
+    let address = "1.0.0.1".parse().unwrap();
+    let wait = |cache: &mut GeoCache| {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            cache.refresh(&[address]);
+            let result = cache.result(address);
+            if result != GeoResult::Pending {
+                return result;
+            }
+            assert!(Instant::now() < deadline, "local database query did not finish");
+            thread::sleep(Duration::from_millis(5));
+        }
+    };
+    assert!(matches!(wait(&mut cache), GeoResult::Found(region) if region.country == "Previous"));
+    let loaded_revision = manager.database_revision();
+    std::fs::write(&paths.ipv4, xdb(false, "Replaced before scan")).unwrap();
+    manager.tick(SystemTime::now());
+    assert!(!finish(&mut manager), "the first observation does not claim an install");
+    assert_ne!(manager.database_revision(), loaded_revision);
+    cache.reload(paths);
+    assert!(matches!(wait(&mut cache), GeoResult::Found(region) if region.country == "Replaced before scan"));
+}
+
+#[test]
 fn first_download_uses_ordered_fallback_and_installs_only_readable_family_databases() {
     if std::env::var_os("TM_GEODB_DIRECT_CHILD").is_none() {
         let environment_proxy = Server::start();
@@ -463,6 +556,7 @@ fn first_download_uses_ordered_fallback_and_installs_only_readable_family_databa
             .unwrap();
     manager.tick(SystemTime::now());
     assert!(finish(&mut manager));
+    assert_eq!(manager.database_revision(), 4);
     assert_eq!(
         (0..3)
             .map(|_| server
@@ -520,6 +614,7 @@ fn committed_install_notification_survives_an_enabled_preserving_settings_genera
         manager.poll(),
         "a committed replacement must still invalidate lookup caches"
     );
+    assert_eq!(manager.database_revision(), 4);
     assert!(
         !manager.poll(),
         "the committed replacement is consumed once"

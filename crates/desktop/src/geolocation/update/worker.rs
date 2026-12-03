@@ -1,6 +1,6 @@
 use super::{
-    DownloadAttempt, GeoSources, GeoUpdateStatus, InstallState, Job, Reply, UpdateFailure,
-    UpdatePhase,
+    DatabaseStamp, DownloadAttempt, GeoSources, GeoUpdateStatus, InstallState, Job, Reply,
+    UpdateFailure, UpdatePhase,
 };
 use crate::geolocation::{GeoPaths, IpFamily, xdb::Xdb};
 use std::{
@@ -107,7 +107,9 @@ fn download(
         .map_err(|error| UpdateFailure::io("flush staging file", &error))?;
     drop(file);
     valid(&stage.0, family)?;
-    let _install = install
+    let stamp = DatabaseStamp::read(&stage.0)
+        .map_err(|error| UpdateFailure::io("inspect staging file", &error))?;
+    let mut files = install
         .gate
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -115,6 +117,8 @@ fn download(
         return Err(UpdateFailure::new("cancel update", "cancelled"));
     }
     fs::rename(&stage.0, path).map_err(|error| UpdateFailure::io("install database", &error))?;
+    *files.slot(family) = Some(stamp);
+    install.revision.fetch_add(1, Ordering::Release);
     install.committed.fetch_add(1, Ordering::Release);
     Ok(())
 }
@@ -156,6 +160,9 @@ pub(super) fn run(
         report.modified = fs::metadata(&path)
             .ok()
             .and_then(|value| value.modified().ok());
+        if let Ok(stamp) = DatabaseStamp::read(&path) {
+            install.observe(family, stamp);
+        }
         let due = report.modified.is_none_or(|mtime| {
             job.now.duration_since(mtime).unwrap_or_default()
                 > Duration::from_secs(u64::from(job.settings.update_days) * 86400)

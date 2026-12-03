@@ -35,6 +35,7 @@ pub(super) struct Snapshot {
     pub history: Option<Arc<traffic_monitor_rs::monitor::HistorySnapshot>>,
     pub geo: Option<traffic_monitor_rs::geolocation::update::GeoUpdateStatus>,
     pub geo_enabled: bool,
+    pub geo_database_revision: u64,
     pub diagnostics: String,
     pub process: Option<Arc<traffic_monitor_rs::process_monitor::ProcessMonitorView>>,
     pub process_settings: Option<traffic_monitor_rs::process_details::ProcessDetailsSettings>,
