@@ -621,9 +621,11 @@ mod tests {
             &std::fs::read(root.join(super::super::HISTORY_FILE)).unwrap(),
         )
         .unwrap();
+        // Receipts retain read_source's canonical path, including Windows' verbatim prefix.
+        let moved_source = std::fs::canonicalize(root.join("moved.dat")).unwrap();
         assert_eq!(
             saved["imported"]["source"],
-            serde_json::to_value(root.join("moved.dat")).unwrap()
+            serde_json::to_value(moved_source).unwrap()
         );
 
         history
