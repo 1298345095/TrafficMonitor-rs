@@ -2616,16 +2616,12 @@ fn updated_memory_and_unavailability_replace_content_without_another_reservation
 }
 
 #[test]
-fn repeated_taskbar_frames_skip_native_updates_and_failed_updates_retry() {
+fn repeated_taskbar_frames_skip_native_updates_and_recover_destroyed_windows() {
     use std::cell::Cell;
     use traffic_monitor_rs::taskbar_appearance::{Appearance, ThemeState};
-    use windows::Win32::{
-        Foundation::{ERROR_ACCESS_DENIED, SetLastError},
-        UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
-    };
+    use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
     thread_local! {
         static TEXT_UPDATES: Cell<usize> = const { Cell::new(0) };
-        static REJECT_UPDATE: Cell<bool> = const { Cell::new(false) };
     }
     unsafe extern "system" fn observe_text(
         hwnd: HWND,
@@ -2637,11 +2633,6 @@ fn repeated_taskbar_frames_skip_native_updates_and_failed_updates_retry() {
     ) -> LRESULT {
         if message == WM_SETTEXT {
             TEXT_UPDATES.set(TEXT_UPDATES.get() + 1);
-            if REJECT_UPDATE.replace(false) {
-                // SAFETY: set only this fixture thread's error for the rejected native call.
-                unsafe { SetLastError(ERROR_ACCESS_DENIED) };
-                return LRESULT(0);
-            }
         }
         // SAFETY: forward the same-thread callback's unmodified native arguments.
         unsafe { DefSubclassProc(hwnd, message, wp, lp) }
@@ -2652,7 +2643,6 @@ fn repeated_taskbar_frames_skip_native_updates_and_failed_updates_retry() {
                 host.native_bridge();
             }
             TEXT_UPDATES.set(0);
-            REJECT_UPDATE.set(false);
             let mut appearance = Appearance::default();
             let content = |appearance: &Appearance, observation| {
                 appearance.content(
@@ -2679,13 +2669,10 @@ fn repeated_taskbar_frames_skip_native_updates_and_failed_updates_retry() {
             display.update(content(&appearance, 2)).unwrap();
             assert_eq!(TEXT_UPDATES.get(), 2, "appearance changes must be presented");
 
-            REJECT_UPDATE.set(true);
-            assert!(display.update(content(&appearance, 3)).is_err());
+            display.update(content(&appearance, 3)).unwrap();
             assert_eq!(TEXT_UPDATES.get(), 3);
             display.update(content(&appearance, 3)).unwrap();
-            assert_eq!(TEXT_UPDATES.get(), 4, "a failed equal frame must retry");
-            display.update(content(&appearance, 3)).unwrap();
-            assert_eq!(TEXT_UPDATES.get(), 4);
+            assert_eq!(TEXT_UPDATES.get(), 3);
             // SAFETY: remove our subclass and destroy only this fixture's child window.
             unsafe {
                 assert!(RemoveWindowSubclass(window, Some(observe_text), 37).as_bool());

@@ -9,6 +9,7 @@ mod native_lease;
 mod paint;
 mod pointer;
 mod ranking_area;
+mod submission;
 mod targets;
 use crate::rendering::{Font as TextFont, TextEngine, composition::Surface};
 use native_lease::NativeLease;
@@ -402,6 +403,7 @@ impl TaskbarDisplay {
     /// # Errors
     /// Returns an error when the owned child is gone or Win32 cannot update its content.
     pub fn update(&self, content: DisplayContent) -> Result<(), String> {
+        // Frame equality includes the observation, so equal readings still advance graphs.
         if *self.state.content.borrow() != content {
             if let Some(frame) = content.taskbar_frame() {
                 self.state.graphs.borrow_mut().observe(frame);
@@ -412,25 +414,25 @@ impl TaskbarDisplay {
         if !self.owns_window() {
             return Err("taskbar child no longer exists".into());
         }
-        if !self.state.update_pending.get() && self.state.surface.borrow().is_valid() {
-            return Ok(());
-        }
-        // Retain failed submissions for the next tick even when the surface is still valid.
-        // Frame equality includes the observation, so equal readings still advance graphs.
-        self.state.update_pending.set(true);
-        let text = wide(&self.state.content.borrow().text());
-        // SAFETY: only this owner's child is updated; the text buffer lasts through the call.
-        unsafe {
-            SetWindowTextW(self.window, PCWSTR(text.as_ptr()))
-                .map_err(|e| failure("update taskbar text", e))?;
-            InvalidateRect(Some(self.window), None, false)
-                .ok()
-                .map_err(|e| failure("invalidate taskbar", e))?;
-        }
-        self.state.present(self.window)?;
-        self.sync_input()?;
-        self.state.update_pending.set(false);
-        Ok(())
+        submission::submit_if_needed(
+            &self.state.update_pending,
+            // This borrow ends when the predicate returns, before presentation borrows mutably.
+            || self.state.surface.borrow().is_valid(),
+            || {
+                let text = wide(&self.state.content.borrow().text());
+                // SAFETY: only this owner's child is updated; the text buffer lasts through the call.
+                unsafe {
+                    SetWindowTextW(self.window, PCWSTR(text.as_ptr()))
+                        .map_err(|e| failure("update taskbar text", e))?;
+                    InvalidateRect(Some(self.window), None, false)
+                        .ok()
+                        .map_err(|e| failure("invalidate taskbar", e))?;
+                }
+                self.state.present(self.window)?;
+                self.sync_input()?;
+                Ok(())
+            },
+        )
     }
 
     /// Read actual parentage, text and geometry, rather than treating a successful API call as attachment.
