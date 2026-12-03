@@ -18,21 +18,6 @@ core 的构建脚本经 build_support/provenance.rs 生成全局 Build ID，并�
 
 三个 workspace package 直接从 `windows-result` 使用错误和状态类型，从 `windows-strings` 使用 UTF-16/COM 字符串及字面量宏。COM 接口、GUID、所有权和 authoring 宏直接使用 `windows-core`；额外的 Windows API 继续使用 `windows` 生成绑定。所有 focused crates 保持同一 0.101 版本，这些类型与生成绑定转导出的类型相同。WIC 和测试 UIA 的进程内 COM 激活使用 `windows-core::create_instance`，保留现有 apartment guard、接口释放顺序和原始失败结果。
 
-SCM 服务管理与服务入口先采用项目专用绑定：`crates/core/bindings/scm.txt` 选择实际使用的原生名字，`windows-bindgen =0.101.0` 以 `.full()` 生成并提交 `core/src/windows_bindings/scm.rs`。core 的安装/管理适配和 collector 的服务回调共用这一份类型；collector 不再直接依赖 `windows`，工作区也不再启用 `Win32_System_Services`。其余采集、管道、安全和桌面图形绑定继续使用原有投影。生成器仅是 core 的开发依赖，普通产品构建不运行生成器。
-
-这版原生元数据的 SCM 输出保留 `BOOL`、C 整数宏和不透明指针。调用方通过 `BOOL::ok()` 立即捕获线程错误；安装适配的私有 `ServiceHandle` 为 `windows-core::Owned` 提供 `CloseServiceHandle`，仅接纳新建且非空的句柄。DWORD 位掩码使用 `cast_unsigned()`，未知状态经过有符号匹配后还原完整 u32；安全描述符保持借用，SCM 权限、DACL、检查点、等待提示和恢复策略仍归现有适配所有。`.full()` 不代替这些原生生命周期规则。
-
-更新 API 清单后显式重新生成，再编译新输出；安装 rustfmt 后运行：
-
-```powershell
-cargo test --locked -p traffic-monitor-core --test windows_bindings regenerate_scm_bindings -- --ignored --exact
-cargo test --locked -p traffic-monitor-core --test windows_bindings committed_scm_bindings_are_current -- --exact
-```
-
-生成文件不手工编辑，Cargo fmt 跳过该模块。普通验证测试向临时目录重新生成并比较内容，不写入源码；CI 安装 rustfmt 并随 core 测试检查生成结果。生成器、元数据和支持类型的具体版本由 Cargo.lock 固定。
-
-构建对比复用 E: 上的同一 target、相同 release profile、编译器与构建参数。core/collector 先预热，再以不同构建标识强制重编译三次并比较中位数；这衡量依赖已缓存时的 core/collector 重建，不代表完整冷构建。EXE、PDB 和 ZIP 使用同参数的完整产品打包结果，符号归档与原始日志保存在 target 外。
-
 `windows-time::DateTime` 负责进程创建 FILETIME 的 UTC 显示，以及 ETW、UDP 和采集证据的系统时钟到 100ns tick 转换。UTC 显示保留原生 FILETIME 范围、秒精度和不可用提示；采集侧保留各自的 Unix epoch 钳制/拒绝策略及失败哨兵。UDP 的对外字段继续使用 u64。历史流量的本地日期、午夜和夏令时换算继续调用 Windows 时区 API；ETW 的生成绑定仍需要 `Win32_System_Time` feature。
 
 `windows-pickers` 负责配置和历史导入的文件选择，以及进程旧数据、皮肤和深浅色主题皮肤的目录选择。桌面仅启用其 `reactor` feature，关闭默认 feature，不引入 `windows-window`。Reactor 窗口通过 `request` 在更新发布后打开选择器；`file_pickers.rs` 共用筛选条件，错误显示在 WinUI 状态区域。选择结果仅填写路径，不自动预览、导入或保存，取消保留原路径和预览；导入继续经过冻结预览和确认，皮肤继续经过加载与应用保存。

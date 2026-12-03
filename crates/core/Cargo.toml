@@ -29,6 +29,7 @@ windows = { workspace = true, features = [
     # MiniDumpWriteDump's bindings require Memory.
     "Win32_System_Memory",
     "Win32_System_Pipes",
+    "Win32_System_Services",
     "Win32_System_Threading",
     # EVENT_TRACE_LOGFILEW and OpenTraceW require Time even without direct Time calls.
     "Win32_System_Time",
@@ -38,6 +39,3 @@ windows-core.workspace = true
 windows-result.workspace = true
 windows-strings.workspace = true
 windows-time.workspace = true
-
-[dev-dependencies]
-windows-bindgen = "=0.101.0"
