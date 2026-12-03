@@ -23,7 +23,7 @@ pub use udp_fallback::{FallbackReason, UdpCoverage};
 use crate::network::NetworkSelection;
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
-use std::{collections::BTreeMap, time::Duration};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 pub const MAX_PROCESSES: usize = 512;
 pub const MAX_FLOWS: usize = 256;
@@ -196,7 +196,7 @@ pub struct ProcessSnapshot {
     pub attribution_diagnostics: Option<AttributionDiagnostics>,
     /// Independent live system tables; never inferred from interval traffic flows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub connections: Option<ConnectionSnapshot>,
+    pub connections: Option<Arc<ConnectionSnapshot>>,
 }
 impl ProcessSnapshot {
     #[must_use]

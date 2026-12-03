@@ -289,7 +289,7 @@ impl ProcessDetailsModel {
 struct ActivityState {
     retained: BTreeMap<ProcessKey, ProcessDetailsRow>,
     latest: Option<(u64, u64)>,
-    connections: Option<ConnectionSnapshot>,
+    connections: Option<Arc<ConnectionSnapshot>>,
 }
 impl ActivityState {
     fn update(&mut self, snapshot: Option<&ProcessSnapshot>) {

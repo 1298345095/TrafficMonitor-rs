@@ -73,7 +73,7 @@ fn process_fixture() -> Arc<traffic_monitor_rs::process_monitor::ProcessMonitorV
                 download_bytes: (i as u64 + 1) * 1_048_576,
             })
             .collect(),
-        connections: Some(ConnectionSnapshot {
+        connections: Some(Arc::new(ConnectionSnapshot {
             session_id: 7,
             sequence: 1,
             sampled_at_unix_ms: 0,
@@ -102,7 +102,7 @@ fn process_fixture() -> Arc<traffic_monitor_rs::process_monitor::ProcessMonitorV
                 .collect(),
             errors: Vec::new(),
             truncated: false,
-        }),
+        })),
         ..ProcessSnapshot::idle()
     };
     let mut details = ProcessDetailsModel::default();

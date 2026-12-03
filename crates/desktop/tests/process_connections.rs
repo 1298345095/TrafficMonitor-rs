@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::Arc};
 use traffic_monitor_rs::{
     process_details::{ProcessDetailsModel, ProcessSort},
     process_monitor::{
@@ -38,7 +38,7 @@ fn group_and_member_counts_are_derived_from_the_same_live_connection_rows() {
                 download_bytes: 0,
             })
             .collect(),
-        connections: Some(ConnectionSnapshot {
+        connections: Some(Arc::new(ConnectionSnapshot {
             session_id: 7,
             sequence: 1,
             sampled_at_unix_ms: 1000,
@@ -60,7 +60,7 @@ fn group_and_member_counts_are_derived_from_the_same_live_connection_rows() {
             ],
             errors: vec![],
             truncated: false,
-        }),
+        })),
         ..ProcessSnapshot::idle()
     };
     let mut model = ProcessDetailsModel::default();
@@ -73,13 +73,17 @@ fn group_and_member_counts_are_derived_from_the_same_live_connection_rows() {
     assert_eq!(rows[2].connection_count, Some(0));
     assert_eq!(model.connection_details(&first).unwrap().rows.len(), 1);
     assert_eq!(model.connection_details(&second).unwrap().rows.len(), 0);
+    assert!(std::ptr::eq(
+        model.connection_details(&first).unwrap(),
+        &snapshot.connections.as_ref().unwrap().processes[0]
+    ));
+    let previous = model.clone();
     // A connection closes without another traffic event: count and details both update.
     snapshot.sequence = 2;
     snapshot.processes.clear();
-    snapshot.connections.as_mut().unwrap().sequence = 2;
-    snapshot.connections.as_mut().unwrap().processes[0]
-        .rows
-        .clear();
+    let connections = Arc::make_mut(snapshot.connections.as_mut().unwrap());
+    connections.sequence = 2;
+    connections.processes[0].rows.clear();
     model.update(Some(&snapshot));
     assert_eq!(
         model.rows(ProcessSort::Pid, false, &expanded)[0].connection_count,
@@ -89,6 +93,7 @@ fn group_and_member_counts_are_derived_from_the_same_live_connection_rows() {
         model.connection_details(&first).unwrap().rows,
         [] as [traffic_monitor_rs::process_monitor::ConnectionRow; 0]
     );
+    assert_eq!(previous.connection_details(&first).unwrap().rows.len(), 1);
 }
 
 #[test]
@@ -106,7 +111,7 @@ fn unavailable_partial_stale_and_reused_lifetimes_never_inherit_a_connection_cou
             upload_bytes: 1,
             download_bytes: 0,
         }],
-        connections: Some(ConnectionSnapshot {
+        connections: Some(Arc::new(ConnectionSnapshot {
             session_id: 7,
             sequence: 1,
             sampled_at_unix_ms: 1000,
@@ -119,7 +124,7 @@ fn unavailable_partial_stale_and_reused_lifetimes_never_inherit_a_connection_cou
             }],
             errors: vec![],
             truncated: false,
-        }),
+        })),
         ..ProcessSnapshot::idle()
     };
     let mut model = ProcessDetailsModel::default();
@@ -130,14 +135,16 @@ fn unavailable_partial_stale_and_reused_lifetimes_never_inherit_a_connection_cou
     );
     snapshot.sequence = 2;
     snapshot.processes[0].identity = current.clone();
-    snapshot.connections.as_mut().unwrap().processes[0].identity = current.clone();
+    Arc::make_mut(snapshot.connections.as_mut().unwrap()).processes[0].identity =
+        current.clone();
     model.update(Some(&snapshot));
     assert!(model.connection_details(&old).is_none());
     assert!(model.connection_message(&old).contains("身份"));
     assert!(model.connection_details(&current).is_some());
     snapshot.sequence = 3;
-    snapshot.connections.as_mut().unwrap().truncated = true;
-    snapshot.connections.as_mut().unwrap().processes[0].rows_complete = false;
+    let connections = Arc::make_mut(snapshot.connections.as_mut().unwrap());
+    connections.truncated = true;
+    connections.processes[0].rows_complete = false;
     model.update(Some(&snapshot));
     assert!(
         model
@@ -199,7 +206,7 @@ fn one_untracked_or_inaccessible_member_does_not_turn_another_verified_zero_unav
                 download_bytes: 0,
             })
             .collect(),
-        connections: Some(ConnectionSnapshot {
+        connections: Some(Arc::new(ConnectionSnapshot {
             session_id: 7,
             sequence: 1,
             sampled_at_unix_ms: 1000,
@@ -216,7 +223,7 @@ fn one_untracked_or_inaccessible_member_does_not_turn_another_verified_zero_unav
                 rows: vec![],
                 rows_complete: true,
             }],
-        }),
+        })),
         ..ProcessSnapshot::idle()
     };
     model.update(Some(&snapshot));
@@ -246,7 +253,7 @@ fn global_query_failure_remains_diagnosable_without_any_member_result() {
         sequence: 1,
         interval_ns: 1_000_000_000,
         state: CaptureState::Available,
-        connections: Some(ConnectionSnapshot {
+        connections: Some(Arc::new(ConnectionSnapshot {
             session_id: 7,
             sequence: 1,
             sampled_at_unix_ms: 1000,
@@ -257,7 +264,7 @@ fn global_query_failure_remains_diagnosable_without_any_member_result() {
                 windows_error: Some(8),
                 message: "not enough memory".into(),
             }],
-        }),
+        })),
         ..ProcessSnapshot::idle()
     };
     let mut model = ProcessDetailsModel::default();

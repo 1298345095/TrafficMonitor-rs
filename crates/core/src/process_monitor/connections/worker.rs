@@ -1,6 +1,7 @@
 //! One background connection-table lifetime per active collection session.
 use super::{ConnectionSnapshot, MAX_CONNECTION_PROCESSES};
 use crate::process_monitor::{CaptureError, ProcessIdentity};
+use arc_swap::ArcSwapOption;
 use std::{
     sync::{
         Arc, Mutex,
@@ -12,8 +13,44 @@ use std::{
 
 struct Shared {
     targets: Mutex<Vec<ProcessIdentity>>,
-    latest: Mutex<Option<ConnectionSnapshot>>,
+    latest: ArcSwapOption<ConnectionSnapshot>,
+    publication: Mutex<()>,
     stopped: AtomicBool,
+}
+impl Shared {
+    fn new() -> Self {
+        Self {
+            targets: Mutex::new(Vec::new()),
+            latest: ArcSwapOption::empty(),
+            publication: Mutex::new(()),
+            stopped: AtomicBool::new(false),
+        }
+    }
+    fn publish(&self, snapshot: ConnectionSnapshot) -> bool {
+        let snapshot = Arc::new(snapshot);
+        let publication = self
+            .publication
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // Native queries run outside this gate; retirement and publication share it.
+        if self.stopped.load(Ordering::Acquire) {
+            return false;
+        }
+        let previous = self.latest.swap(Some(snapshot));
+        drop(publication);
+        drop(previous);
+        true
+    }
+    fn retire(&self) {
+        let publication = self
+            .publication
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.stopped.store(true, Ordering::Release);
+        let previous = self.latest.swap(None);
+        drop(publication);
+        drop(previous);
+    }
 }
 fn unix_ms() -> u64 {
     u64::try_from(
@@ -32,11 +69,15 @@ impl ConnectionMonitor {
     /// Starts only this session's independent read-only table worker; no ETW or service lease.
     #[must_use]
     pub fn start(session_id: u64) -> Self {
-        let shared = Arc::new(Shared {
-            targets: Mutex::new(Vec::new()),
-            latest: Mutex::new(None),
-            stopped: AtomicBool::new(false),
-        });
+        Self::spawn(session_id, ConnectionSnapshot::query)
+    }
+    fn spawn(
+        session_id: u64,
+        mut query: impl FnMut(u64, u64, u64, &[ProcessIdentity]) -> ConnectionSnapshot
+        + Send
+        + 'static,
+    ) -> Self {
+        let shared = Arc::new(Shared::new());
         let (wake, receiver) = mpsc::sync_channel(1);
         let worker = Arc::clone(&shared);
         if let Err(error) = std::thread::Builder::new()
@@ -58,24 +99,14 @@ impl ConnectionMonitor {
                     }
                     sequence += 1;
                     let now = unix_ms();
-                    let snapshot =
-                        ConnectionSnapshot::query(session_id, sequence, now, &identities);
-                    let mut latest = worker
-                        .latest
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    // Drop/stop may race a native query. Never publish its result after retirement.
-                    if worker.stopped.load(Ordering::Acquire) {
+                    let snapshot = query(session_id, sequence, now, &identities);
+                    if !worker.publish(snapshot) {
                         break;
                     }
-                    *latest = Some(snapshot);
                 }
             })
         {
-            *shared
-                .latest
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(ConnectionSnapshot {
+            shared.publish(ConnectionSnapshot {
                 session_id,
                 sequence: 0,
                 sampled_at_unix_ms: unix_ms(),
@@ -117,22 +148,108 @@ impl ConnectionMonitor {
         evicted
     }
     #[must_use]
-    pub fn snapshot(&self) -> Option<ConnectionSnapshot> {
-        self.shared
-            .latest
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
+    pub fn snapshot(&self) -> Option<Arc<ConnectionSnapshot>> {
+        self.shared.latest.load_full()
     }
 }
 impl Drop for ConnectionMonitor {
     fn drop(&mut self) {
-        self.shared.stopped.store(true, Ordering::Release);
-        self.shared
-            .latest
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take();
+        self.shared.retire();
         let _ = self.wake.try_send(());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::process_monitor::ProcessSnapshot;
+
+    fn snapshot(sequence: u64) -> ConnectionSnapshot {
+        ConnectionSnapshot {
+            session_id: 7,
+            sequence,
+            sampled_at_unix_ms: 1000,
+            processes: Vec::new(),
+            errors: Vec::new(),
+            truncated: false,
+        }
+    }
+
+    #[test]
+    fn reads_and_sample_clones_share_one_table_and_keep_retired_versions() {
+        let shared = Arc::new(Shared::new());
+        let (wake, _receiver) = mpsc::sync_channel(1);
+        let monitor = ConnectionMonitor {
+            shared: Arc::clone(&shared),
+            wake,
+        };
+        assert!(monitor.snapshot().is_none());
+        assert!(shared.publish(snapshot(1)));
+        let first = monitor.snapshot().unwrap();
+        assert!(Arc::ptr_eq(&first, &monitor.snapshot().unwrap()));
+        let sample = ProcessSnapshot {
+            connections: Some(Arc::clone(&first)),
+            ..ProcessSnapshot::idle()
+        };
+        let copy = sample.clone();
+        assert!(Arc::ptr_eq(&first, copy.connections.as_ref().unwrap()));
+
+        assert!(shared.publish(snapshot(2)));
+        let second = monitor.snapshot().unwrap();
+        assert!(!Arc::ptr_eq(&first, &second));
+        assert_eq!(first.sequence, 1);
+        assert_eq!(second.sequence, 2);
+        drop(monitor);
+        assert!(shared.latest.load_full().is_none());
+        assert!(!shared.publish(snapshot(3)));
+        assert!(shared.latest.load_full().is_none());
+        assert_eq!(first.sequence, 1);
+        assert_eq!(second.sequence, 2);
+    }
+
+    #[test]
+    fn retirement_finishes_during_a_native_query_and_rejects_its_late_result() {
+        struct Finished(mpsc::Sender<()>);
+        impl Drop for Finished {
+            fn drop(&mut self) {
+                let _ = self.0.send(());
+            }
+        }
+
+        let (entered, queries) = mpsc::channel();
+        let (resume, release) = mpsc::channel();
+        let (finished, stopped) = mpsc::channel();
+        let finished = Finished(finished);
+        let monitor = ConnectionMonitor::spawn(7, move |session, sequence, _, identities| {
+            let _keep_alive = &finished;
+            entered.send((session, sequence, identities.len())).unwrap();
+            release.recv().unwrap();
+            snapshot(sequence)
+        });
+        let shared = Arc::clone(&monitor.shared);
+        assert!(shared.publish(snapshot(0)));
+        let previous = monitor.snapshot().unwrap();
+        monitor.observe(&[ProcessIdentity {
+            pid: 42,
+            started_at_100ns: Some(100),
+            name: "worker.exe".into(),
+        }]);
+        assert_eq!(
+            queries.recv_timeout(Duration::from_secs(5)).unwrap(),
+            (7, 1, 1)
+        );
+        let (closed, closing) = mpsc::channel();
+        let close = std::thread::spawn(move || {
+            drop(monitor);
+            closed.send(()).unwrap();
+        });
+        let closed_while_running = closing.recv_timeout(Duration::from_secs(5));
+        resume.send(()).unwrap();
+        close.join().unwrap();
+        assert!(closed_while_running.is_ok());
+        stopped.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(shared.stopped.load(Ordering::Acquire));
+        assert!(shared.latest.load_full().is_none());
+        assert_eq!(previous.sequence, 0);
     }
 }

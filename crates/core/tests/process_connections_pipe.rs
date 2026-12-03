@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use traffic_monitor_core::{
     process_monitor::{
         AttributionDiagnostics, AttributionFailure, CaptureState, ConnectionRow,
@@ -57,7 +58,7 @@ fn connection_payload_fits_with_maximum_traffic_and_stays_unavailable_after_rele
                 download_bytes: u64::MAX,
             })
             .collect(),
-        connections: Some(ConnectionSnapshot {
+        connections: Some(Arc::new(ConnectionSnapshot {
             session_id: 7,
             sequence: 1,
             sampled_at_unix_ms: 1000,
@@ -75,7 +76,7 @@ fn connection_payload_fits_with_maximum_traffic_and_stays_unavailable_after_rele
                     rows_complete: true,
                 })
                 .collect(),
-        }),
+        })),
         ..ProcessSnapshot::idle()
     };
     snapshot.attribution_diagnostics = Some(AttributionDiagnostics {

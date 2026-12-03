@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::Arc};
 use traffic_monitor_rs::{
     process_actions::{Action, ActionOutcome, ActionRequest, ActionTarget, ActionWorker, perform},
     process_details::{ProcessDetailsModel, ProcessSort},
@@ -31,7 +31,7 @@ fn snapshot() -> ProcessSnapshot {
                 download_bytes: 7,
             })
             .collect(),
-        connections: Some(ConnectionSnapshot {
+        connections: Some(Arc::new(ConnectionSnapshot {
             session_id: 7,
             sequence: 1,
             sampled_at_unix_ms: 1000,
@@ -47,7 +47,7 @@ fn snapshot() -> ProcessSnapshot {
                     rows_complete: true,
                 })
                 .collect(),
-        }),
+        })),
         ..ProcessSnapshot::idle()
     }
 }
@@ -286,7 +286,8 @@ fn group_requires_explicit_member_and_frozen_member_keeps_its_instance_and_file(
     let selected = ActionTarget::from_row(&model, &rows[1]).unwrap();
     snapshot.sequence = 2;
     snapshot.processes[0].identity.started_at_100ns = Some(400);
-    snapshot.connections.as_mut().unwrap().processes[0].path = Some("C:/replacement.exe".into());
+    Arc::make_mut(snapshot.connections.as_mut().unwrap()).processes[0].path =
+        Some("C:/replacement.exe".into());
     model.update(Some(&snapshot));
     assert_eq!(selected.identity.pid, 40);
     assert_eq!(selected.identity.started_at_100ns, Some(40));
