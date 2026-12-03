@@ -74,7 +74,7 @@ WIC 解码工厂在背景复制为冻结 BGRA 后释放。离屏预览的 WIC/Di
 
 `desktop/ui_protocol.rs` 定义跨线程传递的 Rust 值：快照、功能命令、回复和界面 action。它不依赖 Reactor 组件、HWND 或数字菜单 ID。
 
-共享快照使用 `ArcSwap` 发布，各组件持有 `Arc<Snapshot>`。桌面先比较有效采样、发布身份、配置和本地日期等输入，变化时再构造快照；不变的基础数据及设备选择列表继续共享。快照、写入门、最新请求槽和按需工作线程的具体边界见 [ADR 0013](adr/0013-immutable-snapshot-publication.md)。
+共享快照使用 `ArcSwap` 发布，各组件持有 `Arc<Snapshot>`。桌面先比较有效采样、发布身份、配置和本地日期等输入，变化时再构造快照；不变的基础数据及设备选择列表继续共享。快照、写入门、最新请求槽和按需工作线程的具体边界见 [ADR 0013](adr/0013-immutable-snapshot-publication.md)。进程列表与排行按来源版本和本地显示选择缓存投影；历史浏览器共享查询输入和分页结果，单位、比例尺与翻页只更新呈现版本，具体失效条件见 [ADR 0014](adr/0014-shared-tables-and-bounded-history-batches.md)。
 
 `modern_ui.rs` 组合以下适配器：
 
@@ -121,7 +121,9 @@ WIC 解码工厂在背景复制为冻结 BGRA 后释放。离屏预览的 WIC/Di
 
 `process_monitor/controller.rs` 是桌面的采集句柄与线程生命周期入口。`controller/worker.rs` 协调服务恢复、选择 epoch、会话进度与新鲜度；`pending.rs` 用单个请求状态及 deadline 表示正在等待的回复；`projection.rs` 拥有历史接纳、详情与排行累计和快照发布；`view.rs` 定义公开投影。
 
-`view.rs` 的读者直接加载不可变 `Arc`，UI 保存失败与后台发布通过同一个短写入门串行读改写。进程历史 worker 按数据、范围、日期、平均速率分母和排序参数缓存投影，实际变化时发布新版本；入账、逐区间保存和退出排空仍由该 worker 串行执行。
+`view.rs` 的读者直接加载不可变 `Arc`，UI 保存失败与后台发布通过同一个短写入门串行读改写。连接表 worker 使用 `ArcSwapOption` 发布共享 `Arc<ConnectionSnapshot>`，查询留在发布门外，退役与发布共用短写入门。采样、lease 和 desktop 详情共享该版本；只有某个回复的剩余预算不足时才复制并裁剪连接表。区间回复直接借用邮箱内的采样序列化，完整帧成功写出后才消费已编码前缀。
+
+进程历史 worker 按数据、范围、日期、平均速率分母和排序参数缓存投影，实际变化时发布新版本。入账、保存和退出排空由该 worker 串行执行；连续且已经入队的 Observe 最多合并 32 条后保存一次，无积压时仍逐条保存。遇到查询、导入、记录失败或断开时先完成当前批次保存，控制命令按 FIFO 继续执行；失败保存保留 dirty 数据。具体持久化边界见 [ADR 0014](adr/0014-shared-tables-and-bounded-history-batches.md)。
 
 一次 IPC batch 的历史接纳 token 在读取分支内持有，管理服务的回调在该作用域之外执行。改变网卡选择时保留 crossing interval fence；重新连接不会重放已经消费的区间。
 
