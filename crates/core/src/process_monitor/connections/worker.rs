@@ -1,7 +1,6 @@
 //! One background connection-table lifetime per active collection session.
 use super::{ConnectionSnapshot, MAX_CONNECTION_PROCESSES};
 use crate::process_monitor::{CaptureError, ProcessIdentity};
-use arc_swap::ArcSwapOption;
 use std::{
     sync::{
         Arc, Mutex,
@@ -13,43 +12,50 @@ use std::{
 
 struct Shared {
     targets: Mutex<Vec<ProcessIdentity>>,
-    latest: ArcSwapOption<ConnectionSnapshot>,
-    publication: Mutex<()>,
+    latest: Mutex<Option<Arc<ConnectionSnapshot>>>,
     stopped: AtomicBool,
 }
 impl Shared {
     fn new() -> Self {
         Self {
             targets: Mutex::new(Vec::new()),
-            latest: ArcSwapOption::empty(),
-            publication: Mutex::new(()),
+            latest: Mutex::new(None),
             stopped: AtomicBool::new(false),
         }
     }
     fn publish(&self, snapshot: ConnectionSnapshot) -> bool {
         let snapshot = Arc::new(snapshot);
-        let publication = self
-            .publication
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        // Native queries run outside this gate; retirement and publication share it.
-        if self.stopped.load(Ordering::Acquire) {
-            return false;
-        }
-        let previous = self.latest.swap(Some(snapshot));
-        drop(publication);
+        let previous = {
+            let mut latest = self
+                .latest
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            // Native queries run outside this slot; retirement and publication share it.
+            if self.stopped.load(Ordering::Acquire) {
+                drop(latest);
+                return false;
+            }
+            latest.replace(snapshot)
+        };
         drop(previous);
         true
     }
     fn retire(&self) {
-        let publication = self
-            .publication
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        self.stopped.store(true, Ordering::Release);
-        let previous = self.latest.swap(None);
-        drop(publication);
+        let previous = {
+            let mut latest = self
+                .latest
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            self.stopped.store(true, Ordering::Release);
+            latest.take()
+        };
         drop(previous);
+    }
+    fn snapshot(&self) -> Option<Arc<ConnectionSnapshot>> {
+        self.latest
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 }
 fn unix_ms() -> u64 {
@@ -149,7 +155,7 @@ impl ConnectionMonitor {
     }
     #[must_use]
     pub fn snapshot(&self) -> Option<Arc<ConnectionSnapshot>> {
-        self.shared.latest.load_full()
+        self.shared.snapshot()
     }
 }
 impl Drop for ConnectionMonitor {
@@ -193,6 +199,11 @@ mod tests {
         };
         let copy = sample.clone();
         assert!(Arc::ptr_eq(&first, copy.connections.as_ref().unwrap()));
+        let mut edited = copy.clone();
+        Arc::make_mut(edited.connections.as_mut().unwrap()).sequence = 99;
+        assert_eq!(edited.connections.as_ref().unwrap().sequence, 99);
+        assert_eq!(copy.connections.as_ref().unwrap().sequence, 1);
+        assert_eq!(monitor.snapshot().unwrap().sequence, 1);
 
         assert!(shared.publish(snapshot(2)));
         let second = monitor.snapshot().unwrap();
@@ -200,9 +211,9 @@ mod tests {
         assert_eq!(first.sequence, 1);
         assert_eq!(second.sequence, 2);
         drop(monitor);
-        assert!(shared.latest.load_full().is_none());
+        assert!(shared.snapshot().is_none());
         assert!(!shared.publish(snapshot(3)));
-        assert!(shared.latest.load_full().is_none());
+        assert!(shared.snapshot().is_none());
         assert_eq!(first.sequence, 1);
         assert_eq!(second.sequence, 2);
     }
@@ -249,7 +260,7 @@ mod tests {
         assert!(closed_while_running.is_ok());
         stopped.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(shared.stopped.load(Ordering::Acquire));
-        assert!(shared.latest.load_full().is_none());
+        assert!(shared.snapshot().is_none());
         assert_eq!(previous.sequence, 0);
     }
 }
