@@ -32,9 +32,7 @@ impl DetailsWorker {
     }
 
     fn spawn(
-        mut query: impl FnMut(&[u64]) -> Result<Vec<InterfaceDetails>, SamplingError>
-            + Send
-            + 'static,
+        mut query: impl FnMut(&[u64]) -> Result<Vec<InterfaceDetails>, SamplingError> + Send + 'static,
     ) -> io::Result<Self> {
         let (wake, receiver) = mpsc::sync_channel(1);
         let pending = Arc::new(Mutex::new(PendingRequest::default()));

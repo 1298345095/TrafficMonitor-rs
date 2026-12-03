@@ -124,8 +124,7 @@ impl Import {
                 self.cancel();
                 self.summary = tr("ui.reading_the_source_and_preparing_a_preview").into();
                 self.error = false;
-                let Some(root) = input.common.snapshot.load().root.clone()
-                else {
+                let Some(root) = input.common.snapshot.load().root.clone() else {
                     return;
                 };
                 let source = PathBuf::from(self.source.trim());

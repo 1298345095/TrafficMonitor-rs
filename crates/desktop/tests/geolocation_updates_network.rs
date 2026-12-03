@@ -429,7 +429,10 @@ fn database_revision_ignores_progress_and_tracks_external_replacements_and_remov
     assert!(!finish(&mut manager));
     assert_eq!(manager.status().ipv4.phase, UpdatePhase::Current);
     let original = manager.database_revision();
-    assert!(original > 0, "initial observation publishes a database generation");
+    assert!(
+        original > 0,
+        "initial observation publishes a database generation"
+    );
 
     assert!(manager.request_update(now));
     assert_eq!(manager.status().ipv4.phase, UpdatePhase::Checking);
@@ -487,7 +490,10 @@ fn initial_observation_invalidates_a_cache_loaded_before_the_first_database_scan
             if result != GeoResult::Pending {
                 return result;
             }
-            assert!(Instant::now() < deadline, "local database query did not finish");
+            assert!(
+                Instant::now() < deadline,
+                "local database query did not finish"
+            );
             thread::sleep(Duration::from_millis(5));
         }
     };
@@ -495,10 +501,15 @@ fn initial_observation_invalidates_a_cache_loaded_before_the_first_database_scan
     let loaded_revision = manager.database_revision();
     std::fs::write(&paths.ipv4, xdb(false, "Replaced before scan")).unwrap();
     manager.tick(SystemTime::now());
-    assert!(!finish(&mut manager), "the first observation does not claim an install");
+    assert!(
+        !finish(&mut manager),
+        "the first observation does not claim an install"
+    );
     assert_ne!(manager.database_revision(), loaded_revision);
     cache.reload(paths);
-    assert!(matches!(wait(&mut cache), GeoResult::Found(region) if region.country == "Replaced before scan"));
+    assert!(
+        matches!(wait(&mut cache), GeoResult::Found(region) if region.country == "Replaced before scan")
+    );
 }
 
 #[test]

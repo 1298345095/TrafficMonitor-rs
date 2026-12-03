@@ -20,8 +20,8 @@ use std::{
     },
     time::Duration,
 };
-use view::{SharedView, ViewPublication};
 pub use view::{ProcessMonitorView, ProcessRefreshStatus};
+use view::{SharedView, ViewPublication};
 use worker::worker_with_service;
 
 const FRESHNESS_LIMIT: Duration = Duration::from_secs(5);

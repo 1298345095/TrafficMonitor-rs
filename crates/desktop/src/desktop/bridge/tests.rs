@@ -234,7 +234,10 @@ fn device_choice_cache_rebuilds_when_duplicate_adapter_identity_changes() {
     let published = project(&source, None);
     assert_eq!(published.gpus[1].session.as_deref(), Some("adapter-a"));
     assert_eq!(published.gpus[2].session.as_deref(), Some("adapter-b"));
-    Arc::make_mut(source.base.as_mut().unwrap()).gpu.devices.pop();
+    Arc::make_mut(source.base.as_mut().unwrap())
+        .gpu
+        .devices
+        .pop();
     assert!(!inputs(&source).matches(&published));
     let next = project(&source, Some(&published));
     assert!(!Arc::ptr_eq(&published.gpus, &next.gpus));

@@ -258,7 +258,9 @@ impl Process {
         if let Some(view) = &snapshot.process {
             self.view = Some(Arc::clone(view));
         }
-        if self.feature == Feature::Details && let Some(view) = &snapshot.process {
+        if self.feature == Feature::Details
+            && let Some(view) = &snapshot.process
+        {
             self.activity = Arc::clone(&view.details);
             let (sort, descending) = self.sort();
             let rows = if let Some(range) = self.range {
@@ -776,8 +778,7 @@ impl Process {
                             };
                             let geo = connection
                                 .remote
-                                .map(|remote| self.geo_text(remote.ip()))
-                                .unwrap_or_default();
+                                .map_or_else(String::new, |remote| self.geo_text(remote.ip()));
                             body.push(
                                 TextBlock::new()
                                     .text(format!(
@@ -809,13 +810,14 @@ impl Process {
                             status: None,
                         },
                         |path| {
-                            self.signatures.as_ref().map_or(
-                                SignatureResult::Pending,
-                                |cache| cache.result(&SignatureTarget {
-                                    identity: identity.clone(),
-                                    path: path.into(),
-                                }),
-                            )
+                            self.signatures
+                                .as_ref()
+                                .map_or(SignatureResult::Pending, |cache| {
+                                    cache.result(&SignatureTarget {
+                                        identity: identity.clone(),
+                                        path: path.into(),
+                                    })
+                                })
                         },
                     )
             })
@@ -1046,7 +1048,10 @@ mod tests {
         let mut model = Process::new(&snapshot, Feature::Details);
         model.geo_enabled = true;
         assert_eq!(model.geo_text("127.0.0.1".parse().unwrap()), "-");
-        assert!(model.geo.is_none(), "local addresses do not require a database owner");
+        assert!(
+            model.geo.is_none(),
+            "local addresses do not require a database owner"
+        );
         drop(model);
         drop(snapshot);
         drop(controller);
@@ -1066,7 +1071,10 @@ mod tests {
         let root = std::env::temp_dir().join(format!(
             "tm-process-geolocation-{}-{}",
             std::process::id(),
-            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         std::fs::create_dir_all(&root).unwrap();
         let mut snapshot = super::super::super::native_tests::snapshot();
@@ -1075,14 +1083,13 @@ mod tests {
         let mut model = Process::new(&snapshot, Feature::Details);
         let loads = Arc::new(AtomicUsize::new(0));
         let loaded = Arc::clone(&loads);
-        model.geo = Some(GeoCache::with_loader(
-            GeoPaths::in_root(&root),
-            true,
-            move |paths| {
+        model.geo = Some(
+            GeoCache::with_loader(GeoPaths::in_root(&root), true, move |paths| {
                 loaded.fetch_add(1, Ordering::Relaxed);
                 GeoDatabase::load(paths)
-            },
-        ).unwrap());
+            })
+            .unwrap(),
+        );
         let finish_query = |model: &mut Process| {
             let address = "8.8.8.8".parse().unwrap();
             let deadline = Instant::now() + Duration::from_secs(3);
@@ -1092,14 +1099,21 @@ mod tests {
                 if cache.result(address) != GeoResult::Pending {
                     break;
                 }
-                assert!(Instant::now() < deadline, "local database query did not finish");
+                assert!(
+                    Instant::now() < deadline,
+                    "local database query did not finish"
+                );
                 std::thread::sleep(Duration::from_millis(5));
             }
         };
         model.refresh_metadata(&snapshot);
         finish_query(&mut model);
         assert_eq!(loads.load(Ordering::Relaxed), 1);
-        for phase in [UpdatePhase::Checking, UpdatePhase::Downloading, UpdatePhase::Failed] {
+        for phase in [
+            UpdatePhase::Checking,
+            UpdatePhase::Downloading,
+            UpdatePhase::Failed,
+        ] {
             let status = snapshot.geo.get_or_insert_with(GeoUpdateStatus::default);
             status.ipv4.phase = phase;
             model.refresh_metadata(&snapshot);
@@ -1112,7 +1126,7 @@ mod tests {
         assert_eq!(loads.load(Ordering::Relaxed), 2);
         snapshot.geo_enabled = false;
         model.refresh_metadata(&snapshot);
-        assert!(model.geo_text("8.8.8.8".parse().unwrap()).is_empty());
+        assert_eq!(model.geo_text("8.8.8.8".parse().unwrap()), "");
         drop(model);
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -1143,7 +1157,10 @@ mod tests {
         );
         model.update(Message::Select(first));
         model.update(Message::Action(Action::Terminate { confirmed: false }));
-        assert!(model.actions.is_none(), "confirmation does not start an action worker");
+        assert!(
+            model.actions.is_none(),
+            "confirmation does not start an action worker"
+        );
         model.update(Message::Select(second));
         assert_eq!(model.confirmation.as_ref().unwrap().identity, identity);
         model.update(Message::Confirm(false));

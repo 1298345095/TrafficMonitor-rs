@@ -2664,10 +2664,18 @@ fn repeated_taskbar_frames_skip_native_updates_and_recover_destroyed_windows() {
             assert_eq!(TEXT_UPDATES.get(), 0);
 
             display.update(content(&appearance, 2)).unwrap();
-            assert_eq!(TEXT_UPDATES.get(), 1, "new observations must reach the graph");
+            assert_eq!(
+                TEXT_UPDATES.get(),
+                1,
+                "new observations must reach the graph"
+            );
             appearance.colors.graph ^= 0x00_00_ff;
             display.update(content(&appearance, 2)).unwrap();
-            assert_eq!(TEXT_UPDATES.get(), 2, "appearance changes must be presented");
+            assert_eq!(
+                TEXT_UPDATES.get(),
+                2,
+                "appearance changes must be presented"
+            );
 
             display.update(content(&appearance, 3)).unwrap();
             assert_eq!(TEXT_UPDATES.get(), 3);
@@ -2680,7 +2688,10 @@ fn repeated_taskbar_frames_skip_native_updates_and_recover_destroyed_windows() {
             }
             assert!(display.update(content(&appearance, 3)).is_err());
             display.reconcile().unwrap();
-            assert_eq!(display.status().unwrap().text, content(&appearance, 3).text());
+            assert_eq!(
+                display.status().unwrap().text,
+                content(&appearance, 3).text()
+            );
             display.detach().unwrap();
         }
     });

@@ -59,11 +59,7 @@ mod tests {
     #[test]
     fn invalid_surface_requires_submission_and_failure_remains_pending() {
         let pending = Cell::new(false);
-        let result = submit_if_needed(
-            &pending,
-            || false,
-            || Err("surface recovery failed".into()),
-        );
+        let result = submit_if_needed(&pending, || false, || Err("surface recovery failed".into()));
         assert_eq!(result, Err("surface recovery failed".into()));
         assert!(pending.get());
 

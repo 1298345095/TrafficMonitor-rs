@@ -59,8 +59,8 @@ enum Model {
     Network(network::Network),
     History(history::History),
     Auxiliary(auxiliary::Auxiliary),
-    Appearance(appearance::Editor),
-    Process(process::Process),
+    Appearance(Box<appearance::Editor>),
+    Process(Box<process::Process>),
     Import(imports::Import),
 }
 
@@ -100,10 +100,10 @@ impl Component for DialogWindow {
                 Model::Auxiliary(auxiliary::Auxiliary::new(&snapshot, input.feature))
             }
             Feature::Skin | Feature::Appearance => {
-                Model::Appearance(appearance::Editor::new(&snapshot, input.feature))
+                Model::Appearance(Box::new(appearance::Editor::new(&snapshot, input.feature)))
             }
             Feature::Details | Feature::Ranking => {
-                Model::Process(process::Process::new(&snapshot, input.feature))
+                Model::Process(Box::new(process::Process::new(&snapshot, input.feature)))
             }
             Feature::HostImport | Feature::ProcessImport | Feature::HistoryImport => {
                 Model::Import(imports::Import::new())

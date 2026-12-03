@@ -14,6 +14,7 @@ use traffic_monitor_rs::{
         FULLSCREEN_FLOATING, FloatingWindow, LOCK_FLOATING, MOUSE_THROUGH_FLOATING, SHOW_FLOATING,
         SHOW_TASKBAR, TOPMOST_FLOATING,
     },
+    geolocation::update::GeoUpdateManager,
     localization,
     monitor::NetworkSelection,
 };
@@ -41,13 +42,16 @@ struct SnapshotInputs<'a> {
     geo_database_revision: u64,
     floating: traffic_monitor_rs::floating::FloatingSettings,
     networks: &'a [(NetworkSelection, String)],
-    taskbars: &'a [(traffic_monitor_rs::taskbar_target::TaskbarTargetPreference, String)],
+    taskbars: &'a [(
+        traffic_monitor_rs::taskbar_target::TaskbarTargetPreference,
+        String,
+    )],
     collection: bool,
     debug: bool,
     gpu_session: Option<String>,
 }
 
-fn same_publication<T>(left: &Option<Arc<T>>, right: &Option<Arc<T>>) -> bool {
+fn same_publication<T>(left: Option<&Arc<T>>, right: Option<&Arc<T>>) -> bool {
     match (left, right) {
         (Some(left), Some(right)) => Arc::ptr_eq(left, right),
         (None, None) => true,
@@ -105,15 +109,17 @@ fn disk_choices(
         session: None,
         label: localization::text("ui.all_physical_disks").into(),
     }];
-    choices.extend(devices.iter().map(|device| DeviceChoice {
-        key: Some(
-            device
-                .key
-                .clone()
-                .unwrap_or_else(|| format!("unidentified:{}", device.instance)),
-        ),
-        session: None,
-        label: device.instance.clone(),
+    choices.extend(devices.iter().map(|device| {
+        DeviceChoice {
+            key: Some(
+                device
+                    .key
+                    .clone()
+                    .unwrap_or_else(|| format!("unidentified:{}", device.instance)),
+            ),
+            session: None,
+            label: device.instance.clone(),
+        }
     }));
     choices.into()
 }
@@ -126,8 +132,8 @@ impl SnapshotInputs<'_> {
             && *self.display == previous.display
             && self.silent_startup == previous.silent_startup
             && self.base == previous.base.as_deref()
-            && same_publication(&self.history, &previous.history)
-            && same_publication(&self.process, &previous.process)
+            && same_publication(self.history.as_ref(), previous.history.as_ref())
+            && same_publication(self.process.as_ref(), previous.process.as_ref())
             && self.process_settings == previous.process_settings.as_ref()
             && *self.ranking_settings == previous.ranking_settings
             && self.ranking_settings.color_mode == previous.process_theme
@@ -168,7 +174,12 @@ impl SnapshotInputs<'_> {
                         MonitorItem::Cpu,
                         MonitorItem::Memory,
                     ]
-                    .map(|item| (item.label().into(), self.display.item_value(item, self.base)))
+                    .map(|item| {
+                        (
+                            item.label().into(),
+                            self.display.item_value(item, self.base),
+                        )
+                    })
                     .into()
                 },
                 |previous| previous.metrics.clone(),
@@ -207,7 +218,8 @@ impl SnapshotInputs<'_> {
 
 impl WindowState {
     pub(super) fn modern_snapshot(&self) -> Snapshot {
-        self.next_modern_snapshot(None).expect("initial UI snapshot")
+        self.next_modern_snapshot(None)
+            .expect("initial UI snapshot")
     }
 
     pub(super) fn publish_modern_snapshot(&self) {
@@ -244,7 +256,7 @@ impl WindowState {
                 .is_some_and(|manager| manager.settings().enabled),
             geo_database_revision: geo_updates
                 .as_ref()
-                .map_or(0, |manager| manager.database_revision()),
+                .map_or(0, GeoUpdateManager::database_revision),
             floating: self
                 .floating
                 .window

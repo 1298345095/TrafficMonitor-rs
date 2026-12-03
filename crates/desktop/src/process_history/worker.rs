@@ -561,7 +561,10 @@ mod tests {
             None,
             None,
         );
-        assert!(output.load().rows.is_empty());
+        assert_eq!(
+            output.load().rows,
+            [] as [crate::process_details::ProcessDetailsRow; 0]
+        );
         history.observe(&sample(2, 15), time(25, 1)).unwrap();
         publish(
             &output,
@@ -617,10 +620,9 @@ mod tests {
         assert!(unchanged.is_none());
         publish(&output, query, unchanged, None, None);
         assert!(Arc::ptr_eq(&first, &output.load_full()));
-        let saved: serde_json::Value = serde_json::from_slice(
-            &std::fs::read(root.join(super::super::HISTORY_FILE)).unwrap(),
-        )
-        .unwrap();
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(root.join(super::super::HISTORY_FILE)).unwrap())
+                .unwrap();
         // Receipts retain read_source's canonical path, including Windows' verbatim prefix.
         let moved_source = std::fs::canonicalize(root.join("moved.dat")).unwrap();
         assert_eq!(
