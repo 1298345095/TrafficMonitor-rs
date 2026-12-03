@@ -284,12 +284,6 @@ impl ProcessHistory {
         snapshot: &ProcessSnapshot,
         date: LocalDate,
     ) -> io::Result<()> {
-        self.record_date(snapshot, date)?;
-        self.save()
-    }
-    /// The worker may combine adjacent queued intervals before calling `save`.
-    /// Each interval still updates its own date and session watermark atomically.
-    fn record_date(&mut self, snapshot: &ProcessSnapshot, date: LocalDate) -> io::Result<()> {
         if snapshot.state == CaptureState::Available
             && snapshot.interval_ns > 0
             && snapshot.sequence
@@ -330,7 +324,7 @@ impl ProcessHistory {
                 self.revision = self.revision.wrapping_add(1);
             }
         }
-        Ok(())
+        self.save()
     }
     /// Retries a pending save without adding traffic.
     /// # Errors

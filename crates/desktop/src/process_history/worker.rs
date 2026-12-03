@@ -12,9 +12,8 @@ use std::{
     sync::{Arc, Mutex, mpsc},
     time::Duration,
 };
-mod batch;
 #[cfg(test)]
-mod batch_tests;
+mod persistence_tests;
 
 enum Command {
     Observe(Box<ProcessSnapshot>),
@@ -335,13 +334,10 @@ fn run_owner(
     let mut projection = Projection::default();
     let mut previous_error = None;
     let mut initial = true;
-    let mut pending = None;
     loop {
         let command = if initial {
             initial = false;
             None
-        } else if let Some(command) = pending.take() {
-            Some(command)
         } else {
             Some(receiver.recv_timeout(Duration::from_secs(1)))
         };
@@ -350,20 +346,8 @@ fn run_owner(
         let result = match command {
             Some(Ok(Command::Observe(snapshot))) => {
                 if let Ok(recorder) = &mut recorder {
-                    let outcome = batch::observe(recorder, *snapshot, receiver);
-                    pending = outcome.next;
-                    if let Some(error) = outcome.record_error {
-                        diagnostics
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner)
-                            .push_back(HistoryDiagnostic {
-                                operation: "record",
-                                result: "failed",
-                                message: error.to_string(),
-                                windows_error: crate::history::windows_error(&error),
-                            });
-                    }
-                    outcome.result
+                    HistoryTime::date_from_unix_ms(snapshot.sampled_at_unix_ms)
+                        .and_then(|date| recorder.observe_date(&snapshot, date))
                 } else {
                     Ok(())
                 }

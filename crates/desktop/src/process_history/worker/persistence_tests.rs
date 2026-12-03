@@ -1,6 +1,7 @@
 use super::{
     Arc, ArcSwap, Command, HistoryDiagnostic, HistoryRange, HistoryTime, Mutex, PathBuf,
-    ProcessHistory, ProcessHistoryView, ProcessSnapshot, ProcessSort, VecDeque, mpsc, run_owner, tests,
+    ProcessHistory, ProcessHistoryView, ProcessSnapshot, ProcessSort, VecDeque, mpsc, run_owner,
+    tests,
 };
 use serde_json::Value;
 use std::{path::Path, thread, time::Duration};
@@ -38,8 +39,8 @@ impl Worker {
     ) -> Self {
         let (root, mut history) = tests::history();
         let initial = build(&root, &mut history);
-        // A larger fixture queue makes the per-flush limit deterministic. The public
-        // handle's 32-slot admission/backpressure is covered by controller tests.
+        // Prequeue the entire fixture to exercise persistence with a backlog. The
+        // public handle's 32-slot admission/backpressure is covered by controller tests.
         let (sender, receiver) = mpsc::sync_channel(initial.len().max(32));
         for command in initial {
             sender.send(command).unwrap();
@@ -146,7 +147,7 @@ fn upload(days: &Value, name: &str) -> u64 {
 }
 
 #[test]
-fn queued_observations_flush_in_bounded_batches_and_drain_after_disconnect() {
+fn queued_observations_are_saved_individually_and_drained_after_disconnect() {
     let timestamp = super::super::now_unix_ms().unwrap();
     let mut worker = Worker::start(
         |_, _| {
@@ -159,16 +160,19 @@ fn queued_observations_flush_in_bounded_batches_and_drain_after_disconnect() {
     );
     worker.finish();
     let saves: Vec<_> = worker.saves.try_iter().collect();
-    assert_eq!(saves.len(), 2);
+    assert_eq!(saves.len(), 40);
     assert!(saves.iter().all(|save| save.success));
-    assert_eq!(saves[0].data.as_ref().unwrap()["sessions"]["1"], 32);
-    assert_eq!(saves[1].data.as_ref().unwrap()["sessions"]["1"], 40);
+    for (sequence, save) in (1_u64..=40).zip(&saves) {
+        let saved = save.data.as_ref().unwrap();
+        assert_eq!(saved["sessions"]["1"], sequence);
+        assert_eq!(upload(&saved["days"], "worker.exe"), sequence * 10);
+    }
     assert_eq!(upload(&worker.persisted()["days"], "worker.exe"), 400);
     assert!(worker.view.load().error.is_none());
 }
 
 #[test]
-fn one_batch_preserves_each_observations_local_date() {
+fn consecutive_observations_preserve_each_local_date_and_save() {
     let timestamp = super::super::now_unix_ms().unwrap();
     let previous = timestamp - 172_800_000;
     let previous_date = HistoryTime::date_from_unix_ms(previous).unwrap().to_string();
@@ -181,8 +185,11 @@ fn one_batch_preserves_each_observations_local_date() {
     );
     worker.finish();
     let saves: Vec<_> = worker.saves.try_iter().collect();
-    assert_eq!(saves.len(), 1);
-    assert!(saves[0].success);
+    assert_eq!(saves.len(), 2);
+    assert!(saves.iter().all(|save| save.success));
+    let first = saves[0].data.as_ref().unwrap();
+    assert_eq!(first["days"][&previous_date]["worker.exe"]["upload"], 10);
+    assert!(first["days"][&current_date].is_null());
     let saved = worker.persisted();
     assert_eq!(saved["days"][&previous_date]["worker.exe"]["upload"], 10);
     assert_eq!(saved["days"][&current_date]["worker.exe"]["upload"], 20);
@@ -221,26 +228,26 @@ fn query_and_import_boundaries_preserve_fifo_commits_and_import_acknowledgment()
     );
     worker.finish();
     let saves: Vec<_> = worker.saves.try_iter().collect();
-    assert_eq!(saves.len(), 4);
+    assert_eq!(saves.len(), 5);
     assert!(saves.iter().all(|save| save.success));
     let sequences: Vec<_> = saves
         .iter()
         .map(|save| save.data.as_ref().unwrap()["sessions"]["1"].as_u64().unwrap())
         .collect();
-    assert_eq!(sequences, [2, 3, 3, 4]);
-    assert!(saves[1].data.as_ref().unwrap()["imported"].is_null());
+    assert_eq!(sequences, [1, 2, 3, 3, 4]);
+    assert!(saves[2].data.as_ref().unwrap()["imported"].is_null());
     assert_eq!(
         upload(
-            &saves[2].data.as_ref().unwrap()["imported"]["days"],
+            &saves[3].data.as_ref().unwrap()["imported"]["days"],
             "imported.exe",
         ),
         100
     );
     assert_eq!(
-        saves[2].import_results, 0,
+        saves[3].import_results, 0,
         "the receipt is committed before acknowledgment"
     );
-    assert_eq!(saves[3].import_results, 1);
+    assert_eq!(saves[4].import_results, 1);
     let queries: Vec<_> = queries.try_iter().collect();
     assert_eq!(queries.len(), 2);
     assert_eq!(upload(&queries[0]["days"], "worker.exe"), 30);
@@ -249,7 +256,7 @@ fn query_and_import_boundaries_preserve_fifo_commits_and_import_acknowledgment()
 }
 
 #[test]
-fn record_error_stops_a_batch_commits_its_prefix_and_remains_observable() {
+fn record_error_preserves_previous_commits_and_remains_observable() {
     let timestamp = super::super::now_unix_ms().unwrap();
     let (queried, queries) = mpsc::channel();
     let mut worker = Worker::start(
@@ -296,72 +303,12 @@ fn record_error_stops_a_batch_commits_its_prefix_and_remains_observable() {
 }
 
 #[test]
-fn record_and_save_failures_keep_both_diagnostics_and_retry_without_recounting() {
-    let timestamp = super::super::now_unix_ms().unwrap();
-    let (queried, queries) = mpsc::channel();
-    let (release, resume) = mpsc::channel();
-    let mut worker = Worker::start(
-        |root, history| {
-            history
-                .observe(
-                    &snapshot(1, u64::MAX - 10, timestamp),
-                    HistoryTime::from_unix_ms(timestamp).unwrap(),
-                )
-                .unwrap();
-            std::fs::create_dir(temporary(root)).unwrap();
-            vec![
-                observe(2, 5, timestamp),
-                observe(3, 10, timestamp),
-                query(),
-                observe(2, 5, timestamp),
-            ]
-        },
-        move |_, view| {
-            queried.send(view.load_full()).unwrap();
-            resume.recv_timeout(Duration::from_secs(3)).unwrap();
-        },
-        true,
-    );
-    let failed = queries.recv_timeout(Duration::from_secs(3));
-    let diagnostics = worker.diagnostics.lock().unwrap().clone();
-    let saved_before_retry = worker.persisted();
-    std::fs::remove_dir(temporary(&worker.root)).unwrap();
-    release.send(()).unwrap();
-    worker.finish();
-    let failed = failed.unwrap();
-    assert!(failed.windows_error.is_some());
-    assert!(
-        diagnostics
-            .iter()
-            .any(|event| event.result == "failed" && event.message.contains("overflow"))
-    );
-    assert!(
-        diagnostics
-            .iter()
-            .any(|event| event.result == "failed" && event.windows_error.is_some())
-    );
-    assert_eq!(upload(&saved_before_retry["days"], "worker.exe"), u64::MAX - 10);
-    assert_eq!(upload(&worker.persisted()["days"], "worker.exe"), u64::MAX - 5);
-    let results: Vec<_> = worker.saves.try_iter().map(|save| save.success).collect();
-    assert_eq!(results, [false, true]);
-    assert!(worker.view.load().error.is_none());
-    assert!(
-        worker
-            .diagnostics
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|event| event.result == "recovered")
-    );
-}
-
-#[test]
-fn an_all_duplicate_batch_retries_dirty_data_without_recounting() {
+fn duplicate_observations_retry_dirty_data_without_recounting() {
     let timestamp = super::super::now_unix_ms().unwrap();
     let mut worker = Worker::start_with_save_hook(
         |root, _| {
             std::fs::create_dir(temporary(root)).unwrap();
-            (0..33).map(|_| observe(1, 10, timestamp)).collect()
+            (0..3).map(|_| observe(1, 10, timestamp)).collect()
         },
         |_, _| {},
         true,
@@ -379,10 +326,17 @@ fn an_all_duplicate_batch_retries_dirty_data_without_recounting() {
     assert_eq!(saves[1].data.as_ref().unwrap()["sessions"]["1"], 1);
     assert_eq!(upload(&worker.persisted()["days"], "worker.exe"), 10);
     assert!(worker.view.load().error.is_none());
+    let diagnostics = worker.diagnostics.lock().unwrap();
+    assert!(
+        diagnostics
+            .iter()
+            .any(|event| event.result == "failed" && event.windows_error.is_some())
+    );
+    assert!(diagnostics.iter().any(|event| event.result == "recovered"));
 }
 
 #[test]
-fn disconnect_retries_a_failed_last_batch_before_finishing() {
+fn disconnect_retries_a_failed_last_observation_before_finishing() {
     let timestamp = super::super::now_unix_ms().unwrap();
     let mut worker = Worker::start(
         |root, _| {
