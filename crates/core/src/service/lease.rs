@@ -107,12 +107,8 @@ impl CollectionLease {
         self.intervals.reply(refresh_ms)
     }
 
-    pub(super) fn intervals_sending(&mut self, count: usize) {
-        self.intervals.sending(count);
-    }
-
-    pub(super) fn intervals_delivered(&mut self) {
-        self.intervals.delivered();
+    pub(super) fn intervals_delivered(&mut self, count: usize) {
+        self.intervals.delivered(count);
     }
 
     // Both ordinary replies and fixture evidence use this exact lease/selection boundary.

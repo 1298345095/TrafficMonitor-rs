@@ -2,7 +2,7 @@
 use super::{
     intervals,
     lease::CollectionLease,
-    native::ServerPipe,
+    native::Pipe,
     protocol::{CollectionState, CollectionStatus, MAX_MESSAGE, Request},
     snapshot::{SNAPSHOT_ENVELOPE_BYTES, limit_connections},
 };
@@ -18,25 +18,18 @@ use crate::{
 };
 use std::io;
 
-enum Reply {
-    Message,
-    Intervals,
-}
-
 struct Connection {
-    pipe: ServerPipe,
+    pipe: Pipe,
     connected: bool,
-    pending_reply: Option<Reply>,
     peer_pid: u32,
     fixture_used: bool,
     lease: CollectionLease,
 }
 impl Connection {
-    fn new(pipe: ServerPipe) -> Self {
+    fn new(pipe: Pipe) -> Self {
         Self {
             pipe,
             connected: false,
-            pending_reply: None,
             peer_pid: 0,
             fixture_used: false,
             lease: CollectionLease::default(),
@@ -46,41 +39,8 @@ impl Connection {
     fn disconnect(&mut self) {
         self.pipe.disconnect();
         self.connected = false;
-        self.pending_reply = None;
         self.lease = CollectionLease::default();
         self.fixture_used = false;
-    }
-
-    fn reply(&mut self, bytes: Vec<u8>, kind: Reply) {
-        self.pending_reply = Some(kind);
-        match self.pipe.start_write(bytes) {
-            Ok(true) => self.complete_reply(),
-            Ok(false) => {}
-            Err(_) => self.disconnect(),
-        }
-    }
-
-    fn complete_reply(&mut self) {
-        if matches!(self.pending_reply.take(), Some(Reply::Intervals)) {
-            self.lease.intervals_delivered();
-        }
-    }
-
-    fn poll_reply(&mut self) -> bool {
-        if self.pending_reply.is_none() {
-            return true;
-        }
-        match self.pipe.poll_write() {
-            Ok(true) => {
-                self.complete_reply();
-                true
-            }
-            Ok(false) => false,
-            Err(_) => {
-                self.disconnect();
-                false
-            }
-        }
     }
 }
 
@@ -101,10 +61,7 @@ impl PipeServer {
         Ok(Self {
             fixture: FixtureHandle::default(),
             fixture_owner: None,
-            connections: ServerPipe::bind(name)?
-                .into_iter()
-                .map(Connection::new)
-                .collect(),
+            connections: Pipe::bind(name)?.into_iter().map(Connection::new).collect(),
             snapshot: ProcessSnapshot::idle(),
             topology: None,
         })
@@ -280,12 +237,6 @@ impl PipeServer {
                     Err(error) => return Err(error),
                 }
             }
-            // A slow reader holds only its own reply. Complete its write before
-            // reading another request, so dispatch, impersonation and delivery
-            // acknowledgement stay in request order for this connection.
-            if !connection.poll_reply() {
-                continue;
-            }
             let bytes = match connection.pipe.read() {
                 Ok(None) => continue,
                 Ok(Some(bytes)) => bytes,
@@ -328,8 +279,12 @@ impl PipeServer {
                     connection.disconnect();
                     return Ok(());
                 };
-                connection.lease.intervals_sending(count);
-                connection.reply(reply, Reply::Intervals);
+                if connection.pipe.write(&reply).is_err() {
+                    connection.disconnect();
+                } else {
+                    // Ownership leaves the mailbox only after the whole frame was written.
+                    connection.lease.intervals_delivered(count);
+                }
                 return Ok(());
             }
             Request::Snapshot { diagnostics } => {
@@ -341,10 +296,8 @@ impl PipeServer {
                 );
                 limit_connections(&mut snapshot, SNAPSHOT_ENVELOPE_BYTES)?;
                 let reply = serde_json::to_vec(&snapshot).map_err(io::Error::other)?;
-                if reply.len() > MAX_MESSAGE {
+                if reply.len() > MAX_MESSAGE || connection.pipe.write(&reply).is_err() {
                     connection.disconnect();
-                } else {
-                    connection.reply(reply, Reply::Message);
                 }
                 return Ok(());
             }
@@ -373,8 +326,10 @@ impl PipeServer {
             }
             Request::Status => {}
         }
-        let reply = self.status().encode().to_vec();
-        self.connections[index].reply(reply, Reply::Message);
+        let reply = self.status().encode();
+        if self.connections[index].pipe.write(&reply).is_err() {
+            self.connections[index].disconnect();
+        }
         Ok(())
     }
 
@@ -387,7 +342,7 @@ impl PipeServer {
         let command = serde_json::from_slice::<FixtureCommand>(&bytes[4..]);
         if matches!(&command, Ok(FixtureCommand::Boundary)) {
             if let Ok(bytes) = serde_json::to_vec(&self.fixture_boundary(index)) {
-                self.connections[index].reply(bytes, Reply::Message);
+                let _ = self.connections[index].pipe.write(&bytes);
             }
             return;
         }
@@ -439,7 +394,7 @@ impl PipeServer {
             Ok(self.fixture.receipt())
         })();
         if let Ok(bytes) = serde_json::to_vec(&reply) {
-            self.connections[index].reply(bytes, Reply::Message);
+            let _ = self.connections[index].pipe.write(&bytes);
         }
     }
 
@@ -463,7 +418,5 @@ impl PipeServer {
 
 #[cfg(test)]
 mod fixture_fence_tests;
-#[cfg(test)]
-mod overlapped_tests;
 #[cfg(test)]
 mod refresh_tests;
