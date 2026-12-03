@@ -24,7 +24,11 @@ core 的构建脚本经 build_support/provenance.rs 生成全局 Build ID，并�
 
 共享 DirectComposition Surface 对渲染器提供 `windows-canvas::DrawingSession`。Surface 保留 HWND 的上下层关系、设备选择、一次设备丢失重试、资源 generation 和提交顺序；Canvas 借用已开始绘制的 Direct2D context，接管 DPI、atlas 偏移、局部变换、画刷、图形和作用域裁剪，不额外 BeginDraw/EndDraw。任务栏图表和普通悬浮窗通过同一会话绘制；文字布局由保留的共享 DirectWrite 适配提供。
 
+保留的普通悬浮窗、BMP/PNG 皮肤、任务栏监控和排行入口均使用 D3D11 → DXGI → Direct2D device → `IDCompositionSurface` → DirectComposition 呈现。应用实时路径没有 GDI 字形/图像绘制、HDC 位图提交、`UpdateLayeredWindow` 或 GPU 读回。功能表单与排行卡片由 WinUI 渲染；旧原生表单已经删除。仍归在 `Win32_Graphics_Gdi` 下的窗口区域、显示器/坐标查询、失效区域和 `BeginPaint`/`EndPaint` 用于输入与窗口管理，不绘制实时像素，因此保留该 feature。
+
 皮肤 GPU 路径直接接收 DrawingSession，用 Canvas Bitmap 缓存已解码的预乘 BGRA 背景，并通过 Canvas 完成纹理上传、缩放、中心裁剪和画刷绘制。缓存仍同时验证 Surface generation 与设备的 canonical COM identity，DPI、布局和字体变化不重复上传背景。该路径只为设备身份查询和已有 fallible DirectWrite layout 绘制保留原生接口；离屏兼容路径继续使用原生 WIC render target。原 GPU 绘制方式作为回归对照，验证硬件/WARP 在多种 DPI 下的采样和透明度。
+
+WIC 解码工厂在背景复制为冻结 BGRA 后释放。离屏预览的 WIC/Direct2D 工厂只在首次渲染或重建预览帧时创建；实时皮肤不再创建独立的预览 Direct2D 工厂。离屏预览保留不依赖 GPU 的软件目标，不参与窗口呈现。
 
 进程身份与归属查询、同步消息管道、服务安装、桌面进程操作及磁盘查询中的句柄使用 `windows-core::Owned` 释放。创建和访问仍经过各领域的薄适配，保留原有最小权限、PID/创建时间校验、管道对端验证和安装目录在操作完成前禁止删除共享的规则。借用的句柄与伪句柄不交给 Owned；需要跨线程传递的图标和崩溃处理器的事件仍保留专用所有权边界。
 

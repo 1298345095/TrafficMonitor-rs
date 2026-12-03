@@ -119,8 +119,6 @@ pub(crate) struct Renderer {
     uploads: std::cell::Cell<usize>,
     text: RefCell<Option<TextEngine>>,
     images: [Image; 2],
-    factory: ID2D1Factory,
-    wic: IWICImagingFactory,
     // COM interfaces above are released before this thread's apartment guard.
     _apartment: Apartment,
 }
@@ -143,27 +141,24 @@ struct Frame {
 impl Renderer {
     pub fn new(model: &LegacySkin) -> Result<Self> {
         let apartment = Apartment::new()?;
-        // SAFETY: apartment remains on this thread until after all its interfaces have been released.
-        unsafe {
+        // Decoding needs WIC only until the frozen BGRA images have been copied.
+        let images = {
             let wic: IWICImagingFactory = windows_core::create_instance(&CLSID_WICImagingFactory)?;
-            let factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
-            let images = [
+            [
                 Image::load(&wic, &model.background_small, model.png)?,
                 Image::load(&wic, &model.background_large, model.png)?,
-            ];
-            Ok(Self {
-                frame: RefCell::new(None),
-                hit_background: RefCell::new(None),
-                gpu: RefCell::new(None),
-                #[cfg(test)]
-                uploads: std::cell::Cell::new(0),
-                text: RefCell::new(None),
-                images,
-                factory,
-                wic,
-                _apartment: apartment,
-            })
-        }
+            ]
+        };
+        Ok(Self {
+            frame: RefCell::new(None),
+            hit_background: RefCell::new(None),
+            gpu: RefCell::new(None),
+            #[cfg(test)]
+            uploads: std::cell::Cell::new(0),
+            text: RefCell::new(None),
+            images,
+            _apartment: apartment,
+        })
     }
     /// Static background coverage is reused; changing numbers rasterize only their glyph runs.
     pub fn hit_mask(
@@ -420,9 +415,12 @@ impl Renderer {
         reason = "bounded DPI converts to Direct2D's native f32"
     )]
     fn create_frame(&self, size: (i32, i32, u32)) -> Result<Frame> {
+        // Only the read-only preview needs a separate software render target. Live drawing
+        // uses the composition device through Canvas and never creates these factories.
+        let wic: IWICImagingFactory = windows_core::create_instance(&CLSID_WICImagingFactory)?;
         // SAFETY: bitmap dimensions are positive model dimensions; target/bitmap share this owner.
         unsafe {
-            let bitmap = self.wic.CreateBitmap(
+            let bitmap = wic.CreateBitmap(
                 u32::try_from(size.0).unwrap(),
                 u32::try_from(size.1).unwrap(),
                 &GUID_WICPixelFormat32bppPBGRA,
@@ -434,9 +432,8 @@ impl Renderer {
                 dpiY: size.2 as f32,
                 ..Default::default()
             };
-            let target = self
-                .factory
-                .CreateWicBitmapRenderTarget(&bitmap, &raw const properties)?;
+            let factory: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
+            let target = factory.CreateWicBitmapRenderTarget(&bitmap, &raw const properties)?;
             let backgrounds = self.create_backgrounds(&target)?;
             Ok(Frame {
                 backgrounds,

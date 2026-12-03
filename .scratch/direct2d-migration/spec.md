@@ -1,5 +1,13 @@
 # GDI → Direct2D + DirectWrite 分阶段迁移
 
+## 当前状态（2026-12-02）
+
+当前分支已完成保留显示的实时绘制迁移：普通悬浮窗、BMP/PNG 皮肤、任务栏监控与排行入口共用 D3D11 / DXGI / Direct2D DeviceContext / `IDCompositionSurface`。后续 focused crates 迁移已让这些场景通过 `windows-canvas::DrawingSession` 绘制。原生设备创建保留较低 feature level 与 WARP 回退，DirectWrite 保留 fallible 适配。
+
+提交 `f9c1960` 删除旧 Win32 功能表单、原生标签/提示/预览及其回退路径，功能表单统一使用 WinUI；原先围绕原生 EDIT/STATIC 的待迁移范围已随这些窗口删除。以下阶段记录保留为历史，不代表当前仍存在这些窗口。
+
+剩余 GDI 绑定用于原生输入区域、显示器/坐标和窗口失效区域管理；窗口像素采样与 GPU 读回只在测试夹具中使用。WIC 继续负责资源解码和软件离屏预览。当前清点与资源收尾见 [issue 19](issues/19-focused-rendering-completion.md)，详细边界见 [架构说明](../../docs/architecture.md)。
+
 用户要求新建分支，逐步迁移悬浮窗、皮肤和任务栏的绘制技术。
 
 ## 范围与顺序

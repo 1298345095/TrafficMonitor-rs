@@ -13,12 +13,8 @@ use traffic_monitor_rs::{
     localization,
     user_data::{RunLog, UserData},
 };
-use windows::Win32::{
-    Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
-    UI::WindowsAndMessaging::{
-        CW_USEDEFAULT, CreateWindowExW, RegisterClassW, WINDOW_EX_STYLE, WNDCLASSW,
-        WS_OVERLAPPEDWINDOW,
-    },
+use windows::Win32::UI::WindowsAndMessaging::{
+    CW_USEDEFAULT, CreateWindowExW, RegisterClassW, WINDOW_EX_STYLE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
 };
 use windows_strings::PCWSTR;
 
@@ -100,7 +96,6 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
         lpszClassName: CLASS_NAME,
         hIcon: icon,
         hCursor: cursor,
-        hbrBackground: HBRUSH((COLOR_WINDOW.0 + 1) as usize as *mut _),
         ..Default::default()
     };
     // SAFETY: class and callback have static identifiers and remain valid throughout the loop.
