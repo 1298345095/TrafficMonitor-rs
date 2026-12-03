@@ -1,8 +1,8 @@
 //! Read-only views of the recorder's daily data. No view can record an interval.
 
-use crate::history::{DailyTraffic, LocalDate};
+use crate::history::{DailyTraffic, HistorySnapshot, LocalDate};
 use serde_json::json;
-use std::{collections::BTreeMap, io, path::Path};
+use std::{collections::BTreeMap, io, path::Path, sync::Arc};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Grouping {
@@ -234,13 +234,41 @@ impl CalendarMonth {
 }
 
 pub struct HistoryBrowser {
-    days: BTreeMap<LocalDate, DailyTraffic>,
+    rows: HistoryRows,
+    days: BTreeMap<LocalDate, usize>,
+}
+enum HistoryRows {
+    Owned(Vec<DailyTraffic>),
+    Shared(Arc<HistorySnapshot>),
+}
+impl HistoryRows {
+    fn as_slice(&self) -> &[DailyTraffic] {
+        match self {
+            Self::Owned(rows) => rows,
+            Self::Shared(snapshot) => &snapshot.rows,
+        }
+    }
 }
 impl HistoryBrowser {
     #[must_use]
     pub fn new(rows: Vec<DailyTraffic>) -> Self {
+        Self::from_rows(HistoryRows::Owned(rows))
+    }
+    /// Shares a published input without copying its daily rows on the UI thread.
+    #[must_use]
+    pub fn from_snapshot(snapshot: Arc<HistorySnapshot>) -> Self {
+        Self::from_rows(HistoryRows::Shared(snapshot))
+    }
+    fn from_rows(rows: HistoryRows) -> Self {
+        let days = rows
+            .as_slice()
+            .iter()
+            .enumerate()
+            .map(|(index, day)| (day.date, index))
+            .collect();
         Self {
-            days: rows.into_iter().map(|day| (day.date, day)).collect(),
+            rows,
+            days,
         }
     }
     /// Inclusive local-date range. Empty dates remain absent, never fabricated zero records.
@@ -255,7 +283,11 @@ impl HistoryBrowser {
         }
         let mut groups = BTreeMap::<String, TrafficSummary>::new();
         let mut summary = TrafficSummary::empty();
-        for day in self.days.range(query.start..=query.end).map(|(_, day)| day) {
+        for day in self
+            .days
+            .range(query.start..=query.end)
+            .map(|(_, index)| &self.rows.as_slice()[*index])
+        {
             let (year, month, _) = parts(day.date);
             let label = match query.grouping {
                 Grouping::Day => day.date.to_string(),
@@ -293,7 +325,8 @@ impl HistoryBrowser {
             let Some(date) = LocalDate::new(year, month, day) else {
                 break;
             };
-            let traffic = self.days.get(&date).map(|day| {
+            let traffic = self.days.get(&date).map(|index| {
+                let day = &self.rows.as_slice()[*index];
                 let mut result = TrafficSummary::empty();
                 result.add(day);
                 summary.add(day);
@@ -434,3 +467,6 @@ impl BrowserSettings {
         std::fs::rename(&temporary, path)
     }
 }
+
+#[cfg(test)]
+mod shared_tests;

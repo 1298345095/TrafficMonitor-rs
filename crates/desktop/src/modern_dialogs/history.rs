@@ -6,7 +6,7 @@ use super::{
 };
 use std::sync::Arc;
 use traffic_monitor_rs::{
-    history::{DailyTraffic, LocalDate},
+    history::{DailyTraffic, HistorySnapshot, LocalDate},
     history_browser::{
         BarScale, BrowserQuery, BrowserResult, BrowserSettings, CalendarMonth, Grouping,
         HistoryBrowser, SortColumn, Unit,
@@ -18,6 +18,55 @@ const PAGE_SIZE: usize = 366;
 pub struct QueryResult {
     table: BrowserResult,
     calendar: Option<CalendarMonth>,
+    maximum: u128,
+}
+#[derive(Clone)]
+struct Query {
+    source: Option<Arc<HistorySnapshot>>,
+    request: BrowserQuery,
+    calendar: bool,
+}
+impl Query {
+    fn matches(&self, other: &Self) -> bool {
+        let same_source = match (&self.source, &other.source) {
+            (Some(source), Some(other)) => Arc::ptr_eq(source, other),
+            (None, None) => true,
+            _ => false,
+        };
+        same_source && self.request == other.request && self.calendar == other.calendar
+    }
+    fn run(&self) -> Result<QueryResult, String> {
+        let browser = self.source.as_ref().map_or_else(
+            || HistoryBrowser::new(Vec::new()),
+            |source| HistoryBrowser::from_snapshot(Arc::clone(source)),
+        );
+        let (table, calendar) = if self.calendar {
+            let calendar = browser
+                .calendar(
+                    self.request.start.year(),
+                    self.request.start.month(),
+                    self.request.sunday_first,
+                )
+                .map_err(|error| error.to_string())?;
+            (calendar.clone().into_result(&self.request), Some(calendar))
+        } else {
+            (
+                browser.query(&self.request).map_err(|error| error.to_string())?,
+                None,
+            )
+        };
+        let maximum = table
+            .rows
+            .iter()
+            .map(|row| row.traffic.total_bytes)
+            .max()
+            .unwrap_or(0);
+        Ok(QueryResult {
+            table,
+            calendar,
+            maximum,
+        })
+    }
 }
 #[derive(Clone)]
 pub enum Message {
@@ -40,9 +89,13 @@ pub struct History {
     loaded: bool,
     start: String,
     end: String,
-    rows: Vec<DailyTraffic>,
+    publication: Option<Arc<HistorySnapshot>>,
+    source: Option<Arc<HistorySnapshot>>,
+    today: LocalDate,
+    query: Option<Query>,
     result: Option<Arc<BrowserResult>>,
     calendar_month: Option<Arc<CalendarMonth>>,
+    maximum: u128,
     generation: u64,
     revision: u64,
     dirty: bool,
@@ -50,6 +103,7 @@ pub struct History {
     pending: Option<mpsc::Receiver<Result<String, String>>>,
     status: String,
     error: String,
+    save_error: String,
     page: usize,
 }
 impl History {
@@ -63,38 +117,37 @@ impl History {
             Ok(value) => (value.unwrap_or_default(), String::new()),
             Err(error) => (BrowserSettings::default(), error.to_string()),
         };
-        let rows = snapshot
-            .history
-            .as_ref()
-            .map_or_else(Vec::new, |snapshot| snapshot.rows.clone());
-        let start = rows
-            .iter()
-            .map(|row| row.date)
-            .min()
-            .unwrap_or_else(LocalDate::now)
-            .to_string();
-        let end = rows
-            .iter()
-            .map(|row| row.date)
-            .max()
-            .unwrap_or_else(LocalDate::now)
-            .to_string();
+        let (start, end) = date_range(
+            snapshot
+                .history
+                .as_ref()
+                .map_or(&[][..], |source| source.rows.as_slice()),
+            snapshot.local_date,
+        );
         let loaded = error.is_empty();
         Self {
             loaded,
             settings,
-            start,
-            end,
-            rows,
+            start: start.to_string(),
+            end: end.to_string(),
+            publication: snapshot.history.clone(),
+            source: snapshot.history.clone(),
+            today: snapshot.local_date,
+            query: None,
             result: None,
             calendar_month: None,
+            maximum: 0,
             generation: 0,
             revision: 0,
             dirty: true,
             save_dirty: false,
             pending: None,
-            status: String::new(),
+            status: snapshot
+                .history
+                .as_ref()
+                .map_or_else(String::new, |source| source.status.clone()),
             error,
+            save_error: String::new(),
             page: 0,
         }
     }
@@ -116,31 +169,46 @@ impl History {
                     Grouping::Year,
                 ]
                 .get(index)
+                    && self.settings.grouping != *grouping
                 {
                     self.settings.grouping = *grouping;
+                    self.dirty = true;
                     save = true;
                 }
             }
             Message::Unit(Some(index)) => {
-                if let Some(unit) = Unit::ALL.get(index) {
+                if let Some(unit) = Unit::ALL.get(index)
+                    && self.settings.unit != *unit
+                {
                     self.settings.unit = *unit;
                     self.revision += 1;
                     save = true;
                 }
             }
             Message::Scale(Some(index)) => {
-                if let Some(scale) = BarScale::ALL.get(index) {
+                if let Some(scale) = BarScale::ALL.get(index)
+                    && self.settings.scale != *scale
+                {
                     self.settings.scale = *scale;
+                    self.revision += 1;
                     save = true;
                 }
             }
             Message::Calendar(value) => {
-                self.settings.calendar = value == Some(true);
-                save = true;
+                let calendar = value == Some(true);
+                if self.settings.calendar != calendar {
+                    self.settings.calendar = calendar;
+                    self.dirty = true;
+                    save = true;
+                }
             }
             Message::Sunday(value) => {
-                self.settings.sunday_first = value == Some(true);
-                save = true;
+                let sunday_first = value == Some(true);
+                if self.settings.sunday_first != sunday_first {
+                    self.settings.sunday_first = sunday_first;
+                    self.dirty = true;
+                    save = true;
+                }
             }
             Message::Date(values) => {
                 if let Some(date) = values {
@@ -160,25 +228,25 @@ impl History {
             }
             Message::Apply => {
                 self.dirty = true;
-                self.page = 0;
+                if self.page != 0 {
+                    self.page = 0;
+                    self.revision += 1;
+                }
             }
             Message::All => {
-                self.start = self
-                    .rows
-                    .iter()
-                    .map(|row| row.date)
-                    .min()
-                    .unwrap_or_else(LocalDate::now)
-                    .to_string();
-                self.end = self
-                    .rows
-                    .iter()
-                    .map(|row| row.date)
-                    .max()
-                    .unwrap_or_else(LocalDate::now)
-                    .to_string();
+                let (start, end) = date_range(
+                    self.source
+                        .as_ref()
+                        .map_or(&[][..], |source| source.rows.as_slice()),
+                    self.today,
+                );
+                self.start = start.to_string();
+                self.end = end.to_string();
                 self.dirty = true;
-                self.page = 0;
+                if self.page != 0 {
+                    self.page = 0;
+                    self.revision += 1;
+                }
             }
             Message::Sort(index) => {
                 let sort = [
@@ -193,6 +261,7 @@ impl History {
                     self.settings.sort = sort;
                     self.settings.descending = true;
                 }
+                self.dirty = true;
                 save = true;
             }
             Message::Page(next) => {
@@ -211,6 +280,10 @@ impl History {
                 if generation == self.generation {
                     match result {
                         Ok(result) => {
+                            self.maximum = result.maximum;
+                            self.page = self
+                                .page
+                                .min(result.table.rows.len().div_ceil(PAGE_SIZE).max(1) - 1);
                             self.calendar_month = result.calendar.map(Arc::new);
                             self.result = Some(Arc::new(result.table));
                             if self.loaded {
@@ -218,7 +291,10 @@ impl History {
                             }
                             self.revision += 1;
                         }
-                        Err(error) => self.error = error,
+                        Err(error) => {
+                            self.query = None;
+                            self.error = error;
+                        }
                     }
                 }
             }
@@ -226,8 +302,78 @@ impl History {
         }
         if save {
             self.save_dirty = true;
+        }
+    }
+    fn receive_snapshot(&mut self, snapshot: &super::super::Snapshot) {
+        self.today = snapshot.local_date;
+        let Some(next) = &snapshot.history else {
+            return;
+        };
+        if self
+            .publication
+            .as_ref()
+            .is_some_and(|previous| Arc::ptr_eq(previous, next))
+        {
+            return;
+        }
+        self.status.clone_from(&next.status);
+        if self
+            .source
+            .as_ref()
+            .is_none_or(|source| source.rows != next.rows)
+        {
+            self.source = Some(Arc::clone(next));
             self.dirty = true;
         }
+        self.publication = Some(Arc::clone(next));
+    }
+    fn take_query(&mut self) -> Option<(u64, Query)> {
+        if !self.dirty {
+            return None;
+        }
+        self.dirty = false;
+        let parsed = LocalDate::parse(&self.start)
+            .ok_or("ui.enter_a_valid_start_date_in_yyyy_mm_dd_format")
+            .and_then(|start| {
+                LocalDate::parse(&self.end)
+                    .map(|end| (start, end))
+                    .ok_or("ui.enter_a_valid_end_date_in_yyyy_mm_dd_format")
+            });
+        let (start, end) = match parsed {
+            Ok(dates) => dates,
+            Err(error) => {
+                self.generation = self.generation.wrapping_add(1);
+                self.query = None;
+                self.error = tr(error).into();
+                return None;
+            }
+        };
+        let query = Query {
+            source: self.source.clone(),
+            request: BrowserQuery {
+                start,
+                end,
+                grouping: self.settings.grouping,
+                sort: self.settings.sort,
+                descending: self.settings.descending,
+                sunday_first: self.settings.sunday_first,
+            },
+            calendar: self.settings.calendar,
+        };
+        if self
+            .query
+            .as_ref()
+            .is_some_and(|previous| previous.matches(&query))
+        {
+            return None;
+        }
+        self.generation = self.generation.wrapping_add(1);
+        self.query = Some(query.clone());
+        Some((self.generation, query))
+    }
+    fn complete_save(&mut self, result: Result<String, String>) {
+        self.pending = None;
+        self.save_error = result.err().unwrap_or_default();
     }
     pub fn poll(
         &mut self,
@@ -235,70 +381,23 @@ impl History {
         input: &DialogInput,
         context: &ComponentContext<DialogWindow>,
     ) {
-        if let Some(snapshot) = snapshot.history.as_ref() {
-            self.status.clone_from(&snapshot.status);
-            if self.rows != snapshot.rows {
-                self.rows.clone_from(&snapshot.rows);
-                self.dirty = true;
-            }
-        }
+        self.receive_snapshot(snapshot);
         if let Some(result) = self
             .pending
             .as_ref()
             .and_then(|pending| pending.try_recv().ok())
         {
-            self.pending = None;
-            if let Err(error) = result {
-                self.error = error;
-            }
+            self.complete_save(result);
         }
         if self.loaded && self.save_dirty && self.pending.is_none() && snapshot.root.is_some() {
             self.pending = Some(request(input, Command::HistoryView(self.settings.clone())));
             self.save_dirty = false;
         }
-        if !self.dirty {
-            return;
-        }
-        self.dirty = false;
-        let Some(start) = LocalDate::parse(&self.start) else {
-            self.error = tr("ui.enter_a_valid_start_date_in_yyyy_mm_dd_format").into();
+        let Some((generation, query)) = self.take_query() else {
             return;
         };
-        let Some(end) = LocalDate::parse(&self.end) else {
-            self.error = tr("ui.enter_a_valid_end_date_in_yyyy_mm_dd_format").into();
-            return;
-        };
-        let query = BrowserQuery {
-            start,
-            end,
-            grouping: self.settings.grouping,
-            sort: self.settings.sort,
-            descending: self.settings.descending,
-            sunday_first: self.settings.sunday_first,
-        };
-        self.generation += 1;
-        let generation = self.generation;
-        let rows = self.rows.clone();
-        let calendar = self.settings.calendar;
         context.spawn_background(move |_| {
-            let browser = HistoryBrowser::new(rows);
-            let result = if calendar {
-                browser
-                    .calendar(start.year(), start.month(), query.sunday_first)
-                    .map(|calendar| QueryResult {
-                        table: calendar.clone().into_result(&query),
-                        calendar: Some(calendar),
-                    })
-            } else {
-                browser.query(&query).map(|table| QueryResult {
-                    table,
-                    calendar: None,
-                })
-            };
-            super::Message::History(Message::Result(
-                generation,
-                result.map(Box::new).map_err(|error| error.to_string()),
-            ))
+            super::Message::History(Message::Result(generation, query.run().map(Box::new)))
         });
     }
     #[allow(
@@ -309,7 +408,11 @@ impl History {
         let message = |value| super::Message::History(value);
         let result = self.result.clone();
         let unit = self.settings.unit;
-        let mut rows: Vec<View> = vec![info(&self.error, true), info(&self.status, false)];
+        let mut rows: Vec<View> = vec![
+            info(&self.error, true),
+            info(&self.save_error, true),
+            info(&self.status, false),
+        ];
         rows.push(
             super::super::card(
                 StackPanel::new().spacing(12.0).children((
@@ -472,21 +575,11 @@ impl History {
                     )
                     .into(),
             );
-            let items = Arc::new(
-                result
-                    .rows
-                    .iter()
-                    .skip(self.page * PAGE_SIZE)
-                    .take(PAGE_SIZE)
-                    .cloned()
-                    .collect::<Vec<_>>(),
-            );
-            let maximum = result
-                .rows
-                .iter()
-                .map(|row| row.traffic.total_bytes)
-                .max()
-                .unwrap_or(0);
+            let items = result;
+            let page = page_range(items.rows.len(), self.page);
+            let count = page.len();
+            let start = page.start;
+            let maximum = self.maximum;
             let scale = self.settings.scale;
             rows.push(
                 super::super::caption(tr(
@@ -497,10 +590,10 @@ impl History {
             let keys = Arc::clone(&items);
             let source = VirtualSource::new(
                 self.revision,
-                items.len(),
-                move |index| keys[index].label.clone(),
+                count,
+                move |index| keys.rows[start + index].label.clone(),
                 move |index| {
-                    let item = &items[index];
+                    let item = &items.rows[start + index];
                     StackPanel::new()
                         .spacing(6.0)
                         .margin(Thickness::xy(8.0, 10.0))
@@ -556,6 +649,21 @@ impl History {
             ))
             .into()
     }
+}
+
+fn date_range(rows: &[DailyTraffic], today: LocalDate) -> (LocalDate, LocalDate) {
+    let mut dates = rows.iter().map(|row| row.date);
+    let Some(first) = dates.next() else {
+        return (today, today);
+    };
+    dates.fold((first, first), |(start, end), date| {
+        (start.min(date), end.max(date))
+    })
+}
+
+fn page_range(length: usize, page: usize) -> std::ops::Range<usize> {
+    let start = page.saturating_mul(PAGE_SIZE).min(length);
+    start..start.saturating_add(PAGE_SIZE).min(length)
 }
 
 fn calendar_view(month: &CalendarMonth, sunday_first: bool, unit: Unit) -> View {
@@ -653,6 +761,9 @@ fn calendar_view(month: &CalendarMonth, sunday_first: bool, unit: Unit) -> View 
         ))
         .into()
 }
+
+#[cfg(test)]
+mod projection_tests;
 
 #[cfg(test)]
 mod tests {
