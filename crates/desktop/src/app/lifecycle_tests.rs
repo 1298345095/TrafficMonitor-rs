@@ -1,11 +1,6 @@
 #![allow(unsafe_code, reason = "native fixture on a private invisible desktop")]
 
-#[allow(
-    dead_code,
-    reason = "production entry point and error dialog are not used by this runner"
-)]
-#[path = "../src/desktop.rs"]
-mod desktop;
+use crate::app;
 
 use std::{
     fs,
@@ -141,7 +136,7 @@ fn tray_submenu_attachment_failure_releases_its_native_menu_resource() {
         let warmup = CreatePopupMenu().unwrap();
         DestroyMenu(warmup).unwrap();
         let before = GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS);
-        let failed = desktop::create_tray_menu(HMENU::default()).is_err();
+        let failed = app::create_tray_menu(HMENU::default()).is_err();
         let after = GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS);
         SetThreadDesktop(original).unwrap();
         CloseDesktop(private).unwrap();
@@ -331,6 +326,7 @@ fn failed_retained_activation_survives_shutdown_and_applies_on_next_start() {
     }
     fs::write(&receipt_path, serde_json::to_vec(&receipt).unwrap()).unwrap();
     fs::remove_file(source).unwrap();
+    let current = thread::current();
     for phase in ["failed", "retry", "choice", "preserve"] {
         if phase == "choice" {
             fs::remove_file(FloatingSettingsStore::new(&root).path()).unwrap();
@@ -339,7 +335,7 @@ fn failed_retained_activation_survives_shutdown_and_applies_on_next_start() {
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "failed_retained_activation_survives_shutdown_and_applies_on_next_start",
+                current.name().unwrap(),
                 "--nocapture",
                 "--test-threads=1",
             ])
@@ -836,7 +832,7 @@ fn run_exit_scenario(
             }
         };
     });
-    let result = desktop::run_with_data(&data);
+    let result = app::run_with_data(&data);
     driver.join().unwrap();
     if exercise_reentrant_taskbar {
         // SAFETY: the production controller exited, but the private shell still owns these

@@ -18,7 +18,6 @@ use windows_reactor::{
     ScreenPoint, StackPanel, Stretch, TextBlock, TextTrimming, ThemeBrush, Thickness,
     VerticalAlignment, View, ViewContext, Viewbox, WindowTheme, WindowVisuals,
 };
-#[path = "modern_hover_native.rs"]
 pub(super) mod native;
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 const TOP_COUNT: usize = 5;

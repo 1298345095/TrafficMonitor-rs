@@ -301,9 +301,7 @@ impl Process {
                     .filter(|_| matches)
                     .map_or_else(Vec::new, |view| view.rows.clone())
             });
-            if matches
-                && let Some(error) = history.and_then(|view| view.error.as_ref())
-            {
+            if matches && let Some(error) = history.and_then(|view| view.error.as_ref()) {
                 self.error.clone_from(error);
             }
             (rows, matches)
@@ -316,9 +314,8 @@ impl Process {
                 exits: self.exit_revision,
             };
             (
-                self.rows_projection.project(key, || {
-                    self.activity.rows(sort, descending, &self.expanded)
-                }),
+                self.rows_projection
+                    .project(key, || self.activity.rows(sort, descending, &self.expanded)),
                 true,
             )
         } else {
@@ -467,7 +464,10 @@ impl Process {
             [Direction::Upload, Direction::Download]
                 .into_iter()
                 .flat_map(|direction| {
-                    self.ranking.rows(direction).iter().map(|p| p.identity.clone())
+                    self.ranking
+                        .rows(direction)
+                        .iter()
+                        .map(|p| p.identity.clone())
                 })
                 .collect()
         } else {

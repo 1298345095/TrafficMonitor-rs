@@ -75,7 +75,7 @@ fn group_and_member_counts_are_derived_from_the_same_live_connection_rows() {
     assert_eq!(model.connection_details(&second).unwrap().rows.len(), 0);
     assert!(std::ptr::eq(
         model.connection_details(&first).unwrap(),
-        &snapshot.connections.as_ref().unwrap().processes[0]
+        &raw const snapshot.connections.as_ref().unwrap().processes[0]
     ));
     let previous = model.clone();
     // A connection closes without another traffic event: count and details both update.
@@ -135,8 +135,7 @@ fn unavailable_partial_stale_and_reused_lifetimes_never_inherit_a_connection_cou
     );
     snapshot.sequence = 2;
     snapshot.processes[0].identity = current.clone();
-    Arc::make_mut(snapshot.connections.as_mut().unwrap()).processes[0].identity =
-        current.clone();
+    Arc::make_mut(snapshot.connections.as_mut().unwrap()).processes[0].identity = current.clone();
     model.update(Some(&snapshot));
     assert!(model.connection_details(&old).is_none());
     assert!(model.connection_message(&old).contains("身份"));

@@ -407,5 +407,4 @@ impl WindowState {
 }
 
 #[cfg(test)]
-#[path = "bridge/tests.rs"]
 mod tests;

@@ -44,7 +44,9 @@ impl Query {
             (calendar.clone().into_result(&self.request), Some(calendar))
         } else {
             (
-                browser.query(&self.request).map_err(|error| error.to_string())?,
+                browser
+                    .query(&self.request)
+                    .map_err(|error| error.to_string())?,
                 None,
             )
         };

@@ -41,7 +41,9 @@ fn live_projection_skips_work_until_source_or_local_ordering_changes() {
         );
         assert!(
             projection
-                .project(key, || panic!("unchanged activity was regrouped and sorted"))
+                .project(key, || panic!(
+                    "unchanged activity was regrouped and sorted"
+                ))
                 .is_none()
         );
     }
@@ -80,14 +82,24 @@ fn history_projection_observes_query_and_independent_publications() {
     let calls = Cell::new(0);
     for key in [
         history(None, HistoryRange::Today, ProcessSort::Upload, true),
-        history(Some(&source), HistoryRange::Today, ProcessSort::Upload, true),
+        history(
+            Some(&source),
+            HistoryRange::Today,
+            ProcessSort::Upload,
+            true,
+        ),
         history(
             Some(&source),
             HistoryRange::Yesterday,
             ProcessSort::Upload,
             true,
         ),
-        history(Some(&source), HistoryRange::Yesterday, ProcessSort::Name, true),
+        history(
+            Some(&source),
+            HistoryRange::Yesterday,
+            ProcessSort::Name,
+            true,
+        ),
         history(
             Some(&source),
             HistoryRange::Yesterday,
@@ -125,7 +137,10 @@ fn ranking_sorts_once_per_publication_for_both_icons_and_view() {
     let calls = Cell::new(0);
     projection.refresh(&source, || {
         calls.set(calls.get() + 1);
-        [source.top(Direction::Upload), source.top(Direction::Download)]
+        [
+            source.top(Direction::Upload),
+            source.top(Direction::Download),
+        ]
     });
     for direction in [Direction::Upload, Direction::Download] {
         let _ = projection.rows(direction);

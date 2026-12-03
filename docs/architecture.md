@@ -47,24 +47,25 @@ WIC 解码工厂在背景复制为冻结 BGRA 后释放。离屏预览的 WIC/Di
 - `windows-services` 0.101 的状态更新不返回 SetServiceStatus 错误，也不提供检查点和等待提示的配置入口。采集服务保留现有 SCM 适配，确保启动失败、停止清理和崩溃恢复策略仍由当前生命周期控制。
 - `windows-canvas::GpuDevice` 0.101 固定请求 D3D feature level 11.0，没有接收既有设备的构造入口。共享 Surface 保留原生设备创建，按 D3D11 的默认列表 11.0、10.1、10.0、9.3、9.2、9.1 尝试硬件；硬件创建失败时回退 WARP。这保留了现有对较低 feature level 硬件的支持。
 
-## 桌面组合层
+## 应用组合层
 
-`crates/desktop/src/desktop.rs` 是应用、原生集成测试和验收示例共用的入口。内部文件按负责的操作划分：
+`crates/desktop/src/app.rs` 是应用组合根，与 `app/` 子模块共同拥有启动、生命周期、消息分发及 UI 组装。`crates/desktop` 保留为桌面客户端的 crate 目录。源文件按 Rust 默认模块规则排列，子模块使用普通 `mod` 声明。内部文件按负责的操作划分：
 
 | 路径 | 负责内容 |
 | --- | --- |
-| `desktop/state.rs` | 监控、偏好、通知引擎、更新检查、WinUI 会话、地理信息、悬浮窗、任务栏、托盘等所有权分组 |
-| `desktop/startup.rs` | 恢复保留设置、加载用户配置、构造监控与资源所有者 |
-| `desktop/lifecycle.rs` | 启动、运行、结束以及资源释放顺序 |
-| `desktop/views.rs` | 初始化悬浮窗、任务栏和唯一的 WinUI 表单入口 |
-| `desktop/message_loop.rs` | 隐藏宿主消息循环和后台结果观察 |
-| `desktop/dispatch.rs` | Win32 消息到桌面操作的分派 |
-| `desktop/commands.rs` | 原生命令 ID 与类型化界面意图的转换 |
-| `desktop/bridge.rs` | 将桌面所有者投影为界面快照，应用界面 action |
-| `desktop/modern_commands.rs` | 已确认功能命令、导入任务及延迟退出 |
-| `desktop/{display,refresh,history,imports,process}.rs` | 显示与监控投影、设置提交、历史与导入协调 |
-| `desktop/{floating,skin,taskbar,tray,menus}.rs` | 各显示入口及菜单的协调 |
-| `desktop/{native,shortcuts,diagnostics}.rs` | 隐藏宿主原生适配、快捷操作与诊断 |
+| `app/state.rs` | 监控、偏好、通知引擎、更新检查、WinUI 会话、地理信息、悬浮窗、任务栏、托盘等所有权分组 |
+| `app/startup.rs` | 恢复保留设置、加载用户配置、构造监控与资源所有者 |
+| `app/lifecycle.rs` | 启动、运行、结束以及资源释放顺序 |
+| `app/views.rs` | 初始化悬浮窗、任务栏和唯一的 WinUI 表单入口 |
+| `app/message_loop.rs` | 隐藏宿主消息循环和后台结果观察 |
+| `app/dispatch.rs` | Win32 消息到桌面操作的分派 |
+| `app/commands.rs` | 原生命令 ID 与类型化界面意图的转换 |
+| `app/bridge.rs` | 将桌面所有者投影为界面快照，应用界面 action |
+| `app/modern_backend.rs` | 已确认功能命令、导入任务及延迟退出 |
+| `app/lifecycle_tests.rs` | 私有桌面上的宿主退出、会话结束、任务栏重入和悬浮窗回归 |
+| `app/{display,refresh,history,imports,process}.rs` | 显示与监控投影、设置提交、历史与导入协调 |
+| `app/{floating,skin,taskbar,tray,menus}.rs` | 各显示入口及菜单的协调 |
+| `app/{native,shortcuts,diagnostics}.rs` | 隐藏宿主原生适配、快捷操作与诊断 |
 
 `WindowState` 的分组保存各自的资源与状态。有独立生命周期的资源继续各自拥有 `RefCell`；调用可能泵送消息的 Win32 API 前应释放借用，避免同步重入时发生借用冲突。
 
@@ -72,18 +73,19 @@ WIC 解码工厂在背景复制为冻结 BGRA 后释放。离屏预览的 WIC/Di
 
 ## 现代界面
 
-`desktop/ui_protocol.rs` 定义跨线程传递的 Rust 值：快照、功能命令、回复和界面 action。它不依赖 Reactor 组件、HWND 或数字菜单 ID。
+`app/ui_protocol.rs` 定义跨线程传递的 Rust 值：快照、功能命令、回复和界面 action。它不依赖 Reactor 组件、HWND 或数字菜单 ID。
 
 共享快照使用 `ArcSwap` 发布，各组件持有 `Arc<Snapshot>`。桌面先比较有效采样、发布身份、配置和本地日期等输入，变化时再构造快照；不变的基础数据及设备选择列表继续共享。快照、写入门、最新请求槽和按需工作线程的具体边界见 [ADR 0013](adr/0013-immutable-snapshot-publication.md)。进程列表与排行按来源版本和本地显示选择缓存投影；历史浏览器共享查询输入和分页结果，单位、比例尺与翻页只更新呈现版本，具体失效条件见 [ADR 0014](adr/0014-shared-tables-and-bounded-history-batches.md)。
 
-`modern_ui.rs` 组合以下适配器：
+`app/modern_ui.rs` 组合以下适配器；文件目录与 `app::modern_ui` 模块层级一致：
 
-- `modern_ui/runtime.rs` 拥有 STA 线程、通道及 join。
-- `modern_ui/shell.rs` 拥有命名窗口和退出释放回执。
-- `modern_ui/settings.rs` 协调组件事件、保存与刷新。
-- `modern_ui/settings/draft.rs` 拥有候选配置、校验和保存基线。
-- `modern_ui/settings/view.rs` 与 `settings/pages/` 声明导航及六个设置页面。
-- `modern_dialogs/` 拥有各功能窗口的局部模型与界面。
+- `app/modern_ui/runtime.rs` 拥有 STA 线程、通道及 join。
+- `app/modern_ui/shell.rs` 拥有命名窗口和退出释放回执。
+- `app/modern_ui/settings.rs` 协调组件事件、保存与刷新。
+- `app/modern_ui/settings/draft.rs` 拥有候选配置、校验和保存基线。
+- `app/modern_ui/settings/view.rs` 与 `app/modern_ui/settings/pages/` 声明导航及六个设置页面。
+- `app/modern_ui/dialogs/` 拥有各功能窗口的局部模型与界面。
+- `app/modern_ui/hover.rs` 与 `app/modern_ui/hover/native.rs` 拥有悬停卡片及其原生适配。
 
 页面发送 `DesktopCommand` 和 `FloatingPreference`。命令到 Win32 ID 的映射归桌面适配层。草稿通过 `save_request` 冻结一次保存请求，通过 `acknowledge_saved` 更新基线；保存期间继续输入的值仍留在草稿中。外部刷新只替换没有本地修改的草稿。
 
@@ -159,7 +161,7 @@ WIC 解码工厂在背景复制为冻结 BGRA 后释放。离屏预览的 WIC/Di
 
 设置及各功能表单统一位于 WinUI STA，旧 Win32 表单、控件和完整回退界面已删除。桌面控制器保留一个始终隐藏、没有子控件的 HWND，用于托盘回调、计时器、系统消息和跨线程唤醒；它不承担设置展示。WinUI 启动或运行失败时写入诊断，显示最小错误提示，并沿正常退出路径结束程序；已确认的导入仍先完成收尾。
 
-`desktop/ranking_hover.rs` 只观察悬浮窗、任务栏、指针与菜单状态，使用 `RankingInteraction` 决定悬停、固定和关闭，通过 `HoverCardBridge` 将呈现状态交给 WinUI。它不创建排行 HWND，也不拥有采集请求。任务栏显示器选项是普通数据投影，保留不可用设备的选择，并按 Windows 规则忽略设备名大小写。
+`app/ranking_hover.rs` 只观察悬浮窗、任务栏、指针与菜单状态，使用 `RankingInteraction` 决定悬停、固定和关闭，通过 `HoverCardBridge` 将呈现状态交给 WinUI。它不创建排行 HWND，也不拥有采集请求。任务栏显示器选项是普通数据投影，保留不可用设备的选择，并按 Windows 规则忽略设备名大小写。
 
 任务栏嵌入、普通与皮肤悬浮窗、托盘、原生菜单和必要的系统互操作继续使用 Win32。通知引擎、更新检查、进程监控和历史接纳由桌面所有者持有，不依赖功能表单是否打开。服务与地理数据库的文字投影归 `status_text.rs`。
 
@@ -184,15 +186,15 @@ cargo check -p traffic-monitor-collector --locked
 cargo test -p traffic-monitor-core -p traffic-monitor-collector --lib --tests --locked -- --test-threads=1
 cargo test --locked --lib --test settings_draft --test host_settings_import --test legacy_skins --test taskbar_appearance_import --test theme_skins --test total_today_import --test floating_import --test taskbar_target_import --test build_identity --test capture_description --test source_handoff_history --test network_ranking_protocol -- --test-threads=1
 cargo test --locked --test display_settings --test display_projection --test taskbar_appearance --test total_today_display --test process_ranking --test process_details --test host_history --test host_history_import --test history_recovery -- --test-threads=1
-cargo test --locked --test desktop_exit --test taskbar_display --test ranking_interactions --test process_connections --test process_actions --test process_import --test notifications --test updates -- --test-threads=1
+cargo test --locked --bin TrafficMonitor-rs --test taskbar_display --test ranking_interactions --test process_connections --test process_actions --test process_import --test notifications --test updates -- --test-threads=1
 ```
 
-`settings_draft` 直接加载生产协议和草稿代码。`desktop_exit` 在私有桌面验证隐藏、无子控件的宿主，以及退出、会话结束、任务栏重入和悬浮窗行为。领域层继续覆盖导入、历史、通知、更新、进程详情与连接；`taskbar_display` 覆盖保留的原生显示和数据选择。已删除的表单专用测试不再列入 CI。
+`settings_draft` 直接加载生产协议和草稿代码。`app::lifecycle_tests` 随应用二进制的单元测试运行，在私有桌面验证隐藏、无子控件的宿主，以及退出、会话结束、任务栏重入和悬浮窗行为。领域层继续覆盖导入、历史、通知、更新、进程详情与连接；`taskbar_display` 覆盖保留的原生显示和数据选择。已删除的表单专用测试不再列入 CI。
 
 WinUI 的完整窗口关闭、重开、功能表单、选择器与悬停卡片由显式 opt-in 夹具覆盖，需要已安装项目要求的 Windows App Runtime：
 
 ```powershell
-cargo test --locked -p TrafficMonitor-rs --bin TrafficMonitor-rs desktop::modern_ui::native_tests::close_to_tray_reopen_and_shutdown -- --ignored --exact --nocapture --test-threads=1
+cargo test --locked -p TrafficMonitor-rs --bin TrafficMonitor-rs app::modern_ui::native_tests::close_to_tray_reopen_and_shutdown -- --ignored --exact --nocapture --test-threads=1
 ```
 
 夹具使用不可见私有桌面；实际显示器缩放和 Explorer/StartAllBack 可用性仍需实机验证，见 [DPI 验证](testing/manual-dpi.md)。Linux 上的 Windows 目标检查只能验证类型与条件编译，实际窗口行为由 Windows 测试验证。

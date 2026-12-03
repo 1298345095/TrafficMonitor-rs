@@ -152,7 +152,11 @@ mod tests {
         assert!(reply.len() <= MAX_MESSAGE);
         let decoded: IntervalBatch = serde_json::from_slice(&reply).unwrap();
         assert_eq!(
-            decoded.snapshots.iter().map(|s| s.sequence).collect::<Vec<_>>(),
+            decoded
+                .snapshots
+                .iter()
+                .map(|s| s.sequence)
+                .collect::<Vec<_>>(),
             [1, 2]
         );
         // A completed interval arriving before acknowledgement must survive it.
@@ -162,7 +166,11 @@ mod tests {
         assert_eq!(count, 2);
         let decoded: IntervalBatch = serde_json::from_slice(&reply).unwrap();
         assert_eq!(
-            decoded.snapshots.iter().map(|s| s.sequence).collect::<Vec<_>>(),
+            decoded
+                .snapshots
+                .iter()
+                .map(|s| s.sequence)
+                .collect::<Vec<_>>(),
             [3, 4]
         );
         assert_eq!(decoded.lost_intervals, 0);

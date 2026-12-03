@@ -15,11 +15,8 @@ use traffic_monitor_rs::{
 };
 use windows_reactor::{Callback, Component, ComponentContext, ComponentTimer, View, ViewContext};
 
-#[path = "settings/draft.rs"]
 mod draft;
-#[path = "settings/pages.rs"]
 mod pages;
-#[path = "settings/view.rs"]
 mod view;
 use draft::{Draft, retained_choices};
 

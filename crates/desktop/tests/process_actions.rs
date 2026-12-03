@@ -226,7 +226,7 @@ fn desktop_activity_replacement_keeps_confirmed_exit_without_changing_collector_
     snapshot.processes[0].download_bytes = 3;
     authoritative.update(Some(&snapshot));
     authoritative.update(Some(&snapshot));
-    // Same public replacement seam used by desktop::State::refresh_process_details.
+    // Same public replacement seam used by the app's process-details projection.
     displayed
         .borrow_mut()
         .replace_activity(authoritative.clone());

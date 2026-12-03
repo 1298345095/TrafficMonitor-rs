@@ -13,22 +13,14 @@ pub(super) use runtime::{Input, ModernUi};
 use shell::ShellMessage;
 use widgets::{caption, card, compact_toggle, row};
 
-#[path = "modern_ui/runtime.rs"]
 mod runtime;
-#[path = "modern_ui/settings.rs"]
 mod settings;
-#[path = "modern_ui/shell.rs"]
 mod shell;
-#[path = "modern_ui/widgets.rs"]
 mod widgets;
 
-#[path = "modern_dialogs.rs"]
 pub(super) mod dialogs;
-#[path = "modern_hover.rs"]
 mod hover;
-#[path = "modern_ui_native.rs"]
 mod native;
 
 #[cfg(test)]
-#[path = "modern_ui_test.rs"]
 mod native_tests;

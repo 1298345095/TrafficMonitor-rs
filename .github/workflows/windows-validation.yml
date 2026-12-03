@@ -55,7 +55,7 @@ jobs:
       - name: Exercise desktop lifecycle and retained native displays
         run: >-
           cargo +stable test --package TrafficMonitor-rs --locked --no-fail-fast
-          --test desktop_exit
+          --bin TrafficMonitor-rs
           --test taskbar_display
           --test ranking_interactions
           --test process_details

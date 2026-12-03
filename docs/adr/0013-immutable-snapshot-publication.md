@@ -48,7 +48,7 @@ Ranking 按需创建图标缓存。Details 在存在选中进程及实际路径�
 $env:CARGO_INCREMENTAL = '1'
 cargo +stable check --workspace --all-targets --locked
 cargo +stable test -p TrafficMonitor-rs --lib --locked -- --test-threads=1
-cargo +stable test -p TrafficMonitor-rs --bin TrafficMonitor-rs desktop::bridge::tests --locked -- --test-threads=1
+cargo +stable test -p TrafficMonitor-rs --bin TrafficMonitor-rs app::bridge::tests --locked -- --test-threads=1
 cargo +stable test -p TrafficMonitor-rs --bin TrafficMonitor-rs dialogs::process::tests --locked -- --test-threads=1
 cargo +stable test -p TrafficMonitor-rs --locked --test host_history --test host_history_import --test process_history --test process_import --test network_details --test geolocation_updates --test geolocation_updates_network --test taskbar_display --test taskbar_appearance -- --test-threads=1
 ```

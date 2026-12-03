@@ -54,7 +54,7 @@ impl Worker {
         let view = Arc::new(tests::output());
         let diagnostics = Arc::new(Mutex::new(VecDeque::new()));
         let imports = Arc::new(Mutex::new(VecDeque::new()));
-        let (saved, saves) = mpsc::channel();
+        let (save_events, saves) = mpsc::channel();
         let saved_path = root.join(super::super::HISTORY_FILE);
         let saved_root = root.clone();
         let saved_imports = Arc::clone(&imports);
@@ -62,7 +62,7 @@ impl Worker {
             let data = std::fs::read(&saved_path)
                 .ok()
                 .map(|bytes| serde_json::from_slice(&bytes).unwrap());
-            let _ = saved.send(Saved {
+            let _ = save_events.send(Saved {
                 success,
                 data,
                 import_results: saved_imports.lock().unwrap().len(),
@@ -163,9 +163,9 @@ fn queued_observations_are_saved_individually_and_drained_after_disconnect() {
     assert_eq!(saves.len(), 40);
     assert!(saves.iter().all(|save| save.success));
     for (sequence, save) in (1_u64..=40).zip(&saves) {
-        let saved = save.data.as_ref().unwrap();
-        assert_eq!(saved["sessions"]["1"], sequence);
-        assert_eq!(upload(&saved["days"], "worker.exe"), sequence * 10);
+        let data = save.data.as_ref().unwrap();
+        assert_eq!(data["sessions"]["1"], sequence);
+        assert_eq!(upload(&data["days"], "worker.exe"), sequence * 10);
     }
     assert_eq!(upload(&worker.persisted()["days"], "worker.exe"), 400);
     assert!(worker.view.load().error.is_none());
@@ -175,8 +175,12 @@ fn queued_observations_are_saved_individually_and_drained_after_disconnect() {
 fn consecutive_observations_preserve_each_local_date_and_save() {
     let timestamp = super::super::now_unix_ms().unwrap();
     let previous = timestamp - 172_800_000;
-    let previous_date = HistoryTime::date_from_unix_ms(previous).unwrap().to_string();
-    let current_date = HistoryTime::date_from_unix_ms(timestamp).unwrap().to_string();
+    let previous_date = HistoryTime::date_from_unix_ms(previous)
+        .unwrap()
+        .to_string();
+    let current_date = HistoryTime::date_from_unix_ms(timestamp)
+        .unwrap()
+        .to_string();
     assert_ne!(previous_date, current_date);
     let mut worker = Worker::start(
         |_, _| vec![observe(1, 10, previous), observe(2, 20, timestamp)],
@@ -190,10 +194,10 @@ fn consecutive_observations_preserve_each_local_date_and_save() {
     let first = saves[0].data.as_ref().unwrap();
     assert_eq!(first["days"][&previous_date]["worker.exe"]["upload"], 10);
     assert!(first["days"][&current_date].is_null());
-    let saved = worker.persisted();
-    assert_eq!(saved["days"][&previous_date]["worker.exe"]["upload"], 10);
-    assert_eq!(saved["days"][&current_date]["worker.exe"]["upload"], 20);
-    assert_eq!(saved["sessions"]["1"], 2);
+    let data = worker.persisted();
+    assert_eq!(data["days"][&previous_date]["worker.exe"]["upload"], 10);
+    assert_eq!(data["days"][&current_date]["worker.exe"]["upload"], 20);
+    assert_eq!(data["sessions"]["1"], 2);
 }
 
 #[test]
@@ -210,7 +214,7 @@ fn one_observation_is_saved_while_the_input_remains_open() {
 #[test]
 fn query_and_import_boundaries_preserve_fifo_commits_and_import_acknowledgment() {
     let timestamp = super::super::now_unix_ms().unwrap();
-    let (queried, queries) = mpsc::channel();
+    let (notify_query, observations) = mpsc::channel();
     let mut worker = Worker::start(
         |root, _| {
             vec![
@@ -223,7 +227,7 @@ fn query_and_import_boundaries_preserve_fifo_commits_and_import_acknowledgment()
                 query(),
             ]
         },
-        move |root, _| queried.send(persisted(root)).unwrap(),
+        move |root, _| notify_query.send(persisted(root)).unwrap(),
         true,
     );
     worker.finish();
@@ -232,7 +236,11 @@ fn query_and_import_boundaries_preserve_fifo_commits_and_import_acknowledgment()
     assert!(saves.iter().all(|save| save.success));
     let sequences: Vec<_> = saves
         .iter()
-        .map(|save| save.data.as_ref().unwrap()["sessions"]["1"].as_u64().unwrap())
+        .map(|save| {
+            save.data.as_ref().unwrap()["sessions"]["1"]
+                .as_u64()
+                .unwrap()
+        })
         .collect();
     assert_eq!(sequences, [1, 2, 3, 3, 4]);
     assert!(saves[2].data.as_ref().unwrap()["imported"].is_null());
@@ -248,7 +256,7 @@ fn query_and_import_boundaries_preserve_fifo_commits_and_import_acknowledgment()
         "the receipt is committed before acknowledgment"
     );
     assert_eq!(saves[4].import_results, 1);
-    let queries: Vec<_> = queries.try_iter().collect();
+    let queries: Vec<_> = observations.try_iter().collect();
     assert_eq!(queries.len(), 2);
     assert_eq!(upload(&queries[0]["days"], "worker.exe"), 30);
     assert_eq!(upload(&queries[1]["days"], "worker.exe"), 100);
@@ -258,7 +266,7 @@ fn query_and_import_boundaries_preserve_fifo_commits_and_import_acknowledgment()
 #[test]
 fn record_error_preserves_previous_commits_and_remains_observable() {
     let timestamp = super::super::now_unix_ms().unwrap();
-    let (queried, queries) = mpsc::channel();
+    let (notify_query, observations) = mpsc::channel();
     let mut worker = Worker::start(
         |_, history| {
             history
@@ -276,11 +284,11 @@ fn record_error_preserves_previous_commits_and_remains_observable() {
                 Command::Observe(Box::new(later)),
             ]
         },
-        move |_, view| queried.send(view.load_full()).unwrap(),
+        move |_, view| notify_query.send(view.load_full()).unwrap(),
         true,
     );
     worker.finish();
-    let failed = queries.try_recv().unwrap();
+    let failed = observations.try_recv().unwrap();
     assert!(
         failed
             .error
@@ -291,7 +299,10 @@ fn record_error_preserves_previous_commits_and_remains_observable() {
     let saves: Vec<_> = worker.saves.try_iter().collect();
     assert_eq!(saves.len(), 2);
     assert_eq!(saves[0].data.as_ref().unwrap()["sessions"]["1"], 2);
-    assert_eq!(upload(&worker.persisted()["days"], "worker.exe"), u64::MAX - 5);
+    assert_eq!(
+        upload(&worker.persisted()["days"], "worker.exe"),
+        u64::MAX - 5
+    );
     assert_eq!(upload(&worker.persisted()["days"], "later.exe"), 7);
     let diagnostics = worker.diagnostics.lock().unwrap();
     assert!(

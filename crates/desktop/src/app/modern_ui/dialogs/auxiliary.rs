@@ -195,10 +195,18 @@ impl Auxiliary {
             }
         } else {
             let document = match (self.project, traffic_monitor_rs::localization::is_chinese()) {
-                (false, true) => include_str!("../../docs/help.txt"),
-                (false, false) => include_str!("../../docs/help.en.txt"),
-                (true, true) => include_str!("../../docs/project.txt"),
-                (true, false) => include_str!("../../docs/project.en.txt"),
+                (false, true) => {
+                    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/help.txt"))
+                }
+                (false, false) => {
+                    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/help.en.txt"))
+                }
+                (true, true) => {
+                    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/project.txt"))
+                }
+                (true, false) => {
+                    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/project.en.txt"))
+                }
             };
             rows.push(forms::section(
                 "TrafficMonitor-rs",

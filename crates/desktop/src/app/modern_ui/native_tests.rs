@@ -267,7 +267,7 @@ fn close_to_tray_reopen_and_shutdown() {
         let result = std::process::Command::new(&staged)
             .args([
                 "--exact",
-                "desktop::modern_ui::native_tests::close_to_tray_reopen_and_shutdown",
+                "app::modern_ui::native_tests::close_to_tray_reopen_and_shutdown",
                 "--ignored",
                 "--nocapture",
                 "--test-threads=1",

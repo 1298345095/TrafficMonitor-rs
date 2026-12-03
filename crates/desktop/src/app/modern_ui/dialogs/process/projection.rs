@@ -65,8 +65,7 @@ impl RowsKey {
                     (None, None) => true,
                     _ => false,
                 };
-                same_source
-                    && (range, sort, descending) == (next_range, next_sort, next_descending)
+                same_source && (range, sort, descending) == (next_range, next_sort, next_descending)
             }
             _ => false,
         }

@@ -5,8 +5,8 @@ The old process-details Win32 form, its acceptance executable, and the taskbar s
 Current automated checks use private, invisible desktops:
 
 ```powershell
-cargo test --locked -p TrafficMonitor-rs --test desktop_exit --test taskbar_display --test ranking_interactions -- --test-threads=1
-cargo test --locked -p TrafficMonitor-rs --bin TrafficMonitor-rs desktop::modern_ui::native_tests::close_to_tray_reopen_and_shutdown -- --ignored --exact --nocapture --test-threads=1
+cargo test --locked -p TrafficMonitor-rs --bin TrafficMonitor-rs --test taskbar_display --test ranking_interactions -- --test-threads=1
+cargo test --locked -p TrafficMonitor-rs --bin TrafficMonitor-rs app::modern_ui::native_tests::close_to_tray_reopen_and_shutdown -- --ignored --exact --nocapture --test-threads=1
 ```
 
 The WinUI fixture requires the configured Windows App Runtime and covers settings, feature windows, hover cards and normal shutdown. These checks do not change system scaling or prove readable pixels on a real Explorer/StartAllBack taskbar.

@@ -351,25 +351,16 @@ fn info(text: &str, error: bool) -> View {
         .into()
 }
 
-#[path = "modern_dialogs/forms.rs"]
 mod forms;
-#[path = "modern_dialogs/history.rs"]
 mod history;
-#[path = "modern_dialogs/network.rs"]
 mod network;
-#[path = "modern_dialogs/service.rs"]
 mod service;
 
-#[path = "modern_dialogs/auxiliary.rs"]
 mod auxiliary;
 
-#[path = "modern_dialogs/appearance.rs"]
 mod appearance;
 
-#[path = "modern_dialogs/icons.rs"]
 pub(super) mod icons;
-#[path = "modern_dialogs/process.rs"]
 mod process;
 
-#[path = "modern_dialogs/imports.rs"]
 mod imports;

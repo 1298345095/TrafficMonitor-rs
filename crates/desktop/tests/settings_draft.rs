@@ -4,12 +4,12 @@
     dead_code,
     reason = "this suite uses the draft contract, not the desktop command dispatcher"
 )]
-#[path = "../src/desktop/ui_protocol.rs"]
+#[path = "../src/app/ui_protocol.rs"]
 mod ui_protocol;
 
 use ui_protocol::{DeviceChoice, SavedSettings};
 
-#[path = "../src/modern_ui/settings"]
+#[path = "../src/app/modern_ui/settings"]
 mod settings {
     #[path = "draft.rs"]
     mod draft;

@@ -79,9 +79,7 @@ impl ConnectionMonitor {
     }
     fn spawn(
         session_id: u64,
-        mut query: impl FnMut(u64, u64, u64, &[ProcessIdentity]) -> ConnectionSnapshot
-        + Send
-        + 'static,
+        mut query: impl FnMut(u64, u64, u64, &[ProcessIdentity]) -> ConnectionSnapshot + Send + 'static,
     ) -> Self {
         let shared = Arc::new(Shared::new());
         let (wake, receiver) = mpsc::sync_channel(1);
