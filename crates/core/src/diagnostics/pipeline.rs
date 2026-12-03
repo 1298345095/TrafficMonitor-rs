@@ -6,17 +6,12 @@ use flexi_logger::{
 };
 use std::{
     collections::BTreeSet,
-    fmt::{self, Write as _},
+    fmt::Write as _,
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::Mutex,
 };
-use tracing::{
-    Subscriber,
-    field::{Field, Visit},
-};
-use tracing_subscriber::{Layer, layer::Context};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 
 pub(super) struct Sink {
@@ -252,28 +247,6 @@ fn digits(value: &str) -> bool {
     !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit())
 }
 
-pub(super) struct RunLayer {
-    pub sink: Arc<Mutex<Sink>>,
-    pub run_id: String,
-}
-
-impl<S: Subscriber> Layer<S> for RunLayer {
-    fn on_event(&self, event: &tracing::Event<'_>, _context: Context<'_, S>) {
-        let mut fields = Fields {
-            module: token(event.metadata().target()),
-            operation: "tracing".into(),
-            result: "observed".into(),
-            ..Fields::default()
-        };
-        event.record(&mut fields);
-        if let Ok(mut sink) = self.sink.lock() {
-            // tracing macros cannot return I/O errors. A failed write makes the shared
-            // sink reject later records, including the normal-exit acknowledgement.
-            let _ = sink.write_event(&fields.line(*event.metadata().level(), &self.run_id));
-        }
-    }
-}
-
 const MAX_DETAILS_CHARS: usize = 256;
 
 #[derive(Default)]
@@ -298,7 +271,21 @@ impl From<Event<'_>> for Fields {
 }
 
 impl Fields {
-    pub fn line(&self, level: tracing::Level, run_id: &str) -> String {
+    pub fn from_record(record: &log::Record<'_>) -> Self {
+        let mut fields = Self {
+            module: token(record.target()),
+            operation: "log".into(),
+            result: "observed".into(),
+            details: record.args().to_string(),
+            ..Self::default()
+        };
+        if let Err(error) = record.key_values().visit(&mut fields) {
+            fields.record_str("fields_error", &error.to_string());
+        }
+        fields
+    }
+
+    pub fn line(&self, level: log::Level, run_id: &str) -> String {
         // SAFETY: queries only the calling thread's numeric ID.
         let thread_id = unsafe { GetCurrentThreadId() };
         let details: String = self.details.chars().take(MAX_DETAILS_CHARS).collect();
@@ -320,9 +307,9 @@ impl Fields {
     }
 }
 
-impl Visit for Fields {
-    fn record_str(&mut self, field: &Field, value: &str) {
-        match field.name() {
+impl Fields {
+    fn record_str(&mut self, name: &str, value: &str) {
+        match name {
             "module" => self.module = token(value),
             "operation" => self.operation = token(value),
             "result" => self.result = token(value),
@@ -338,7 +325,15 @@ impl Visit for Fields {
             }
         }
     }
-    fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
-        self.record_str(field, &format!("{value:?}"));
+}
+
+impl<'kvs> log::kv::VisitSource<'kvs> for Fields {
+    fn visit_pair(
+        &mut self,
+        key: log::kv::Key<'kvs>,
+        value: log::kv::Value<'kvs>,
+    ) -> Result<(), log::kv::Error> {
+        self.record_str(key.as_str(), &value.to_string());
+        Ok(())
     }
 }

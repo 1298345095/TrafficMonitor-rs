@@ -4,7 +4,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 use traffic_monitor_rs::{
-    diagnostics::{BUILD_ID, Event, Level, LogLimits},
+    diagnostics::{BUILD_ID, Event, Level, LogContext, LogLimits},
     user_data::{RunLog, UserData},
 };
 
@@ -28,6 +28,45 @@ impl Drop for TestData {
     fn drop(&mut self) {
         fs::remove_dir_all(&self.0).unwrap();
     }
+}
+
+#[test]
+fn existing_global_logger_is_reported_before_starting_a_run() {
+    struct ExistingLogger;
+    impl log::Log for ExistingLogger {
+        fn enabled(&self, _: &log::Metadata<'_>) -> bool {
+            false
+        }
+        fn log(&self, _: &log::Record<'_>) {}
+        fn flush(&self) {}
+    }
+    const CHILD: &str = "TM_EXISTING_LOGGER_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "existing_global_logger_is_reported_before_starting_a_run",
+                "--test-threads=1",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+    log::set_logger(&ExistingLogger).unwrap();
+    let directory = TestData::new();
+    let data = directory.open();
+    let Err(error) = RunLog::start(&data) else {
+        panic!("must report the occupied global logger");
+    };
+    assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+    assert!(!data.root().join("last-desktop-run").exists());
 }
 
 #[test]
@@ -67,16 +106,16 @@ fn callers_record_correlated_failure_and_orderly_exit() {
 }
 
 #[test]
-fn ordinary_tracing_keeps_messages_errors_and_typed_fields_in_the_run_schema() {
+fn ordinary_log_keeps_messages_errors_and_typed_fields_in_the_run_schema() {
     let directory = TestData::new();
     let mut log = RunLog::start(&directory.open()).unwrap();
     let _scope = log.enter();
     let error = std::io::Error::other("GPU unavailable\nretry");
-    tracing::warn!(target: "rendering", %error, dpi = 144_u32, hardware = false,
-        state = ?[1, 2], windows_error = -2_147_024_891_i32,
-        details = "previous frame retained", "frame {} failed", 7);
-    tracing::error!(module = %"native status", operation = %"resize", result = "failed",
-        windows_error = 5_u32, error = &error as &dyn std::error::Error,
+    log::warn!(target: "rendering", error:% = error, dpi = 144_u32, hardware = false,
+        state:? = [1, 2], windows_error = -2_147_024_891_i32,
+        details = "previous frame retained"; "frame {} failed", 7);
+    log::error!(module:% = "native status", operation:% = "resize", result = "failed",
+        windows_error = 5_u32, error:% = &error as &dyn std::error::Error;
         "resize rejected");
     log.normal_exit().unwrap();
 
@@ -87,7 +126,7 @@ fn ordinary_tracing_keeps_messages_errors_and_typed_fields_in_the_run_schema() {
         .unwrap();
     for expected in [
         "level=WARN",
-        "operation=tracing event=tracing result=observed",
+        "operation=log event=log result=observed",
         "windows_error=-2147024891",
         "frame 7 failed",
         r"error=GPU unavailable\nretry",
@@ -114,21 +153,28 @@ fn ordinary_tracing_keeps_messages_errors_and_typed_fields_in_the_run_schema() {
 }
 
 #[test]
-fn ordinary_tracing_filters_live_debug_changes_and_bounds_unicode_details() {
+fn ordinary_log_filters_live_debug_changes_and_bounds_unicode_details() {
     let directory = TestData::new();
     let mut log = RunLog::start(&directory.open()).unwrap();
     let _scope = log.enter();
-    let debug = |message: &str| tracing::debug!(message);
+    let debug = |message: &str| log::debug!("{message}");
+    assert!(!log::log_enabled!(log::Level::Debug));
     debug("hidden before enable");
+    log::trace!("trace hidden before enable");
     log.set_debug(true).unwrap();
+    assert!(log::log_enabled!(log::Level::Debug));
     debug("visible while enabled");
+    log::trace!("trace visible while enabled");
     log.set_debug(false).unwrap();
+    assert!(!log::log_enabled!(log::Level::Debug));
     debug("hidden after disable");
-    tracing::warn!(target: "bounded", "{}END", "中\n".repeat(300));
+    log::trace!("trace hidden after disable");
+    log::warn!(target: "bounded", "{}END", "中\n".repeat(300));
     log.normal_exit().unwrap();
 
     let text = fs::read_to_string(log.path()).unwrap();
     assert!(text.contains("visible while enabled"));
+    assert!(text.contains("trace visible while enabled"));
     assert!(!text.contains("hidden before enable"));
     assert!(!text.contains("hidden after disable"));
     let bounded = text
@@ -141,23 +187,23 @@ fn ordinary_tracing_filters_live_debug_changes_and_bounds_unicode_details() {
 }
 
 #[test]
-fn tracing_scopes_restore_the_previous_run_and_can_be_propagated_to_a_worker() {
+fn log_scopes_restore_the_previous_run_and_can_be_propagated_to_a_worker() {
     let directory = TestData::new();
     let data = directory.open();
     let mut desktop = RunLog::start(&data).unwrap();
     let mut service = RunLog::start_service(data.root()).unwrap();
     {
         let _desktop_scope = desktop.enter();
-        tracing::warn!("desktop before nesting");
+        log::warn!("desktop before nesting");
         {
             let _service_scope = service.enter();
-            tracing::error!("service nested event");
+            log::error!("service nested event");
         }
-        let dispatch = tracing::dispatcher::get_default(Clone::clone);
+        let context = LogContext::current().unwrap();
         let worker = std::thread::spawn(move || {
-            let _scope = tracing::dispatcher::set_default(&dispatch);
+            let _scope = context.enter();
             for _ in 0..20 {
-                tracing::warn!("desktop worker event");
+                log::warn!("desktop worker event");
             }
         });
         for _ in 0..20 {
@@ -168,14 +214,14 @@ fn tracing_scopes_restore_the_previous_run_and_can_be_propagated_to_a_worker() {
                     operation: "concurrent_critical",
                     result: "ok",
                     windows_error: None,
-                    details: "critical event alongside worker tracing",
+                    details: "critical event alongside worker log",
                 })
                 .unwrap();
         }
         worker.join().unwrap();
-        tracing::warn!("desktop after nesting");
+        log::warn!("desktop after nesting");
     }
-    tracing::warn!("outside all run scopes");
+    log::warn!("outside all run scopes");
     desktop.normal_exit().unwrap();
     service.normal_exit().unwrap();
     let desktop_text = fs::read_to_string(desktop.path()).unwrap();
@@ -370,7 +416,7 @@ fn retention_only_removes_recognized_run_files() {
 }
 
 #[test]
-fn concurrent_dispatches_keep_run_fields_roles_and_newest_marker() {
+fn concurrent_contexts_keep_run_fields_roles_and_newest_marker() {
     let directory = TestData::new();
     let data = directory.open();
     let mut older = RunLog::start(&data).unwrap();
@@ -382,7 +428,7 @@ fn concurrent_dispatches_keep_run_fields_roles_and_newest_marker() {
     let record = |log: &mut RunLog, details: &str| {
         let _scope = log.enter();
         for _ in 0..20 {
-            tracing::warn!(details, "ordinary concurrent event");
+            log::warn!(details; "ordinary concurrent event");
             log.record(Event {
                 level: Level::Error,
                 module: "isolation",

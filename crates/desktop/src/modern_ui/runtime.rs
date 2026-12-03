@@ -56,11 +56,11 @@ impl ModernUi {
         };
         #[cfg(test)]
         let desktop = native::test_desktop();
-        let diagnostics = tracing::dispatcher::get_default(Clone::clone);
+        let diagnostics = traffic_monitor_rs::diagnostics::LogContext::current();
         let thread = thread::Builder::new()
             .name("winui-settings".into())
             .spawn(move || {
-                let _diagnostics = tracing::dispatcher::set_default(&diagnostics);
+                let _diagnostics = diagnostics.map(|context| context.enter());
                 #[cfg(test)]
                 native::test_attach(desktop);
                 let _activation = match hover::native::ActivationGuard::install() {

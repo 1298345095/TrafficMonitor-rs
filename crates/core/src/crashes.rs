@@ -331,7 +331,7 @@ fn write_artifact(shared: &Shared, request: &mut Request) -> io::Result<()> {
         .directory
         .join("dumps")
         .join(format!("{event_id}.dmp"));
-    // This is an emergency artifact manifest, independent of the normal tracing
+    // This is an emergency artifact manifest, independent of the normal logging
     // dispatch: the faulting/panicking thread may own its sink lock or have
     // poisoned it. The prestarted dump worker must not wait for that lock, and
     // must persist the actual dump result even when ordinary diagnostics failed.

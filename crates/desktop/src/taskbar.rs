@@ -1069,7 +1069,7 @@ unsafe extern "system" fn view_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                     if !state.surface.borrow().is_valid()
                         && let Err(error) = state.present(hwnd)
                     {
-                        tracing::error!(%error, "taskbar composition recovery failed");
+                        log::error!(error:% = error; "taskbar composition recovery failed");
                     }
                     let _ = EndPaint(hwnd, &raw const paint);
                 }

@@ -138,7 +138,7 @@ unsafe extern "system" fn icon_policy(
                     drop(old);
                 }
                 Err(error) => {
-                    tracing::warn!(target: "application_icon", %error, dpi, "retained previous window icons after DPI change");
+                    log::warn!(target: "application_icon", error:% = error, dpi; "retained previous window icons after DPI change");
                 }
             }
         }

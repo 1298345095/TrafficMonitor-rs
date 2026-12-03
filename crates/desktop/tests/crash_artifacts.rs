@@ -149,7 +149,7 @@ fn service_panic_links_machine_log_and_dump_without_desktop_user_data() {
         .lines()
         .find_map(|line| line.strip_prefix("run_id="))
         .unwrap();
-    // Accept both historical evidence and tracing-backed current-file names.
+    // Accept both historical evidence and flexi_logger current-file names.
     let log_path = [
         format!("service-{run_id}_rCURRENT.log"),
         format!("service-{run_id}.log"),

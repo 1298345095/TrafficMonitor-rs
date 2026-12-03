@@ -5,7 +5,9 @@
 )]
 
 mod pipeline;
-use pipeline::{Fields, RunLayer, Sink};
+mod routing;
+use pipeline::Sink;
+pub use routing::{LogContext, LogScope};
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -15,7 +17,6 @@ use std::{
     },
     time::{SystemTime, UNIX_EPOCH},
 };
-use tracing_subscriber::{Layer, layer::SubscriberExt};
 
 pub const BUILD_ID: &str = env!("TRAFFICMONITOR_BUILD_ID");
 
@@ -56,12 +57,9 @@ impl Default for LogLimits {
 
 pub struct RunLog {
     role: &'static str,
-    dispatch: tracing::Dispatch,
-    sink: Arc<Mutex<Sink>>,
+    context: LogContext,
     path: PathBuf,
-    run_id: String,
     settings_path: PathBuf,
-    debug_enabled: Arc<AtomicBool>,
     marker_path: PathBuf,
     previous_unfinished_run: Option<String>,
 }
@@ -109,6 +107,7 @@ impl RunLog {
                 "log budget must allow at least 4096 bytes and one file",
             ));
         }
+        routing::initialize()?;
         let run_id = format!(
             "{}-{}-{}",
             timestamp_millis(),
@@ -135,26 +134,16 @@ impl RunLog {
             Err(error) if error.kind() == io::ErrorKind::NotFound => None,
             Err(error) => return Err(error),
         };
-        let debug_enabled = Arc::new(AtomicBool::new(settings.as_ref().copied().unwrap_or(false)));
-        let debug_filter = Arc::clone(&debug_enabled);
-        let layer = RunLayer {
-            sink: Arc::clone(&sink),
-            run_id: run_id.clone(),
-        }
-        .with_filter(tracing_subscriber::filter::dynamic_filter_fn(
-            move |metadata, _| {
-                *metadata.level() <= tracing::Level::INFO || debug_filter.load(Ordering::Relaxed)
-            },
-        ));
-        let dispatch = tracing::Dispatch::new(tracing_subscriber::registry().with(layer));
+        let context = LogContext {
+            sink,
+            run_id: run_id.into(),
+            debug_enabled: Arc::new(AtomicBool::new(settings.as_ref().copied().unwrap_or(false))),
+        };
         let mut run = Self {
             role,
-            dispatch,
-            sink,
+            context,
             path,
-            run_id,
             settings_path,
-            debug_enabled,
             marker_path,
             previous_unfinished_run,
         };
@@ -166,7 +155,7 @@ impl RunLog {
             windows_error: None,
             details: &format!("data_dir={}", root.display()),
         })?;
-        fs::write(&run.marker_path, format!("running {}\n", run.run_id))?;
+        fs::write(&run.marker_path, format!("running {}\n", run.run_id()))?;
         if let Some(previous) = run.previous_unfinished_run.clone() {
             run.record(Event {
                 level: Level::Warning,
@@ -210,31 +199,30 @@ impl RunLog {
             details: "",
         })?;
         // An older concurrently open run must not clear the newest run's marker.
-        if fs::read_to_string(&self.marker_path)? == format!("running {}\n", self.run_id) {
-            fs::write(&self.marker_path, format!("normal {}\n", self.run_id))?;
+        if fs::read_to_string(&self.marker_path)? == format!("running {}\n", self.run_id()) {
+            fs::write(&self.marker_path, format!("normal {}\n", self.run_id()))?;
         }
         Ok(())
     }
 
     #[must_use]
     pub fn run_id(&self) -> &str {
-        &self.run_id
+        &self.context.run_id
     }
     #[must_use]
     pub fn path(&self) -> &Path {
         &self.path
     }
 
-    /// Routes ordinary tracing events on this thread to this run until the guard drops.
-    /// Worker threads must enter their own scope; this never installs a global subscriber.
-    #[must_use]
-    pub fn enter(&self) -> tracing::dispatcher::DefaultGuard {
-        tracing::dispatcher::set_default(&self.dispatch)
+    /// Routes ordinary `log` events on this thread to this run until the guard drops.
+    /// Worker threads must capture a `LogContext` and enter their own scope.
+    pub fn enter(&self) -> LogScope {
+        self.context.enter()
     }
 
     #[must_use]
     pub fn debug_enabled(&self) -> bool {
-        self.debug_enabled.load(Ordering::Relaxed)
+        self.context.debug_enabled.load(Ordering::Relaxed)
     }
 
     /// The last started run without a recorded orderly exit; this does not identify its cause.
@@ -258,7 +246,7 @@ impl RunLog {
             self.configuration_event("save", "failed", error.raw_os_error(), &error.to_string())?;
             return Err(error);
         }
-        self.debug_enabled.store(enabled, Ordering::Relaxed);
+        self.context.debug_enabled.store(enabled, Ordering::Relaxed);
         self.configuration_event(
             "save",
             "ok",
@@ -288,26 +276,14 @@ impl RunLog {
         })
     }
 
-    /// Writes and flushes one correlated event synchronously using the tracing sink.
+    /// Writes and flushes one correlated event synchronously using the shared file sink.
     /// No queue or worker can accept and then silently lose a critical event.
     /// `flush` acknowledges an OS write, not power-loss durability (`sync_all`).
     /// # Errors
     /// Returns the actual write, rotation, cleanup or flush error. After an I/O
     /// failure the writer rejects later events because its byte state is uncertain.
     pub fn record(&mut self, event: Event<'_>) -> io::Result<()> {
-        if event.level == Level::Debug && !self.debug_enabled() {
-            return Ok(());
-        }
-        let level = match event.level {
-            Level::Debug => tracing::Level::DEBUG,
-            Level::Info => tracing::Level::INFO,
-            Level::Warning => tracing::Level::WARN,
-            Level::Error => tracing::Level::ERROR,
-        };
-        self.sink
-            .lock()
-            .map_err(|_| io::Error::other("diagnostic sink poisoned"))?
-            .write_event(&Fields::from(event).line(level, &self.run_id))
+        self.context.record(event)
     }
 }
 
@@ -343,7 +319,7 @@ mod tests {
         fn new() -> Self {
             static SEQUENCE: AtomicU64 = AtomicU64::new(0);
             Self(std::env::temp_dir().join(format!(
-                "tm-tracing-failure-{}-{}",
+                "tm-log-failure-{}-{}",
                 std::process::id(),
                 SEQUENCE.fetch_add(1, Ordering::Relaxed)
             )))
@@ -362,7 +338,7 @@ mod tests {
             fs::create_dir_all(directory.0.join("logs")).unwrap();
             let data = &directory.0;
             let mut log = RunLog::start(&data).unwrap();
-            log.sink.lock().unwrap().fail_at = Some(step);
+            log.context.sink.lock().unwrap().fail_at = Some(step);
             let error = log
                 .record(Event {
                     level: Level::Error,
@@ -383,14 +359,14 @@ mod tests {
     }
 
     #[test]
-    fn ordinary_tracing_failures_prevent_a_normal_exit() {
+    fn ordinary_log_failures_prevent_a_normal_exit() {
         for step in [pipeline::FailurePoint::Write, pipeline::FailurePoint::Flush] {
             let directory = Directory::new();
             fs::create_dir_all(directory.0.join("logs")).unwrap();
             let mut log = RunLog::start(&&directory.0).unwrap();
             let _scope = log.enter();
-            log.sink.lock().unwrap().fail_at = Some(step);
-            tracing::warn!("failed ordinary event");
+            log.context.sink.lock().unwrap().fail_at = Some(step);
+            log::warn!("failed ordinary event");
             assert!(log.normal_exit().is_err());
             assert_eq!(
                 fs::read_to_string(directory.0.join("last-desktop-run")).unwrap(),

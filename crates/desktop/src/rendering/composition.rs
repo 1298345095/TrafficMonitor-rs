@@ -193,7 +193,7 @@ impl Resources {
         let (d3d, hardware) = match create_device(D3D_DRIVER_TYPE_HARDWARE) {
             Ok(device) => (device, true),
             Err(error) => {
-                tracing::warn!(%error,"hardware graphics unavailable; using D3D11 WARP");
+                log::warn!(error:% = error; "hardware graphics unavailable; using D3D11 WARP");
                 (create_device(D3D_DRIVER_TYPE_WARP)?, false)
             }
         };
@@ -228,10 +228,10 @@ impl Resources {
             visual.SetContent(&surface)?;
             visual.SetEffect(&opacity)?;
             composition_target.SetRoot(&visual)?;
-            tracing::debug!(
+            log::debug!(
                 hardware,
                 width = size.0,
-                height = size.1,
+                height = size.1;
                 "created DirectComposition logical surface"
             );
             Ok(Self {

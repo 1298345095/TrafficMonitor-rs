@@ -672,7 +672,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: 
                     BeginPaint(hwnd, &raw mut paint);
                     let rebuild = !s.renderer.borrow().is_valid();
                     if rebuild && let Err(error) = s.text(hwnd) {
-                        tracing::error!(%error,"floating composition recovery failed");
+                        log::error!(error:% = error; "floating composition recovery failed");
                     }
                     let _ = EndPaint(hwnd, &raw const paint);
                 }
