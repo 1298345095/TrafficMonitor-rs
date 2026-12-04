@@ -5,6 +5,8 @@
 use crate::display_settings::{DisplayContent, MonitorItem};
 use crate::taskbar_appearance::{GraphHistory, TaskbarFont};
 mod displays;
+#[cfg(test)]
+mod input_tests;
 mod layout_watch;
 mod native_lease;
 mod paint;
@@ -103,8 +105,8 @@ use windows::Win32::{
             GetWindowThreadProcessId, HTCLIENT, IDC_ARROW, IsChild, IsWindow, IsWindowVisible,
             LoadCursorW, PostMessageW, RegisterClassW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
             SWP_NOZORDER, SetCursor, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
-            WM_APP, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NCCREATE, WM_NCDESTROY,
-            WM_PAINT, WM_SETCURSOR, WNDCLASSW, WS_CHILD, WS_EX_NOACTIVATE,
+            WINDOW_EX_STYLE, WM_APP, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NCCREATE,
+            WM_NCDESTROY, WM_PAINT, WM_SETCURSOR, WNDCLASSW, WS_CHILD, WS_EX_NOACTIVATE,
             WS_EX_NOREDIRECTIONBITMAP, WS_EX_TRANSPARENT,
         },
     },
@@ -246,6 +248,23 @@ enum Reservation {
 }
 
 #[derive(Clone, Copy)]
+enum Backdrop {
+    ClassicGdi,
+    NativeXaml,
+}
+impl Backdrop {
+    fn child_style(self) -> WINDOW_EX_STYLE {
+        let style = WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP;
+        match self {
+            // USER must leave the GDI parent's pixels paintable beneath composition alpha.
+            Self::ClassicGdi => style | WS_EX_TRANSPARENT,
+            // XAML paints its own backdrop. Its native input routing skips transparent children.
+            Self::NativeXaml => style,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
 struct ClassicLease {
     buttons: HWND,
     parent_rect: RECT,
@@ -361,7 +380,7 @@ impl TaskbarDisplay {
         register_view_class()?;
         let text = wide(&content.text());
         let state = view_state(controller, font, font_spec, content, layout);
-        let window = create_child(parent, view_rect, &state, &text)?;
+        let window = create_child(parent, view_rect, &state, &text, Backdrop::ClassicGdi)?;
         let display = Self {
             window,
             ranking_area: None,
@@ -502,6 +521,10 @@ impl TaskbarDisplay {
             self.state.controller,
             bounds,
             false,
+            match self.reservation {
+                Reservation::Classic(_) => Backdrop::ClassicGdi,
+                Reservation::Native(_) => Backdrop::NativeXaml,
+            },
         )?);
         Ok(true)
     }
@@ -680,7 +703,8 @@ impl TaskbarDisplay {
                     .map_err(|e| failure("destroy reparented taskbar child", e))?;
             }
             let text = wide(&self.state.content.borrow().text());
-            self.window = create_child(self.parent, view, &self.state, &text)?;
+            self.window =
+                create_child(self.parent, view, &self.state, &text, Backdrop::ClassicGdi)?;
         }
         if parent_rect == lease.parent_rect
             && !area_changed
@@ -928,17 +952,20 @@ fn set_rect(window: HWND, parent: HWND, value: RECT) -> Result<(), String> {
     }
     .map_err(|e| failure("set task-button reservation", e))
 }
-fn create_child(parent: HWND, view: RECT, state: &ViewState, text: &[u16]) -> Result<HWND, String> {
+fn create_child(
+    parent: HWND,
+    view: RECT,
+    state: &ViewState,
+    text: &[u16],
+    backdrop: Backdrop,
+) -> Result<HWND, String> {
     let origin = client_origin(parent, view.left, view.top)?;
     state.surface.borrow_mut().detach();
     // SAFETY: the module remains loaded, state is boxed by the caller, and text is copied by Win32.
     unsafe {
         let instance = HINSTANCE(GetModuleHandleW(None).map_err(|e| failure("module", e))?.0);
         CreateWindowExW(
-            // Keep the GDI shell backdrop paintable beneath Alpha=0 GPU pixels. Without this
-            // paint-order flag, USER excludes the child rectangle and old task buttons remain.
-            // This non-layered child still retains rectangular native pointer hit testing.
-            WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP | WS_EX_TRANSPARENT,
+            backdrop.child_style(),
             CLASS,
             PCWSTR(text.as_ptr()),
             WS_CHILD,

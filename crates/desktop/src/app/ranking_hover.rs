@@ -75,23 +75,42 @@ impl RankingHover {
     pub fn dismiss(&self) {
         self.hover_card.hide();
         self.interaction.borrow_mut().dismiss();
+        self.anchor.set(None);
     }
 
     pub fn taskbar_click(&self, anchor: HWND) -> windows_result::Result<()> {
         let _dpi_context = DpiContext::enter()?;
+        if !self.preferences.borrow().popup_enabled {
+            self.dismiss();
+            return Ok(());
+        }
+        let mut bounds = RECT::default();
+        let mut point = POINT::default();
+        // SAFETY: read metadata for the controller-validated source before changing interaction state.
+        unsafe {
+            GetWindowRect(anchor, &raw mut bounds)?;
+            GetCursorPos(&raw mut point)?;
+        }
+        self.click_anchor(anchor, bounds, point);
+        Ok(())
+    }
+
+    fn click_anchor(&self, anchor: HWND, bounds: RECT, point: POINT) {
         let enabled = self.preferences.borrow().popup_enabled;
+        if enabled
+            && self.anchor.get().is_some_and(|previous| {
+                previous.target != RankingTarget::Taskbar || previous.hwnd != anchor
+            })
+        {
+            // A click in another entry explicitly chooses that source instead of toggling
+            // the previous source's pinned card off.
+            self.interaction.borrow_mut().dismiss();
+        }
         let action = self.interaction.borrow_mut().click(enabled);
         if action == Some(RankingAction::Hide) {
             self.dismiss();
         } else if action.is_some() {
-            let mut bounds = RECT::default();
-            let mut point = POINT::default();
-            // SAFETY: only live native anchor metadata and the pointer position are read.
-            unsafe {
-                GetWindowRect(anchor, &raw mut bounds)?;
-                GetCursorPos(&raw mut point)?;
-            }
-            bounds = taskbar_band(bounds, point);
+            let bounds = taskbar_band(bounds, point);
             self.anchor.set(Some(Anchor {
                 target: RankingTarget::Taskbar,
                 hwnd: anchor,
@@ -100,7 +119,6 @@ impl RankingHover {
             self.avoidance.replace(PopupAvoidance::default());
             self.show_at(bounds);
         }
-        Ok(())
     }
 
     pub fn observe_anchors(
@@ -158,6 +176,26 @@ impl RankingHover {
             },
             |(target, _)| PointerRegion::Anchor(target),
         );
+        self.observe_pointer(now, point, anchor, region, menu, taskbars)
+    }
+
+    fn observe_pointer(
+        &self,
+        now: u64,
+        point: POINT,
+        anchor: Option<(RankingTarget, HWND)>,
+        region: PointerRegion,
+        menu: bool,
+        taskbars: &[(HWND, Option<HWND>)],
+    ) -> windows_result::Result<()> {
+        if self.anchor.get().is_some_and(|source| {
+            source.target == RankingTarget::Taskbar
+                && !taskbars
+                    .iter()
+                    .any(|(window, area)| *window == source.hwnd || *area == Some(source.hwnd))
+        }) {
+            self.dismiss();
+        }
         let enabled = {
             let preferences = self.preferences.borrow();
             preferences.popup_enabled
@@ -166,10 +204,24 @@ impl RankingHover {
                     RankingTarget::Floating => preferences.floating_tooltip_enabled,
                 })
         };
-        let action = self
+        let popup = HWND(self.hover_card.window() as *mut _);
+        let mut action = self
             .interaction
             .borrow_mut()
             .tick(now, region, menu, enabled);
+        // Several windows share RankingTarget::Taskbar. A visible, unpinned card must
+        // follow the new window even when the interaction kind did not change.
+        if action.is_none()
+            && self.interaction.borrow().visible()
+            && !self.interaction.borrow().pinned()
+            && anchor.is_some_and(|(target, window)| {
+                self.anchor
+                    .get()
+                    .is_some_and(|previous| previous.target != target || previous.hwnd != window)
+            })
+        {
+            action = anchor.map(|(target, _)| RankingAction::Show(target));
+        }
         if menu {
             self.dismiss();
         }
@@ -310,3 +362,6 @@ impl Drop for DpiContext {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

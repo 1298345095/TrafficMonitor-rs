@@ -1,6 +1,6 @@
 //! Transparent composition child for the reserved ranking entry, with rectangular input.
 use super::{
-    DpiContext, TASKBAR_MENU_MESSAGE, TASKBAR_PROCESS_MESSAGE, client_origin, failure,
+    Backdrop, DpiContext, TASKBAR_MENU_MESSAGE, TASKBAR_PROCESS_MESSAGE, client_origin, failure,
     set_client_cursor,
 };
 use crate::rendering::composition::Surface;
@@ -15,7 +15,7 @@ use windows::Win32::{
             GWLP_USERDATA, GetClientRect, GetWindowLongPtrW, IsWindow, PostMessageW,
             RegisterClassW, SW_SHOWNOACTIVATE, SetWindowLongPtrW, ShowWindow, WM_CONTEXTMENU,
             WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WNDCLASSW,
-            WS_CHILD, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TRANSPARENT,
+            WS_CHILD,
         },
     },
 };
@@ -36,6 +36,7 @@ impl RankingArea {
         controller: HWND,
         bounds: RECT,
         show: bool,
+        backdrop: Backdrop,
     ) -> Result<Self, String> {
         let state = Box::new(State {
             controller,
@@ -54,8 +55,7 @@ impl RankingArea {
         let origin = client_origin(parent, bounds.left, bounds.top)?;
         let window = unsafe {
             CreateWindowExW(
-                // Alpha=0 reveals the parent's GDI backdrop, which must remain paintable here.
-                WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+                backdrop.child_style(),
                 AREA_CLASS,
                 w!(""),
                 WS_CHILD,

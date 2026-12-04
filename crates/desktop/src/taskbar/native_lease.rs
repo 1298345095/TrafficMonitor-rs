@@ -293,7 +293,7 @@ impl TaskbarDisplay {
         register_view_class()?;
         let text = wide(&content.text());
         let state = view_state(controller, font, font_spec, content, columns);
-        let window = create_child(lease.root, view, &state, &text)?;
+        let window = create_child(lease.root, view, &state, &text, super::Backdrop::NativeXaml)?;
         let mut display = Self {
             window,
             ranking_area: None,
@@ -411,7 +411,13 @@ impl TaskbarDisplay {
                 unsafe { DestroyWindow(self.window) }
                     .map_err(|e| failure("destroy reparented native view", e))?;
             }
-            self.window = create_child(self.parent, view, &self.state, &wide(&content.text()))?;
+            self.window = create_child(
+                self.parent,
+                view,
+                &self.state,
+                &wide(&content.text()),
+                super::Backdrop::NativeXaml,
+            )?;
         }
         self.layout_ranking_area(area)?;
         if reserved != lease.applied_bounds()?
