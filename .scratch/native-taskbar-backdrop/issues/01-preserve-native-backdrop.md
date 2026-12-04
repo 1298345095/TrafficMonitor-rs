@@ -146,3 +146,14 @@ CARGO_INCREMENTAL=1 CARGO_TARGET_DIR=E:/RIIR/TrafficMonitor-rs/target cargo test
 `audit/result.json` 确认 150% 缩放、TaskbarAl 原值仍不存在，没有测试按钮、监控窗口或产品进程残留。`restoration.json` 确认原 8 个文件全部恢复且哈希一致；`task-cleanup.json` 确认四个临时计划任务已注销。
 
 VM 当前仅连接 DISPLAY1；多显示器切换未执行，主机正式应用回归仍待后续验收。本轮的满栏、DPI、Explorer 结论只覆盖上述 VM build 和场景。
+
+
+## 2026-12-04 混合 DPI 双屏识别与热插拔
+
+按用户确认的 VMwareResolutionSet 参数建立双屏：主屏 1920×1200、144 DPI，右侧副屏 1600×1200、96 DPI。原正式包 `69306b2` 在设置中选择副屏后日志报告嵌入，但监控实际被遮挡：副屏的 WorkerW/MSTaskListWClass 带可见标记，原生内容桥在其前方，旧识别规则错误地预约了后面的兼容容器。单独调用现有原生布局预约器时，副屏 Start 能随 300 DIP 预约移动并恢复，故修复只涉及桌面宿主识别，没有修改 XAML DLL。
+
+现在按直接子窗口的前后顺序选择呈现容器：经典容器在前时保留经典路径，原生桥在前时不再被被覆盖的兼容列表抢占。新增实际 HWND/Z-order 回归在旧代码失败、修复后通过；不包含真正 XAML 的假宿主必须拒绝原生连接，不能悄悄预约经典列表。
+
+冻结候选程序（不是发行包）SHA-256 为 `968fb5f92cd71a9417200a1922d5bc897efe27945bda33da00224a41e4be813d`。`multimonitor/candidate-run/result.json` 通过：PID 2700 从已保存副屏启动，经真正设置页完成两轮主副屏往返，随后断开副屏自动回主屏、重连同一设备自动回副屏，Device 偏好保留；正常退出码 0。每阶段连续三个样本核对唯一监控/排行、主屏 150px 与副屏 100px 排行、无按钮重叠及完整背景桥。截图已核对可见监控文字。副屏启动背景取样 398/398 匹配，平均最大通道差 0。热插拔重连截图的底部三行在监控和系统区域均为黑色，因此该截图的像素比较失败，不计为重连背景取样通过，正式包另行复核。
+
+回归 `taskbar_display` 50 项通过；全工作区 687 项通过、8 项忽略；全目标 Clippy（`-D warnings`）通过。证据、原失败、候选源码 patch 和冻结程序保存在 `E:/RIIR/TrafficMonitor-rs-notes/win11-vm-20261204/multimonitor/`。

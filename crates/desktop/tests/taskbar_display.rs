@@ -808,7 +808,7 @@ fn orientation_switch_keeps_the_saved_content_arrangement_for_return_to_horizont
 }
 
 #[test]
-fn native_bridge_presence_keeps_a_visible_classic_surface_on_the_classic_path() {
+fn foreground_classic_surface_keeps_the_classic_path_with_a_native_bridge_behind_it() {
     on_host(|host| {
         let original = host.buttons_rect();
         let bridge = host.native_bridge();
@@ -818,6 +818,16 @@ fn native_bridge_presence_keeps_a_visible_classic_surface_on_the_classic_path() 
             let list =
                 FindWindowExW(Some(host.buttons), None, w!("MSTaskListWClass"), None).unwrap();
             let _ = ShowWindow(list, SW_SHOWNOACTIVATE);
+            SetWindowPos(
+                GetParent(host.buttons).unwrap(),
+                Some(HWND_TOP),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            )
+            .unwrap();
         }
         let display =
             TaskbarDisplay::attach(host.root, DisplaySettings::default().content(None)).unwrap();
@@ -826,6 +836,44 @@ fn native_bridge_presence_keeps_a_visible_classic_surface_on_the_classic_path() 
         assert_eq!(window_rect(bridge), bridge_original);
         display.detach().unwrap();
         assert_eq!(host.buttons_rect(), original);
+    });
+}
+
+#[test]
+fn foreground_native_bridge_does_not_reserve_a_covered_visible_classic_surface() {
+    on_host(|host| {
+        let original = host.buttons_rect();
+        let bridge = host.native_bridge();
+        let bridge_original = window_rect(bridge);
+        // SAFETY: reproduce a visible compatibility list covered by its native content bridge.
+        unsafe {
+            let list =
+                FindWindowExW(Some(host.buttons), None, w!("MSTaskListWClass"), None).unwrap();
+            let _ = ShowWindow(list, SW_SHOWNOACTIVATE);
+            SetWindowPos(
+                bridge,
+                Some(HWND_TOP),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            )
+            .unwrap();
+        }
+        let result = TaskbarDisplay::attach(host.root, DisplaySettings::default().content(None));
+        let rejected = result.is_err();
+        if let Ok(display) = result {
+            display.detach().unwrap();
+        }
+        // This fixture has no real XAML diagnostics host: native attachment must fail rather
+        // than silently reserving space in the compatibility list behind the bridge.
+        assert!(
+            rejected,
+            "covered compatibility list was treated as the taskbar"
+        );
+        assert_eq!(host.buttons_rect(), original);
+        assert_eq!(window_rect(bridge), bridge_original);
     });
 }
 

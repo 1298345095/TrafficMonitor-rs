@@ -2,9 +2,9 @@
 use super::{
     DestroyWindow, DetachOutcome, DisplayContent, DpiContext, FindWindowExW, GW_CHILD, GW_HWNDNEXT,
     GetClientRect, GetDpiForWindow, GetParent, GetWindow, GetWindowDpiAwarenessContext, HWND,
-    InvalidateRect, IsWindowVisible, PCWSTR, POINT, RECT, ReconcileOutcome, Reservation,
-    SW_SHOWNOACTIVATE, ShowWindow, TaskbarDisplay, TaskbarFont, create_child, create_font, failure,
-    measure, pid, rect, register_view_class, set_rect, view_state, w, wide,
+    InvalidateRect, IsWindowVisible, POINT, RECT, ReconcileOutcome, Reservation, SW_SHOWNOACTIVATE,
+    ShowWindow, TaskbarDisplay, TaskbarFont, create_child, create_font, failure, measure, pid,
+    rect, register_view_class, set_rect, view_state, w, wide,
 };
 use windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT;
 use windows::Win32::{
@@ -15,7 +15,7 @@ use windows::Win32::{
 };
 use windows_core::Owned;
 
-const BRIDGE: PCWSTR = w!("Windows.UI.Composition.DesktopWindowContentBridge");
+const BRIDGE_CLASS: &str = "Windows.UI.Composition.DesktopWindowContentBridge";
 
 #[derive(Clone, Copy)]
 pub(super) struct NativeLease {
@@ -37,16 +37,14 @@ impl NativeLease {
     pub fn discover(root: HWND) -> Result<Option<Self>, String> {
         // SAFETY: only direct known-class children and visibility metadata are queried.
         unsafe {
-            let classic = FindWindowExW(Some(root), None, w!("ReBarWindow32"), None)
+            let classic_container = FindWindowExW(Some(root), None, w!("ReBarWindow32"), None)
                 .or_else(|_| FindWindowExW(Some(root), None, w!("WorkerW"), None))
-                .ok()
-                .and_then(|parent| {
-                    FindWindowExW(Some(parent), None, w!("MSTaskSwWClass"), None)
-                        .or_else(|_| {
-                            FindWindowExW(Some(parent), None, w!("MSTaskListWClass"), None)
-                        })
-                        .ok()
-                });
+                .ok();
+            let classic = classic_container.and_then(|parent| {
+                FindWindowExW(Some(parent), None, w!("MSTaskSwWClass"), None)
+                    .or_else(|_| FindWindowExW(Some(parent), None, w!("MSTaskListWClass"), None))
+                    .ok()
+            });
             let surface = classic.and_then(|buttons| {
                 if class_name(buttons) == "MSTaskListWClass" {
                     Some(buttons)
@@ -54,16 +52,22 @@ impl NativeLease {
                     FindWindowExW(Some(buttons), None, w!("MSTaskListWClass"), None).ok()
                 }
             });
-            if surface.is_some_and(|surface| IsWindowVisible(surface).as_bool()) {
-                return Ok(None);
-            }
+            let classic_visible = surface.is_some_and(|surface| IsWindowVisible(surface).as_bool());
             let mut bridge = None;
-            let mut next = FindWindowExW(Some(root), None, BRIDGE, None).ok();
+            // WS_VISIBLE also applies to compatibility windows covered by the XAML bridge.
+            // Walk siblings front to back so only the foreground presentation owns the lease.
+            let mut next = GetWindow(root, GW_CHILD).ok();
             while let Some(window) = next {
-                if IsWindowVisible(window).as_bool() && bridge.replace(window).is_some() {
+                if classic_visible && Some(window) == classic_container && bridge.is_none() {
+                    return Ok(None);
+                }
+                if class_name(window) == BRIDGE_CLASS
+                    && IsWindowVisible(window).as_bool()
+                    && bridge.replace(window).is_some()
+                {
                     return Err("native taskbar has multiple visible content bridges".into());
                 }
-                next = FindWindowExW(Some(root), Some(window), BRIDGE, None).ok();
+                next = GetWindow(window, GW_HWNDNEXT).ok();
             }
             let Some(bridge) = bridge else {
                 return if classic
@@ -125,7 +129,7 @@ impl NativeLease {
             super::targets::root_is_current(self.root)
                 && super::targets::is_primary(self.root) == self.primary
                 && GetParent(self.bridge).ok() == Some(self.root)
-                && class_name(self.bridge) == "Windows.UI.Composition.DesktopWindowContentBridge"
+                && class_name(self.bridge) == BRIDGE_CLASS
                 && pid(self.root) == self.pid
                 && pid(self.bridge) == self.pid
                 && birth(self.pid).ok() == Some(self.birth)
