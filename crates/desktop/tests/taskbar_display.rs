@@ -880,6 +880,59 @@ fn foreground_classic_surface_keeps_the_classic_path_with_a_native_bridge_behind
 }
 
 #[test]
+fn classic_lease_releases_its_reservation_when_the_native_bridge_becomes_foreground() {
+    on_host(|host| {
+        let original = host.buttons_rect();
+        let bridge = host.native_bridge();
+        let backdrop = window_rect(bridge);
+        // SAFETY: all hierarchy and Z-order changes are on this invisible fixture desktop.
+        unsafe {
+            let list =
+                FindWindowExW(Some(host.buttons), None, w!("MSTaskListWClass"), None).unwrap();
+            let _ = ShowWindow(list, SW_SHOWNOACTIVATE);
+            SetWindowPos(
+                GetParent(host.buttons).unwrap(),
+                Some(HWND_TOP),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            )
+            .unwrap();
+        }
+        let mut display =
+            TaskbarDisplay::attach(host.root, DisplaySettings::default().content(None)).unwrap();
+        assert_ne!(display.status().unwrap().parent, host.root);
+        assert!(host.buttons_rect().right < original.right);
+        let classic_window = display.status().unwrap().window;
+        // Explorer may finish creating its XAML presentation after the classic lease was acquired.
+        unsafe {
+            SetWindowPos(
+                bridge,
+                Some(HWND_TOP),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            )
+            .unwrap();
+        }
+        // There is no real XAML host here: fail native attachment after releasing the obsolete
+        // classic reservation, rather than reporting the covered classic view as recovered.
+        assert!(
+            display.reconcile().is_err(),
+            "covered classic lease remained active"
+        );
+        assert_eq!(host.buttons_rect(), original);
+        assert_eq!(window_rect(bridge), backdrop);
+        assert!(!unsafe { IsWindow(Some(classic_window)).as_bool() });
+        display.detach().unwrap();
+    });
+}
+
+#[test]
 fn foreground_native_bridge_does_not_reserve_a_covered_visible_classic_surface() {
     on_host(|host| {
         let original = host.buttons_rect();

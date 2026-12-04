@@ -633,6 +633,11 @@ impl TaskbarDisplay {
         if !same_host {
             return self.rebuild_on(self.root);
         }
+        // Explorer can expose its compatibility list before the XAML bridge finishes starting.
+        // Re-evaluate the foreground presentation instead of retaining that temporary lease.
+        if NativeLease::discover(self.root)?.is_some() {
+            return self.rebuild_on(self.root);
+        }
         // A child can be destroyed/reparented while the existing shell reservation stays intact.
         // Rebuild only our view in that strip; attaching again would subtract the width twice.
         // SAFETY: ownership is checked separately from the foreign host identity above.
