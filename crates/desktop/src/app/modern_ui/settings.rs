@@ -50,7 +50,10 @@ pub(super) enum Message {
     Language(Option<usize>),
     Gpu(Option<usize>),
     Disk(Option<usize>),
-    Taskbar(Option<usize>),
+    Taskbar(
+        traffic_monitor_rs::taskbar_target::TaskbarTargetPreference,
+        bool,
+    ),
     Network(Option<usize>),
     Floating(FloatingPreference, bool),
     HoverEnabled(RankingTarget, bool),
@@ -115,7 +118,6 @@ impl Component for SettingsWindow {
             | Message::Language(None)
             | Message::Gpu(None)
             | Message::Disk(None)
-            | Message::Taskbar(None)
             | Message::Network(None) => {}
             Message::Poll => self.poll(context),
             Message::Events => self.events(context),
@@ -155,12 +157,14 @@ impl Component for SettingsWindow {
                     self.draft.disk.clone_from(&choice.key);
                 }
             }
-            Message::Taskbar(Some(index)) => {
-                if let Some((preference, _)) = self.snapshot.taskbars.get(index)
-                    && *preference != self.draft.taskbar.clone().unwrap_or_default()
-                {
-                    self.draft.taskbar = Some(preference.clone());
-                }
+            Message::Taskbar(target, checked) => {
+                self.draft.taskbar = Some(
+                    self.draft
+                        .taskbar
+                        .clone()
+                        .unwrap_or_default()
+                        .with_checked(&target, checked),
+                );
             }
             Message::Network(Some(index)) => {
                 if let Some((selection, _)) = self.snapshot.networks.get(index) {

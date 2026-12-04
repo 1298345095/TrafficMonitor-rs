@@ -36,6 +36,41 @@ impl TaskbarTargets {
             .map(|(target, _)| target.clone())
             .collect()
     }
+    /// Resolve connected selections once per root; use primary only when none remain.
+    #[must_use]
+    pub fn selected_roots(
+        &self,
+        requested: &TaskbarTargetPreference,
+        previous: &[super::TaskbarDisplay],
+    ) -> Vec<HWND> {
+        let mut roots = Vec::new();
+        for target in requested.targets() {
+            let existing = previous.iter().find(|view| view.target_device.as_ref().is_some_and(|known| matches!(&target, TaskbarTargetPreference::Device(device) if device.eq_ignore_ascii_case(&known.device))));
+            let root = existing.map_or_else(
+                || self.root_for(&target),
+                |view| view.resolve_root(self, &target),
+            );
+            let connected = match &target {
+                TaskbarTargetPreference::Primary => true,
+                TaskbarTargetPreference::Device(device) => {
+                    root != self.primary
+                        || self
+                            .primary_device
+                            .as_ref()
+                            .is_some_and(|primary| primary.device.eq_ignore_ascii_case(device))
+                }
+                _ => false,
+            };
+            if connected && !roots.contains(&root) {
+                roots.push(root);
+            }
+        }
+        if roots.is_empty() {
+            roots.push(self.primary);
+        }
+        roots
+    }
+
     #[must_use]
     pub fn root_for(&self, requested: &TaskbarTargetPreference) -> HWND {
         if matches!((requested,&self.primary_device),(TaskbarTargetPreference::Device(requested),Some(primary)) if requested.eq_ignore_ascii_case(&primary.device))
@@ -243,6 +278,43 @@ pub(super) fn root_is_current(root: HWND) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn three_screen_selection_deduplicates_primary_and_only_falls_back_when_all_are_missing() {
+        let root = |value| HWND(std::ptr::without_provenance_mut(value));
+        let target = |device: &str| TaskbarTarget {
+            device: device.into(),
+            label: device.into(),
+        };
+        let mut inventory = TaskbarTargets {
+            primary: root(1),
+            primary_device: Some(target("P")),
+            secondary: vec![(target("A"), root(2)), (target("B"), root(3))],
+            active_devices: vec![],
+        };
+        let all = TaskbarTargetPreference::Selected {
+            primary: true,
+            devices: vec!["P".into(), "A".into(), "B".into()],
+        };
+        assert_eq!(
+            inventory.selected_roots(&all, &[]),
+            vec![root(1), root(2), root(3)]
+        );
+        let secondary = TaskbarTargetPreference::Selected {
+            primary: false,
+            devices: vec!["A".into(), "B".into()],
+        };
+        inventory.secondary.remove(0);
+        assert_eq!(inventory.selected_roots(&secondary, &[]), vec![root(3)]);
+        inventory.secondary.clear();
+        assert_eq!(inventory.selected_roots(&secondary, &[]), vec![root(1)]);
+        inventory.secondary = vec![(target("B"), root(4)), (target("A"), root(5))];
+        assert_eq!(
+            inventory.selected_roots(&secondary, &[]),
+            vec![root(5), root(4)]
+        );
+        assert_eq!(secondary.targets().len(), 2);
+    }
 
     unsafe extern "system" fn resolver_fixture_proc(
         hwnd: HWND,

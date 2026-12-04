@@ -49,9 +49,11 @@ unsafe extern "system" fn mailbox(window: HWND, message: u32, wp: WPARAM, lp: LP
         if message == WM_COPYDATA {
             let data = &*(lp.0 as *const COPYDATASTRUCT);
             let command = &*data.lpData.cast::<Command>();
-            if data.dwData == protocol::COPY_DATA_TAG && command.operation == protocol::DETACH {
+            if data.dwData == protocol::COPY_DATA_TAG
+                && command.operation == protocol::RELEASE_TASKBAR
+            {
                 PostMessageW(Some(window), FINISH_DETACH, WPARAM(0), LPARAM(0)).unwrap();
-                return LRESULT(1);
+                return LRESULT(protocol::RELEASED_LAST_TASKBAR.cast_signed());
             }
         }
         if message == FINISH_DETACH {

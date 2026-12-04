@@ -1,6 +1,6 @@
 # ZIP distribution and service maintenance
 
-The default Windows x64 ZIP contains the two product executables, this guide and `PACKAGE.json`. Matching PDBs, symbol manifests and verified binary copies remain in the separate `symbols` archive directory alongside the build receipt; they are not needed to run the application. The desktop runs with the current user's ordinary token. Opening the desktop does not install, update or elevate the service. User settings and history remain in `%LOCALAPPDATA%/TrafficMonitor-rs`, independently of the extracted ZIP and machine service location.
+The default Windows x64 ZIP contains the two product executables, `traffic_monitor_taskbar_layout.dll`, the skins, this guide and `PACKAGE.json`. Keep the layout DLL beside the desktop executable for native Windows 11 taskbar reservations. Matching PDBs, symbol manifests and verified binary copies remain in the separate `symbols` archive directory alongside the build receipt; they are not needed to run the application. The desktop runs with the current user's ordinary token. Opening the desktop does not install, update or elevate the service. User settings and history remain in `%LOCALAPPDATA%/TrafficMonitor-rs`, independently of the extracted ZIP and machine service location.
 
 The executables use Rust's default dynamic MSVC C runtime. The target machine needs the x64 [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist), independently of the Windows App Runtime deployment choice below.
 

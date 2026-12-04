@@ -3,15 +3,12 @@
 use super::state::WindowState;
 use traffic_monitor_rs::{
     diagnostics::{Event, Level},
-    taskbar::{ReconcileOutcome, TaskbarDisplay, TaskbarTargets},
+    taskbar::{ReconcileOutcome, TaskbarTargets},
 };
 use windows::Win32::Foundation::HWND;
 
 impl WindowState {
-    pub(super) fn selected_taskbar_root(
-        &self,
-        previous: Option<&TaskbarDisplay>,
-    ) -> Result<HWND, String> {
+    pub(super) fn taskbar_inventory(&self) -> Result<TaskbarTargets, String> {
         let targets = traffic_monitor_rs::taskbar::discover_targets();
         let choices = targets
             .as_ref()
@@ -48,17 +45,21 @@ impl WindowState {
                     .and_then(|targets| targets.primary_device()),
                 &preference,
             ));
-        let targets = targets?;
-        Ok(previous.map_or_else(
-            || targets.root_for(&preference),
-            |view| view.resolve_root(&targets, &preference),
-        ))
+        targets
     }
 
     pub(super) fn reconcile_taskbar(&self, hwnd: HWND) {
         let content = self.display_content();
+        let targets = self.taskbar_inventory();
+        let preference = self
+            .preferences
+            .display
+            .borrow()
+            .taskbar_target()
+            .cloned()
+            .unwrap_or_default();
         let result = {
-            let mut slot = self.taskbar.display.borrow_mut();
+            let mut views = self.taskbar.display.borrow_mut();
             if self
                 .floating
                 .window
@@ -66,27 +67,9 @@ impl WindowState {
                 .as_ref()
                 .is_some_and(|view| !view.settings().taskbar_visible)
             {
-                // The settings page still needs current choices while its native display is hidden.
-                let _ = self.selected_taskbar_root(None);
-                let released = slot
-                    .as_mut()
-                    .map_or(Ok(()), |taskbar| taskbar.try_detach().map(|_| ()));
-                if released.is_ok() {
-                    slot.take();
-                }
-                released.map(|()| ReconcileOutcome::Unchanged)
+                views.release_all().map(|()| ReconcileOutcome::Unchanged)
             } else {
-                self.selected_taskbar_root(slot.as_ref()).and_then(|root| {
-                    if let Some(taskbar) = slot.as_mut() {
-                        let _ = taskbar.update(content);
-                        taskbar.reconcile_to(root)
-                    } else {
-                        TaskbarDisplay::attach_to(hwnd, content, root).map(|taskbar| {
-                            *slot = Some(taskbar);
-                            ReconcileOutcome::Recovered
-                        })
-                    }
-                })
+                targets.and_then(|targets| views.reconcile(hwnd, &content, &targets, &preference))
             }
         };
         match result {
@@ -101,8 +84,9 @@ impl WindowState {
                     .taskbar
                     .display
                     .borrow()
-                    .as_ref()
-                    .map(TaskbarDisplay::status);
+                    .iter()
+                    .map(traffic_monitor_rs::taskbar::TaskbarDisplay::status)
+                    .collect::<Vec<_>>();
                 self.record_event(Event {
                     level: Level::Info,
                     module: "taskbar",

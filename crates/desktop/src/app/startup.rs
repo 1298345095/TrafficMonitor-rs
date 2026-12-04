@@ -585,7 +585,7 @@ pub(super) fn prepare(
                 traffic_monitor_rs::taskbar_target::TaskbarTargetPreference::Primary,
                 localization::text("ui.primary_display").into(),
             )]),
-            display: RefCell::new(None),
+            display: RefCell::new(traffic_monitor_rs::taskbar::TaskbarDisplays::default()),
             result: RefCell::new(String::new()),
             unavailable_since: Cell::new(None),
         },

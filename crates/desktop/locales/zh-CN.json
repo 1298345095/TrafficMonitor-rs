@@ -218,7 +218,7 @@
   "ui.choose_one_interface_language_for_the_application_taskbar_floating_window_and_process_mo": "统一选择主程序、任务栏、主悬浮窗及进程监控的界面语言。",
   "ui.choose_skin": "换皮肤",
   "ui.choose_the_application_language": "选择应用显示语言",
-  "ui.choose_the_taskbar_for_the_monitor": "选择承载监控区域的任务栏",
+  "ui.choose_the_taskbar_for_the_monitor": "勾选要显示监控的屏幕，可选择多个；全部断开时临时显示在主屏。",
   "ui.choose_what_appears_on_your_taskbar": "选择监控项，按你的习惯显示。",
   "ui.clear_all_history_traffic_data": "确定要清除所有历史流量数据吗？",
   "ui.clear_data": "清除数据",
@@ -1210,7 +1210,7 @@
   "ui.settings_not_imported": "设置未导入：%{arg0}",
   "ui.settings_preview_failed_history_remains_independently_importable": "设置预览失败：%{arg0}；历史仍可独立导入",
   "ui.settings_related_to_windows11": "Windows11 相关设置",
-  "ui.settings_saved": "设置已保存。",
+  "ui.settings_saved": "设置已保存",
   "ui.settings_saved_an_update_is_running_or_finishing_try_again_shortly": "设置已保存；当前更新正在运行或收尾，请稍后重试。",
   "ui.settings_saved_but_the_sampling_interval_was_not_applied": "设置已保存，但采样间隔未生效：%{arg0}",
   "ui.settings_saved_geolocation_is_disabled_no_downloads_will_start": "设置已保存；归属地已关闭，不会启动下载。",
@@ -1559,7 +1559,6 @@
   "ui.unrecognized_network_speed_unit": "无法识别网速单位。",
   "ui.unsaved_display_settings": "有未保存的显示设置",
   "ui.unsaved_settings": "有未保存的设置",
-  "ui.settings_saved": "设置已保存",
   "ui.display_settings_saved_but_language_not_saved": "显示设置已应用并保存，但语言选择未保存：%{arg0}",
   "ui.unsigned": "未签名",
   "ui.unsupported_display_settings_version": "不支持的显示设置版本。",
@@ -1672,5 +1671,7 @@
   "ui.yesterday": "昨天",
   "ui.yesterday_2": "昨日",
   "ui.you_have_changed_the_location_where_the_configuration_and_data_files_saved_it_will_take": "你更改了配置文件和数据文件的保存位置，重启后生效。你可能需要手动将配置文件和数据文件转移到新的位置。",
-  "ui.your_network_and_system_resources_at_a_glance": "网络与系统资源，一目了然。"
+  "ui.your_network_and_system_resources_at_a_glance": "网络与系统资源，一目了然。",
+  "ui.select_at_least_one_taskbar_display": "请至少选择一块显示任务栏监控的屏幕。",
+  "ui.taskbar_display_disconnected": "已断开的所选显示器 %{arg0}（保留勾选）"
 }

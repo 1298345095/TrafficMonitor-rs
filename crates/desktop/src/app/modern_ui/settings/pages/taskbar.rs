@@ -17,6 +17,19 @@ impl SettingsWindow {
         reason = "one declarative page layout with real WinUI controls"
     )]
     pub(in super::super) fn taskbar_page(&self, context: &ViewContext<Self>) -> View {
+        let mut choices = self.snapshot.taskbars.clone();
+        for choice in traffic_monitor_rs::taskbar_target::choice_labels(
+            &[],
+            None,
+            &self.draft.taskbar.clone().unwrap_or_default(),
+        ) {
+            if !choices
+                .iter()
+                .any(|(target, _)| target.same_target(&choice.0))
+            {
+                choices.push(choice);
+            }
+        }
         let items: Vec<View> = MonitorItem::ALL
             .into_iter()
             .enumerate()
@@ -125,22 +138,36 @@ impl SettingsWindow {
                         row(
                             "ui.display_location",
                             "ui.choose_the_taskbar_for_the_monitor",
-                            ComboBox::new()
-                                .width(250.0)
-                                .items_source(
-                                    self.snapshot
-                                        .taskbars
+                            StackPanel::new()
+                                .spacing(8.0)
+                                .children(
+                                    choices
                                         .iter()
-                                        .map(|(_, label)| label.as_str()),
+                                        .enumerate()
+                                        .map(|(index, (target, label))| {
+                                            let target = target.clone();
+                                            let checked = self
+                                                .draft
+                                                .taskbar
+                                                .clone()
+                                                .unwrap_or_default()
+                                                .includes(&target);
+                                            CheckBox::new()
+                                                .automation_id(format!("taskbar-display-{index}"))
+                                                .content(label.clone())
+                                                .is_checked(checked)
+                                                .on_is_checked_changed(context.callback(
+                                                    move |checked| {
+                                                        Message::Taskbar(
+                                                            target.clone(),
+                                                            checked == Some(true),
+                                                        )
+                                                    },
+                                                ))
+                                                .into()
+                                        })
+                                        .collect::<Vec<View>>(),
                                 )
-                                .selected_index(self.snapshot.taskbars.iter().position(
-                                    |(target, _)| {
-                                        target.same_target(
-                                            &self.draft.taskbar.clone().unwrap_or_default(),
-                                        )
-                                    },
-                                ))
-                                .on_selection_changed(context.callback(Message::Taskbar))
                                 .into(),
                         ),
                         row(

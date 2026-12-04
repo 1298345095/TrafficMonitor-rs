@@ -8,6 +8,10 @@ The DLL connects through XAML Diagnostics and runs property operations on the el
 
 Production attachment disables visual-tree logging and accepts the narrow taskbar reservation protocol. `layout-probe` is an explicit diagnostic executable: its `attach` mode enables tree/property logging and diagnostic writes for isolation work. These handles are session-local and must never be persisted as target identities.
 
+Taskbar settings support selecting several displays. Each selected taskbar owns its monitor, ranking area, DPI layout and reservation. The desktop reuses one XAML diagnostics subscription per Explorer/desktop owner, claims each taskbar separately, and restores only the released taskbar. The last claim triggers complete restoration and unsubscription. Protocol version 2 uses the v4 mailbox class, keeping it distinct from older loaded adapters.
+
+Old single-display preferences remain readable. Primary follows the primary-display role; device selections retain their monitor interface identities. Disconnected selections remain saved. If any selected display remains available, no unselected taskbar is added; only loss of all selected displays enables a temporary primary fallback. Reconnection restores the saved selections without duplicate windows on a shared resolved root.
+
 Run the real, noninteractive XAML regression scene with an installed Windows App Runtime:
 
 ```powershell

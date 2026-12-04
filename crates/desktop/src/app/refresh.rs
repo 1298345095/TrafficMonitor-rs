@@ -82,7 +82,7 @@ impl WindowState {
         {
             self.windows_failure("floating_update", &error);
         }
-        if let Some(taskbar) = self.taskbar.display.borrow().as_ref() {
+        for taskbar in self.taskbar.display.borrow().iter() {
             // The module retains this snapshot even while Explorer's child is gone. The separate
             // reconciliation timer records outage/recovery transitions without per-sample errors.
             if let Err(error) = taskbar.update(self.display_content())

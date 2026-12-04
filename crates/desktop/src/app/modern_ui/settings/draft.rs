@@ -65,6 +65,9 @@ impl Draft {
     }
 
     fn candidate(&self) -> Result<DisplaySettings, String> {
+        if let Some(target) = &self.taskbar {
+            target.validate()?;
+        }
         let interval = self
             .refresh_ms
             .filter(|v| v.is_finite() && v.fract() == 0.0 && (250.0..=3000.0).contains(v))
@@ -393,6 +396,34 @@ mod tests {
         let reverted = Draft::load(&display, true, Some("session-luid"), None);
         assert!(!reverted.dirty());
         assert_eq!(reverted.gpu_session.as_deref(), Some("session-luid"));
+    }
+
+    #[test]
+    fn taskbar_checkboxes_survive_acknowledgment_and_reject_no_selection() {
+        use traffic_monitor_rs::taskbar_target::TaskbarTargetPreference as Target;
+        let mut draft = Draft::load(&DisplaySettings::default(), true, None, None);
+        let both = Target::Primary.with_checked(&Target::Device("missing".into()), true);
+        draft.taskbar = Some(both.clone());
+        let request = draft.save_request().unwrap();
+        draft.taskbar = Some(both.with_checked(&Target::Primary, false));
+        draft.acknowledge_saved(request);
+        assert!(draft.dirty());
+        assert!(
+            draft
+                .candidate()
+                .unwrap()
+                .taskbar_target()
+                .unwrap()
+                .includes(&Target::Device("missing".into()))
+        );
+        draft.taskbar = Some(
+            draft
+                .taskbar
+                .clone()
+                .unwrap()
+                .with_checked(&Target::Device("missing".into()), false),
+        );
+        assert!(draft.save_request().is_err());
     }
 
     #[test]

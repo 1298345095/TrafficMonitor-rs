@@ -5,6 +5,7 @@ use crate::{
 };
 use std::{
     cell::{Cell, RefCell},
+    collections::HashMap,
     sync::Arc,
 };
 use windows::Win32::{
@@ -28,12 +29,13 @@ use windows::Win32::{
 use windows_core::Result;
 use windows_strings::{PCWSTR, w};
 
-const CLASS: PCWSTR = w!("TrafficMonitor.TaskbarXamlLayout.v3");
+const CLASS: PCWSTR = w!("TrafficMonitor.TaskbarXamlLayout.v4");
 pub(crate) const DESTROY_MESSAGE: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 1;
 
 struct State {
     session: Arc<Session>,
     leases: RefCell<Vec<Lease>>,
+    taskbars: RefCell<HashMap<u64, u64>>,
     busy: Cell<bool>,
     transferred: Cell<bool>,
 }
@@ -73,11 +75,42 @@ impl State {
         command: Command,
         service: &crate::bindings::IVisualTreeService3,
     ) -> Result<()> {
+        if command.operation == protocol::RELEASE_TASKBAR {
+            if let Some(element) = self.taskbars.borrow().get(&command.element).copied() {
+                let existing = self
+                    .leases
+                    .borrow()
+                    .iter()
+                    .position(|lease| lease.element == element);
+                if let Some(index) = existing {
+                    if self
+                        .session
+                        .nodes
+                        .lock()
+                        .map_err(|_| E_FAIL)?
+                        .contains_key(&element)
+                    {
+                        self.leases.borrow()[index].restore(service)?;
+                    }
+                    self.leases.borrow_mut().remove(index);
+                }
+            }
+            self.taskbars.borrow_mut().remove(&command.element);
+            return self.session.release_taskbar(command.element);
+        }
         let element = self
             .session
             .taskbar_element(HWND(command.element as *mut _), unsafe {
                 GetCurrentThreadId()
             })?;
+        if command.operation == protocol::CLAIM_TASKBAR {
+            self.session.claim_taskbar(command.element)?;
+            self.taskbars.borrow_mut().insert(command.element, element);
+            return Ok(());
+        }
+        if self.taskbars.borrow().get(&command.element) != Some(&element) {
+            return Err(E_FAIL.into());
+        }
         if command.operation == protocol::VERIFY_TASKBAR {
             return if self
                 .leases
@@ -114,7 +147,10 @@ impl State {
         }
         let service = self.session.service()?;
         if self.session.is_detached()
-            && !matches!(command.operation, protocol::DETACH | protocol::RESTORE)
+            && !matches!(
+                command.operation,
+                protocol::DETACH | protocol::RESTORE | protocol::RELEASE_TASKBAR
+            )
         {
             return Err(E_FAIL.into());
         }
@@ -128,7 +164,10 @@ impl State {
         }
         if matches!(
             command.operation,
-            protocol::RESERVE_TASKBAR | protocol::VERIFY_TASKBAR
+            protocol::RESERVE_TASKBAR
+                | protocol::VERIFY_TASKBAR
+                | protocol::CLAIM_TASKBAR
+                | protocol::RELEASE_TASKBAR
         ) {
             return self.taskbar_command(command, &service);
         }
@@ -213,6 +252,7 @@ pub(crate) fn create(session: &Arc<Session>, thread: u32) -> Result<HWND> {
         let state = Box::new(State {
             session: Arc::clone(session),
             leases: RefCell::new(Vec::new()),
+            taskbars: RefCell::new(HashMap::new()),
             busy: Cell::new(false),
             transferred: Cell::new(false),
         });
@@ -294,6 +334,12 @@ unsafe extern "system" fn window_proc(
                         == windows_core::HRESULT::from(windows::Win32::Foundation::ERROR_NOT_READY)
                 }) {
                     return LRESULT(2);
+                }
+                if result.is_ok()
+                    && command.operation == protocol::RELEASE_TASKBAR
+                    && state.session.is_detached()
+                {
+                    return LRESULT(protocol::RELEASED_LAST_TASKBAR.cast_signed());
                 }
                 return LRESULT(isize::from(result.is_ok()));
             }

@@ -372,6 +372,46 @@ fn classic_ranking_entry_recovers_visibility_and_input_after_numeric_fit_returns
 }
 
 #[test]
+fn simultaneous_classic_views_release_only_the_unchecked_taskbar_and_route_their_own_clicks() {
+    on_host(|host| {
+        let secondary = secondary_host(host);
+        let primary_original = host.buttons_rect();
+        let secondary_original = secondary.buttons_rect();
+        let content = DisplaySettings::default()
+            .content(None)
+            .with_ranking_area(100);
+        let primary = TaskbarDisplay::attach_to(host.root, content.clone(), host.root).unwrap();
+        let second = TaskbarDisplay::attach_to(host.root, content, secondary.root).unwrap();
+        let primary_reserved = host.buttons_rect();
+        assert!(primary_reserved.right < primary_original.right);
+        assert!(secondary.buttons_rect().right < secondary_original.right);
+        let area = second.ranking_area().unwrap();
+        // SAFETY: these are private-desktop owned windows and a scalar message buffer.
+        unsafe {
+            SendMessageW(area, WM_LBUTTONUP, Some(WPARAM(0)), Some(LPARAM(0)));
+            let mut message = MSG::default();
+            assert!(
+                PeekMessageW(
+                    &raw mut message,
+                    Some(host.root),
+                    TASKBAR_PROCESS_MESSAGE,
+                    TASKBAR_PROCESS_MESSAGE,
+                    PM_REMOVE
+                )
+                .as_bool()
+            );
+            assert_eq!(message.lParam.0, area.0 as isize);
+        }
+        second.detach().unwrap();
+        assert_eq!(secondary.buttons_rect(), secondary_original);
+        assert_eq!(host.buttons_rect(), primary_reserved);
+        assert!(primary.status().unwrap().visible);
+        primary.detach().unwrap();
+        assert_eq!(host.buttons_rect(), primary_original);
+    });
+}
+
+#[test]
 fn secondary_target_switch_releases_old_classic_strip_before_new_reservation() {
     on_host(|host| {
         let secondary = secondary_host(host);

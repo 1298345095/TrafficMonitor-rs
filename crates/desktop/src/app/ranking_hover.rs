@@ -106,8 +106,7 @@ impl RankingHover {
     pub fn observe_anchors(
         &self,
         floating: Option<HWND>,
-        taskbar: Option<HWND>,
-        area: Option<HWND>,
+        taskbars: &[(HWND, Option<HWND>)],
     ) -> windows_result::Result<()> {
         let _dpi_context = DpiContext::enter()?;
         // SAFETY: the monotonic clock has no parameters or ownership requirements.
@@ -138,10 +137,10 @@ impl RankingHover {
             IsWindowVisible(window).as_bool()
                 && (window == hovered || IsChild(window, hovered).as_bool())
         };
-        let anchor = if let Some(window) = area
-            .filter(|window| over(*window))
-            .or_else(|| taskbar.filter(|window| over(*window)))
-        {
+        let anchor = if let Some(window) = taskbars.iter().find_map(|(taskbar, area)| {
+            area.filter(|window| over(*window))
+                .or_else(|| over(*taskbar).then_some(*taskbar))
+        }) {
             Some((RankingTarget::Taskbar, window))
         } else {
             floating

@@ -13,7 +13,7 @@ use traffic_monitor_rs::{
     monitor::{BaseSnapshot, MemoryReading, MonitorWorker, NetworkSelection},
     process_ranking::ProcessRankingSettings,
     skins::{SkinSettings, SkinSettingsStore, SkinThemeSettings, SkinThemeStore},
-    taskbar::TaskbarDisplay,
+    taskbar::TaskbarDisplays,
     taskbar_appearance::Appearance,
     tray::{TrayRegistration, TraySettings, native::TrayIcons},
     user_data::RunLog,
@@ -116,7 +116,7 @@ pub(super) struct TaskbarState {
             String,
         )>,
     >,
-    pub(super) display: RefCell<Option<TaskbarDisplay>>,
+    pub(super) display: RefCell<TaskbarDisplays>,
     pub(super) result: RefCell<String>,
     pub(super) unavailable_since: Cell<Option<std::time::Instant>>,
 }

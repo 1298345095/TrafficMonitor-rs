@@ -47,3 +47,54 @@ fn legacy_ordinal_binds_once_without_clamping_or_later_rebinding() {
     let unidentified = Choice::LegacySecondary(0).bind_legacy(&targets(&["", "monitor-B"]));
     assert_eq!(unidentified, Choice::LegacyUnavailable(0));
 }
+
+#[test]
+fn checkbox_selection_retains_missing_devices_and_reads_old_single_target_json() {
+    let old: Choice = serde_json::from_str(r#"{"device":"monitor-A"}"#).unwrap();
+    let selected = old
+        .with_checked(&Choice::Primary, true)
+        .with_checked(&Choice::Device("monitor-B".into()), true);
+    assert!(selected.includes(&old));
+    assert!(selected.includes(&Choice::Device("MONITOR-b".into())));
+    assert!(selected.includes(&Choice::Primary));
+    let restored: Choice =
+        serde_json::from_str(&serde_json::to_string(&selected).unwrap()).unwrap();
+    assert_eq!(restored, selected);
+    let only_b = selected
+        .with_checked(&Choice::Primary, false)
+        .with_checked(&old, false);
+    assert_eq!(only_b.targets(), vec![Choice::Device("monitor-B".into())]);
+    assert!(
+        only_b
+            .with_checked(&Choice::Device("MONITOR-B".into()), false)
+            .validate()
+            .is_err()
+    );
+    assert!(
+        Choice::Selected {
+            primary: false,
+            devices: vec!["a".into(), "A".into()]
+        }
+        .validate()
+        .is_err()
+    );
+    assert!(
+        Choice::Selected {
+            primary: true,
+            devices: vec![String::new()]
+        }
+        .validate()
+        .is_err()
+    );
+    let choices = traffic_monitor_rs::taskbar_target::choice_labels(
+        &targets(&["monitor-A"]),
+        None,
+        &selected,
+    );
+    assert_eq!(choices.len(), 3);
+    assert!(
+        choices
+            .iter()
+            .any(|(target, _)| target.same_target(&Choice::Device("monitor-B".into())))
+    );
+}

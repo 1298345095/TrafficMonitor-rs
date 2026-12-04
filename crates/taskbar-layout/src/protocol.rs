@@ -2,7 +2,7 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 pub const COPY_DATA_TAG: usize = 0x544D_584C;
 pub const APPLY_MAX_WIDTH: u32 = 1;
 pub const RESTORE: u32 = 2;
@@ -11,8 +11,11 @@ pub const INSPECT: u32 = 4;
 pub const APPLY_LEFT_MARGIN: u32 = 5;
 pub const RESERVE_TASKBAR: u32 = 6;
 pub const VERIFY_TASKBAR: u32 = 7;
+pub const CLAIM_TASKBAR: u32 = 8;
+pub const RELEASE_TASKBAR: u32 = 9;
+pub const RELEASED_LAST_TASKBAR: usize = 3;
 
-pub const WINDOW_CLASS: &str = "TrafficMonitor.TaskbarXamlLayout.v3";
+pub const WINDOW_CLASS: &str = "TrafficMonitor.TaskbarXamlLayout.v4";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Attach {

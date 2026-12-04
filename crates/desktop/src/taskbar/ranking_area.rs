@@ -135,7 +135,11 @@ unsafe extern "system" fn area_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                     Some(state.controller),
                     action,
                     WPARAM(if message == WM_LBUTTONUP { 2 } else { 0 }),
-                    lp,
+                    if message == WM_LBUTTONUP {
+                        LPARAM(hwnd.0 as isize)
+                    } else {
+                        lp
+                    },
                 )
             };
             return LRESULT(0);

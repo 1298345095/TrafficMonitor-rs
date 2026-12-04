@@ -1,4 +1,4 @@
-//! One requested taskbar target, kept distinct from the effective primary fallback.
+//! Requested taskbar displays, kept distinct from the temporary primary fallback.
 use serde::{Deserialize, Serialize};
 
 /// A monitor interface identifies a device instance, independently of its display number.
@@ -12,6 +12,10 @@ pub enum TaskbarTargetPreference {
     Device(String),
     LegacySecondary(u32),
     LegacyUnavailable(u32),
+    Selected {
+        primary: bool,
+        devices: Vec<String>,
+    },
 }
 
 /// Monitor metadata for one taskbar. An empty device preserves an unavailable ordinal slot.
@@ -22,6 +26,51 @@ pub struct TaskbarTarget {
 }
 
 impl TaskbarTargetPreference {
+    /// Expand a selection; legacy single-target settings remain valid.
+    #[must_use]
+    pub fn targets(&self) -> Vec<Self> {
+        if let Self::Selected { primary, devices } = self {
+            let mut targets = Vec::new();
+            if *primary {
+                targets.push(Self::Primary);
+            }
+            targets.extend(devices.iter().cloned().map(Self::Device));
+            targets
+        } else {
+            vec![self.clone()]
+        }
+    }
+
+    #[must_use]
+    pub fn includes(&self, target: &Self) -> bool {
+        self.targets()
+            .iter()
+            .any(|selected| selected.same_target(target))
+    }
+
+    /// Change one checkbox without discarding disconnected device selections.
+    #[must_use]
+    pub fn with_checked(&self, target: &Self, checked: bool) -> Self {
+        let mut targets = self.targets();
+        targets.retain(|selected| !selected.same_target(target));
+        if checked {
+            targets.push(target.clone());
+        }
+        let primary = targets.contains(&Self::Primary);
+        let mut devices: Vec<_> = targets
+            .into_iter()
+            .filter_map(|target| {
+                if let Self::Device(device) = target {
+                    Some(device)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        devices.sort_by_key(|device| device.to_ascii_lowercase());
+        Self::Selected { primary, devices }
+    }
+
     /// Windows device interface names are case-insensitive; persisted spelling is retained.
     #[must_use]
     pub fn same_target(&self, other: &Self) -> bool {
@@ -73,8 +122,21 @@ impl TaskbarTargetPreference {
     /// # Errors
     /// Rejects empty/NUL device identities from damaged settings.
     pub fn validate(&self) -> Result<(), String> {
-        if matches!(self, Self::Device(device) if device.is_empty() || device.contains('\0')) {
-            return Err("invalid taskbar monitor device interface".into());
+        let targets = self.targets();
+        if targets.is_empty() {
+            return Err(crate::localization::text("ui.select_at_least_one_taskbar_display").into());
+        }
+        for (index, target) in targets.iter().enumerate() {
+            if matches!(target, Self::Device(device) if device.is_empty() || device.contains('\0'))
+            {
+                return Err("invalid taskbar monitor device interface".into());
+            }
+            if targets[..index]
+                .iter()
+                .any(|previous| previous.same_target(target))
+            {
+                return Err("duplicate taskbar monitor device interface".into());
+            }
         }
         Ok(())
     }
@@ -92,8 +154,19 @@ pub fn choice_labels(
         TaskbarTargetPreference::Primary,
         text("ui.primary_display").into(),
     )];
-    if let Some(primary)=primary.filter(|primary|matches!(requested,TaskbarTargetPreference::Device(device) if device.eq_ignore_ascii_case(&primary.device))) {
-        choices.push((requested.clone(),format!("{} — {}",text("ui.primary_display"),primary.label)));
+    if let Some((primary, preference)) = primary.and_then(|primary| {
+        requested
+            .targets()
+            .into_iter()
+            .find(|target| {
+                target.same_target(&TaskbarTargetPreference::Device(primary.device.clone()))
+            })
+            .map(|preference| (primary, preference))
+    }) {
+        choices.push((
+            preference,
+            format!("{} — {}", text("ui.primary_display"), primary.label),
+        ));
     }
     for (index, target) in targets.iter().enumerate() {
         let preference = TaskbarTargetPreference::Device(target.device.clone());
@@ -109,14 +182,22 @@ pub fn choice_labels(
             ));
         }
     }
-    if !choices
-        .iter()
-        .any(|(candidate, _)| candidate.same_target(requested))
-    {
-        choices.push((
-            requested.clone(),
-            text("ui.selected_display_unavailable_using_primary_selection_retained").into(),
-        ));
+    for (index, requested) in requested.targets().into_iter().enumerate() {
+        if !choices
+            .iter()
+            .any(|(candidate, _)| candidate.same_target(&requested))
+        {
+            let label = match &requested {
+                TaskbarTargetPreference::Device(_) => crate::localization::format(
+                    "ui.taskbar_display_disconnected",
+                    &[&(index + 1).to_string()],
+                ),
+                _ => {
+                    text("ui.selected_display_unavailable_using_primary_selection_retained").into()
+                }
+            };
+            choices.push((requested, label));
+        }
     }
     choices
 }

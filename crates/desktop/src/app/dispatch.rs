@@ -77,20 +77,21 @@ pub(super) unsafe extern "system" fn window_proc(
                     .taskbar
                     .display
                     .borrow()
-                    .as_ref()
-                    .is_some_and(|display| display.interaction_window().0 as usize == wp.0);
+                    .iter()
+                    .any(|display| display.interaction_window().0 as usize == wp.0);
                 if current {
                     state.reconcile_taskbar(hwnd);
                 }
                 return LRESULT(0);
             }
             TASKBAR_PROCESS_MESSAGE => {
-                let anchor = state.taskbar.display.borrow().as_ref().and_then(|display| {
-                    if wp.0 == 2 {
+                let anchor = state.taskbar.display.borrow().iter().find_map(|display| {
+                    let anchor = if wp.0 == 2 {
                         display.ranking_area()
                     } else {
                         display.status().ok().map(|_| display.interaction_window())
-                    }
+                    }?;
+                    (anchor.0 as isize == lp.0).then_some(anchor)
                 });
                 if let (Some(anchor), Some(window)) =
                     (anchor, state.process.hover.borrow().as_ref())
@@ -165,18 +166,20 @@ pub(super) unsafe extern "system" fn window_proc(
                     .borrow()
                     .as_ref()
                     .map(FloatingWindow::hwnd);
-                let taskbar = state.taskbar.display.borrow().as_ref().and_then(|display| {
-                    display
-                        .status()
-                        .ok()
-                        .map(|_| (display.interaction_window(), display.ranking_area()))
-                });
+                let taskbars: Vec<_> = state
+                    .taskbar
+                    .display
+                    .borrow()
+                    .iter()
+                    .filter_map(|display| {
+                        display
+                            .status()
+                            .ok()
+                            .map(|_| (display.interaction_window(), display.ranking_area()))
+                    })
+                    .collect();
                 if let Some(window) = state.process.hover.borrow().as_ref()
-                    && let Err(error) = window.observe_anchors(
-                        floating,
-                        taskbar.map(|(window, _)| window),
-                        taskbar.and_then(|(_, area)| area),
-                    )
+                    && let Err(error) = window.observe_anchors(floating, &taskbars)
                 {
                     state.windows_failure("ranking_observe", &error);
                 }
@@ -314,22 +317,19 @@ pub(super) unsafe extern "system" fn window_proc(
                 state.stop_collection(CollectionStopReason::UserExit);
                 state.save_floating();
                 state.floating.window.borrow_mut().take();
-                let taskbar = state.taskbar.display.borrow_mut().take();
-                if let Some(taskbar) = taskbar {
-                    let result = taskbar.detach();
-                    state.record_event(Event {
-                        level: if result.is_ok() {
-                            Level::Info
-                        } else {
-                            Level::Error
-                        },
-                        module: "taskbar",
-                        operation: "detach",
-                        result: if result.is_ok() { "ok" } else { "failed" },
-                        windows_error: None,
-                        details: &format!("{result:?}"),
-                    });
-                }
+                let result = state.taskbar.display.borrow_mut().release_all();
+                state.record_event(Event {
+                    level: if result.is_ok() {
+                        Level::Info
+                    } else {
+                        Level::Error
+                    },
+                    module: "taskbar",
+                    operation: "detach",
+                    result: if result.is_ok() { "ok" } else { "failed" },
+                    windows_error: None,
+                    details: &format!("{result:?}"),
+                });
                 state.remove_tray(hwnd);
                 // SAFETY: this window owns the timer; this callback is on the loop's thread.
                 unsafe {

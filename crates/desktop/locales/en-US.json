@@ -218,7 +218,7 @@
   "ui.choose_one_interface_language_for_the_application_taskbar_floating_window_and_process_mo": "Choose one interface language for the application, taskbar, floating window and process monitor.",
   "ui.choose_skin": "Choose skin",
   "ui.choose_the_application_language": "Choose the application language",
-  "ui.choose_the_taskbar_for_the_monitor": "Choose the taskbar for the monitor",
+  "ui.choose_the_taskbar_for_the_monitor": "Select one or more displays. If all are disconnected, temporarily use the primary display.",
   "ui.choose_what_appears_on_your_taskbar": "Choose what appears on your taskbar.",
   "ui.clear_all_history_traffic_data": "Clear all history traffic data?",
   "ui.clear_data": "Clear Data",
@@ -1210,7 +1210,7 @@
   "ui.settings_not_imported": "Settings not imported: %{arg0}",
   "ui.settings_preview_failed_history_remains_independently_importable": "Settings preview failed: %{arg0}; history remains independently importable",
   "ui.settings_related_to_windows11": "Settings related to Windows11",
-  "ui.settings_saved": "Settings saved.",
+  "ui.settings_saved": "Settings saved",
   "ui.settings_saved_an_update_is_running_or_finishing_try_again_shortly": "Settings saved. An update is running or finishing; try again shortly.",
   "ui.settings_saved_but_the_sampling_interval_was_not_applied": "Settings saved, but the sampling interval was not applied: %{arg0}",
   "ui.settings_saved_geolocation_is_disabled_no_downloads_will_start": "Settings saved. Geolocation is disabled; no downloads will start.",
@@ -1559,7 +1559,6 @@
   "ui.unrecognized_network_speed_unit": "Unrecognized network speed unit.",
   "ui.unsaved_display_settings": "Unsaved display settings",
   "ui.unsaved_settings": "Unsaved settings",
-  "ui.settings_saved": "Settings saved",
   "ui.display_settings_saved_but_language_not_saved": "Display settings were applied and saved, but the language choice was not saved: %{arg0}",
   "ui.unsigned": "Unsigned",
   "ui.unsupported_display_settings_version": "Unsupported display settings version.",
@@ -1672,5 +1671,7 @@
   "ui.yesterday": "Yesterday",
   "ui.yesterday_2": "Yesterday",
   "ui.you_have_changed_the_location_where_the_configuration_and_data_files_saved_it_will_take": "You have changed the location where the configuration and data files saved. It will take effect after restarted. You may need to transfer the configuration and data files to the new location manually.",
-  "ui.your_network_and_system_resources_at_a_glance": "Your network and system resources at a glance."
+  "ui.your_network_and_system_resources_at_a_glance": "Your network and system resources at a glance.",
+  "ui.select_at_least_one_taskbar_display": "Select at least one display for taskbar monitoring.",
+  "ui.taskbar_display_disconnected": "Disconnected selected display %{arg0} (selection retained)"
 }

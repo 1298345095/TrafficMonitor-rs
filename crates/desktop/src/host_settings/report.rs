@@ -462,6 +462,13 @@ fn display_description(value: &DisplaySettings) -> String {
     let target = match value.taskbar_target() {
         None | Some(Target::Primary) => l10n::text("ui.primary_display").into(),
         Some(Target::Device(_)) => l10n::text("ui.saved_display").into(),
+        Some(Target::Selected { primary, devices }) => {
+            let mut labels = devices.clone();
+            if *primary {
+                labels.insert(0, l10n::text("ui.primary_display").into());
+            }
+            labels.join("、")
+        }
         Some(Target::LegacySecondary(index)) => {
             format!(
                 "{} {}",

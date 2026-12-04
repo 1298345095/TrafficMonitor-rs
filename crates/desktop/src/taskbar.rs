@@ -4,6 +4,7 @@
 
 use crate::display_settings::{DisplayContent, MonitorItem};
 use crate::taskbar_appearance::{GraphHistory, TaskbarFont};
+mod displays;
 mod layout_watch;
 mod native_lease;
 mod paint;
@@ -12,6 +13,7 @@ mod ranking_area;
 mod submission;
 mod targets;
 use crate::rendering::{Font as TextFont, TextEngine, composition::Surface};
+pub use displays::TaskbarDisplays;
 use native_lease::NativeLease;
 use std::cell::{Cell, RefCell};
 pub use targets::{TaskbarTargets, discover_targets};
@@ -1050,7 +1052,7 @@ unsafe extern "system" fn view_proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                                             Some(state.controller),
                                             TASKBAR_PROCESS_MESSAGE,
                                             WPARAM(direction),
-                                            LPARAM(0),
+                                            LPARAM(hwnd.0 as isize),
                                         )
                                     };
                                 }

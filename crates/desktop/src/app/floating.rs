@@ -126,14 +126,7 @@ impl WindowState {
             Ok(())
         } else {
             self.taskbar.unavailable_since.set(None);
-            let mut slot = self.taskbar.display.borrow_mut();
-            let released = slot
-                .as_mut()
-                .map_or(Ok(()), |taskbar| taskbar.try_detach().map(|_| ()));
-            if released.is_ok() {
-                slot.take();
-            }
-            released
+            self.taskbar.display.borrow_mut().release_all()
         };
         self.reconcile_taskbar(hwnd);
         detached
@@ -187,7 +180,7 @@ impl WindowState {
     }
 
     pub(super) fn recovery_access(&self) -> RecoveryAccess {
-        let taskbar_operable = self.taskbar.display.borrow().as_ref().is_some_and(|view| {
+        let taskbar_operable = self.taskbar.display.borrow().iter().any(|view| {
             view.status()
                 .is_ok_and(|status| status.visible && status.is_child)
         });

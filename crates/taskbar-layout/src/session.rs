@@ -36,6 +36,7 @@ pub(crate) struct Session {
     service: Mutex<Option<AgileReference<IVisualTreeService3>>>,
     callback: Mutex<Option<AgileReference<IVisualTreeServiceCallback2>>>,
     pub(crate) windows: Mutex<HashMap<u32, isize>>,
+    taskbars: Mutex<HashSet<u64>>,
     restored: Mutex<HashSet<u32>>,
     pub(crate) nodes: Mutex<HashMap<u64, Node>>,
     log: Mutex<Option<File>>,
@@ -67,6 +68,7 @@ impl Session {
             service: Mutex::new(Some(AgileReference::new(&service)?)),
             callback: Mutex::new(None),
             windows: Mutex::new(HashMap::new()),
+            taskbars: Mutex::new(HashSet::new()),
             restored: Mutex::new(HashSet::new()),
             nodes: Mutex::new(HashMap::new()),
             log: Mutex::new(log),
@@ -207,6 +209,25 @@ impl Session {
                 let _ = log.write_all(b"\n");
             }
         }
+    }
+
+    pub(crate) fn claim_taskbar(&self, root: u64) -> Result<()> {
+        if !self.taskbars.lock().map_err(|_| E_FAIL)?.insert(root) {
+            return Err(E_FAIL.into());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn release_taskbar(self: &Arc<Self>, root: u64) -> Result<()> {
+        let empty = {
+            let mut taskbars = self.taskbars.lock().map_err(|_| E_FAIL)?;
+            taskbars.remove(&root);
+            taskbars.is_empty()
+        };
+        if empty {
+            self.detach();
+        }
+        Ok(())
     }
 
     pub(crate) fn detach(self: &Arc<Self>) {

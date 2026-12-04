@@ -44,6 +44,28 @@ fn wide(value: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
     value.as_ref().encode_wide().chain(Some(0)).collect()
 }
 
+fn find_mailbox(process_id: u32, thread: Option<u32>, owner: &str) -> Option<HWND> {
+    let class = wide(protocol::WINDOW_CLASS);
+    let mut after = None;
+    // SAFETY: read only adapter-class message windows of this Explorer and desktop owner.
+    while let Ok(window) =
+        unsafe { FindWindowExW(Some(HWND_MESSAGE), after, PCWSTR(class.as_ptr()), None) }
+    {
+        let mut actual_pid = 0;
+        let actual_thread = unsafe { GetWindowThreadProcessId(window, Some(&raw mut actual_pid)) };
+        let mut text = [0; 32];
+        let length = unsafe { GetWindowTextW(window, &mut text) };
+        if actual_pid == process_id
+            && thread.is_none_or(|thread| actual_thread == thread)
+            && String::from_utf16_lossy(&text[..usize::try_from(length).unwrap_or(0)]) == owner
+        {
+            return Some(window);
+        }
+        after = Some(window);
+    }
+    None
+}
+
 impl Connection {
     /// Connects only to the explicitly selected native taskbar and the DLL beside this build.
     /// The caller must release the reservation before retiring the owned monitor view.
@@ -65,78 +87,68 @@ impl Connection {
             log_path: None,
         };
         let owner = attach.owner_process_id.to_string();
-        std::thread::spawn(move || -> windows_core::Result<()> {
-            // SAFETY: fresh worker owns its COM apartment and loads only the system XAML module.
-            unsafe {
-                CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
-                let result = (|| {
-                    let module = LoadLibraryExW(
-                        w!("Windows.UI.Xaml.dll"),
-                        None,
-                        LOAD_LIBRARY_SEARCH_SYSTEM32,
-                    )?;
+        if find_mailbox(process_id, None, &owner).is_none() {
+            std::thread::spawn(move || -> windows_core::Result<()> {
+                // SAFETY: fresh worker owns its COM apartment and loads only the system XAML module.
+                unsafe {
+                    CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
                     let result = (|| {
-                        let address = GetProcAddress(module, s!("InitializeXamlDiagnosticsEx"))
-                            .ok_or(E_FAIL)?;
-                        let initialize: Initialize = std::mem::transmute(address);
-                        let library = wide(library);
-                        let initialization =
-                            wide(serde_json::to_string(&attach).map_err(|_| E_FAIL)?);
-                        let mut result: HRESULT = ERROR_NOT_FOUND.into();
-                        for index in 1..=MAX_DIAGNOSTIC_ENDPOINTS {
-                            let endpoint = wide(format!("VisualDiagConnection{index}"));
-                            result = initialize(
-                                PCWSTR(endpoint.as_ptr()),
-                                process_id,
-                                w!(""),
-                                PCWSTR(library.as_ptr()),
-                                TAP_CLASS,
-                                PCWSTR(initialization.as_ptr()),
-                            );
-                            if result != HRESULT::from(ERROR_NOT_FOUND) {
-                                break;
+                        let module = LoadLibraryExW(
+                            w!("Windows.UI.Xaml.dll"),
+                            None,
+                            LOAD_LIBRARY_SEARCH_SYSTEM32,
+                        )?;
+                        let result = (|| {
+                            let address = GetProcAddress(module, s!("InitializeXamlDiagnosticsEx"))
+                                .ok_or(E_FAIL)?;
+                            let initialize: Initialize = std::mem::transmute(address);
+                            let library = wide(library);
+                            let initialization =
+                                wide(serde_json::to_string(&attach).map_err(|_| E_FAIL)?);
+                            let mut result: HRESULT = ERROR_NOT_FOUND.into();
+                            for index in 1..=MAX_DIAGNOSTIC_ENDPOINTS {
+                                let endpoint = wide(format!("VisualDiagConnection{index}"));
+                                result = initialize(
+                                    PCWSTR(endpoint.as_ptr()),
+                                    process_id,
+                                    w!(""),
+                                    PCWSTR(library.as_ptr()),
+                                    TAP_CLASS,
+                                    PCWSTR(initialization.as_ptr()),
+                                );
+                                if result != HRESULT::from(ERROR_NOT_FOUND) {
+                                    break;
+                                }
                             }
-                        }
-                        result.ok()
+                            result.ok()
+                        })();
+                        let _ = FreeLibrary(module);
+                        result
                     })();
-                    let _ = FreeLibrary(module);
+                    CoUninitialize();
                     result
-                })();
-                CoUninitialize();
-                result
-            }
-        })
-        .join()
-        .map_err(|_| "taskbar diagnostics worker failed")?
-        .map_err(|e| format!("taskbar XAML connection: {e}"))?;
-        let class = wide(protocol::WINDOW_CLASS);
+                }
+            })
+            .join()
+            .map_err(|_| "taskbar diagnostics worker failed")?
+            .map_err(|e| format!("taskbar XAML connection: {e}"))?;
+        }
         let deadline = Instant::now() + CONNECTION_TIMEOUT;
         loop {
-            let mut after = None;
-            // SAFETY: enumerate only message windows of the exact adapter class and expected owner.
-            while let Ok(window) =
-                unsafe { FindWindowExW(Some(HWND_MESSAGE), after, PCWSTR(class.as_ptr()), None) }
-            {
-                let mut actual_pid = 0;
-                let actual_thread =
-                    unsafe { GetWindowThreadProcessId(window, Some(&raw mut actual_pid)) };
-                let mut text = [0; 32];
-                let length = unsafe { GetWindowTextW(window, &mut text) };
-                if actual_pid == process_id
-                    && actual_thread == thread
-                    && String::from_utf16_lossy(&text[..usize::try_from(length).unwrap_or(0)])
-                        == owner
-                {
-                    return Ok(Self {
-                        mailbox: window.0 as isize,
-                        root: root.0 as isize,
-                        process_id,
-                    });
+            if let Some(window) = find_mailbox(process_id, Some(thread), &owner) {
+                let connection = Self {
+                    mailbox: window.0 as isize,
+                    root: root.0 as isize,
+                    process_id,
+                };
+                match connection.send(protocol::CLAIM_TASKBAR, 0.0)? {
+                    1 => return Ok(connection),
+                    2 => {}
+                    _ => return Err("taskbar XAML claim failed".into()),
                 }
-                after = Some(window);
             }
             if Instant::now() >= deadline {
-                return Err("taskbar XAML mailbox was not published".into());
+                return Err("taskbar XAML mailbox or taskbar was not published".into());
             }
             std::thread::sleep(DISCOVERY_INTERVAL);
         }
@@ -205,7 +217,7 @@ impl Connection {
         self.send(protocol::VERIFY_TASKBAR, 0.0) == Ok(1)
     }
 
-    /// Restores this adapter's override before stopping its diagnostics subscription.
+    /// Restores only this taskbar; the last released taskbar stops the shared subscription.
     /// # Errors
     /// Keeps the live undo record when restoration fails, so a later release can retry.
     pub fn release(self) -> Result<(), String> {
@@ -217,7 +229,11 @@ impl Connection {
         if process_id != self.process_id {
             return Ok(());
         }
-        if self.send(protocol::DETACH, 0.0)? == 1 {
+        let result = self.send(protocol::RELEASE_TASKBAR, 0.0)?;
+        if result == 1 {
+            return Ok(());
+        }
+        if result == protocol::RELEASED_LAST_TASKBAR {
             let deadline = Instant::now() + CONNECTION_TIMEOUT;
             loop {
                 let mut process_id = 0;

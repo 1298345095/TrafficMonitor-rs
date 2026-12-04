@@ -7,9 +7,7 @@ use std::error::Error;
 use traffic_monitor_rs::{
     diagnostics::{Event, Level},
     floating::FloatingWindow,
-    localization,
     monitor::NetworkSelection,
-    taskbar::TaskbarDisplay,
 };
 use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::SetTimer};
 pub(super) fn initialize(
@@ -141,48 +139,6 @@ fn initialize_native(
     if let Some(view) = state.floating.window.borrow().as_ref() {
         view.present()?;
     }
-    let selected_root = state.selected_taskbar_root(None);
-    match if state
-        .floating
-        .window
-        .borrow()
-        .as_ref()
-        .is_some_and(|view| view.settings().taskbar_visible)
-    {
-        selected_root
-            .and_then(|root| TaskbarDisplay::attach_to(hwnd, state.display_content(), root))
-    } else {
-        Err(localization::text("ui.taskbar_monitoring_was_hidden_by_the_user").into())
-    } {
-        Ok(taskbar) => {
-            state
-                .taskbar
-                .result
-                .replace(format!("attached: {:?}", taskbar.status()?));
-            state.taskbar.display.replace(Some(taskbar));
-        }
-        Err(error) => {
-            state
-                .taskbar
-                .result
-                .replace(localization::format("ui.not_attached", &[&error]));
-        }
-    }
-    state.record_event(Event {
-        level: if state.taskbar.display.borrow().is_some() {
-            Level::Info
-        } else {
-            Level::Error
-        },
-        module: "taskbar",
-        operation: "attach",
-        result: if state.taskbar.display.borrow().is_some() {
-            "ok"
-        } else {
-            "failed"
-        },
-        windows_error: None,
-        details: &state.taskbar.result.borrow(),
-    });
+    state.reconcile_taskbar(hwnd);
     Ok(())
 }
