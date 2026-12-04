@@ -12,6 +12,8 @@ Taskbar settings support selecting several displays. Each selected taskbar owns 
 
 Old single-display preferences remain readable. Primary follows the primary-display role; device selections retain their monitor interface identities. Disconnected selections remain saved. If any selected display remains available, no unselected taskbar is added; only loss of all selected displays enables a temporary primary fallback. Reconnection restores the saved selections without duplicate windows on a shared resolved root.
 
+Multi-selection acceptance on VM build 26300.9974 covers three simultaneous taskbars (1920×1200 at 150%, 1600×1200 and 1280×1024 at 100%), independent checkbox removal, partial/all secondary disconnection and reconnection, saved-selection restart, and global hide/show. Background samples match on all three displays. Cross-display hover popup acceptance remains pending; see `.scratch/taskbar-display-selection/issues/01-select-displays.md` for evidence and scope.
+
 Run the real, noninteractive XAML regression scene with an installed Windows App Runtime:
 
 ```powershell
