@@ -1,7 +1,8 @@
 //! Dispatches Win32 messages without owning application state.
 
 use super::{
-    MODERN_MESSAGE, RANKING_TIMER, SAMPLE_TIMER, TASKBAR_TIMER, TRAY_ID, TRAY_MESSAGE,
+    ENVIRONMENT_REFRESH_MESSAGE, MODERN_MESSAGE, RANKING_TIMER, SAMPLE_TIMER, TASKBAR_TIMER,
+    TRAY_ID, TRAY_MESSAGE,
     commands::dispatch_command,
     native::{restore, show_popup},
     state::WindowState,
@@ -22,10 +23,10 @@ use windows::Win32::{
         Shell::{NIN_BALLOONUSERCLICK, NIN_SELECT, NINF_KEY},
         WindowsAndMessaging::{
             CREATESTRUCTW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW,
-            KillTimer, PostQuitMessage, SW_HIDE, SetWindowLongPtrW, ShowWindow, WM_CLOSE,
-            WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION,
-            WM_NCCREATE, WM_NCDESTROY, WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_SETTINGCHANGE,
-            WM_THEMECHANGED, WM_TIMER,
+            KillTimer, PostMessageW, PostQuitMessage, SW_HIDE, SetWindowLongPtrW, ShowWindow,
+            WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED,
+            WM_ENDSESSION, WM_NCCREATE, WM_NCDESTROY, WM_POWERBROADCAST, WM_QUERYENDSESSION,
+            WM_SETTINGCHANGE, WM_THEMECHANGED, WM_TIMER,
         },
     },
 };
@@ -188,8 +189,30 @@ pub(super) unsafe extern "system" fn window_proc(
                 state.save_floating();
                 return LRESULT(0);
             }
-            WM_DISPLAYCHANGE | WM_SETTINGCHANGE | WM_DPICHANGED | WM_THEMECHANGED => {
-                if matches!(message, WM_SETTINGCHANGE | WM_THEMECHANGED) {
+            ENVIRONMENT_REFRESH_MESSAGE
+            | WM_DISPLAYCHANGE
+            | WM_SETTINGCHANGE
+            | WM_DPICHANGED
+            | WM_THEMECHANGED => {
+                if state.taskbar.display.try_borrow().is_err() {
+                    // Native layout/release can dispatch sent broadcasts while the display is
+                    // borrowed. Revisit them after that operation, without retaining the sender's
+                    // temporary LPARAM buffer; these handlers only reread current system state.
+                    // SAFETY: posts only scalar data back to this live controller's own queue.
+                    let _ = unsafe {
+                        PostMessageW(
+                            Some(hwnd),
+                            ENVIRONMENT_REFRESH_MESSAGE,
+                            WPARAM(0),
+                            LPARAM(0),
+                        )
+                    };
+                    return LRESULT(0);
+                }
+                if matches!(
+                    message,
+                    ENVIRONMENT_REFRESH_MESSAGE | WM_SETTINGCHANGE | WM_THEMECHANGED
+                ) {
                     state.skin_theme_changed();
                 }
                 state.record_event(Event {

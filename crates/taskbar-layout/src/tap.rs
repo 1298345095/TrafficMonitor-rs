@@ -19,7 +19,7 @@ use windows::Win32::{
         Threading::GetCurrentProcessId,
     },
 };
-use windows_core::{AgileReference, GUID, HRESULT, IUnknown, Interface, Ref, Result, implement};
+use windows_core::{GUID, HRESULT, IUnknown, Interface, Ref, Result, implement};
 use windows_strings::PCWSTR;
 
 pub const TAP_CLASS: GUID = GUID::from_u128(0x398acc76_c26f_45dc_a4f8_7d686d8442e6);
@@ -42,7 +42,6 @@ impl IClassFactory_Impl for Factory_Impl {
         }
         let object: IObjectWithSite = Tap {
             session: Mutex::new(None),
-            site: Mutex::new(None),
         }
         .into();
         // SAFETY: the COM caller supplies writable output and a valid IID; query transfers a ref.
@@ -56,7 +55,6 @@ impl IClassFactory_Impl for Factory_Impl {
 #[implement(IObjectWithSite)]
 struct Tap {
     session: Mutex<Option<Arc<Session>>>,
-    site: Mutex<Option<AgileReference<IUnknown>>>,
 }
 
 impl IObjectWithSite_Impl for Tap_Impl {
@@ -65,7 +63,6 @@ impl IObjectWithSite_Impl for Tap_Impl {
             if let Some(session) = self.session.lock().map_err(|_| E_FAIL)?.take() {
                 session.detach();
             }
-            *self.site.lock().map_err(|_| E_FAIL)? = None;
             return Ok(());
         };
         let diagnostics: IXamlDiagnostics = site.cast()?;
@@ -88,7 +85,6 @@ impl IObjectWithSite_Impl for Tap_Impl {
             )?;
         }
         let session = Session::connect(site, &attach)?;
-        *self.site.lock().map_err(|_| E_FAIL)? = Some(AgileReference::new(site)?);
         *self.session.lock().map_err(|_| E_FAIL)? = Some(session);
         Ok(())
     }
@@ -97,13 +93,13 @@ impl IObjectWithSite_Impl for Tap_Impl {
         if iid.is_null() || result.is_null() {
             return Err(E_POINTER.into());
         }
-        let site = self
-            .site
+        let session = self
+            .session
             .lock()
             .map_err(|_| E_FAIL)?
-            .as_ref()
-            .ok_or(E_FAIL)?
-            .resolve()?;
+            .clone()
+            .ok_or(E_FAIL)?;
+        let site = session.service()?;
         // SAFETY: the caller supplies a valid requested interface and writable COM output.
         unsafe { site.query(iid, result).ok() }
     }

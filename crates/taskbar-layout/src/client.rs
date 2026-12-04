@@ -16,8 +16,8 @@ use windows::Win32::{
         Threading::GetCurrentProcessId,
     },
     UI::WindowsAndMessaging::{
-        FindWindowExW, GetWindowTextW, GetWindowThreadProcessId, HWND_MESSAGE, SMTO_ABORTIFHUNG,
-        SendMessageTimeoutW, WM_COPYDATA,
+        FindWindowExW, GetWindowTextW, GetWindowThreadProcessId, HWND_MESSAGE, MSG, PM_NOREMOVE,
+        PM_QS_SENDMESSAGE, PeekMessageW, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_COPYDATA,
     },
 };
 use windows_core::{GUID, HRESULT};
@@ -35,6 +35,9 @@ pub struct Connection {
     root: isize,
     process_id: u32,
 }
+
+#[cfg(test)]
+mod tests;
 
 fn wide(value: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;
@@ -218,8 +221,18 @@ impl Connection {
             let deadline = Instant::now() + CONNECTION_TIMEOUT;
             loop {
                 let mut process_id = 0;
+                let mut message = MSG::default();
                 // SAFETY: the mailbox is destroyed only after all UI restores and Unadvise finish.
+                // Process sent callbacks needed by Explorer's teardown without removing or
+                // dispatching posted controller commands while this lease is being released.
                 unsafe {
+                    let _ = PeekMessageW(
+                        &raw mut message,
+                        None,
+                        0,
+                        0,
+                        PM_NOREMOVE | PM_QS_SENDMESSAGE,
+                    );
                     GetWindowThreadProcessId(
                         HWND(self.mailbox as *mut _),
                         Some(&raw mut process_id),

@@ -112,7 +112,7 @@ impl State {
         if command.version != protocol::PROTOCOL_VERSION {
             return Err(E_INVALIDARG.into());
         }
-        let service = self.session.service.resolve()?;
+        let service = self.session.service()?;
         if self.session.is_detached()
             && !matches!(command.operation, protocol::DETACH | protocol::RESTORE)
         {

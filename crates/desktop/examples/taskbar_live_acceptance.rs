@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 use traffic_monitor_rs::{
     display_settings::{DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit},
-    taskbar::TaskbarDisplay,
+    taskbar::{ReconcileOutcome, TaskbarDisplay},
     taskbar_appearance::{Appearance, ThemeState},
 };
 use windows::Win32::{
@@ -18,8 +18,20 @@ use windows::Win32::{
 };
 use windows_strings::w;
 
+const DEFAULT_DURATION_SECONDS: u64 = 20;
+const MAX_DURATION_SECONDS: u64 = 120;
+const RECONCILE_INTERVAL: Duration = Duration::from_millis(250);
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mode = std::env::args().nth(1).unwrap_or_else(|| "four".into());
+    let duration = std::env::args()
+        .nth(2)
+        .map(|value| value.parse::<u64>())
+        .transpose()?
+        .unwrap_or(DEFAULT_DURATION_SECONDS);
+    if !(1..=MAX_DURATION_SECONDS).contains(&duration) {
+        return Err("acceptance duration must be between 1 and 120 seconds".into());
+    }
     // SAFETY: this explicit acceptance executable owns its apartment and invisible controller.
     unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)?;
@@ -55,7 +67,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             content
         };
-        let display = TaskbarDisplay::attach(controller, content)?;
+        let mut display = TaskbarDisplay::attach(controller, content)?;
         let status = display.status()?;
         println!(
             "pid={} controller={} view={} left={} right={}",
@@ -66,11 +78,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             status.view.right
         );
         let started = Instant::now();
-        while IsWindow(Some(controller)).as_bool() && started.elapsed() < Duration::from_secs(20) {
+        let mut reconciled = Instant::now();
+        let mut layout_error = None;
+        while IsWindow(Some(controller)).as_bool()
+            && started.elapsed() < Duration::from_secs(duration)
+        {
             let mut message = MSG::default();
             while PeekMessageW(&raw mut message, None, 0, 0, PM_REMOVE).as_bool() {
                 let _ = TranslateMessage(&raw const message);
                 DispatchMessageW(&raw const message);
+            }
+            if reconciled.elapsed() >= RECONCILE_INTERVAL {
+                match display.reconcile() {
+                    Ok(outcome) => {
+                        layout_error = None;
+                        if outcome != ReconcileOutcome::Unchanged {
+                            println!("reconciled={outcome:?} status={:?}", display.status()?);
+                        }
+                    }
+                    Err(error) => {
+                        eprintln!("reconcile: {error}");
+                        layout_error = Some(error);
+                    }
+                }
+                reconciled = Instant::now();
             }
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -79,6 +110,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             DestroyWindow(controller)?;
         }
         CoUninitialize();
+        if let Some(error) = layout_error {
+            return Err(error.into());
+        }
     }
     Ok(())
 }

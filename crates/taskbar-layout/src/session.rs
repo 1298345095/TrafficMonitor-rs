@@ -33,7 +33,7 @@ use windows_core::{AgileReference, HRESULT, IUnknown, Interface, Result, impleme
 use windows_strings::PCWSTR;
 
 pub(crate) struct Session {
-    pub(crate) service: AgileReference<IVisualTreeService3>,
+    service: Mutex<Option<AgileReference<IVisualTreeService3>>>,
     callback: Mutex<Option<AgileReference<IVisualTreeServiceCallback2>>>,
     pub(crate) windows: Mutex<HashMap<u32, isize>>,
     restored: Mutex<HashSet<u32>>,
@@ -64,7 +64,7 @@ impl Session {
             .transpose()
             .map_err(|_| E_FAIL)?;
         let session = Arc::new(Self {
-            service: AgileReference::new(&service)?,
+            service: Mutex::new(Some(AgileReference::new(&service)?)),
             callback: Mutex::new(None),
             windows: Mutex::new(HashMap::new()),
             restored: Mutex::new(HashSet::new()),
@@ -87,7 +87,7 @@ impl Session {
             let result = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok() };
             if let Err(error) = result { worker.record(&serde_json::json!({"event":"com_error","error":error.to_string()})); return; }
             let result = (|| -> Result<()> {
-                let service = worker.service.resolve()?;
+                let service = worker.service()?;
                 let callback = callback.resolve()?;
                 // SAFETY: both proxies are valid in this MTA; SetSite does not wait for UI work.
                 unsafe { service.AdviseVisualTreeChange(&callback).ok() }
@@ -118,13 +118,23 @@ impl Session {
         Ok(session)
     }
 
+    pub(crate) fn service(&self) -> Result<IVisualTreeService3> {
+        let reference = self
+            .service
+            .lock()
+            .map_err(|_| E_FAIL)?
+            .clone()
+            .ok_or(E_FAIL)?;
+        reference.resolve()
+    }
+
     pub(crate) fn taskbar_element(&self, root: HWND, thread: u32) -> Result<u64> {
         use windows::Win32::{
             Foundation::ERROR_NOT_READY,
             UI::WindowsAndMessaging::{GA_ROOT, GetAncestor},
         };
         let nodes = self.nodes.lock().map_err(|_| E_FAIL)?.clone();
-        let service = self.service.resolve()?;
+        let service = self.service()?;
         let diagnostics: IXamlDiagnostics = service.cast()?;
         let mut matches = Vec::new();
         for (&handle, node) in &nodes {
@@ -258,12 +268,18 @@ impl Session {
             // SAFETY: the fresh worker owns this COM initialization and resolves proper proxies.
             if unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok() }.is_err() { return; }
             let result = (|| -> Result<()> {
-                let service = session.service.resolve()?;
+                let service = session.service()?;
                 let callback = session.callback.lock().map_err(|_| E_FAIL)?.take().ok_or(E_FAIL)?.resolve()?;
                 // SAFETY: unsubscription uses the same callback identity through its marshaled proxy.
                 unsafe { service.UnadviseVisualTreeChange(&callback).ok() }
             })();
             session.record(&serde_json::json!({"event":"unadvised","result":result.as_ref().map(|()|"ok").map_err(ToString::to_string)}));
+            if result.is_ok() {
+                // Retire the diagnostics site before publishing release completion. A later
+                // connection must not overlap the old site's shared-cache teardown.
+                let reference = session.service.lock().ok().and_then(|mut service| service.take());
+                drop(reference);
+            }
             if result.is_ok() && let Ok(windows) = session.windows.lock() {
                     for &window in windows.values() {
                         // SAFETY: all these mailboxes restored their leases before unsubscription.

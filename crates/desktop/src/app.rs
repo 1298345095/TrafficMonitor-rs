@@ -52,6 +52,7 @@ const CLASS_NAME: PCWSTR = w!("TrafficMonitorRs.Desktop.v1");
 const TITLE: PCWSTR = w!("TrafficMonitor Rust");
 const TRAY_MESSAGE: u32 = WM_APP + 1;
 const MODERN_MESSAGE: u32 = WM_APP + 75;
+const ENVIRONMENT_REFRESH_MESSAGE: u32 = WM_APP + 76;
 const TRAY_ID: u32 = 1;
 const OPEN_COMMAND: u16 = 40001;
 const EXIT_COMMAND: u16 = 40002;

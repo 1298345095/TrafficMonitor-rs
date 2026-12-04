@@ -106,7 +106,27 @@ try {
     if (-not ($events | Where-Object { $_.event -eq 'unadvised' -and $_.result.Ok -eq 'ok' })) { throw 'Unsubscription did not complete' }
     $backgroundWidths = @($events | Where-Object { $_.event -eq 'properties' -and $_.element -eq $buttons.parent } | ForEach-Object { ($_.values | Where-Object name -eq 'ActualWidth').value } | Sort-Object -Unique)
     if ($backgroundWidths.Count -ne 1) { throw 'Background width changed during reservation' }
-    [ordered]@{ cases=$cases; default_value_restored=$true; detach_restored=$true; background_width_dip=$backgroundWidths[0]; desktop_switched=$false } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $run 'acceptance.json') -Encoding utf8
+    foreach ($round in 1..3) {
+        $logPath = Join-Path $run "reconnect-$round.jsonl"
+        Invoke-Probe @('attach', $hostProcess.Id, (Join-Path $run 'traffic_monitor_taskbar_layout.dll'), $runtime.FileName, 'WinUIVisualDiagConnection', $logPath)
+        $detached = $false
+        for ($attempt = 0; $attempt -lt 80; $attempt++) {
+            Start-Sleep -Milliseconds 50
+            $roundEvents = @(Get-Content -LiteralPath $logPath -ErrorAction SilentlyContinue | ForEach-Object { $_ | ConvertFrom-Json })
+            if ($roundEvents | Where-Object { $_.event -eq 'advised' -and $_.result.Ok -eq 'ok' }) { break }
+        }
+        $roundButtons = $roundEvents | Where-Object { $_.event -eq 'node' -and $_.kind -eq 'Microsoft.UI.Xaml.Controls.Grid' -and $_.children -eq 11 } | Select-Object -First 1
+        if (!$roundButtons) { throw "Button container not found after reconnect $round" }
+        $mailbox = ($roundEvents | Where-Object { $_.event -eq 'ui_window' -and $_.thread -eq $roundButtons.thread } | Select-Object -First 1).hwnd
+        Command margin $roundButtons.handle (302 / $scale)
+        $null = Observe "reconnect-$round-applied"
+        Command detach
+        $detached = $true
+        if ((ButtonGeometry (Observe "reconnect-$round-restored")) -cne $geometry) { throw "Reconnect $round did not restore the layout" }
+        $roundEvents = @(Get-Content -LiteralPath $logPath | ForEach-Object { $_ | ConvertFrom-Json })
+        if (-not ($roundEvents | Where-Object { $_.event -eq 'unadvised' -and $_.result.Ok -eq 'ok' })) { throw "Reconnect $round did not finish unsubscription" }
+    }
+    [ordered]@{ cases=$cases; default_value_restored=$true; detach_restored=$true; reconnect_cycles=3; background_width_dip=$backgroundWidths[0]; desktop_switched=$false } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $run 'acceptance.json') -Encoding utf8
     Get-Content -LiteralPath (Join-Path $run 'acceptance.json')
 } finally {
     if ($hostProcess -and !$hostProcess.HasExited -and $hostWindow) {

@@ -51,6 +51,7 @@ unsafe extern "system" fn fixture_proc(
             TASKBAR_CREATED_REENTERED.store(true, Ordering::SeqCst);
             eprintln!("private native SetWindowPos callback -> production TaskbarCreated");
             SendMessageW(controller, created, None, None);
+            SendMessageW(controller, WM_SETTINGCHANGE, None, None);
         }
     }
     // SAFETY: forwards unchanged OS-supplied arguments.
@@ -163,7 +164,7 @@ fn floating_and_taskbar_commands_preserve_collection_and_tray_recovery() {
 }
 
 #[test]
-fn taskbar_created_during_native_reservation_change_recovers_and_exits() {
+fn shell_notifications_during_native_reservation_change_recover_and_exit() {
     run_exit_scenario(false, false, false, true);
 }
 
@@ -567,6 +568,7 @@ fn run_exit_scenario(
                 SendMessageW(hwnd, WM_TIMER, Some(WPARAM(2)), None);
                 assert!(TASKBAR_CREATED_REENTERED.load(Ordering::SeqCst));
                 wait_until(|| log_text(&log_root).contains("operation=tray_recovery "));
+                wait_until(|| log_text(&log_root).contains("operation=environment_change "));
                 assert!(IsWindow(Some(hwnd)).as_bool());
                 let view =
                     FindWindowExW(Some(rebar), None, w!("TrafficMonitorRs.Taskbar.v1"), None)
@@ -825,6 +827,9 @@ fn run_exit_scenario(
         }
         // SAFETY: this menu command destroys only the runner's private controller.
         unsafe {
+            if exercise_reentrant_taskbar {
+                REENTER_TASKBAR_CREATED.store(true, Ordering::SeqCst);
+            }
             if session_ending {
                 SendMessageW(hwnd, WM_ENDSESSION, Some(WPARAM(1)), None)
             } else {
@@ -835,6 +840,7 @@ fn run_exit_scenario(
     let result = app::run_with_data(&data);
     driver.join().unwrap();
     if exercise_reentrant_taskbar {
+        assert!(!REENTER_TASKBAR_CREATED.load(Ordering::SeqCst));
         // SAFETY: the production controller exited, but the private shell still owns these
         // windows until its message loop is stopped below. This never queries the input desktop.
         unsafe {
