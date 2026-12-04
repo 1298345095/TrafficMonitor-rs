@@ -157,3 +157,14 @@ VM 当前仅连接 DISPLAY1；多显示器切换未执行，主机正式应用�
 冻结候选程序（不是发行包）SHA-256 为 `968fb5f92cd71a9417200a1922d5bc897efe27945bda33da00224a41e4be813d`。`multimonitor/candidate-run/result.json` 通过：PID 2700 从已保存副屏启动，经真正设置页完成两轮主副屏往返，随后断开副屏自动回主屏、重连同一设备自动回副屏，Device 偏好保留；正常退出码 0。每阶段连续三个样本核对唯一监控/排行、主屏 150px 与副屏 100px 排行、无按钮重叠及完整背景桥。截图已核对可见监控文字。副屏启动背景取样 398/398 匹配，平均最大通道差 0。热插拔重连截图的底部三行在监控和系统区域均为黑色，因此该截图的像素比较失败，不计为重连背景取样通过，正式包另行复核。
 
 回归 `taskbar_display` 50 项通过；全工作区 687 项通过、8 项忽略；全目标 Clippy（`-D warnings`）通过。证据、原失败、候选源码 patch 和冻结程序保存在 `E:/RIIR/TrafficMonitor-rs-notes/win11-vm-20261204/multimonitor/`。
+
+
+### 同一修复的正式包复核与恢复
+
+干净提交 `0a92ad1a93e746bf2297dc1465f177b7ae461803` 的自包含发行包 build id 为 `0.1.0-0a92ad1a93e7-1796410894282`，ZIP SHA-256 为 `C2FBD388291E3C644AE62BFE6AD4AC4DD94A51A190F7B56C02EEAD712D3A885C`。VM 解压后逐一核对 manifest 中 259 个文件的长度与 SHA-256，没有替换包内文件。布局 DLL 与之前已验证并加载的正式版本哈希相同，本轮未修改 DLL 或重启 Explorer。
+
+`multimonitor/formal-run/result.json` 通过：同一正式应用 PID 3604 完成已保存副屏启动、两轮主副屏设置切换、断开回主屏、同设备重连回副屏，退出码 0。全过程 Explorer PID 为 10500；副屏任务栏 HWND 重建后仍正确附着，Device 偏好始终保留。每阶段连续三个样本核对唯一监控及排行、混合 DPI 尺寸、无开始/任务按钮重叠、背景桥不移动；正常退出后两屏均无自有窗口。
+
+为复核候选截图的全宽黑带，正式回放在显示拓扑就绪后等三秒，并在重连后另存稳定截图。沿用原有上下背景带、最大通道差 15 和最多 5% 不符的阈值，没有放宽判据：副屏启动及稳定重连截图分别 398/398 匹配，平均最大通道差均为 0。两张截图均能看到监控文字。候选失败保留，未把那次取样改记为通过。
+
+`environment-restoration.json` 确认已恢复原单屏 2560×1600、144 DPI，TaskbarAl/MMTaskbarEnabled/MMTaskbarMode 均恢复为原来的不存在；`restoration.json` 确认原 8 个用户文件数量、长度、SHA-256 全部匹配，测试数据已归档、备份保留。`task-cleanup.json` 确认本轮临时计划任务已注销且无产品进程。`multimonitor/acceptance.json` 汇总包身份、阶段和原始证据哈希。其他显示排列与 Windows build 未在本轮测试。
