@@ -29,3 +29,5 @@ Progress: implemented and verified on the recorded VM
 `environment-restoration.json` 确认已恢复原单屏 2560×1600/144 DPI；TaskbarAl/MMTaskbarEnabled/MMTaskbarMode 恢复为原先不存在。`restoration.json` 确认原 8 个用户文件的数量、长度及 SHA-256 一致，测试数据已归档，备份保留。`task-cleanup.json` 确认临时计划任务已注销，没有产品进程。主机 Explorer 没有操作。
 
 额外悬停脚本两次未观察到首屏弹窗，且未核验 SetCursorPos/GetCursorPos 成功与实际输入目标，不能据此证明产品悬停故障或通过；详见后续验收票。四屏及以上、其他屏幕排列、StartAllBack 同时多屏和本轮多 claim 强制终止未实测。证据汇总与原始文件哈希见外部 `selected-displays/acceptance.json`。
+
+后续票 [02](02-cross-display-hover-acceptance.md) 与 [03](03-multidisplay-recovery.md) 已补完真实三屏悬停/点击、多 claim 强制终止、Explorer 重启、负坐标排列和主屏切换，并修复发现的问题。最终正式包源码为 `2bac3ab`；四屏以上及 StartAllBack 实机多屏仍未实测。
