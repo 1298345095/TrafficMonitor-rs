@@ -232,6 +232,7 @@ mod tests {
     }
     #[test]
     fn changed_reading_clears_previous_gpu_ink_and_recreated_device_matches_fresh_frame() {
+        const MAX_CHANNEL_ROUNDING_ERROR: u8 = 1;
         let window = Window::new();
         let mut renderer = Renderer::new().unwrap();
         let long = DisplayContent::for_render_test(MonitorItem::Download, "9999.9 KiB/s");
@@ -241,8 +242,15 @@ mod tests {
         assert_ne!(previous, updated);
         renderer.detach();
         let (_, fresh) = frame(&mut renderer, window.0, &short, 144);
-        assert_eq!(
-            updated, fresh,
+        // Native glyph antialiasing can round an 8-bit channel differently on a
+        // new device/atlas. A stale glyph differs by much more than one level.
+        assert_eq!(updated.len(), fresh.len());
+        assert!(
+            updated.iter().zip(&fresh).all(|(updated, fresh)| updated
+                .to_le_bytes()
+                .into_iter()
+                .zip(fresh.to_le_bytes())
+                .all(|(a, b)| a.abs_diff(b) <= MAX_CHANNEL_ROUNDING_ERROR)),
             "stale rate text survived a GPU update or device rebuild"
         );
     }

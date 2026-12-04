@@ -358,6 +358,7 @@ fn presets_and_alpha_render_on_hardware_and_warp_without_color_key_holes() {
 
 #[test]
 fn changing_and_constant_gpu_updates_keep_labels_geometry_and_clear_old_digits() {
+    const MAX_CHANNEL_ROUNDING_ERROR: u8 = 1;
     for changing in [false, true] {
         let mut gpu = Gpu::new(false);
         let mut appearance = Appearance::default();
@@ -399,8 +400,15 @@ fn changing_and_constant_gpu_updates_keep_labels_geometry_and_clear_old_digits()
         let reused = gpu.draw(&short, &history, 96, Axis::Horizontal, 48);
         gpu.surface.detach();
         let rebuilt = gpu.draw(&short, &history, 96, Axis::Horizontal, 48);
-        assert_eq!(
-            reused.pixels, rebuilt.pixels,
+        // Native glyph antialiasing may round one channel level differently
+        // after rebuilding the device and its atlas.
+        assert_eq!(reused.pixels.len(), rebuilt.pixels.len());
+        assert!(
+            reused
+                .pixels
+                .iter()
+                .zip(&rebuilt.pixels)
+                .all(|(a, b)| a.abs_diff(*b) <= MAX_CHANNEL_ROUNDING_ERROR),
             "old digits survived a shorter reading or device rebuild"
         );
     }

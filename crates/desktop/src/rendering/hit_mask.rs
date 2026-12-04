@@ -31,6 +31,9 @@ use windows_result::{BOOL, Error, Result};
 // pixel, including half-pixel baseline rounding. Preserve that fringe without filling
 // text rectangles or letter interiors. This affects input coverage, never visible pixels.
 const GLYPH_FRINGE_PIXELS: i32 = 1;
+// Direct2D's antialiased layout clip can leave a faint pixel just beyond an
+// integer edge. Input coverage must retain that pixel, too.
+const CLIP_FRINGE_PIXELS: i32 = 1;
 const REGION_HEADER_RECTS: usize = size_of::<RGNDATAHEADER>() / size_of::<RECT>();
 const _: () = {
     assert!(size_of::<RGNDATAHEADER>().is_multiple_of(size_of::<RECT>()));
@@ -168,10 +171,10 @@ impl Mask {
             mask: Mutex::new(std::mem::take(self)),
             ratio,
             clip: RECT {
-                left: (rect.left * ratio).round() as i32,
-                top: (rect.top * ratio).round() as i32,
-                right: (rect.right * ratio).round() as i32,
-                bottom: (rect.bottom * ratio).round() as i32,
+                left: (rect.left * ratio).floor() as i32 - CLIP_FRINGE_PIXELS,
+                top: (rect.top * ratio).floor() as i32 - CLIP_FRINGE_PIXELS,
+                right: (rect.right * ratio).ceil() as i32 + CLIP_FRINGE_PIXELS,
+                bottom: (rect.bottom * ratio).ceil() as i32 + CLIP_FRINGE_PIXELS,
             },
         }
         .into_object();
