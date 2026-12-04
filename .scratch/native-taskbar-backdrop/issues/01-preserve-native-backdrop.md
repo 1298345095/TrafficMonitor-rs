@@ -104,3 +104,45 @@ CARGO_INCREMENTAL=1 CARGO_TARGET_DIR=E:/RIIR/TrafficMonitor-rs/target cargo test
 
 
 收尾确认：VM 为 144 DPI（150%）、TaskbarAl 值仍不存在，没有监控/排行残留窗口或测试程序；三个临时计划任务已注销。证据：`final-environment.json`、`task-cleanup.json`。控制器改动后另跑主程序测试：44 项通过、1 项忽略；全目标 Clippy 与 fmt 通过。
+
+
+## 2026-12-04 正式应用、满栏与 Explorer 重启验收
+
+本节补充前述“真实满栏压力尚未验收”的范围。通过 `ssh VM`，直接运行干净提交 `69306b2ce75937260320b1da1513acba881eed8d` 的自包含发行包，build id 为 `0.1.0-69306b2ce759-1796400320346`。没有修改产品源码或替换包内文件；本轮仅更新验收记录。VM 仍为 Win11 26300.9974、2560×1600 单屏。
+
+验收前，将 VM 原有 `%LOCALAPPDATA%/TrafficMonitor-rs` 完整保存并逐文件核对 SHA-256，随后使用专用测试配置。基础监控、透明背景、四项监控和 100 DIP 排行区域开启；进程采集、地理数据库和登录启动关闭。验收后归档测试数据并恢复原 8 个文件，文件数量、长度和哈希全部匹配，备份副本仍保留在 VM 的 `TrafficMonitor-verification-20261204/formal/original-user-data`。
+
+### 正式应用操作
+
+`formal/smoke2/result.json` 通过：打开真正的 WinUI 设置页，通过 UIA 取消下载项并“应用并保存”，核对配置文件和实际任务栏宽度变化；再次勾选、保存并核对还原。关闭设置页后监控继续运行；使用应用正常退出命令结束，退出码 0，非满栏 Start 坐标精确恢复。此前脚本对重绘后的控件引用、禁用保存按钮和跨脚本进程退出码的处理失败均保留在原始记录中，未将这些脚本失败计为产品通过。
+
+### 36 个独立窗口的真实满栏
+
+临时宿主通过每窗口 AppUserModelID 创建 36 个独立任务栏按钮；Win11 的 UIA 名称均使用宿主应用名 PowerShell 7，截图和独立按钮数量证实没有合并成一组。`formal/pressure-run4/result.json` 中以下两场景均通过实际空间收缩、无重叠、背景和通知区保留、原始布局属性恢复及退出码检查：
+
+| 对齐 | 预约前可见按钮 | 预约后可见按钮 | 按钮总宽变化 | 监控加排行区域 | 背景取样 |
+| --- | ---: | ---: | --- | ---: | --- |
+| 居中 | 39 | 29 | 1876 → 1395px | 486px | 664/664 匹配，平均通道差 0 |
+| 左对齐 | 38 | 28 | 1826 → 1346px | 486px | 664/664 匹配，平均通道差 0 |
+
+系统背景桥始终占满任务栏，通知区矩形不变；所有可见任务按钮均位于排行区域右侧。两次正常退出码均为 0。SDK 只读复核确认原 Margin `0,0,0,0` 及 local 状态恢复、MaxWidth 仍为非 local 的无限值，ItemsRepeater ActualWidth 恢复 1706.67 DIP（144 DPI 下约 2560px，诊断字符串有舍入），没有遗留监控或排行窗口。
+
+### 满栏 Start 坐标的系统对照
+
+初始满栏检查因居中 Start 从 16px 变为 56px、可见按钮从 39 变为 38 而失败；等待 12 秒仍如此，故未用等待直接判为通过。SDK 查询显示 Margin 已为 0、容器可用宽度已完整恢复。
+
+`formal/native-dpi-control/result.json` 进一步在完全不运行 TrafficMonitor-rs 时，仅对原生任务栏执行 150% → 125% → 150%：Start 从 64px 变为 10px，可见按钮从 38 变为 39。这证明溢出时 Start 坐标不是布局恢复不变量。满栏释放验收改为核对原始 XAML 属性、可用宽度和窗口生命周期，并保留坐标变化；非满栏的精确坐标恢复检查继续保留。没有为对齐坐标修改系统溢出策略。
+
+### 满栏动态 DPI 与 Explorer 恢复
+
+- `formal/pressure-run4/result.json` 的 DPI 阶段通过：同一正式应用 PID 720，150% → 125% → 150%；总槽位 486 → 407 → 486px，排行宽 150 → 125 → 150px，每阶段连续三次满足几何与无重叠检查。
+- 该组合脚本在完成 Explorer 恢复与应用退出后，因读取正在写入的 JSONL 尾行而失败，整体 `success` 保留为 false。修正验证脚本为共享读取完整行后，用独立回放补验，没有修改产品。
+- 最终 `formal/explorer-replay2/result.json` 通过：正式应用及控制器始终为 PID 10596；Explorer 从 PID 8012 重启为 10500 后重新嵌入，36 窗口压力下仍无重叠、背景桥完整。正常退出码 0；原始 Margin/local 状态、完整宽度与监控窗口清理再次通过只读检查。
+
+### 收尾与证据
+
+证据根目录为 `E:/RIIR/TrafficMonitor-rs-notes/win11-vm-20261204/formal/`。`acceptance.json` 汇总各已完成阶段、补验关系、原始记录的 SHA-256，以及未执行的多屏场景；完整应用日志位于 `test-logs/`。
+
+`audit/result.json` 确认 150% 缩放、TaskbarAl 原值仍不存在，没有测试按钮、监控窗口或产品进程残留。`restoration.json` 确认原 8 个文件全部恢复且哈希一致；`task-cleanup.json` 确认四个临时计划任务已注销。
+
+VM 当前仅连接 DISPLAY1；多显示器切换未执行，主机正式应用回归仍待后续验收。本轮的满栏、DPI、Explorer 结论只覆盖上述 VM build 和场景。
