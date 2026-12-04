@@ -1,18 +1,22 @@
 //! Owns the settings STA thread and the value-only controller channels.
 use super::super::ui_protocol::Feature;
-use super::{Action, SavedSettings, Snapshot, hover, native, shell::Shell};
+use super::{Action, SavedSettings, Snapshot, hover, native, settings, shell::Shell};
 use arc_swap::ArcSwap;
 use std::{
     sync::{Arc, Mutex, mpsc},
     thread::{self, JoinHandle},
 };
-use windows_reactor::App;
+use windows_reactor::{App, ComponentCompletion};
+
+type EventNotifier = Arc<Mutex<Option<ComponentCompletion<settings::Message>>>>;
 
 pub(super) enum Event {
     Open(Feature),
     Show,
     Hide,
     Saved(Result<SavedSettings, String>),
+    DebugSaved(Result<(), String>),
+    SnapshotChanged,
     Stop,
     Page(String),
 }
@@ -37,6 +41,7 @@ pub(in super::super) struct ModernUi {
     hover: traffic_monitor_rs::ranking_interactions::HoverCardBridge,
     snapshot: Arc<ArcSwap<Snapshot>>,
     events: mpsc::Sender<Event>,
+    event_notifier: EventNotifier,
     actions: mpsc::Receiver<Action>,
     thread: Option<JoinHandle<()>>,
 }
@@ -46,12 +51,14 @@ impl ModernUi {
         let hover = traffic_monitor_rs::ranking_interactions::HoverCardBridge::default();
         let snapshot = Arc::new(ArcSwap::from_pointee(snapshot));
         let (events, receiver) = mpsc::channel();
+        let event_notifier = EventNotifier::default();
         let (sender, actions) = mpsc::channel();
         let controller = Controller { sender, window };
         let input = Input {
             hover: hover.clone(),
             snapshot: Arc::clone(&snapshot),
             events: Arc::new(Mutex::new(receiver)),
+            event_notifier: Arc::clone(&event_notifier),
             controller: controller.clone(),
             visible,
         };
@@ -79,6 +86,7 @@ impl ModernUi {
             hover,
             snapshot,
             events,
+            event_notifier,
             actions,
             thread: Some(thread),
         })
@@ -89,6 +97,7 @@ impl ModernUi {
 
     pub fn publish(&self, snapshot: Snapshot) {
         self.snapshot.store(Arc::new(snapshot));
+        self.send(Event::SnapshotChanged);
     }
 
     pub fn current_snapshot(&self) -> Arc<Snapshot> {
@@ -101,24 +110,24 @@ impl ModernUi {
     }
 
     pub fn show(&self) -> bool {
-        self.events.send(Event::Show).is_ok()
+        self.send(Event::Show)
     }
 
     pub fn open(&self, feature: Feature) {
-        let _ = self.events.send(Event::Open(feature));
+        self.send(Event::Open(feature));
     }
 
     pub(super) fn select_page(&self, page: &str) -> bool {
-        self.events.send(Event::Page(page.into())).is_ok()
+        self.send(Event::Page(page.into()))
     }
 
     pub fn show_general(&self) {
         self.select_page("general");
-        let _ = self.events.send(Event::Show);
+        self.send(Event::Show);
     }
 
     pub fn hide(&self) {
-        let _ = self.events.send(Event::Hide);
+        self.send(Event::Hide);
     }
 
     pub fn actions(&self) -> Vec<Action> {
@@ -126,13 +135,29 @@ impl ModernUi {
     }
 
     pub fn saved(&self, result: Result<SavedSettings, String>) {
-        let _ = self.events.send(Event::Saved(result));
+        self.send(Event::Saved(result));
+    }
+
+    pub fn debug_saved(&self, result: Result<(), String>) {
+        self.send(Event::DebugSaved(result));
+    }
+
+    fn send(&self, event: Event) -> bool {
+        // The channel retains events sent before the settings component registers its notifier.
+        if self.events.send(event).is_err() {
+            return false;
+        }
+        self.event_notifier
+            .lock()
+            .expect("event notifier lock")
+            .as_ref()
+            .is_none_or(|notifier| notifier.clone().complete(settings::Message::Events))
     }
 }
 
 impl Drop for ModernUi {
     fn drop(&mut self) {
-        let _ = self.events.send(Event::Stop);
+        self.send(Event::Stop);
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -144,6 +169,7 @@ pub(in super::super) struct Input {
     pub(super) hover: traffic_monitor_rs::ranking_interactions::HoverCardBridge,
     pub(super) snapshot: Arc<ArcSwap<Snapshot>>,
     pub(super) events: Arc<Mutex<mpsc::Receiver<Event>>>,
+    pub(super) event_notifier: EventNotifier,
     pub(super) controller: Controller,
     pub(super) visible: bool,
 }

@@ -1,7 +1,6 @@
 //! Records desktop diagnostics and opens diagnostic views.
 
 use super::{
-    TITLE,
     native::{show_error, wide},
     state::WindowState,
 };
@@ -13,10 +12,7 @@ use traffic_monitor_rs::{
 };
 use windows::Win32::{
     Foundation::HWND,
-    UI::{
-        Shell::ShellExecuteW,
-        WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW, SW_SHOWNORMAL},
-    },
+    UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
 };
 use windows_strings::{PCWSTR, w};
 
@@ -193,23 +189,16 @@ impl WindowState {
         );
     }
 
-    pub(super) fn set_debug(&self, hwnd: HWND, enabled: bool) {
-        let result = self.run_log.borrow_mut().set_debug(enabled);
-        if let Err(error) = result {
-            let text = wide(&localization::format(
-                "ui.could_not_save_detailed_debugging_settings",
-                &[&error.to_string()],
-            ));
-            // SAFETY: the controller and UTF-16 buffer remain live across the modal error report.
-            unsafe {
-                MessageBoxW(
-                    Some(hwnd),
-                    PCWSTR(text.as_ptr()),
-                    TITLE,
-                    MB_OK | MB_ICONERROR,
-                );
-            }
-        }
+    pub(super) fn set_debug(&self, enabled: bool) -> Result<(), String> {
+        self.run_log
+            .borrow_mut()
+            .set_debug(enabled)
+            .map_err(|error| {
+                localization::format(
+                    "ui.could_not_save_detailed_debugging_settings",
+                    &[&error.to_string()],
+                )
+            })
     }
     pub(super) fn open_logs(&self, hwnd: HWND) {
         let directory = self

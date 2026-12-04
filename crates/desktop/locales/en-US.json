@@ -382,6 +382,7 @@
   "ui.descending": "Descending",
   "ui.description": "Description",
   "ui.detailed_debug_log": "Detailed debug log",
+  "ui.detailed_debugging_settings_saved": "Debug logging settings saved.",
   "ui.details": "&Details...",
   "ui.details_2": "&Details...",
   "ui.details_3": "Details",

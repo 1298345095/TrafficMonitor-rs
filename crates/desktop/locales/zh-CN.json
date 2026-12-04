@@ -382,6 +382,7 @@
   "ui.descending": "降序",
   "ui.description": "描述",
   "ui.detailed_debug_log": "详细调试日志",
+  "ui.detailed_debugging_settings_saved": "调试日志设置已保存。",
   "ui.details": "详细信息(&I)...",
   "ui.details_2": "详细信息(&D)...",
   "ui.details_3": "查看详细",

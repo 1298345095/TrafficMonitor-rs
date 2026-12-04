@@ -384,7 +384,13 @@ impl WindowState {
                         self.floating_command(hwnd, native_command);
                     }
                 }
-                Action::Debug(enabled) => self.set_debug(hwnd, enabled),
+                Action::Debug(enabled) => {
+                    let result = self.set_debug(enabled);
+                    self.publish_modern_snapshot();
+                    if let Some(ui) = self.modern.ui.borrow().as_ref() {
+                        ui.debug_saved(result);
+                    }
+                }
                 Action::Command(command) => {
                     let Some(command) = desktop_command_id(command) else {
                         continue;

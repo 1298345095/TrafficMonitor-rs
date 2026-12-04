@@ -115,6 +115,7 @@ impl SettingsWindow {
         if !self.status.is_empty() {
             footer.push(
                 InfoBar::new()
+                    .automation_id("settings-feedback")
                     .is_open(true)
                     .is_closable(false)
                     .severity(if self.error {

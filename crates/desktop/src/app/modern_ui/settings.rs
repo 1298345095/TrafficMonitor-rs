@@ -37,6 +37,7 @@ const POLL_INTERVAL: Duration = Duration::from_millis(200);
 #[derive(Clone)]
 pub(super) enum Message {
     Poll,
+    Events,
     Ready,
     Navigate(Option<String>),
     Item(MonitorItem, bool),
@@ -82,6 +83,10 @@ impl Component for SettingsWindow {
             native::install_close_policy(window.as_raw(), visible, controller);
             Message::Ready
         });
+        *input.event_notifier.lock().expect("event notifier lock") = Some(context.completion());
+        // Drain startup events after installing the native policy, even if no producer has yet
+        // seen the notifier. Later events wake this component directly through Reactor.
+        let _ = context.sender().send(Message::Events);
         let snapshot = input.snapshot.load_full();
         Self {
             page: "overview".into(),
@@ -92,7 +97,7 @@ impl Component for SettingsWindow {
                 snapshot.root.as_deref(),
             ),
             snapshot,
-            timer: Some(context.set_timeout(POLL_INTERVAL, Message::Poll)),
+            timer: None,
             status: String::new(),
             error: false,
             saving: false,
@@ -113,6 +118,7 @@ impl Component for SettingsWindow {
             | Message::Taskbar(None)
             | Message::Network(None) => {}
             Message::Poll => self.poll(context),
+            Message::Events => self.events(context),
             Message::Navigate(Some(tag)) => self.page = tag,
             Message::Item(item, checked) => self.draft.set_item(item, checked),
             Message::MoveItem(item, up) => self.draft.move_item(item, up),
@@ -221,6 +227,7 @@ impl SettingsWindow {
                 reply,
             )) {
                 self.hover_save = Some(result);
+                self.timer = Some(context.set_timeout(POLL_INTERVAL, Message::Poll));
             } else {
                 self.error = true;
                 self.status = tr("ui.cannot_connect_to_the_desktop_controller").into();
@@ -229,6 +236,7 @@ impl SettingsWindow {
     }
 
     fn poll(&mut self, context: &ComponentContext<Self>) {
+        self.timer = None;
         if let Some(result) = self
             .hover_save
             .as_ref()
@@ -238,6 +246,13 @@ impl SettingsWindow {
             self.error = result.is_err();
             self.status = result.unwrap_or_else(|error| error);
         }
+        if self.hover_save.is_some() {
+            self.timer = Some(context.set_timeout(POLL_INTERVAL, Message::Poll));
+        }
+    }
+
+    fn events(&mut self, context: &ComponentContext<Self>) {
+        self.refresh_snapshot(context);
         let events: Vec<_> = context
             .input()
             .events
@@ -276,6 +291,14 @@ impl SettingsWindow {
                     return;
                 }
                 Event::Page(page) => self.page = page,
+                Event::SnapshotChanged => {}
+                Event::DebugSaved(result) => {
+                    self.error = result.is_err();
+                    self.status = result.map_or_else(
+                        |error| error,
+                        |()| tr("ui.detailed_debugging_settings_saved").into(),
+                    );
+                }
                 Event::Saved(result) => {
                     self.saving = false;
                     match result {
@@ -296,6 +319,9 @@ impl SettingsWindow {
                 }
             }
         }
+    }
+
+    fn refresh_snapshot(&mut self, context: &ComponentContext<Self>) {
         let snapshot = context.input().snapshot.load_full();
         if !self.saving {
             self.draft.refresh(
@@ -306,7 +332,6 @@ impl SettingsWindow {
             );
         }
         self.snapshot = snapshot;
-        self.timer = Some(context.set_timeout(POLL_INTERVAL, Message::Poll));
     }
 
     fn send(&mut self, context: &ComponentContext<Self>, action: Action) {

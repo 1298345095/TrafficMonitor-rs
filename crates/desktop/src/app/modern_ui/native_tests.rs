@@ -344,6 +344,7 @@ fn close_to_tray_reopen_and_shutdown() {
         let visible = launch.show_settings_on_start(false, true);
         assert!(!visible);
         let ui = ModernUi::start(initial, controller.0 as isize, visible).unwrap();
+        assert!(ui.select_page("general"));
         let find = || FindWindowW(None, w!("TrafficMonitor")).unwrap_or_default();
         wait_until(&ui, || {
             let hwnd = find();
@@ -360,6 +361,10 @@ fn close_to_tray_reopen_and_shutdown() {
         verify_icon_lifetime();
         CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap();
         let automation: IUIAutomation = windows_core::create_instance(&CUIAutomation).unwrap();
+        wait_until(&ui, || {
+            find_automation(&automation, window, "debug-logging").is_some()
+        });
+        verify_debug_feedback(&ui, &automation, window);
         verify_hover_card(&ui, &automation, window);
         verify_hover_switches(&ui, &automation, window, &feature_root);
         ui.show_general();
@@ -1335,6 +1340,65 @@ fn close_to_tray_reopen_and_shutdown() {
         std::fs::remove_dir(data_root).unwrap();
         drop(automation);
         CoUninitialize();
+    }
+}
+
+unsafe fn verify_debug_feedback(
+    ui: &ModernUi,
+    automation: &windows::Win32::UI::Accessibility::IUIAutomation,
+    window: HWND,
+) {
+    use windows::Win32::UI::Accessibility::{
+        IUIAutomationTogglePattern, ToggleState_Off, ToggleState_On, UIA_TogglePatternId,
+    };
+    // SAFETY: all controls and snapshots belong to this fixture's private desktop.
+    unsafe {
+        for fail_save in [true, false] {
+            let toggle: IUIAutomationTogglePattern =
+                find_automation(automation, window, "debug-logging")
+                    .unwrap()
+                    .GetCurrentPatternAs(UIA_TogglePatternId)
+                    .unwrap();
+            assert_eq!(toggle.CurrentToggleState().unwrap(), ToggleState_Off);
+            toggle.Toggle().unwrap();
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let enabled = loop {
+                if let Some(action) = ui.actions().into_iter().next() {
+                    match action {
+                        Action::Debug(enabled) => break enabled,
+                        Action::Failed(error) => panic!("WinUI failed: {error}"),
+                        _ => panic!("unexpected command while saving debug logging"),
+                    }
+                }
+                assert!(Instant::now() < deadline, "no debug command from WinUI");
+                thread::sleep(Duration::from_millis(50));
+            };
+            assert!(enabled);
+            let error = "fixture: debug settings could not be saved";
+            let mut snapshot = ui.snapshot();
+            snapshot.debug = !fail_save;
+            ui.publish(snapshot);
+            ui.debug_saved(if fail_save { Err(error.into()) } else { Ok(()) });
+            wait_until(ui, || {
+                find_automation(automation, window, "settings-feedback").is_some()
+                    && window_text_contains(
+                        automation,
+                        window,
+                        if fail_save {
+                            error
+                        } else {
+                            tr("ui.detailed_debugging_settings_saved")
+                        },
+                    )
+                    && toggle.CurrentToggleState().unwrap()
+                        == if fail_save {
+                            ToggleState_Off
+                        } else {
+                            ToggleState_On
+                        }
+            });
+        }
+        println!("WinUI debug-save failure, retry and snapshot feedback passed");
     }
 }
 
