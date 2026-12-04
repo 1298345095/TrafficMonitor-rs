@@ -1,4 +1,4 @@
-//! Narrow lease for the observed native bridge shape. This is not a public Shell contract.
+//! Native taskbar metadata and a reversible XAML button-layout reservation.
 use super::{
     DestroyWindow, DetachOutcome, DisplayContent, DpiContext, FindWindowExW, GW_CHILD, GW_HWNDNEXT,
     GetClientRect, GetDpiForWindow, GetParent, GetWindow, GetWindowDpiAwarenessContext, HWND,
@@ -30,6 +30,7 @@ pub(super) struct NativeLease {
     pub context: DPI_AWARENESS_CONTEXT,
     axis: super::Axis,
     active: bool,
+    connection: Option<traffic_monitor_taskbar_layout::client::Connection>,
 }
 
 impl NativeLease {
@@ -83,6 +84,9 @@ impl NativeLease {
             let _context = DpiContext::enter(context)?;
             let original = client_bounds(root)?;
             let axis = super::Axis::from_bounds(original)?;
+            if axis != super::Axis::Horizontal {
+                return Err("native XAML taskbar requires a horizontal layout".into());
+            }
             if !super::targets::root_is_current(root)
                 || rect(root)? != original
                 || rect(bridge)? != original
@@ -105,6 +109,7 @@ impl NativeLease {
                 context,
                 axis,
                 active: false,
+                connection: None,
             };
             if !lease.same_host() {
                 return Err("native taskbar bridge identity changed".into());
@@ -128,12 +133,15 @@ impl NativeLease {
     }
 
     pub fn geometry_owned(&self) -> bool {
-        // Saved rectangles use the attachment origin as a coordinate frame. Compare their
-        // parent-local shape at today's origin, so auto-hide translation is not host takeover.
+        // The content bridge includes the taskbar backdrop and must retain its full-root shape.
         self.same_host()
             && self
-                .applied_bounds()
+                .current_original()
                 .is_ok_and(|applied| rect(self.bridge).ok() == Some(applied))
+            && self.connection.map_or(
+                !self.active,
+                traffic_monitor_taskbar_layout::client::Connection::is_current,
+            )
     }
 
     fn current_original(&self) -> Result<RECT, String> {
@@ -210,40 +218,45 @@ impl NativeLease {
         if !self.geometry_owned() {
             return Err("native taskbar bridge lease was replaced".into());
         }
-        // Record the intended write first, so a post-write error can perform guarded rollback.
-        let previous = self.applied;
-        let was_active = self.active;
         let current = self.current_original()?;
+        if self.connection.is_none() {
+            let executable =
+                std::env::current_exe().map_err(|e| failure("desktop executable location", e))?;
+            let library = executable
+                .parent()
+                .ok_or("desktop executable directory is missing")?
+                .join("traffic_monitor_taskbar_layout.dll");
+            self.connection = Some(traffic_monitor_taskbar_layout::client::Connection::connect(
+                self.root, &library,
+            )?);
+        }
+        // Keep the connection before writing so attachment failure can release its undo record.
         self.applied = super::translated(value, current, self.original);
         self.active = true;
-        if let Err(error) = set_rect(self.bridge, self.root, value) {
-            if rect(self.bridge).ok() == Some(super::translated(previous, self.original, current)) {
-                self.applied = previous;
-                self.active = was_active;
-            }
-            return Err(error);
-        }
+        let extent = value.left - current.left;
+        self.connection
+            .ok_or("native XAML connection is missing")?
+            .reserve(f64::from(extent) * 96.0 / f64::from(self.dpi))?;
         if !self.geometry_owned() {
             return Err("native taskbar bridge reservation verification failed".into());
         }
         Ok(())
     }
 
-    pub fn restore(&mut self, witness: bool) -> Result<DetachOutcome, String> {
-        let result = if self.active && witness && self.geometry_owned() {
-            let current = self.current_original()?;
-            set_rect(self.bridge, self.root, current)?;
-            if !self.same_host()
-                || client_bounds(self.root)? != current
-                || rect(self.bridge)? != current
-            {
-                return Err("native taskbar bridge restoration verification failed".into());
-            }
+    pub fn restore(&mut self, _witness: bool) -> Result<DetachOutcome, String> {
+        // The adapter owns the exact XAML undo record even after the outer HWND shape changes.
+        if self.active
+            && let Some(connection) = self.connection
+        {
+            connection.release()?;
+        }
+        let result = if self.active && self.same_host() {
             DetachOutcome::Restored
         } else {
             DetachOutcome::LayoutChanged
         };
         self.active = false;
+        self.connection = None;
         Ok(result)
     }
 }
@@ -467,9 +480,6 @@ impl TaskbarDisplay {
         let witness =
             self.owns_window() && unsafe { GetParent(self.window).ok() } == Some(self.root);
         let restoration = match &context {
-            Ok(_) if retry_release && lease.active && lease.geometry_owned() && !witness => {
-                Err("old native taskbar reservation still exists without its owned witness".into())
-            }
             Ok(_) => lease.restore(witness),
             Err(error) => Err(error.clone()),
         };

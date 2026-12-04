@@ -78,70 +78,65 @@ fn memory_content_with_unit(
 }
 
 #[test]
-fn automatic_rate_units_keep_the_same_taskbar_reservation_on_both_hosts() {
+fn automatic_rate_units_keep_the_same_taskbar_reservation_on_classic_taskbar() {
     use traffic_monitor_rs::{
         monitor::NetworkRate,
         taskbar_appearance::{Appearance, ThemeState},
     };
     on_host(|host| {
-        for native in [false, true] {
-            if native {
-                host.native_bridge();
-            }
-            let appearance = Appearance::default();
-            let settings = DisplaySettings::new(
-                vec![MonitorItem::Upload, MonitorItem::Download],
-                NetworkUnit::AutomaticBytes,
-                MemoryUnit::Percent,
-                1000,
-            )
-            .unwrap();
-            let make_content = |rate: Option<f64>| {
-                let snapshot = BaseSnapshot {
-                    network: rate.map_or(Reading::Sampling, |rate| {
-                        Reading::Available(NetworkRate {
-                            upload_bytes_per_second: rate,
-                            download_bytes_per_second: rate * 0.7,
-                        })
-                    }),
-                    measured_traffic: None,
-                    interface_session_traffic: vec![],
-                    cpu_percent: Reading::Sampling,
-                    gpu: traffic_monitor_rs::monitor::GpuSnapshot::default(),
-                    disk: traffic_monitor_rs::monitor::DiskSnapshot::default(),
-                    cpu_frequency_ghz: Reading::Sampling,
-                    memory: MemoryReading::Unavailable { error_code: 0 },
-                    interfaces: vec![],
-                    selection: NetworkSelection::Automatic,
-                    effective_interfaces: vec![],
-                    interval: None,
-                };
-                appearance.content(
-                    settings.content(Some(&snapshot)),
-                    Some(&snapshot),
-                    1,
-                    ThemeState::default(),
-                )
+        let appearance = Appearance::default();
+        let settings = DisplaySettings::new(
+            vec![MonitorItem::Upload, MonitorItem::Download],
+            NetworkUnit::AutomaticBytes,
+            MemoryUnit::Percent,
+            1000,
+        )
+        .unwrap();
+        let make_content = |rate: Option<f64>| {
+            let snapshot = BaseSnapshot {
+                network: rate.map_or(Reading::Sampling, |rate| {
+                    Reading::Available(NetworkRate {
+                        upload_bytes_per_second: rate,
+                        download_bytes_per_second: rate * 0.7,
+                    })
+                }),
+                measured_traffic: None,
+                interface_session_traffic: vec![],
+                cpu_percent: Reading::Sampling,
+                gpu: traffic_monitor_rs::monitor::GpuSnapshot::default(),
+                disk: traffic_monitor_rs::monitor::DiskSnapshot::default(),
+                cpu_frequency_ghz: Reading::Sampling,
+                memory: MemoryReading::Unavailable { error_code: 0 },
+                interfaces: vec![],
+                selection: NetworkSelection::Automatic,
+                effective_interfaces: vec![],
+                interval: None,
             };
-            let mut display = TaskbarDisplay::attach(host.root, make_content(None)).unwrap();
-            let initial = display.status().unwrap().view;
-            for rate in [
-                0.0,
-                311.9,
-                1024.0 * 12.7,
-                1_048_576.0 * 1.2,
-                1_073_741_824.0,
-                667.5,
-                0.0,
-            ] {
-                display.update(make_content(Some(rate))).unwrap();
-                display.reconcile().unwrap();
-                let status = display.status().unwrap();
-                assert_eq!(status.view, initial, "rate={rate}, text={}", status.text);
-                assert_pointer_coverage(&display);
-            }
-            display.detach().unwrap();
+            appearance.content(
+                settings.content(Some(&snapshot)),
+                Some(&snapshot),
+                1,
+                ThemeState::default(),
+            )
+        };
+        let mut display = TaskbarDisplay::attach(host.root, make_content(None)).unwrap();
+        let initial = display.status().unwrap().view;
+        for rate in [
+            0.0,
+            311.9,
+            1024.0 * 12.7,
+            1_048_576.0 * 1.2,
+            1_073_741_824.0,
+            667.5,
+            0.0,
+        ] {
+            display.update(make_content(Some(rate))).unwrap();
+            display.reconcile().unwrap();
+            let status = display.status().unwrap();
+            assert_eq!(status.view, initial, "rate={rate}, text={}", status.text);
+            assert_pointer_coverage(&display);
         }
+        display.detach().unwrap();
     });
 }
 
@@ -250,8 +245,27 @@ fn classic_vertical_rejects_overwide_actual_mib_value_before_reserving() {
 }
 
 #[test]
-fn native_vertical_rejects_overwide_actual_mib_value_before_reserving() {
-    rejects_vertical_numeric_clipping(true);
+fn native_vertical_layout_is_rejected_without_changing_the_bridge() {
+    on_host(|host| {
+        unsafe {
+            SetWindowPos(
+                host.root,
+                None,
+                -200,
+                -200,
+                200,
+                1000,
+                SWP_NOACTIVATE | SWP_NOZORDER,
+            )
+            .unwrap();
+        }
+        let bridge = host.native_bridge();
+        let original = window_rect(bridge);
+        assert!(
+            TaskbarDisplay::attach(host.root, DisplaySettings::default().content(None)).is_err()
+        );
+        assert_eq!(window_rect(bridge), original);
+    });
 }
 
 #[test]
@@ -382,120 +396,6 @@ fn secondary_target_switch_releases_old_classic_strip_before_new_reservation() {
 }
 
 #[test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one native target-switch scenario checks DPI and both original root leases"
-)]
-fn native_secondary_switch_preserves_target_dpi_and_restores_both_root_leases() {
-    use traffic_monitor_rs::taskbar::ReconcileOutcome;
-    use traffic_monitor_rs::taskbar_appearance::{Appearance, ThemeState};
-    use windows::Win32::UI::HiDpi::{
-        AreDpiAwarenessContextsEqual, DPI_AWARENESS_CONTEXT_UNAWARE, GetWindowDpiAwarenessContext,
-        SetThreadDpiAwarenessContext,
-    };
-    fn target_rect(window: HWND, root: HWND) -> RECT {
-        // SAFETY: compare only fixture-owned rectangles in the root's coordinate context.
-        unsafe {
-            let previous = SetThreadDpiAwarenessContext(GetWindowDpiAwarenessContext(root));
-            let bounds = window_rect(window);
-            SetThreadDpiAwarenessContext(previous);
-            bounds
-        }
-    }
-    on_host(|host| {
-        let primary_bridge = host.native_bridge();
-        // SAFETY: change only this fixture thread while creating its secondary root. This
-        // exercises distinct window contexts without assuming two physical monitor DPIs.
-        let previous = unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE) };
-        let secondary = secondary_host(host);
-        let secondary_bridge = secondary.native_bridge();
-        unsafe {
-            SetThreadDpiAwarenessContext(previous);
-        }
-        let primary_original = window_rect(primary_bridge);
-        let secondary_original = target_rect(secondary_bridge, secondary.root);
-        let content = Appearance::default().content(
-            DisplaySettings::default()
-                .content(None)
-                .with_ranking_area(100),
-            None,
-            0,
-            ThemeState::default(),
-        );
-        let mut display = TaskbarDisplay::attach_to(host.root, content, secondary.root).unwrap();
-        let first = display.status().unwrap();
-        let old_input = display.interaction_window();
-        assert_eq!(old_input, first.window);
-        assert_eq!(
-            target_rect(old_input, secondary.root),
-            target_rect(first.window, secondary.root)
-        );
-        assert_eq!(first.root, secondary.root);
-        assert_eq!(first.parent, secondary.root);
-        assert!(
-            unsafe {
-                AreDpiAwarenessContextsEqual(
-                    GetWindowDpiAwarenessContext(first.window),
-                    GetWindowDpiAwarenessContext(secondary.root),
-                )
-            }
-            .as_bool()
-        );
-        assert!(first.view.left < 0 && first.view.top < 0);
-        // SAFETY: metadata only for the fixture-owned target root and child.
-        assert_eq!(first.dpi, unsafe {
-            windows::Win32::UI::HiDpi::GetDpiForWindow(secondary.root)
-        });
-        let area = target_rect(display.ranking_area().unwrap(), secondary.root);
-        assert_eq!(
-            area.right - area.left,
-            100 * i32::try_from(first.dpi).unwrap() / 96
-        );
-        assert_eq!(window_rect(primary_bridge), primary_original);
-        assert_eq!(
-            display.reconcile_to(secondary.root).unwrap(),
-            ReconcileOutcome::Unchanged
-        );
-        assert_eq!(
-            display.reconcile_to(host.root).unwrap(),
-            ReconcileOutcome::Recovered
-        );
-        assert_eq!(
-            target_rect(secondary_bridge, secondary.root),
-            secondary_original
-        );
-        let next = display.status().unwrap();
-        assert!(!unsafe { IsWindow(Some(old_input)).as_bool() });
-        assert_eq!(display.interaction_window(), next.window);
-        assert_eq!(
-            target_rect(display.interaction_window(), host.root),
-            target_rect(next.window, host.root)
-        );
-        assert_eq!(next.root, host.root);
-        assert_eq!(next.parent, host.root);
-        assert!(
-            unsafe {
-                AreDpiAwarenessContextsEqual(
-                    GetWindowDpiAwarenessContext(next.window),
-                    GetWindowDpiAwarenessContext(host.root),
-                )
-            }
-            .as_bool()
-        );
-        assert_ne!(next.window, first.window);
-        assert_eq!(next.dpi, unsafe {
-            windows::Win32::UI::HiDpi::GetDpiForWindow(host.root)
-        });
-        display.detach().unwrap();
-        assert_eq!(window_rect(primary_bridge), primary_original);
-        assert_eq!(
-            target_rect(secondary_bridge, secondary.root),
-            secondary_original
-        );
-    });
-}
-
-#[test]
 fn secondary_attach_failure_keeps_old_strip_released_and_retry_owns_one_view() {
     on_host(|host| {
         let secondary = secondary_host(host);
@@ -571,62 +471,9 @@ fn classic_retarget_retries_the_old_release_before_attaching_the_new_root() {
 }
 
 #[test]
-fn native_retarget_release_veto_keeps_witness_until_release_or_real_host_takeover() {
-    on_host(|host| {
-        let bridge = host.native_bridge();
-        let secondary = secondary_host(host);
-        let original = window_rect(bridge);
-        let new_original = secondary.buttons_rect();
-        let mut display =
-            TaskbarDisplay::attach(host.root, DisplaySettings::default().content(None)).unwrap();
-        let view = display.status().unwrap().window;
-        let applied = window_rect(bridge);
-        VETO_POSITION_WINDOW.set(bridge.0 as isize);
-        let first = display.reconcile_to(secondary.root);
-        let second = display.reconcile_to(secondary.root);
-        assert!(
-            first.is_err(),
-            "the first failed old release must refuse the new root"
-        );
-        assert!(
-            second.is_err(),
-            "the second attempt must retry the old release"
-        );
-        assert_eq!(window_rect(bridge), applied);
-        assert_eq!(secondary.buttons_rect(), new_original);
-        assert_eq!(display.status().unwrap().window, view);
-        // SAFETY: destroy only the fixture-owned view. Witness loss alone is not host takeover.
-        unsafe {
-            DestroyWindow(view).unwrap();
-        }
-        assert!(display.reconcile_to(secondary.root).is_err());
-        assert_eq!(window_rect(bridge), applied);
-        assert_eq!(secondary.buttons_rect(), new_original);
-        VETO_POSITION_WINDOW.set(0);
-        // SAFETY: simulate a real host layout reset using only the private root's bridge.
-        unsafe {
-            SetWindowPos(
-                bridge,
-                None,
-                0,
-                0,
-                original.right - original.left,
-                original.bottom - original.top,
-                SWP_NOACTIVATE | SWP_NOZORDER,
-            )
-            .unwrap();
-        }
-        display.reconcile_to(secondary.root).unwrap();
-        assert_eq!(window_rect(bridge), original);
-        assert_eq!(display.status().unwrap().root, secondary.root);
-        display.detach().unwrap();
-    });
-}
-
-#[test]
 fn failed_release_drop_destroys_its_live_witness_before_freeing_callback_state() {
     on_host(|host| {
-        let bridge = host.native_bridge();
+        let bridge = host.buttons;
         let secondary = secondary_host(host);
         let mut display =
             TaskbarDisplay::attach(host.root, DisplaySettings::default().content(None)).unwrap();
@@ -730,88 +577,28 @@ fn secondary_host(primary: &Host) -> Host {
 }
 
 #[test]
-fn native_bridge_reserves_measured_content_and_ranking_at_root_left_edge() {
+fn native_bridge_without_a_real_xaml_host_is_rejected_without_moving_the_backdrop() {
     on_host(|host| {
-        let legacy = host.buttons_rect();
         let bridge = host.native_bridge();
         let original = window_rect(bridge);
-        let settings = DisplaySettings::new(
-            vec![MonitorItem::Cpu],
-            NetworkUnit::Kibibytes,
-            MemoryUnit::Percent,
-            1000,
-        )
-        .unwrap();
-        let display =
-            TaskbarDisplay::attach(host.root, settings.content(None).with_ranking_area(100))
-                .unwrap();
-        let status = display.status().unwrap();
-        assert_eq!(
-            status.parent, host.root,
-            "hidden legacy list must select the native bridge"
+        let legacy = host.buttons_rect();
+        assert!(
+            TaskbarDisplay::attach(host.root, DisplaySettings::default().content(None)).is_err()
         );
-        assert_eq!(status.view.left, original.left);
-        assert_eq!(status.view.top, original.top);
-        assert_eq!(status.view.bottom, original.bottom);
-        assert!(status.visible && status.is_child);
-        let ranking = window_rect(display.ranking_area().unwrap());
-        assert_eq!(ranking.left, status.view.right);
-        assert_eq!(
-            ranking.right - ranking.left,
-            100 * i32::try_from(status.dpi).unwrap() / 96
-        );
-        let reserved = window_rect(bridge);
-        eprintln!(
-            "private_native_fixture=true; dpi={}; root={original:?}; view={:?}; ranking={ranking:?}; bridge={reserved:?}",
-            status.dpi, status.view
-        );
-        assert_eq!(reserved.left, ranking.right);
-        assert_eq!(reserved.right, original.right);
-        assert_eq!(
-            host.buttons_rect(),
-            legacy,
-            "native path must leave hidden legacy geometry alone"
-        );
-        // SAFETY: native menu/ranking messages target only fixture-owned HWNDs.
-        unsafe {
-            SendMessageW(
-                status.window,
-                WM_CONTEXTMENU,
-                Some(WPARAM(0)),
-                Some(LPARAM(123)),
-            );
-            let mut message = MSG::default();
-            assert!(
-                PeekMessageW(
-                    &raw mut message,
-                    Some(host.root),
-                    TASKBAR_MENU_MESSAGE,
-                    TASKBAR_MENU_MESSAGE,
-                    PM_REMOVE
-                )
-                .as_bool()
-            );
-            assert_eq!(message.lParam, LPARAM(123));
-            SendMessageW(
-                display.ranking_area().unwrap(),
-                WM_LBUTTONUP,
-                Some(WPARAM(0)),
-                Some(LPARAM(1)),
-            );
-            assert!(
-                PeekMessageW(
-                    &raw mut message,
-                    Some(host.root),
-                    TASKBAR_PROCESS_MESSAGE,
-                    TASKBAR_PROCESS_MESSAGE,
-                    PM_REMOVE
-                )
-                .as_bool()
-            );
-            assert_eq!(message.wParam, WPARAM(2));
-        }
-        display.detach().unwrap();
         assert_eq!(window_rect(bridge), original);
+        assert_eq!(host.buttons_rect(), legacy);
+        // SAFETY: only the fixture's private root and this implementation's owned class are queried.
+        assert!(
+            unsafe {
+                FindWindowExW(
+                    Some(host.root),
+                    None,
+                    w!("TrafficMonitorRs.Taskbar.v1"),
+                    None,
+                )
+            }
+            .is_err()
+        );
     });
 }
 
@@ -820,46 +607,6 @@ fn window_rect(window: HWND) -> RECT {
     // SAFETY: tests pass only their own private-desktop windows.
     unsafe { GetWindowRect(window, &raw mut value).unwrap() };
     value
-}
-
-#[test]
-fn native_autohide_translation_retains_the_witness_and_restores_at_the_current_origin() {
-    use traffic_monitor_rs::taskbar::{DetachOutcome, ReconcileOutcome};
-    on_host(|host| {
-        let bridge = host.native_bridge();
-        let mut display = TaskbarDisplay::attach(
-            host.root,
-            DisplaySettings::default()
-                .content(None)
-                .with_ranking_area(80),
-        )
-        .unwrap();
-        let original = window_rect(host.root);
-        let witness = display.status().unwrap().window;
-        let applied = window_rect(bridge);
-        // SAFETY: translate only the private desktop's fixture, without changing its client size.
-        unsafe {
-            SetWindowPos(
-                host.root,
-                None,
-                -4000,
-                -3000,
-                original.right - original.left,
-                original.bottom - original.top,
-                SWP_NOACTIVATE | SWP_NOZORDER,
-            )
-            .unwrap();
-        }
-        assert_eq!(display.reconcile().unwrap(), ReconcileOutcome::Unchanged);
-        assert_eq!(display.status().unwrap().window, witness);
-        let hidden = window_rect(host.root);
-        assert_eq!(
-            window_rect(bridge).left - hidden.left,
-            applied.left - original.left
-        );
-        assert_eq!(display.try_detach().unwrap(), DetachOutcome::Restored);
-        assert_eq!(window_rect(bridge), hidden);
-    });
 }
 
 #[test]
@@ -971,76 +718,6 @@ fn classic_vertical_stacks_process_items_and_reserves_height_with_ranking_below(
 }
 
 #[test]
-fn native_vertical_known_full_bridge_reserves_top_and_restores_after_hidden_relayout() {
-    use traffic_monitor_rs::taskbar::{DetachOutcome, ReconcileOutcome};
-    use traffic_monitor_rs::taskbar_appearance::{Appearance, ThemeState};
-    on_host(|host| {
-        // SAFETY: this private full-root bridge fixture is a geometry contract, not an Explorer compatibility claim.
-        unsafe {
-            SetWindowPos(
-                host.root,
-                None,
-                -120,
-                -200,
-                120,
-                1000,
-                SWP_NOACTIVATE | SWP_NOZORDER,
-            )
-            .unwrap();
-        }
-        let bridge = host.native_bridge();
-        let original = window_rect(bridge);
-        let settings = DisplaySettings::default();
-        let mut appearance = Appearance::default();
-        let mut display = TaskbarDisplay::attach(
-            host.root,
-            appearance.content(
-                settings.content(None).with_ranking_area(40),
-                None,
-                1,
-                ThemeState::default(),
-            ),
-        )
-        .unwrap();
-        let first = display.status().unwrap();
-        let ranking = window_rect(display.ranking_area().unwrap());
-        assert_eq!(first.view.top, original.top);
-        assert_eq!(first.view.left, original.left);
-        assert_eq!(first.view.right, original.right);
-        assert_eq!(ranking.top, first.view.bottom);
-        assert_eq!(window_rect(bridge).top, ranking.bottom);
-        assert_eq!(window_rect(bridge).bottom, original.bottom);
-        // Hide the parent and change content size. The child must stay parented, ready for reveal.
-        unsafe {
-            let _ = ShowWindow(host.root, windows::Win32::UI::WindowsAndMessaging::SW_HIDE);
-        }
-        appearance.font.points = 14;
-        appearance.layout.horizontal = true;
-        display
-            .update(appearance.content(
-                settings.content(None).with_ranking_area(40),
-                None,
-                1,
-                ThemeState::default(),
-            ))
-            .unwrap();
-        assert_eq!(
-            display.reconcile().unwrap(),
-            ReconcileOutcome::LayoutChanged
-        );
-        assert_eq!(display.status().unwrap().window, first.window);
-        assert!(!display.status().unwrap().visible);
-        unsafe {
-            let _ = ShowWindow(host.root, SW_SHOWNOACTIVATE);
-        }
-        display.reconcile().unwrap();
-        assert!(display.status().unwrap().visible);
-        assert_eq!(display.detach().unwrap(), DetachOutcome::Restored);
-        assert_eq!(window_rect(bridge), original);
-    });
-}
-
-#[test]
 fn orientation_switch_keeps_the_saved_content_arrangement_for_return_to_horizontal() {
     use traffic_monitor_rs::taskbar::ReconcileOutcome;
     use traffic_monitor_rs::taskbar_appearance::{Appearance, ThemeState};
@@ -1131,188 +808,6 @@ fn orientation_switch_keeps_the_saved_content_arrangement_for_return_to_horizont
 }
 
 #[test]
-fn native_bridge_reflows_absolutely_and_recovers_only_its_owned_view() {
-    use traffic_monitor_rs::{
-        taskbar::ReconcileOutcome,
-        taskbar_appearance::{Appearance, ThemeState},
-    };
-    on_host(|host| {
-        let bridge = host.native_bridge();
-        let original = window_rect(bridge);
-        let settings = DisplaySettings::new(
-            vec![MonitorItem::Cpu],
-            NetworkUnit::Kibibytes,
-            MemoryUnit::Percent,
-            1000,
-        )
-        .unwrap();
-        let mut appearance = Appearance::default();
-        let narrow = appearance.content(settings.content(None), None, 1, ThemeState::default());
-        let mut display = TaskbarDisplay::attach(host.root, narrow.clone()).unwrap();
-        let small = display.status().unwrap().view;
-        assert_pointer_coverage(&display);
-        appearance.font.points = 20;
-        display
-            .update(appearance.content(
-                settings.content(None).with_ranking_area(80),
-                None,
-                1,
-                ThemeState::default(),
-            ))
-            .unwrap();
-        assert_eq!(
-            display.reconcile().unwrap(),
-            ReconcileOutcome::LayoutChanged
-        );
-        let wide = display.status().unwrap().view;
-        assert_pointer_coverage(&display);
-        assert!(wide.right - wide.left > small.right - small.left);
-        let area = window_rect(display.ranking_area().unwrap());
-        assert_eq!(window_rect(bridge).left, area.right);
-        assert_eq!(window_rect(bridge).right, original.right);
-        let applied = window_rect(bridge);
-        assert_eq!(display.reconcile().unwrap(), ReconcileOutcome::Unchanged);
-        assert_eq!(window_rect(bridge), applied);
-        // SAFETY: only fixture-owned HWNDs on its non-input desktop are mutated.
-        unsafe {
-            DestroyWindow(display.status().unwrap().window).unwrap();
-        }
-        assert_eq!(display.reconcile().unwrap(), ReconcileOutcome::Recovered);
-        assert_pointer_coverage(&display);
-        assert_eq!(
-            window_rect(bridge),
-            applied,
-            "lost child must not reserve twice"
-        );
-        display.update(narrow).unwrap();
-        display.reconcile().unwrap();
-        assert_eq!(display.status().unwrap().view, small);
-        assert_pointer_coverage(&display);
-        assert!(display.ranking_area().is_none());
-        assert_eq!(window_rect(bridge).left, small.right);
-        display.detach().unwrap();
-        assert_eq!(window_rect(bridge), original);
-    });
-}
-
-#[test]
-fn native_bridge_reacquires_a_full_reset_but_preserves_a_third_party_rectangle() {
-    use traffic_monitor_rs::taskbar::{DetachOutcome, ReconcileOutcome};
-    on_host(|host| {
-        let bridge = host.native_bridge();
-        let original = window_rect(bridge);
-        let mut display =
-            TaskbarDisplay::attach(host.root, DisplaySettings::default().content(None)).unwrap();
-        let applied = window_rect(bridge);
-        // SAFETY: simulate only this private fixture host's layout decisions.
-        unsafe {
-            SetWindowPos(
-                bridge,
-                None,
-                0,
-                0,
-                original.right - original.left,
-                original.bottom - original.top,
-                SWP_NOACTIVATE | SWP_NOZORDER,
-            )
-            .unwrap();
-        }
-        assert_eq!(display.reconcile().unwrap(), ReconcileOutcome::Recovered);
-        assert_eq!(window_rect(bridge), applied);
-        unsafe {
-            SetWindowPos(
-                bridge,
-                None,
-                applied.left - original.left + 7,
-                0,
-                applied.right - applied.left - 7,
-                applied.bottom - applied.top,
-                SWP_NOACTIVATE | SWP_NOZORDER,
-            )
-            .unwrap();
-        }
-        let foreign = window_rect(bridge);
-        assert!(display.reconcile().is_err());
-        assert_eq!(window_rect(bridge), foreign);
-        assert_eq!(display.detach().unwrap(), DetachOutcome::LayoutChanged);
-        assert_eq!(window_rect(bridge), foreign);
-    });
-}
-
-#[test]
-fn native_bridge_rebuilds_for_a_new_root_generation() {
-    use traffic_monitor_rs::taskbar::ReconcileOutcome;
-    on_host(|host| {
-        host.native_bridge();
-        let mut display =
-            TaskbarDisplay::attach(host.root, DisplaySettings::default().content(None)).unwrap();
-        // SAFETY: destroy and reconstruct only fixture-owned shell-shaped windows.
-        unsafe {
-            DestroyWindow(host.root).unwrap();
-        }
-        let (root, buttons) = rebuilt_windows();
-        let next = Host {
-            desktop: host.desktop,
-            root,
-            buttons,
-        };
-        let bridge = next.native_bridge();
-        let original = window_rect(bridge);
-        assert_eq!(display.reconcile().unwrap(), ReconcileOutcome::Recovered);
-        assert_eq!(display.status().unwrap().root, root);
-        assert_eq!(display.status().unwrap().parent, root);
-        display.detach().unwrap();
-        assert_eq!(window_rect(bridge), original);
-    });
-}
-
-#[test]
-fn native_bridge_root_layout_and_bridge_replacement_require_fresh_discovery() {
-    use traffic_monitor_rs::taskbar::ReconcileOutcome;
-    on_host(|host| {
-        let bridge = host.native_bridge();
-        let mut display =
-            TaskbarDisplay::attach(host.root, DisplaySettings::default().content(None)).unwrap();
-        // SAFETY: simulate geometry and HWND generation changes only in the private fixture.
-        unsafe {
-            SetWindowPos(
-                host.root,
-                None,
-                100,
-                200,
-                1200,
-                72,
-                SWP_NOACTIVATE | SWP_NOZORDER,
-            )
-            .unwrap();
-            SetWindowPos(bridge, None, 0, 0, 1200, 72, SWP_NOACTIVATE | SWP_NOZORDER).unwrap();
-        }
-        assert_eq!(display.reconcile().unwrap(), ReconcileOutcome::Recovered);
-        let resized = display.status().unwrap().view;
-        assert_eq!(resized.left, 100);
-        assert_eq!(resized.bottom, 272);
-        assert_eq!(window_rect(bridge).left, resized.right);
-        assert_eq!(window_rect(bridge).right, 1300);
-        unsafe {
-            DestroyWindow(bridge).unwrap();
-        }
-        assert!(
-            display.reconcile().is_err(),
-            "hidden legacy skeleton cannot replace a missing bridge"
-        );
-        let replacement = host.native_bridge();
-        let original = window_rect(replacement);
-        assert_eq!(display.reconcile().unwrap(), ReconcileOutcome::Recovered);
-        assert_eq!(
-            window_rect(replacement).left,
-            display.status().unwrap().view.right
-        );
-        display.detach().unwrap();
-        assert_eq!(window_rect(replacement), original);
-    });
-}
-
-#[test]
 fn native_bridge_presence_keeps_a_visible_classic_surface_on_the_classic_path() {
     on_host(|host| {
         let original = host.buttons_rect();
@@ -1352,31 +847,6 @@ fn native_bridge_with_a_legacy_container_but_no_list_is_ambiguous_without_writes
         );
         assert_eq!(host.buttons_rect(), legacy);
         assert_eq!(window_rect(bridge), original);
-    });
-}
-
-#[test]
-fn native_bridge_placeholder_with_zero_width_and_height_allows_measured_attachment() {
-    use traffic_monitor_rs::taskbar::ReconcileOutcome;
-    on_host(|host| {
-        let bridge = host.native_bridge();
-        let original = window_rect(bridge);
-        let legacy = host.buttons_rect();
-        let placeholder = host.native_placeholder(0, 0);
-        let empty = window_rect(placeholder);
-        assert_eq!((empty.right - empty.left, empty.bottom - empty.top), (0, 0));
-        let mut display =
-            TaskbarDisplay::attach(host.root, DisplaySettings::default().content(None)).unwrap();
-        let status = display.status().unwrap();
-        assert_eq!(status.parent, host.root);
-        assert!(status.visible && status.is_child);
-        assert_eq!(window_rect(bridge).left, status.view.right);
-        assert_eq!(window_rect(bridge).right, original.right);
-        assert_eq!(display.reconcile().unwrap(), ReconcileOutcome::Unchanged);
-        display.detach().unwrap();
-        assert_eq!(window_rect(bridge), original);
-        assert_eq!(host.buttons_rect(), legacy);
-        assert_eq!(window_rect(placeholder), empty);
     });
 }
 
@@ -1491,88 +961,8 @@ fn native_bridge_refuses_preexisting_shift_and_unknown_visible_root_occupants() 
     });
 }
 
-#[test]
-fn native_bridge_attach_failure_restores_before_destroying_its_witness() {
-    on_host(|host| {
-        let bridge = host.native_bridge();
-        let original = window_rect(bridge);
-        FAIL_NATIVE_ATTACH.set(true);
-        TRACE_NATIVE_RESTORE.set(true);
-        assert!(
-            TaskbarDisplay::attach(host.root, DisplaySettings::default().content(None)).is_err()
-        );
-        assert_eq!(window_rect(bridge), original);
-        assert!(
-            NATIVE_RESTORE_SAW_VIEW.get(),
-            "rollback must retain the owned view witness"
-        );
-        // SAFETY: query only fixture root's owned child class.
-        unsafe {
-            assert!(
-                FindWindowExW(
-                    Some(host.root),
-                    None,
-                    w!("TrafficMonitorRs.Taskbar.v1"),
-                    None
-                )
-                .is_err()
-            );
-        }
-    });
-}
-
-#[test]
-fn native_bridge_detach_without_owned_witness_never_restores_foreign_geometry() {
-    use traffic_monitor_rs::taskbar::DetachOutcome;
-    on_host(|host| {
-        let bridge = host.native_bridge();
-        let display =
-            TaskbarDisplay::attach(host.root, DisplaySettings::default().content(None)).unwrap();
-        let applied = window_rect(bridge);
-        // SAFETY: destroy only this fixture's monitor child.
-        unsafe {
-            DestroyWindow(display.status().unwrap().window).unwrap();
-        }
-        assert_eq!(display.detach().unwrap(), DetachOutcome::LayoutChanged);
-        assert_eq!(window_rect(bridge), applied);
-    });
-}
-
-#[test]
-fn native_bridge_restore_rejects_a_root_layout_change_during_the_write() {
-    on_host(|host| {
-        let bridge = host.native_bridge();
-        let original = window_rect(bridge);
-        let display =
-            TaskbarDisplay::attach(host.root, DisplaySettings::default().content(None)).unwrap();
-        RESIZE_ROOT_ON_NATIVE_RESTORE.set(true);
-        assert!(
-            display.detach().is_err(),
-            "a matching bridge rectangle cannot verify a changed root generation/layout"
-        );
-        assert_eq!(window_rect(bridge), original);
-        assert_eq!(window_rect(host.root).right, original.right + 100);
-        // SAFETY: only the fixture root is queried; error cleanup still removes its owned view.
-        unsafe {
-            assert!(
-                FindWindowExW(
-                    Some(host.root),
-                    None,
-                    w!("TrafficMonitorRs.Taskbar.v1"),
-                    None
-                )
-                .is_err()
-            );
-        }
-    });
-}
-
 thread_local! {
     static VETO_POSITION_WINDOW: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
-    static FAIL_NATIVE_ATTACH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    static TRACE_NATIVE_RESTORE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    static NATIVE_RESTORE_SAW_VIEW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    static RESIZE_ROOT_ON_NATIVE_RESTORE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[test]
@@ -1872,7 +1262,7 @@ fn total_and_today_reach_both_native_views_without_sampling_or_owning_history() 
 }
 
 #[test]
-fn taskbar_uses_composition_without_a_color_key_on_both_hosts() {
+fn taskbar_uses_composition_without_a_color_key_on_classic_taskbar() {
     use traffic_monitor_rs::taskbar_appearance::{Appearance, Colors, ThemeState};
     fn check(display: &TaskbarDisplay, _colors: &Colors) {
         let window = display.status().unwrap().window;
@@ -1885,10 +1275,7 @@ fn taskbar_uses_composition_without_a_color_key_on_both_hosts() {
         }
     }
     on_host(|host| {
-        for native in [false, true] {
-            if native {
-                host.native_bridge();
-            }
+        {
             let mut appearance = Appearance::default();
             let colors = appearance.resolved_colors(ThemeState::default());
             assert!(colors.is_background_transparent());
@@ -1918,13 +1305,10 @@ fn taskbar_uses_composition_without_a_color_key_on_both_hosts() {
 }
 
 #[test]
-fn repeated_presets_keep_one_live_composition_view_on_both_taskbar_hosts() {
+fn repeated_presets_keep_one_live_composition_view_on_classic_taskbar() {
     use traffic_monitor_rs::taskbar_appearance::{Appearance, ThemeState};
     on_host(|host| {
-        for native in [false, true] {
-            if native {
-                host.native_bridge();
-            }
+        {
             let mut appearance = Appearance::default();
             let content = |appearance: &Appearance| {
                 appearance.content(
@@ -2072,50 +1456,6 @@ fn shell_layout_events_also_hide_and_reposition_the_transparent_ranking_area() {
     shell_layout_events(60);
 }
 
-#[test]
-fn native_shell_layout_events_rearm_after_rebuilding_the_owned_view() {
-    on_host(|host| {
-        let bridge = host.native_bridge();
-        let original = window_rect(bridge);
-        let mut display = TaskbarDisplay::attach(
-            host.root,
-            DisplaySettings::default()
-                .content(None)
-                .with_ranking_area(60),
-        )
-        .unwrap();
-        for _ in 0..3 {
-            let previous = display.interaction_window();
-            // SAFETY: emulate the Shell resetting this fixture's native bridge to full width.
-            unsafe {
-                SetWindowPos(
-                    bridge,
-                    None,
-                    0,
-                    0,
-                    original.right - original.left,
-                    original.bottom - original.top,
-                    SWP_NOACTIVATE | SWP_NOZORDER,
-                )
-                .unwrap();
-            }
-            wait_for_shell_layout_request(host.root, &display);
-            assert!(!display.status().unwrap().visible);
-            display.reconcile().unwrap();
-            let current = display.status().unwrap();
-            assert!(current.visible);
-            assert_ne!(current.window, previous);
-            assert_eq!(
-                window_rect(bridge).left,
-                window_rect(display.ranking_area().unwrap()).right
-            );
-            assert_pointer_coverage(&display);
-        }
-        display.detach().unwrap();
-        assert_eq!(window_rect(bridge), original);
-    });
-}
-
 fn wait_for_shell_layout_request(controller: HWND, display: &TaskbarDisplay) {
     // No taskbar timer exists in this fixture. Only a real host event may request layout.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
@@ -2241,36 +1581,6 @@ unsafe extern "system" fn fixture_proc(
                     FindWindowExW(Some(root), None, w!("TrafficMonitorRs.Taskbar.v1"), None)
             {
                 SendMessageW(view, WM_PAINT, None, None);
-                if FAIL_NATIVE_ATTACH.replace(false) {
-                    let bounds = window_rect(view);
-                    SetWindowPos(
-                        view,
-                        None,
-                        0,
-                        0,
-                        bounds.right - bounds.left + 1,
-                        bounds.bottom - bounds.top,
-                        SWP_NOACTIVATE | SWP_NOZORDER,
-                    )
-                    .unwrap();
-                } else if window_rect(hwnd).left == window_rect(root).left {
-                    if TRACE_NATIVE_RESTORE.get() {
-                        NATIVE_RESTORE_SAW_VIEW.set(true);
-                    }
-                    if RESIZE_ROOT_ON_NATIVE_RESTORE.replace(false) {
-                        let bounds = window_rect(root);
-                        SetWindowPos(
-                            root,
-                            None,
-                            bounds.left,
-                            bounds.top,
-                            bounds.right - bounds.left + 100,
-                            bounds.bottom - bounds.top,
-                            SWP_NOACTIVATE | SWP_NOZORDER,
-                        )
-                        .unwrap();
-                    }
-                }
             }
         }
     }
@@ -2638,10 +1948,7 @@ fn repeated_taskbar_frames_skip_native_updates_and_recover_destroyed_windows() {
         unsafe { DefSubclassProc(hwnd, message, wp, lp) }
     }
     on_host(|host| {
-        for native in [false, true] {
-            if native {
-                host.native_bridge();
-            }
+        {
             TEXT_UPDATES.set(0);
             let mut appearance = Appearance::default();
             let content = |appearance: &Appearance, observation| {
@@ -2757,47 +2064,41 @@ fn transparent_composition_children_allow_the_shell_backdrop_to_repaint_without_
 fn transparent_background_retains_native_pointer_hit_testing_across_the_monitor() {
     use traffic_monitor_rs::taskbar_appearance::{Appearance, ThemeState};
     on_host(|host| {
-        for native in [false, true] {
-            if native {
-                host.native_bridge();
-            }
-            let mut appearance = Appearance::default();
-            let content = |appearance: &Appearance, sequence| {
-                appearance.content(
-                    memory_content(MemoryReading::sample()).with_ranking_area(80),
-                    None,
-                    sequence,
-                    ThemeState::default(),
-                )
-            };
-            let mut display = TaskbarDisplay::attach(host.root, content(&appearance, 0)).unwrap();
-            let original = display.status().unwrap().view;
-            for (sequence, transparent) in [false, true, true, false, true].into_iter().enumerate()
-            {
-                appearance.colors.set_background_transparent(transparent);
-                display
-                    .update(content(&appearance, sequence as u64))
-                    .unwrap();
-                display.reconcile().unwrap();
-                assert_eq!(display.status().unwrap().view, original);
-                assert_pointer_coverage(&display);
-                let visual = display.status().unwrap().window;
-                assert_eq!(display.interaction_window(), visual);
-                let input = display.interaction_window();
-                display.reconcile().unwrap();
-                assert_eq!(
-                    display.interaction_window(),
-                    input,
-                    "stable updates retain the anchor"
-                );
-            }
+        let mut appearance = Appearance::default();
+        let content = |appearance: &Appearance, sequence| {
+            appearance.content(
+                memory_content(MemoryReading::sample()).with_ranking_area(80),
+                None,
+                sequence,
+                ThemeState::default(),
+            )
+        };
+        let mut display = TaskbarDisplay::attach(host.root, content(&appearance, 0)).unwrap();
+        let original = display.status().unwrap().view;
+        for (sequence, transparent) in [false, true, true, false, true].into_iter().enumerate() {
+            appearance.colors.set_background_transparent(transparent);
+            display
+                .update(content(&appearance, sequence as u64))
+                .unwrap();
+            display.reconcile().unwrap();
+            assert_eq!(display.status().unwrap().view, original);
+            assert_pointer_coverage(&display);
             let visual = display.status().unwrap().window;
+            assert_eq!(display.interaction_window(), visual);
             let input = display.interaction_window();
-            let area = display.ranking_area().unwrap();
-            display.detach().unwrap();
-            for window in [visual, input, area] {
-                assert!(!unsafe { IsWindow(Some(window)).as_bool() });
-            }
+            display.reconcile().unwrap();
+            assert_eq!(
+                display.interaction_window(),
+                input,
+                "stable updates retain the anchor"
+            );
+        }
+        let visual = display.status().unwrap().window;
+        let input = display.interaction_window();
+        let area = display.ranking_area().unwrap();
+        display.detach().unwrap();
+        for window in [visual, input, area] {
+            assert!(!unsafe { IsWindow(Some(window)).as_bool() });
         }
     });
 }
@@ -2837,10 +2138,7 @@ fn monitor_pointer_targets_do_not_inherit_the_shell_startup_busy_cursor() {
         unsafe {
             let original_cursor = GetCursor();
             let arrow = LoadCursorW(None, IDC_ARROW).unwrap();
-            for native in [false, true] {
-                if native {
-                    host.native_bridge();
-                }
+            {
                 for transparent in [false, true] {
                     let mut appearance = Appearance::default();
                     appearance.colors.set_background_transparent(transparent);
@@ -2886,7 +2184,7 @@ fn monitor_pointer_targets_do_not_inherit_the_shell_startup_busy_cursor() {
                             assert_eq!(
                                 GetCursor(),
                                 arrow,
-                                "taskbar client inherited busy cursor: native={native} transparent={transparent} surface={surface} target={target:?}; forwarded={}",
+                                "taskbar client inherited busy cursor: classic=true transparent={transparent} surface={surface} target={target:?}; forwarded={}",
                                 state.forwarded.get()
                             );
                         }
@@ -3015,13 +2313,10 @@ fn assert_pointer_coverage(display: &TaskbarDisplay) {
 }
 
 #[test]
-fn transparent_composition_view_recovers_its_pointer_target_on_both_hosts() {
+fn transparent_composition_view_recovers_its_pointer_target_on_classic_taskbar() {
     use traffic_monitor_rs::taskbar_appearance::{Appearance, ThemeState};
     on_host(|host| {
-        for native in [false, true] {
-            if native {
-                host.native_bridge();
-            }
+        {
             let content = Appearance::default().content(
                 memory_content(MemoryReading::sample()),
                 None,
@@ -3066,10 +2361,7 @@ fn native_pointer_selected_right_click_and_double_click_reach_the_controller() {
     use traffic_monitor_rs::taskbar_appearance::{Appearance, ThemeState};
     use windows::Win32::Foundation::POINT;
     on_host(|host| {
-        for native in [false, true] {
-            if native {
-                host.native_bridge();
-            }
+        {
             for transparent in [false, true] {
                 let mut appearance = Appearance::default();
                 appearance.colors.set_background_transparent(transparent);
@@ -3145,10 +2437,7 @@ fn pointer_selected_process_rows_and_gap_preserve_ranking_actions() {
             1000,
         )
         .unwrap();
-        for native in [false, true] {
-            if native {
-                host.native_bridge();
-            }
+        {
             for transparent in [false, true] {
                 let mut appearance = Appearance::default();
                 appearance.colors.set_background_transparent(transparent);

@@ -491,9 +491,8 @@ mod tests {
                 windows::Win32::UI::WindowsAndMessaging::GWLP_USERDATA,
                 (&raw const *state) as isize,
             );
-            let reservation = if let Some(mut lease) = native_lease {
-                let (_, _, reserved) = lease.bounds(100, 0).unwrap();
-                lease.apply(reserved).unwrap();
+            let reservation = if let Some(lease) = native_lease {
+                // Metadata-only resolver fixture; real XAML reservation is exercised separately.
                 Reservation::Native(lease)
             } else {
                 let original_buttons = rect(buttons).unwrap();

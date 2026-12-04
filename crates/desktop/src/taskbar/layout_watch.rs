@@ -136,11 +136,7 @@ impl TaskbarDisplay {
             }
             super::Reservation::Native(lease) => {
                 let parent = super::translated(lease.original, lease.original, rect(self.parent)?);
-                (
-                    lease.bridge,
-                    parent,
-                    super::translated(lease.applied, lease.original, parent),
-                )
+                (lease.bridge, parent, parent)
             }
         };
         self.state.layout_watch.geometry.set(Some(Geometry {

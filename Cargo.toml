@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/core", "crates/desktop", "crates/service"]
+members = ["crates/core", "crates/desktop", "crates/service", "crates/taskbar-layout"]
 default-members = ["crates/desktop"]
 resolver = "3"
 

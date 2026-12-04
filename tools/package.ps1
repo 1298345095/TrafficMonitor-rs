@@ -45,6 +45,8 @@ try {
     $serviceArguments = $commonArguments + @('--package', $productPackages['service'].name, '--bin', 'traffic-monitor-service')
     & cargo @serviceArguments 1> (Join-Path $output 'service-build.jsonl') 2> (Join-Path $output 'service-build.log')
     if ($LASTEXITCODE -ne 0) { throw "Service release build failed: inspect $output/service-build.log" }
+    & cargo @commonArguments --package traffic-monitor-taskbar-layout --lib 1> (Join-Path $output 'taskbar-layout-build.jsonl') 2> (Join-Path $output 'taskbar-layout-build.log')
+    if ($LASTEXITCODE -ne 0) { throw "Taskbar layout DLL build failed: inspect $output/taskbar-layout-build.log" }
     $release = Join-Path $TargetDirectory 'x86_64-pc-windows-msvc/release'
     $productExecutables = @('TrafficMonitor-rs.exe','traffic-monitor-service.exe') | ForEach-Object { Join-Path $release $_ }
     $cargoMessages = @((Join-Path $output 'desktop-build.jsonl'), (Join-Path $output 'service-build.jsonl'))
@@ -54,6 +56,7 @@ try {
     $suffix = if ($SelfContained) { '-self-contained' } else { '' }
     $package = Join-Path $output "TrafficMonitor-rs-$buildId-windows-x64$suffix"
     New-Item -ItemType Directory -Path $package | Out-Null
+    Copy-Item -LiteralPath (Join-Path $release 'traffic_monitor_taskbar_layout.dll') -Destination $package
     $symbolArchives = @()
     foreach ($entry in @(@{name='TrafficMonitor-rs'; role='desktop'}, @{name='traffic-monitor-service'; role='service'})) {
         $pdbName = $entry.name.Replace('-', '_') + '.pdb'
