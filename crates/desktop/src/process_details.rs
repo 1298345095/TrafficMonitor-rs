@@ -487,11 +487,11 @@ impl ActivityState {
 pub fn format_process_start(value: Option<u64>) -> String {
     use windows_time::DateTime;
     let Some(value) = value else {
-        return "身份不可用".into();
+        return l10n::text("ui.identity_unavailable").into();
     };
     // FileTimeToSystemTime accepts only FILETIMEs with the high bit clear.
     let Ok(ticks) = i64::try_from(value) else {
-        return "时间不可用".into();
+        return l10n::text("ui.time_unavailable").into();
     };
     let date = DateTime::from_ticks(ticks);
     format!(

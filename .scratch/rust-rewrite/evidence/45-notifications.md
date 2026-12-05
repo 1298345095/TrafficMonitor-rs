@@ -45,10 +45,10 @@
 
 实现提交 `1e87032`，先以 `fe858e6` 合入网络详情集成 `18997ed`，再以 `d731474` 合入显示设置集成 `fc92b2b`。主窗口接线冲突全部保留双方意图：显示设置、网络详情、历史和提醒各自入口及 modeless 导航均保留。未改任务 18 的历史写入/合并代码。
 
-合后 [fmt](45-integration-fmt.log)、[check](45-integration-check.log)、[全 tests](45-integration-tests.log)、[严格 Clippy](45-integration-clippy.log) 均 exit 0；`git diff --check` 通过。可见通知证据复用此前一次，不重复通知；后续验证全为不可见/fixture/loopback。独立 merger 仍负责候选复核与最终合入。
+合后 [fmt](https://github.com/1298345095/TrafficMonitor-rs/blob/bd4cf2f48a132a0924158a5d41507784f0e0c16d/.scratch/rust-rewrite/evidence/45-integration-fmt.log)、[check](45-integration-check.log)、[全 tests](45-integration-tests.log)、[严格 Clippy](45-integration-clippy.log) 均 exit 0；`git diff --check` 通过。可见通知证据复用此前一次，不重复通知；后续验证全为不可见/fixture/loopback。独立 merger 仍负责候选复核与最终合入。
 
 ## 独立审查与最终合入（2026-10-15）
 
 - 固定范围 `fc92b2bb29cc4da9ac94cceff0885b278b683c36...217f6302687bce56908aeb6dc6da897939322920`；规范与需求分别由独立审查者只读核对，均为 0 项发现。复核固定 Lite 的默认值、阈值范围、`>=`、MB/GB 二进制单位，以及日期/恢复/不可用/重复提醒规则、设置保存加载、后续 16 导入应用边界和托盘诊断接线。
-- `--no-ff` 合并为 `238aa0f163dca37ca60503d077fcfaf6aa5d915e`，未改动候选实现。合后 `cargo fmt --all -- --check`、`cargo check --all-targets`、`cargo test --all-targets`、`cargo clippy --all-targets -- -D warnings` 均 exit 0；61 个测试通过，1 个既有 crash 子进程入口保持 ignored。独立日志为 [fmt](45-merger-fmt.log)、[check](45-merger-check.log)、[tests](45-merger-tests.log)、[Clippy](45-merger-clippy.log)。Cargo 构建目录仅通过进程局部 `CARGO_TARGET_DIR=E:/RIIR/TrafficMonitor-rs-notes/build-integration` 指定。
+- `--no-ff` 合并为 `238aa0f163dca37ca60503d077fcfaf6aa5d915e`，未改动候选实现。合后 `cargo fmt --all -- --check`、`cargo check --all-targets`、`cargo test --all-targets`、`cargo clippy --all-targets -- -D warnings` 均 exit 0；61 个测试通过，1 个既有 crash 子进程入口保持 ignored。独立日志为 [fmt](https://github.com/1298345095/TrafficMonitor-rs/blob/bd4cf2f48a132a0924158a5d41507784f0e0c16d/.scratch/rust-rewrite/evidence/45-merger-fmt.log)、[check](45-merger-check.log)、[tests](45-merger-tests.log)、[Clippy](45-merger-clippy.log)。Cargo 构建目录仅通过进程局部 `CARGO_TARGET_DIR=E:/RIIR/TrafficMonitor-rs-notes/build-integration` 指定。
 - 新增原生窗口测试在独立子进程创建私有 desktop 并设置该线程 desktop，不调用 `SwitchDesktop`；设置均写临时 store，未污染日常提醒设置。独立复核没有启动实际桌面/任务栏程序或发送通知。此前唯一一次受控通知的 Shell 接受、展示/超时回调和清理证据继续有效；不把它扩大为肉眼确认或通知策略保证。

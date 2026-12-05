@@ -21,7 +21,7 @@ Retained acceptance evidence was inspected rather than rerun: `28-native-probe.l
 The merged source was checked with `CARGO_TARGET_DIR=E:/RIIR/TrafficMonitor-rs-notes/build-resume28`, `CARGO_BUILD_JOBS=2` and process-only `PATH` prefix `D:/Windows Kits/10/bin/10.0.26100.0/x64`. All commands exited 0:
 
 - `cargo test --all-targets`: **123 passed, 0 failed, 2 ignored**. [Raw log](28-merger-all-tests.log). The ignored tests are the existing manual bounded CPU-load observation and the crash-probe child entry (its parent exercises it separately).
-- `cargo fmt --all -- --check`: passed with no output. [Raw log](28-merger-fmt.log).
+- `cargo fmt --all -- --check`: passed with no output. [Raw log](https://github.com/1298345095/TrafficMonitor-rs/blob/bd4cf2f48a132a0924158a5d41507784f0e0c16d/.scratch/rust-rewrite/evidence/28-merger-fmt.log).
 - `cargo clippy --all-targets -- -D warnings`: passed. [Raw log](28-merger-clippy.log).
 
 The all-target suite includes eight GPU boundary tests, the five hidden native GPU/settings-control checks, and fourteen host import tests. No additional hardware load, visible UI, service/ETW, UAC, real user-data or system-display operation was performed for this review. Dedicated-merger conclusion: **Standards 0 findings; Spec 0 findings; ticket 28 acceptance evidence is sufficient to resolve within its documented environment and limitations.**

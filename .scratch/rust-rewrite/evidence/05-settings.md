@@ -46,4 +46,4 @@
 
 集成基线为 `18997ed2015a73c357b541de94913f4c6975de62`，已含任务 30 及其动态链路速率变化不丢弃公网 IP 结果的修复。合并仅在 `desktop.rs` 的导入与 `main.rs` 的模块声明发生冲突，均保留两边内容；任务 30 的窗口、40600 命令和监控刷新接线保留，任务 05 使用独立的 1500–1507 控件与 40400 命令。
 
-合并后 [格式](05-integration-fmt.log)、[全部目标编译](05-integration-check.log)、[全部目标测试](05-integration-tests.log) 和 [严格 Clippy](05-integration-clippy.log) 均通过：56 passed、1 ignored（既有 `crash_probe`），包括 12 个隔离桌面任务栏 fixture。检查仅对当前命令设置 `CARGO_TARGET_DIR=E:/RIIR/TrafficMonitor-rs-notes/build-integration`。本次集成没有启动真实桌面程序或新增实机验收；上方原生设置证据仍对应候选构建，Explorer / DPI / 服务等专项结果由相应票据单独记录。
+合并后 [格式](https://github.com/1298345095/TrafficMonitor-rs/blob/bd4cf2f48a132a0924158a5d41507784f0e0c16d/.scratch/rust-rewrite/evidence/05-integration-fmt.log)、[全部目标编译](05-integration-check.log)、[全部目标测试](05-integration-tests.log) 和 [严格 Clippy](05-integration-clippy.log) 均通过：56 passed、1 ignored（既有 `crash_probe`），包括 12 个隔离桌面任务栏 fixture。检查仅对当前命令设置 `CARGO_TARGET_DIR=E:/RIIR/TrafficMonitor-rs-notes/build-integration`。本次集成没有启动真实桌面程序或新增实机验收；上方原生设置证据仍对应候选构建，Explorer / DPI / 服务等专项结果由相应票据单独记录。

@@ -207,7 +207,7 @@ impl ShortcutStore {
         };
         let value: serde_json::Value = serde_json::from_slice(&bytes)?;
         if value["version"] != 1 {
-            return Err(invalid("不支持的双击动作设置版本"));
+            return Err(invalid("ui.unsupported_double_click_preference_version"));
         }
         let choice: ShortcutChoice = serde_json::from_value(value["choice"].clone())?;
         validate(host, &choice)?;
@@ -243,10 +243,12 @@ impl ShortcutStore {
 /// Rejects actions unavailable on this host and invalid explicit executable choices.
 pub fn validate(host: Host, choice: &ShortcutChoice) -> io::Result<()> {
     if !host.choices().contains(&choice.action) {
-        return Err(invalid("此窗口不支持所选双击动作"));
+        return Err(invalid(
+            "ui.this_host_does_not_support_the_selected_double_click_action",
+        ));
     }
     if choice.program.as_os_str().to_string_lossy().contains('\0') {
-        return Err(invalid("程序路径包含无效字符"));
+        return Err(invalid("ui.the_program_path_contains_an_invalid_character"));
     }
     if choice.action == Action::Program {
         validate_program(&choice.program)?;
@@ -259,7 +261,9 @@ fn validate_program(path: &Path) -> io::Result<()> {
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
     {
-        return Err(invalid("请选择完整的 .exe 程序路径（不支持命令或参数）"));
+        return Err(invalid(
+            "ui.select_an_absolute_exe_path_commands_and_arguments_are_not_supported",
+        ));
     }
     Ok(())
 }
@@ -270,7 +274,7 @@ fn validate_program(path: &Path) -> io::Result<()> {
 pub fn launch_program(path: &Path) -> io::Result<Child> {
     validate_program(path)?;
     if !fs::metadata(path)?.is_file() {
-        return Err(invalid("所选程序不是文件"));
+        return Err(invalid("ui.the_selected_program_is_not_a_file"));
     }
     Command::new(path).spawn()
 }

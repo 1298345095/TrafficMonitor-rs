@@ -94,7 +94,7 @@ and optimistic `reference_valid` status meaning valid counter status/count;
 that boolean does not validate the provider-derived timestamp conversion.
 
 [report.json](report.json), [reference.json](reference.json),
-[Rust stdout](rust-frequency.log), [stderr](rust-frequency-stderr.log),
+[Rust stdout](rust-frequency.log), [stderr](https://github.com/1298345095/TrafficMonitor-rs/blob/bd4cf2f48a132a0924158a5d41507784f0e0c16d/.scratch/rust-rewrite/evidence/27-frequency/quiet-c2cab0d/rust-frequency-stderr.log),
 [receipt](ready-before.json) and [hashes](hashes.json) are byte-identical copies
 of the canonical originals in
 `E:/RIIR/TrafficMonitor-rs-notes/ticket27-c2cab0d-quiet-once/`. No raw timestamp

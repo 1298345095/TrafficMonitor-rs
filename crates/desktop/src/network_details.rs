@@ -265,20 +265,20 @@ fn bytes(value: u64) -> String {
 }
 fn type_text(value: u32) -> String {
     let name = match value {
-        1 => "其他",
-        6 => "以太网",
-        9 => "令牌环",
+        1 => "ui.other",
+        6 => "ui.ethernet",
+        9 => "ui.token_ring",
         15 => "FDDI",
         23 => "PPP",
-        24 => "回环",
+        24 => "ui.loopback",
         37 => "ATM",
         71 => "Wi-Fi",
-        131 => "隧道",
+        131 => "ui.tunnel",
         144 => "IEEE 1394",
         237 => "WiMAX",
         243 => "WWAN GSM",
         244 => "WWAN CDMA",
-        _ => "未知",
+        _ => "ui.unknown",
     };
     format!("{} ({value})", crate::localization::text(name))
 }

@@ -6,7 +6,7 @@
 
 - [14 个 library 测试](14-recovery/ticket14-final-lib.log)全部通过：真实私有 Windows 命名管道断连与重新绑定、清除不可用速率、重连不重放已消费快照、非交互 Start 边界、注销终止 latch、native callback 心跳 freshness / replay、无网络包时仍健康、snapshot polling 不能掩盖消费停滞、重试退避预算、PID 创建时间 owner 检查及原有 collector loss 身份验证。
 - [10 个 service protocol 测试](14-recovery/ticket14-freeze-service.log)全部通过；没有注册服务或启动 ETW。断连测试用隔离的真实 OS pipe，不把 SCM 状态替身冒称为实际服务退出。
-- 最终 [strict all-target Clippy](14-recovery/ticket14-freeze-clippy.log)、[fmt check](14-recovery/ticket14-freeze-fmt.log)及 [observer build](14-recovery/ticket14-observer-build.log)通过。综合完整 suite 由根代理统一执行，避免重复运行其他票的实际窗口 fixture。
+- 最终 [strict all-target Clippy](14-recovery/ticket14-freeze-clippy.log)、[fmt check](https://github.com/1298345095/TrafficMonitor-rs/blob/bd4cf2f48a132a0924158a5d41507784f0e0c16d/.scratch/rust-rewrite/evidence/14-recovery/ticket14-freeze-fmt.log)及 [observer build](14-recovery/ticket14-observer-build.log)通过。综合完整 suite 由根代理统一执行，避免重复运行其他票的实际窗口 fixture。
 - [红阶段](14-recovery/ticket14-red.log)记录初始 retry API 缺失；随后行为与 policy 测试转绿。中间合并期间的构建诊断没有被计为通过记录。
 - [外部 fault helper 静态检查](14-recovery/fault-helper-static-check.txt)：PowerShell parser 与提取出的 C# P/Invoke / timer 声明编译通过；没有调用任何 fault helper native 函数，没有创建恢复 timer，没有执行暂停或强退。
 
@@ -30,7 +30,7 @@
 
 独立修复 `4e78e0b144f0b0d96e3210a29b1f9595b5cf6c1e` 让 Install 与 Update 共用 `configure_recovery`。源码路径检查：Update 在取得 SERVICE_ALL_ACCESS、核实注册/状态及固定目标目录后、进入 binary transaction 前应用 2/10/60 秒策略。若之后 binary rollback 恢复旧文件，新策略有意保留；没有声称所有配置字节不变。新增独立 `recovery_policy` maintenance 事件区分 applied / failed，保留精确 Windows 错误及策略确认状态，不覆盖 collector run marker。
 
-[诊断红阶段](14-recovery/ticket14-policy-log-red.log)、[4 个真实文件事务/maintenance marker 测试](14-recovery/ticket14-policy-log-green.log)、[strict Clippy](14-recovery/ticket14-policy-final-clippy.log)及 [fmt](14-recovery/ticket14-policy-final-fmt.log)通过。测试记录给定 native 结果的日志语义，没有调用 SCM，也不作为 native 策略修改证明。实际批次需对旧 09/21 注册先后执行 QueryServiceConfig2，并核对实际 2/10/60 秒重启；仍待根代理协调。
+[诊断红阶段](14-recovery/ticket14-policy-log-red.log)、[4 个真实文件事务/maintenance marker 测试](14-recovery/ticket14-policy-log-green.log)、[strict Clippy](14-recovery/ticket14-policy-final-clippy.log)及 [fmt](https://github.com/1298345095/TrafficMonitor-rs/blob/bd4cf2f48a132a0924158a5d41507784f0e0c16d/.scratch/rust-rewrite/evidence/14-recovery/ticket14-policy-final-fmt.log)通过。测试记录给定 native 结果的日志语义，没有调用 SCM，也不作为 native 策略修改证明。实际批次需对旧 09/21 注册先后执行 QueryServiceConfig2，并核对实际 2/10/60 秒重启；仍待根代理协调。
 
 ## 综合源收敛
 

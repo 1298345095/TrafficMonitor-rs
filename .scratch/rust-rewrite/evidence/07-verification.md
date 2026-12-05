@@ -13,7 +13,7 @@
 5. 未完成及转储缺失状态测试先缺少 `missing`，加入健康启动检查后通过。
 6. 实际 x64 异常上下文携带 XSTATE 位，但本模块只复制固定 CONTEXT；新增转储级测试先读到 `0x40` 而失败。现明确去除此扩展位并保留 AMD64 位，测试通过，避免宣称/读取未拥有的扩展缓冲区。
 
-最终合并后 `cargo fmt --check`、`cargo check --all-targets`、`cargo clippy --all-targets -- -D warnings`、`cargo test --all-targets`、release 桌面及 probe 构建均成功。共 32 个测试通过；1 个被标记 ignored 的 `crash_probe` 仅由父测试作为受控子进程显式执行，不是未做验收。见 [fmt](07-fmt.log)、[check](07-check.log)、[clippy](07-clippy.log)、[tests](07-tests.log)、[build](07-build.log)。一度遇到 C 盘 OS error 112，空间由其他已完成工作树归档释放后重试通过；本票没有通过 clean 隐藏构建关联问题。
+最终合并后 `cargo fmt --check`、`cargo check --all-targets`、`cargo clippy --all-targets -- -D warnings`、`cargo test --all-targets`、release 桌面及 probe 构建均成功。共 32 个测试通过；1 个被标记 ignored 的 `crash_probe` 仅由父测试作为受控子进程显式执行，不是未做验收。见 [fmt](https://github.com/1298345095/TrafficMonitor-rs/blob/bd4cf2f48a132a0924158a5d41507784f0e0c16d/.scratch/rust-rewrite/evidence/07-fmt.log)、[check](07-check.log)、[clippy](07-clippy.log)、[tests](07-tests.log)、[build](07-build.log)。一度遇到 C 盘 OS error 112，空间由其他已完成工作树归档释放后重试通过；本票没有通过 clean 隐藏构建关联问题。
 
 ## release 原生验证
 

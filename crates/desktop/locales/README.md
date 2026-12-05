@@ -25,3 +25,8 @@ The immutable startup language is passed explicitly to rust-i18n; saving a new
 choice takes effect after restarting. Only `localization::legacy_status` accepts
 canonical Chinese statuses from old import receipts. New UI code uses IDs through
 `localization::text`, `lookup`, or `format`.
+
+Some import messages therefore have no literal ID references in source. Keep
+their Chinese text and translations when pruning unused messages.
+`tests/fixtures/legacy-import-statuses.json` freezes known import phrases and
+their English translations; the localization tests check the compiled backend.

@@ -25,7 +25,7 @@ The ordinary-user controlled disk probe used a maximum 64 MiB file for 10,003 ms
 The merger's gate ran against the merged root checkout at `ae34f3c7577d79c1fb33dfcffb7bd0d4951110f6`, using `CARGO_TARGET_DIR=E:/RIIR/TrafficMonitor-rs-notes/build-ticket29`, jobs 2, and process-only PATH prefix `D:/Windows Kits/10/bin/10.0.26100.0/x64`. All commands exited 0:
 
 - `cargo test --all-targets -j 2`: **141 passed, 0 failed, 2 existing ignored**. [Raw log](29-merger-all-tests.log).
-- `cargo fmt --all -- --check`: passed without output. [Raw log](29-merger-fmt.log).
+- `cargo fmt --all -- --check`: passed without output. [Raw log](https://github.com/1298345095/TrafficMonitor-rs/blob/bd4cf2f48a132a0924158a5d41507784f0e0c16d/.scratch/rust-rewrite/evidence/29-merger-fmt.log).
 - `cargo clippy --all-targets -j 2 -- -D warnings`: passed. [Raw log](29-merger-clippy.log).
 
 The two ignored tests are the pre-existing manual bounded CPU-load observation and crash-probe child entry. Only ticket/index/review documentation changed after the successful runtime gate; no source changed.

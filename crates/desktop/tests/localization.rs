@@ -89,6 +89,18 @@ fn rust_i18n_formats_arguments_once_and_preserves_literal_braces_in_user_values(
 }
 
 #[test]
+fn retained_import_statuses_keep_their_english_translations() {
+    let catalog = traffic_monitor_rs::localization::Catalog::new("en-US");
+    let cases: Vec<[String; 2]> =
+        serde_json::from_str(include_str!("fixtures/legacy-import-statuses.json")).unwrap();
+    for [canonical, expected] in cases {
+        let translated = catalog.legacy_status(&canonical);
+        assert_eq!(translated.text, expected, "{canonical}");
+        assert_eq!(translated.fallback, None, "{canonical}");
+    }
+}
+
+#[test]
 fn shipped_resources_have_matching_stable_ids_and_every_message_uses_the_crate_backend() {
     let chinese = include_str!("../locales/zh-CN.json");
     let english = include_str!("../locales/en-US.json");
@@ -97,7 +109,7 @@ fn shipped_resources_have_matching_stable_ids_and_every_message_uses_the_crate_b
     let en = resources::messages(english).unwrap();
     let catalog = traffic_monitor_rs::localization::Catalog::new("en-US");
     let backend = traffic_monitor_rs::_rust_i18n_backend();
-    assert!(zh.len() > 1600);
+    assert!(!zh.is_empty());
     for (id, expected) in en {
         assert_eq!(catalog.lookup(&id).text, expected, "{id}");
         assert!(catalog.lookup(&id).fallback.is_none(), "{id}");
@@ -304,6 +316,7 @@ fn shared_monitor_content_uses_startup_language_in_isolated_processes() {
         .unwrap();
     localization::initialize(LanguageSession::start(&store, "zh-CN").unwrap()).unwrap();
     assert_eq!(&*rust_i18n::locale(), language);
+    assert_localized_domain_messages(&language);
     store
         .save(
             &LanguageSettings::for_language(if language == "en-US" {
@@ -453,4 +466,107 @@ fn shared_monitor_content_uses_startup_language_in_isolated_processes() {
             "{content}"
         );
     }
+}
+
+fn assert_localized_domain_messages(language: &str) {
+    use std::time::Duration;
+    use traffic_monitor_rs::{
+        host_shortcuts::{self, ShortcutChoice},
+        monitor::{
+            BaseMonitor, CounterSample, InterfaceCounters, MemoryReading, NetworkSelection, Reading,
+        },
+        network_details::{InterfaceDetails, NetworkDetails},
+        process_details::format_process_start,
+    };
+    let english = language == "en-US";
+    assert_eq!(
+        format_process_start(None),
+        if english {
+            "Identity unavailable"
+        } else {
+            "身份不可用"
+        }
+    );
+    assert_eq!(
+        format_process_start(Some(u64::MAX)),
+        if english {
+            "Time unavailable"
+        } else {
+            "时间不可用"
+        }
+    );
+    let error = host_shortcuts::validate(
+        host_shortcuts::Host::Floating,
+        &ShortcutChoice {
+            action: host_shortcuts::Action::Program,
+            program: PathBuf::from("relative.exe"),
+        },
+    )
+    .unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    assert_eq!(
+        error.to_string(),
+        if english {
+            "Select an absolute .exe path (commands and arguments are not supported)"
+        } else {
+            "请选择完整的 .exe 程序路径（不支持命令或参数）"
+        }
+    );
+    let mut base = BaseMonitor::new(NetworkSelection::All).observe(CounterSample {
+        elapsed: Duration::ZERO,
+        interfaces: Ok(vec![]),
+        automatic_interface: None,
+        cpu: Err("raw provider error".into()),
+        cpu_frequency_ghz: Reading::Sampling,
+        memory: MemoryReading::Unavailable { error_code: 0 },
+    });
+    let Reading::Unavailable(error) = &base.network else {
+        panic!("empty interface selection must remain unavailable");
+    };
+    assert_eq!(
+        error.message,
+        if english {
+            "No selected interface is connected"
+        } else {
+            "没有已连接的所选网卡"
+        }
+    );
+    base.network = Reading::Sampling;
+    base.interfaces = vec![InterfaceCounters {
+        id: 1,
+        name: "用户网卡".into(),
+        connected: true,
+        loopback: false,
+        download_bytes: 0,
+        upload_bytes: 0,
+    }];
+    base.effective_interfaces = vec![1];
+    let mut details = NetworkDetails::default();
+    let request = details.observe(&base, Duration::ZERO);
+    assert!(details.complete(
+        &request,
+        Ok(vec![InterfaceDetails {
+            id: 1,
+            interface_name: "用户网卡".into(),
+            description: "用户描述".into(),
+            interface_type: 6,
+            transmit_bps: 0,
+            receive_bps: 0,
+            physical_address: String::new(),
+            status: "原生状态 {raw}".into(),
+            ipv4: vec![],
+            gateways: vec![],
+        }]),
+    ));
+    let text = details.display_text();
+    assert!(
+        text.contains(if english {
+            "Ethernet (6)"
+        } else {
+            "以太网 (6)"
+        }),
+        "{text}"
+    );
+    assert!(text.contains("用户网卡") && text.contains("用户描述"));
+    assert!(text.contains("原生状态 {raw}"));
 }

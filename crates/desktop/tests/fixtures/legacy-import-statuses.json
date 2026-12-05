@@ -1,0 +1,238 @@
+[
+  [
+    "主悬浮窗",
+    "Main floating window"
+  ],
+  [
+    "主显示器",
+    "Primary display"
+  ],
+  [
+    "任务栏外观",
+    "Taskbar appearance"
+  ],
+  [
+    "任务栏外观保存已尝试，但导入状态未能保存",
+    "Taskbar appearance save attempted, but import status could not be saved"
+  ],
+  [
+    "保留的任务栏外观状态未能保存；新建设置已撤回，可重试",
+    "Could not save retained taskbar appearance status; the new settings were removed and can be retried"
+  ],
+  [
+    "保留的配置导入记录不存在",
+    "Retained settings import record does not exist"
+  ],
+  [
+    "允许悬浮窗越出屏幕边界",
+    "Allow floating window outside screen bounds"
+  ],
+  [
+    "关",
+    "Off"
+  ],
+  [
+    "再次导入完成。",
+    "Reimport completed."
+  ],
+  [
+    "再次导入完成（有失败项）。",
+    "Reimport completed (some items failed)."
+  ],
+  [
+    "再次导入：默认保留自上次导入后修改的设置组。",
+    "Reimport: by default, preserve setting groups changed since the previous import."
+  ],
+  [
+    "副显示器",
+    "Secondary display"
+  ],
+  [
+    "单行排列",
+    "Single row"
+  ],
+  [
+    "双行排列",
+    "Two rows"
+  ],
+  [
+    "启动检查更新",
+    "Check for updates at startup"
+  ],
+  [
+    "外观激活记录未保存；原外观设置已恢复，可重试",
+    "Appearance activation receipt could not be saved; previous appearance settings were restored. Retry is available."
+  ],
+  [
+    "失败：托盘序号须为 0–5，开关须为布尔值；原值保留",
+    "Failed: tray index must be 0–5 and switches must be boolean; original value retained"
+  ],
+  [
+    "导入完成。",
+    "Import completed."
+  ],
+  [
+    "导入完成（有失败项）。",
+    "Import completed (some items failed)."
+  ],
+  [
+    "已保存的显示器",
+    "Saved display"
+  ],
+  [
+    "已保存语言选择；下次启动生效；缺失译文使用中文回退",
+    "Language choice saved; applies next start; missing translations fall back to Chinese"
+  ],
+  [
+    "已保存选择：托盘；实际显示受恢复入口保护，Shell结果见运行诊断",
+    "Tray choice saved; visibility is subject to recovery protection, with Shell results in runtime diagnostics"
+  ],
+  [
+    "已保存选择：登录启动注册待在登录设置中明确应用；尚未写入 Run 项",
+    "Choice saved: apply login registration explicitly in Login settings; the Run entry has not been written"
+  ],
+  [
+    "已保存：皮肤选择与覆盖；悬浮窗读取资源，缺失时可重新选择目录",
+    "Saved: skin selection and overrides; the floating window reads resources; choose another directory if missing"
+  ],
+  [
+    "已应用并保存",
+    "Applied and saved"
+  ],
+  [
+    "已应用并保存：主悬浮窗（保留快照）",
+    "Applied and saved: floating window (retained snapshot)"
+  ],
+  [
+    "已应用并保存：任务栏外观（保留快照）",
+    "Applied and saved: taskbar appearance (retained snapshot)"
+  ],
+  [
+    "已应用并保存：悬浮窗不透明度与越界选择",
+    "Applied and saved: floating window opacity and bounds"
+  ],
+  [
+    "已应用并保存：皮肤（保留快照；资源缺失时请重新选择目录）",
+    "Applied and saved: skin (retained snapshot; choose another directory if resources are missing)"
+  ],
+  [
+    "已应用并保存：磁盘监控已实现后应用保留值",
+    "Applied and saved: retained values applied after disk monitoring became available"
+  ],
+  [
+    "已应用并保存：进程任务栏（保留快照）",
+    "Applied and saved: process taskbar (retained snapshot)"
+  ],
+  [
+    "已应用：显示设置",
+    "Applied: display settings"
+  ],
+  [
+    "已选择覆盖：再次导入将替换可覆盖的新版修改；悬浮窗不透明度与越界明确选择继续保留。",
+    "Replacement selected: replace eligible native changes; explicit floating window opacity and bounds choices remain protected."
+  ],
+  [
+    "开",
+    "On"
+  ],
+  [
+    "悬浮窗不透明度",
+    "Floating window opacity"
+  ],
+  [
+    "所选显示器不可用；暂用主显示器（保留选择）",
+    "Selected display unavailable; using primary (selection retained)"
+  ],
+  [
+    "显示器",
+    "Display"
+  ],
+  [
+    "显示激活记录未保存；原显示设置已恢复，可重试",
+    "Display activation receipt could not be saved; previous display settings were restored. Retry is available."
+  ],
+  [
+    "显示设置",
+    "Display Settings"
+  ],
+  [
+    "未生效：不透明度仅支持 100、80、60、40%；原值已保留",
+    "Not applied: opacity supports only 100, 80, 60 or 40%; legacy value retained"
+  ],
+  [
+    "未生效：保留新版修改",
+    "Not applied: native changes preserved"
+  ],
+  [
+    "未生效：保留新版修改（显示设置组）；可勾选覆盖后再次导入",
+    "Not applied: native display changes preserved; select replacement and reimport to override"
+  ],
+  [
+    "未生效：保留新版修改；可勾选覆盖后再次导入",
+    "Not applied: native changes preserved; select replacement and reimport to override"
+  ],
+  [
+    "未生效：保留新版共享单位选择",
+    "Not applied: newer shared unit choice retained"
+  ],
+  [
+    "未生效：保留新版悬浮窗明确选择；原值已保留",
+    "Not applied: preserved the explicit native floating window choice; legacy value retained"
+  ],
+  [
+    "未生效：保留新版语言选择；可勾选覆盖后再次导入",
+    "Not applied: native language choice preserved; select replacement and reimport to override"
+  ],
+  [
+    "未生效：已有新版托盘选择；原值保留",
+    "Not applied: a native tray choice already exists; original value retained"
+  ],
+  [
+    "未生效：此值或格式尚未映射；原值已保留",
+    "Not applied: this value or format is not mapped; original value retained"
+  ],
+  [
+    "未生效：重复节/键或原版键格式未匹配；遵循原版空格优先查找，原文保留",
+    "Not applied: duplicate section/key or unmatched legacy key format; legacy space-first lookup used, original text retained"
+  ],
+  [
+    "登录自启（当前用户；确认后应用注册）",
+    "Login startup (current user; register after confirmation)"
+  ],
+  [
+    "确认后应用可用值；其余值保留为未生效",
+    "After confirmation, apply supported values; retain the others as not applied"
+  ],
+  [
+    "统一语言（下次启动生效）",
+    "Unified language (next start)"
+  ],
+  [
+    "自动：全部硬件 GPU",
+    "Automatic: all hardware GPUs"
+  ],
+  [
+    "透明排行区域与原生提示",
+    "Transparent ranking area and native tooltips"
+  ],
+  [
+    "部分应用：任务栏内建颜色已保存；其余颜色原值保留",
+    "Partly applied: taskbar metric colors saved; other color values retained"
+  ],
+  [
+    "部分应用：可用监控项已应用；其余项目或序号未生效，原值已保留",
+    "Partly applied: supported metrics applied; remaining items or indices not applied, original values retained"
+  ],
+  [
+    "部分应用：磁盘等可用监控项已应用；其余项目或序号未生效，原值保留",
+    "Partly applied: supported metrics including disk applied; remaining items or indices not applied, original values retained"
+  ],
+  [
+    "部分应用：进程监控项已应用；其余插件未生效，原值已保留",
+    "Partly applied: process metrics applied; other plugins not applied, original values retained"
+  ],
+  [
+    "首次导入：确认后将替换下面列出的新版设置；未列出的设置保留。",
+    "First import: confirmation will replace the native settings listed below. Other settings are retained."
+  ]
+]

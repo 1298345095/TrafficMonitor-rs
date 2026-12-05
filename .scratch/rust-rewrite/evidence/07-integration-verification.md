@@ -15,7 +15,7 @@
 
 命令局部设置 `CARGO_TARGET_DIR=E:/RIIR/TrafficMonitor-rs-notes/build-integration`，没有修改全局配置或执行 cargo clean。
 
-- `cargo fmt --check`：[日志](07-integration-fmt.log)。
+- `cargo fmt --check`：[日志](https://github.com/1298345095/TrafficMonitor-rs/blob/bd4cf2f48a132a0924158a5d41507784f0e0c16d/.scratch/rust-rewrite/evidence/07-integration-fmt.log)。
 - `cargo test --all-targets`：32 passed，0 failed，1 ignored；ignored 是由父测试显式启动的自有 crash_probe：[日志](07-integration-tests.log)。
 - `cargo check --all-targets`、`cargo clippy --all-targets -- -D warnings`：[check](07-integration-check.log)、[Clippy](07-integration-clippy.log)。
 - `cargo build --release --bins --example crash_probe`：[日志](07-integration-release-build.log)。实际 BUILD_ID 为 `0.1.0-0487d4260857-1792057619604`，含当时 HEAD。

@@ -72,7 +72,7 @@ worker sequence and retired-session fences remain upstream and unchanged.
 - [Controller regressions](11-process-details/unpolled-controller.log): all five real-pipe controller
   tests passed. [Retained model tests](11-process-details/unpolled-model.log): all three passed.
 - [Unrestricted all-target strict Clippy](11-process-details/unpolled-clippy.log) and
-  [formatter check](11-process-details/unpolled-fmt.log) passed.
+  [formatter check](https://github.com/1298345095/TrafficMonitor-rs/blob/bd4cf2f48a132a0924158a5d41507784f0e0c16d/.scratch/rust-rewrite/evidence/11-process-details/unpolled-fmt.log) passed.
 
 The service query/action functions are injected private fixture functions; all would fail the test
 if a real service action were attempted. No actual UI, ETW, SCM mutation or user-data import was run
@@ -86,7 +86,7 @@ preserve GPU monitoring, the network-attribution system module, one details refr
 same shutdown flag shared by the controller owner/worker. Network selection now follows explicit combo
 changes and actual base-monitor selection transitions, including applied imports.
 
-[Final formatter check](11-process-details/freeze-fmt.log), [unrestricted strict Clippy](11-process-details/freeze-clippy.log)
+[Final formatter check](https://github.com/1298345095/TrafficMonitor-rs/blob/bd4cf2f48a132a0924158a5d41507784f0e0c16d/.scratch/rust-rewrite/evidence/11-process-details/freeze-fmt.log), [unrestricted strict Clippy](11-process-details/freeze-clippy.log)
 and [affected details/desktop/login tests](11-process-details/freeze-focused.log) passed on the
 `3c65e11` convergence. The subsequent latest-root merge introduced ticket 24's floating-window/import
 adjacencies. To use one shared resolution, this branch merged `17b601b3` from the login owner and took

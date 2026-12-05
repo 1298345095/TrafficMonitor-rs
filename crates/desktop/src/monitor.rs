@@ -1,6 +1,7 @@
 //! Ordinary-permission network, CPU and physical memory snapshots.
 #![allow(unsafe_code, reason = "audited Win32 memory query boundary")]
 
+use crate::localization::text;
 pub use crate::network::{InterfaceCounters, NetworkSelection, SamplingError};
 use std::collections::BTreeMap;
 use std::mem::size_of;
@@ -323,7 +324,7 @@ impl BaseMonitor {
         }
         if selected.is_empty() {
             measured_traffic = None;
-            network = Reading::Unavailable("没有已连接的所选网卡".into());
+            network = Reading::Unavailable(text("ui.no_selected_interface_is_connected").into());
         }
         if let Err(error) = &current.interfaces {
             network = Reading::Unavailable(error.clone());

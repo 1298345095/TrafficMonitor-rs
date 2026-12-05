@@ -16,7 +16,7 @@
 
 - `b03963a8cfa78ce182541c44f3bd508f88a423c1` 以 `--no-ff` 合入冻结候选，随后 `593b215442f114cb48f9c9d39021be5276b61aa0` 合入仅 smoke 脚本/证据的 03 候选；两次均无冲突。
 - 在该 clean integration 上运行 `cargo fmt --all --check`、`cargo test --all-targets` 与 `cargo clippy --all-targets -- -D warnings`：**132 passed / 0 failed / 2 ignored**，格式及 Clippy 通过。两个 ignored 为既有专用崩溃探针和人工 CPU 负载观察；不是本次回归失败。
-- 原始记录：[fmt](24-merger-fmt.log)、[全目标测试](24-merger-all-tests.log)、[strict Clippy](24-merger-clippy.log)。目标目录 `E:/RIIR/TrafficMonitor-rs-notes/build-integration`，jobs 2 和 SDK RC PATH 均仅在命令进程中设置。
+- 原始记录：[fmt](https://github.com/1298345095/TrafficMonitor-rs/blob/bd4cf2f48a132a0924158a5d41507784f0e0c16d/.scratch/rust-rewrite/evidence/24-merger-fmt.log)、[全目标测试](24-merger-all-tests.log)、[strict Clippy](24-merger-clippy.log)。目标目录 `E:/RIIR/TrafficMonitor-rs-notes/build-integration`，jobs 2 和 SDK RC PATH 均仅在命令进程中设置。
 - 24 的旧 combined 失败保留在 `E:/RIIR/TrafficMonitor-rs-notes/24-final-combined-tests.log`；同一固定 2300 ms 的 history fixture 也在其他并行分支出现超时。`e7641b567c434d702628b011f432a7617e24c749` 仅把该测试改为最多 8 秒、每 25 ms 观察独立磁盘历史记录的单调期限等待，worker 不被任何 UI/snapshot 读取，仍在 Drop 后重开并断言。生产历史采集代码未变。[单项检查](history-autonomous-persistence-focused.log) 1/1 通过，最终完整检查中 host_history 8/8 通过。
 
 Standards：0 个剩余发现。Spec：初审 1 个，修正后 0 个。24 验收完成；实际硬件仍只覆盖已有单显示器 150% 记录，其他 DPI/工作区/全屏变化由私有原生 fixture 覆盖。此次 merger 没有启动可见探针、修改实际用户数据、系统 DPI、Explorer 或 SCM。

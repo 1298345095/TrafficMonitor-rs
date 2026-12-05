@@ -44,4 +44,4 @@ TDD 红灯 `18-red-import.log`、`18-red-worker.log` 分别确认缺少公开导
 
 合并基线为已含 45 提醒的 `2ea202e650eb02b7cfd27735f93f96a6a3e1f69c`。`desktop.rs` 的并列状态字段、菜单、初始化、窗口创建及命令冲突均保留两边意图：45 提醒与 18 导入分别具有独立入口、窗口和命令处理；提醒仍读取包含未知方向贡献的 `total_bytes()`。未更改导入规则或提醒策略。
 
-合并后 [格式](18-merger-fmt.log)、[全部目标编译](18-merger-check.log)、[全部目标测试](18-merger-tests.log) 与 [严格 Clippy](18-merger-clippy.log) 全部通过：67 passed，1 ignored（既有 `crash_probe`），包括 12 个隔离任务栏 fixture，以及导入确认和历史窗口的私有 desktop 测试。命令局部指定 `CARGO_TARGET_DIR=E:/RIIR/TrafficMonitor-rs-notes/build-integration`。本次合并没有运行真实桌面、任务栏、通知、外网或服务操作，没有导入真实原版数据。
+合并后 [格式](https://github.com/1298345095/TrafficMonitor-rs/blob/bd4cf2f48a132a0924158a5d41507784f0e0c16d/.scratch/rust-rewrite/evidence/18-merger-fmt.log)、[全部目标编译](18-merger-check.log)、[全部目标测试](18-merger-tests.log) 与 [严格 Clippy](18-merger-clippy.log) 全部通过：67 passed，1 ignored（既有 `crash_probe`），包括 12 个隔离任务栏 fixture，以及导入确认和历史窗口的私有 desktop 测试。命令局部指定 `CARGO_TARGET_DIR=E:/RIIR/TrafficMonitor-rs-notes/build-integration`。本次合并没有运行真实桌面、任务栏、通知、外网或服务操作，没有导入真实原版数据。

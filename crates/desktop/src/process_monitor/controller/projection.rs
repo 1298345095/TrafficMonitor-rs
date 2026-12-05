@@ -21,9 +21,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-const HISTORY_WAIT_TEXT: &str =
-    "历史区间接纳正在等待；实时速率已暂停，已接纳累计保留。服务健康尚未重新确认。";
-const HISTORY_STALE_TEXT: &str = "历史延迟区间已接纳；实时速率仍不可用，等待新的采集区间。";
+const HISTORY_WAIT_MESSAGE_ID: &str =
+    "ui.history_interval_admission_is_waiting_live_rates_are_paused_and_admitted_totals_are_reta";
+const HISTORY_STALE_MESSAGE_ID: &str =
+    "ui.delayed_history_intervals_have_been_admitted_live_rates_remain_unavailable_pending_a_new";
 
 /// Its private construction binds history availability to an accepted batch's lifetime.
 pub(super) struct HistoryAdmission {
@@ -206,7 +207,7 @@ impl Publisher {
                 waited.set(true);
                 self.history_paused.set(true);
                 self.send(Update {
-                    text: crate::localization::text(HISTORY_WAIT_TEXT).into(),
+                    text: crate::localization::text(HISTORY_WAIT_MESSAGE_ID).into(),
                     operation: "history_admission_paused",
                     error: None,
                     tcp: None,
@@ -227,7 +228,7 @@ impl Publisher {
             });
         let live = !available || (received_at.elapsed() < FRESHNESS_LIMIT && capture_recent);
         if available && !live {
-            update.text = crate::localization::text(HISTORY_STALE_TEXT).into();
+            update.text = crate::localization::text(HISTORY_STALE_MESSAGE_ID).into();
             update.operation = "history_admission_paused";
         } else if available {
             self.history_paused.set(false);
