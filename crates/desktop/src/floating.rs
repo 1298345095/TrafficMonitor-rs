@@ -1,8 +1,7 @@
 //! Floating window preferences and its UI-thread-owned native view.
 use serde_json::{Value, json};
 use std::{
-    fs,
-    io::{self, Write},
+    fs, io,
     path::{Path, PathBuf},
 };
 mod direct2d;
@@ -164,23 +163,7 @@ impl FloatingSettingsStore {
             "locked":s.locked,"click_through":s.click_through,"hide_fullscreen":s.hide_fullscreen,
             "taskbar_visible":s.taskbar_visible,"position":s.position,"dpi":s.dpi,
             "opacity":s.opacity,"allow_outside":s.allow_outside});
-        let temporary = self
-            .path
-            .with_extension(format!("{}.tmp", std::process::id()));
-        let mut file = fs::OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .open(&temporary)?;
-        let result = (|| {
-            file.write_all(&serde_json::to_vec_pretty(&value)?)?;
-            file.sync_all()?;
-            drop(file);
-            fs::rename(&temporary, &self.path)
-        })();
-        if result.is_err() {
-            let _ = fs::remove_file(temporary);
-        }
-        result
+        crate::persistence::replace_synced(&self.path, &serde_json::to_vec_pretty(&value)?)
     }
 }
 

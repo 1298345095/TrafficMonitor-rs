@@ -1,3 +1,6 @@
+#[path = "../src/test_support.rs"]
+mod test_support;
+
 use std::{
     fs,
     path::PathBuf,
@@ -300,6 +303,7 @@ fn retained_activation_restores_native_choices_on_receipt_failure_and_can_retry(
             .root()
             .join(format!("host-settings-import.{}.tmp", std::process::id()));
         fs::write(&blocker, b"owned receipt blocker").unwrap();
+        let lock = test_support::block_replace(&receipt_path);
         let error = if appearance {
             store.promote_retained_total_today_appearance()
         } else {
@@ -311,6 +315,7 @@ fn retained_activation_restores_native_choices_on_receipt_failure_and_can_retry(
         assert_eq!(native.load().unwrap(), appearance_before);
         assert_eq!(fs::read(&receipt_path).unwrap(), receipt_before);
         assert_eq!(fs::read(&blocker).unwrap(), b"owned receipt blocker");
+        drop(lock);
         fs::remove_file(blocker).unwrap();
         assert!(
             if appearance {

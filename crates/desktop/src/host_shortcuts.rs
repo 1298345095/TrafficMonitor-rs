@@ -6,8 +6,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    fs,
-    io::{self, Write},
+    fs, io,
     path::{Path, PathBuf},
     process::{Child, Command},
 };
@@ -241,24 +240,8 @@ impl ShortcutStore {
     }
     fn write(&self, host: Host, choice: &ShortcutChoice, native: bool) -> io::Result<()> {
         validate(host, choice)?;
-        let path = self.path(host);
-        let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary)?;
-        let result = (|| {
-            file.write_all(&serde_json::to_vec_pretty(
-                &serde_json::json!({"version":1,"choice":choice,"native":native}),
-            )?)?;
-            file.sync_all()?;
-            drop(file);
-            fs::rename(&temporary, &path)
-        })();
-        if result.is_err() {
-            let _ = fs::remove_file(temporary);
-        }
-        result
+        let value = serde_json::json!({"version":1,"choice":choice,"native":native});
+        crate::persistence::replace_synced(&self.path(host), &serde_json::to_vec_pretty(&value)?)
     }
 }
 /// # Errors

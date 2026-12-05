@@ -1,3 +1,6 @@
+#[path = "../src/test_support.rs"]
+mod test_support;
+
 use std::{
     fs,
     path::PathBuf,
@@ -6,7 +9,7 @@ use std::{
 use traffic_monitor_rs::{
     display_settings::MonitorItem,
     host_settings::{HostSettingsImport, HostSettingsStore, ReimportPolicy},
-    taskbar_appearance::AppearanceStore,
+    taskbar_appearance::{Appearance, AppearanceStore},
     user_data::UserData,
 };
 struct Fixture(PathBuf);
@@ -364,9 +367,11 @@ fn appearance_save_failure_keeps_the_os_code_and_can_retry_without_changing_the_
         .path()
         .with_extension(format!("{}.tmp", std::process::id()));
     fs::write(&blocker, b"owned fixture blocker").unwrap();
+    native.save(&Appearance::default()).unwrap();
+    let lock = test_support::block_replace(native.path());
     let import = HostSettingsImport::read(&source).unwrap();
     let failed = store
-        .commit(&import, ReimportPolicy::PreserveChanges)
+        .commit(&import, ReimportPolicy::ReplaceChanges)
         .unwrap();
     assert!(failed.has_failures && !failed.appearance_applied);
     assert!(
@@ -374,12 +379,13 @@ fn appearance_save_failure_keeps_the_os_code_and_can_retry_without_changing_the_
         "appearance filesystem errors must retain their Windows error code through the path wrapper"
     );
     assert!(failed.summary.contains("taskbar-appearance.json"));
-    assert!(!native.path().exists());
+    assert_eq!(native.load().unwrap(), Appearance::default());
     assert_eq!(fs::read(&blocker).unwrap(), b"owned fixture blocker");
+    drop(lock);
     fs::remove_file(blocker).unwrap();
     assert!(
         store
-            .commit(&import, ReimportPolicy::PreserveChanges)
+            .commit(&import, ReimportPolicy::ReplaceChanges)
             .unwrap()
             .appearance_applied
     );

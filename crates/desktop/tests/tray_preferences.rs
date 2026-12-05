@@ -1,3 +1,6 @@
+#[path = "../src/test_support.rs"]
+mod test_support;
+
 use traffic_monitor_rs::tray::{RecoveryAccess, TraySettings, TrayStore};
 
 #[test]
@@ -127,8 +130,10 @@ fn retained_tray_import_uses_exact_ordinals_without_reopening_original_and_nativ
     let native = TrayStore::new(&root);
     let temporary = root.join(format!("host-settings-import.{}.tmp", std::process::id()));
     std::fs::write(&temporary, b"occupied").unwrap();
+    let lock = test_support::block_replace(&root.join("host-settings-import.json"));
     assert!(host.promote_retained_tray().is_err());
     assert!(!native.path().exists(), "receipt failure must permit retry");
+    drop(lock);
     std::fs::remove_file(temporary).unwrap();
     assert!(host.promote_retained_tray().unwrap());
     assert_eq!(
@@ -228,6 +233,7 @@ fn malformed_or_unsaved_preferences_preserve_the_previous_file_and_report_its_li
         .path()
         .with_extension(format!("{}.tmp", std::process::id()));
     std::fs::write(&temporary, b"occupied").unwrap();
+    let lock = test_support::block_replace(store.path());
     let error = store.save(TraySettings::default()).unwrap_err();
     assert!(
         error
@@ -243,6 +249,7 @@ fn malformed_or_unsaved_preferences_preserve_the_previous_file_and_report_its_li
     .unwrap();
     assert!(store.load().is_err());
     assert!(std::fs::read(store.path()).unwrap().contains(&b'6'));
+    drop(lock);
     std::fs::remove_dir_all(root).unwrap();
 }
 

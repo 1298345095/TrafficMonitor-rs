@@ -7,8 +7,7 @@ use crate::{
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
-    fs,
-    io::{self, Write},
+    fs, io,
     path::{Path, PathBuf},
 };
 #[derive(Clone, Copy)]
@@ -466,21 +465,8 @@ fn sort_directions(value: &Value) -> io::Result<(bool, bool)> {
     Ok((boolean(&a[0])?, boolean(&a[1])?))
 }
 fn write_json(path: &Path, value: &Value) -> io::Result<()> {
-    let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
-    let mut created = false;
-    let result = (|| {
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary)?;
-        created = true;
-        file.write_all(&serde_json::to_vec_pretty(value)?)?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&temporary, path)
-    })();
-    if result.is_err() && created {
-        let _ = fs::remove_file(temporary);
-    }
-    result.map_err(|e| at(path, e))
+    let write = || -> io::Result<()> {
+        crate::persistence::replace_synced(path, &serde_json::to_vec_pretty(value)?)
+    };
+    write().map_err(|error| at(path, error))
 }

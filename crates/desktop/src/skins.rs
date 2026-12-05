@@ -17,8 +17,7 @@ pub use render::RenderedSkin;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
-    fs,
-    io::{self, Write},
+    fs, io,
     path::{Path, PathBuf},
 };
 pub(crate) use theme::imported_directory;
@@ -437,30 +436,13 @@ impl SkinSettingsStore {
             *directory = fs::canonicalize(&*directory)?;
         }
         settings.validate()?;
-        let temporary = self
-            .path
-            .with_extension(format!("{}.tmp", std::process::id()));
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary)?;
-        let result = (|| {
-            let version = if settings.item_overrides.is_empty() && settings.profiles.is_empty() {
-                1
-            } else {
-                2
-            };
-            file.write_all(&serde_json::to_vec_pretty(
-                &serde_json::json!({"version":version,"settings":persisted}),
-            )?)?;
-            file.sync_all()?;
-            drop(file);
-            fs::rename(&temporary, &self.path)
-        })();
-        if result.is_err() {
-            let _ = fs::remove_file(temporary);
-        }
-        result
+        let version = if settings.item_overrides.is_empty() && settings.profiles.is_empty() {
+            1
+        } else {
+            2
+        };
+        let value = serde_json::json!({"version":version,"settings":persisted});
+        crate::persistence::replace_synced(&self.path, &serde_json::to_vec_pretty(&value)?)
     }
 }
 pub(crate) fn parse_bool(value: &str) -> Option<bool> {

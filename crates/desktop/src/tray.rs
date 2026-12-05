@@ -1,8 +1,7 @@
 //! Fixed Lite notification icon choices; preferences are independent from Shell availability.
 use serde::{Deserialize, Serialize};
 use std::{
-    fs,
-    io::{self, Write},
+    fs, io,
     path::{Path, PathBuf},
 };
 
@@ -170,26 +169,10 @@ impl TrayStore {
     /// Failed durable writes preserve the previously saved choice.
     pub fn save(&self, settings: TraySettings) -> io::Result<()> {
         Self::validate(settings)?;
-        let temp = self
-            .path
-            .with_extension(format!("{}.tmp", std::process::id()));
-        let mut created = false;
-        let result = (|| {
-            let mut file = fs::OpenOptions::new()
-                .create_new(true)
-                .write(true)
-                .open(&temp)?;
-            created = true;
-            file.write_all(&serde_json::to_vec_pretty(
-                &serde_json::json!({"version":1,"settings":settings}),
-            )?)?;
-            file.sync_all()?;
-            drop(file);
-            fs::rename(&temp, &self.path)
-        })();
-        if created && result.is_err() {
-            let _ = fs::remove_file(&temp);
-        }
-        result.map_err(|e| io::Error::other(format!("{}: {e}", self.path.display())))
+        let write = || -> io::Result<()> {
+            let value = serde_json::json!({"version":1,"settings":settings});
+            crate::persistence::replace_synced(&self.path, &serde_json::to_vec_pretty(&value)?)
+        };
+        write().map_err(|error| io::Error::other(format!("{}: {error}", self.path.display())))
     }
 }

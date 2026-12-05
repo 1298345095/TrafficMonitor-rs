@@ -1,3 +1,6 @@
+#[path = "../src/test_support.rs"]
+mod test_support;
+
 use traffic_monitor_rs::login::{LoginSettings, LoginStartup};
 
 #[test]
@@ -217,9 +220,10 @@ fn failed_settings_save_restores_existing_login_command() {
     // Rollback must preserve an old value even if it exceeds today's generated-command limit.
     let previous = "previous exact command ".repeat(20);
     startup.set_command(Some(&previous)).unwrap();
-    // A competing/stale temporary writer makes the atomic save fail after registry update.
+    // A locked destination makes the atomic save fail after registry update.
     let temporary = root.join(format!("login-settings.{}.tmp", std::process::id()));
     std::fs::write(&temporary, "existing writer").unwrap();
+    let lock = test_support::block_replace(&root.join("login-settings.json"));
     let candidate = LoginSettings {
         login_startup_enabled: true,
         process_monitoring_enabled: true,
@@ -239,6 +243,7 @@ fn failed_settings_save_restores_existing_login_command() {
         LoginSettings::default()
     );
     startup.set_command(None).unwrap();
+    drop(lock);
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -323,7 +328,7 @@ fn confirmed_import_save_failure_restores_an_overlimit_previous_command() {
     fixture.startup.set_command(Some(&previous)).unwrap();
     let source = fixture.root.join("config.ini");
     std::fs::write(&source, "[general]\nauto_run=true\n").unwrap();
-    // A stale writer forces the preference save to fail after a valid registry update.
+    // A locked destination forces the preference save to fail after a valid registry update.
     std::fs::write(
         fixture
             .root
@@ -331,6 +336,7 @@ fn confirmed_import_save_failure_restores_an_overlimit_previous_command() {
         "existing writer",
     )
     .unwrap();
+    let _lock = test_support::block_replace(&fixture.root.join("login-settings.json"));
     let result = HostSettingsStore::new(&data)
         .commit_with_login_registration(
             &HostSettingsImport::read(&source).unwrap(),

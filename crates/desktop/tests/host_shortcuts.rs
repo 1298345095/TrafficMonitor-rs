@@ -1,3 +1,6 @@
+#[path = "../src/test_support.rs"]
+mod test_support;
+
 use std::{fs, path::PathBuf};
 use traffic_monitor_rs::host_shortcuts::{Action, Host};
 use traffic_monitor_rs::{
@@ -363,6 +366,7 @@ fn failed_saves_and_invalid_actions_keep_the_independent_committed_choice() {
         .path(Host::Floating)
         .with_extension(format!("{}.tmp", std::process::id()));
     fs::write(&blocked, "occupied").unwrap();
+    let lock = test_support::block_replace(&store.path(Host::Floating));
     assert!(
         store
             .save(Host::Floating, &ShortcutChoice::default())
@@ -391,6 +395,7 @@ fn failed_saves_and_invalid_actions_keep_the_independent_committed_choice() {
         ))
         .is_err()
     );
+    drop(lock);
     fs::remove_dir_all(root).unwrap();
 }
 

@@ -1,3 +1,6 @@
+#[path = "../src/test_support.rs"]
+mod test_support;
+
 use std::{
     fs,
     path::PathBuf,
@@ -84,6 +87,7 @@ fn replacing_a_snapshot_preserves_native_traffic_and_failed_import_is_not_commit
     let replacement = LegacyHistoryImport::read(&source).unwrap();
     let temporary = root.join(format!("host-traffic.json.{}.tmp", std::process::id()));
     fs::create_dir(&temporary).unwrap();
+    let lock = test_support::block_replace(&root.join("host-traffic.json"));
     let before = fs::read(root.join("host-traffic.json")).unwrap();
     assert!(
         recorder
@@ -94,6 +98,7 @@ fn replacing_a_snapshot_preserves_native_traffic_and_failed_import_is_not_commit
     );
     assert_eq!(recorder.rows()[0].total_bytes(), 3090);
     assert_eq!(fs::read(root.join("host-traffic.json")).unwrap(), before);
+    drop(lock);
     fs::remove_dir(&temporary).unwrap();
     assert!(recorder.import_legacy(&replacement).unwrap().changed);
     drop(recorder);

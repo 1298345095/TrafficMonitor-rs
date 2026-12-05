@@ -5,11 +5,7 @@ use crate::process_monitor::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::{
-    fs,
-    io::{self, Write},
-    path::Path,
-};
+use std::{fs, io, path::Path};
 
 /// Independent preferences also provide stable fields for legacy settings import.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -152,23 +148,7 @@ impl ProcessRankingSettings {
     pub fn save(&self, root: &Path) -> io::Result<()> {
         self.validate()?;
         let path = root.join("process-ranking-settings.json");
-        let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
-        let mut created = false;
-        let result = (|| {
-            let mut file = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&temporary)?;
-            created = true;
-            file.write_all(&serde_json::to_vec_pretty(self)?)?;
-            file.sync_all()?;
-            drop(file);
-            fs::rename(&temporary, &path)
-        })();
-        if result.is_err() && created {
-            let _ = fs::remove_file(&temporary);
-        }
-        result
+        crate::persistence::replace_synced(&path, &serde_json::to_vec_pretty(self)?)
     }
 }
 

@@ -1,6 +1,6 @@
 //! Process data cadence, independently owned by the current desktop user.
 use serde::{Deserialize, Serialize};
-use std::{fs, io, io::Write, path::Path};
+use std::{fs, io, path::Path};
 
 pub const CHOICES: [u32; 4] = [100, 250, 500, 1000];
 pub const FILE: &str = "process-refresh.json";
@@ -110,23 +110,7 @@ impl ProcessRefreshSettings {
         };
         settings.validate()?;
         let path = root.join(FILE);
-        let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
-        let mut created = false;
-        let result = (|| {
-            let mut file = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&temporary)?;
-            created = true;
-            file.write_all(&serde_json::to_vec_pretty(&settings)?)?;
-            file.sync_all()?;
-            drop(file);
-            fs::rename(&temporary, &path)
-        })();
-        if result.is_err() && created {
-            let _ = fs::remove_file(temporary);
-        }
-        result?;
+        crate::persistence::replace_synced(&path, &serde_json::to_vec_pretty(&settings)?)?;
         Ok(settings)
     }
 }
@@ -135,42 +119,39 @@ impl ProcessRefreshSettings {
 mod tests {
     use super::*;
     #[test]
-    fn failed_data_save_never_promotes_a_saved_repaint_interval_and_import_can_retry() {
-        let root = std::env::temp_dir().join(format!(
-            "tm-refresh-import-save-failure-{}",
-            std::process::id()
-        ));
-        fs::create_dir_all(&root).unwrap();
+    fn failed_data_save_preserves_previous_cadence_and_import_can_retry() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
         let source = root.join("settings.json");
         fs::write(&source, br#"{"refresh_ms":750}"#).unwrap();
-        let blocked_temporary = root
-            .join(FILE)
-            .with_extension(format!("{}.tmp", std::process::id()));
-        fs::create_dir(&blocked_temporary).unwrap();
+        let previous = ProcessRefreshSettings::default();
+        fs::write(root.join(FILE), serde_json::to_vec(&previous).unwrap()).unwrap();
+        let lock = crate::test_support::block_replace(&root.join(FILE));
         let imported = crate::process_import::ProcessSettingsImport::read(&source).unwrap();
         let report = imported
-            .commit(&root, crate::process_import::SettingsPolicy::PreserveNative)
+            .commit(root, crate::process_import::SettingsPolicy::ReplaceNative)
             .unwrap();
         assert!(
             report.contains("未应用") && report.contains(FILE),
             "{report}"
         );
         assert_eq!(
-            crate::process_details::ProcessDetailsSettings::load(&root)
+            crate::process_details::ProcessDetailsSettings::load(root)
                 .unwrap()
                 .refresh_ms,
             750
         );
-        assert!(
-            ProcessRefreshSettings::load(&root).is_err(),
+        assert_eq!(
+            ProcessRefreshSettings::load(root).unwrap(),
+            previous,
             "repaint success is never data success"
         );
-        fs::remove_dir(blocked_temporary).unwrap();
+        drop(lock);
         imported
-            .commit(&root, crate::process_import::SettingsPolicy::PreserveNative)
+            .commit(root, crate::process_import::SettingsPolicy::ReplaceNative)
             .unwrap();
-        assert_eq!(ProcessRefreshSettings::load(&root).unwrap().refresh_ms, 750);
-        fs::remove_dir_all(root).unwrap();
+        assert_eq!(ProcessRefreshSettings::load(root).unwrap().refresh_ms, 750);
+        directory.close().unwrap();
     }
     #[test]
     fn imported_arbitrary_legacy_period_and_prior_receipt_are_exact_and_defaults_stay_distinct() {

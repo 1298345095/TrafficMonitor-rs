@@ -1,8 +1,7 @@
 //! Atomic persistence of validated taskbar appearance choices.
 use super::Appearance;
 use std::{
-    fs,
-    io::{self, Write},
+    fs, io,
     path::{Path, PathBuf},
 };
 
@@ -43,27 +42,9 @@ impl AppearanceStore {
         value
             .validate()
             .map_err(|error| crate::history::at_path(&self.path, error))?;
-        let temporary = self
-            .path
-            .with_extension(format!("{}.tmp", std::process::id()));
-        let mut created = false;
-        let result = (|| {
-            let mut file = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&temporary)?;
-            created = true;
-            file.write_all(&serde_json::to_vec_pretty(value)?)?;
-            file.sync_all()?;
-            drop(file);
-            fs::rename(&temporary, &self.path)
-        })();
-        if let Err(error) = result {
-            if created {
-                let _ = fs::remove_file(&temporary);
-            }
-            return Err(crate::history::at_path(&self.path, error));
-        }
-        Ok(())
+        let write = || -> io::Result<()> {
+            crate::persistence::replace_synced(&self.path, &serde_json::to_vec_pretty(value)?)
+        };
+        write().map_err(|error| crate::history::at_path(&self.path, error))
     }
 }

@@ -1,9 +1,5 @@
 //! The display switch only; download/update/proxy management belongs to ticket 40.
-use std::{
-    fs,
-    io::{self, Write as _},
-    path::Path,
-};
+use std::{fs, io, path::Path};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GeoSettings {
@@ -36,21 +32,7 @@ impl GeoSettings {
 
 pub(super) fn write(root: &Path, value: &serde_json::Value) -> io::Result<()> {
     let path = root.join("geolocation-settings.json");
-    let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
-    let result = (|| {
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary)?;
-        file.write_all(&serde_json::to_vec_pretty(value)?)?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&temporary, &path)
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(temporary);
-    }
-    result
+    crate::persistence::replace_synced(&path, &serde_json::to_vec_pretty(value)?)
 }
 
 pub(super) fn read(root: &Path) -> io::Result<serde_json::Value> {

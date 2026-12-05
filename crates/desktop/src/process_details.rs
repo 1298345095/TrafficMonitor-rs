@@ -7,8 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs,
-    io::{self, Write},
+    fs, io,
     path::Path,
     sync::Arc,
 };
@@ -98,21 +97,7 @@ impl ProcessDetailsSettings {
     /// Reports the actual write/replace failure without discarding existing preferences.
     pub fn save(&self, root: &Path) -> io::Result<()> {
         let path = root.join("process-details.json");
-        let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
-        let result = (|| {
-            let mut file = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&temporary)?;
-            file.write_all(&serde_json::to_vec_pretty(self)?)?;
-            file.sync_all()?;
-            drop(file);
-            fs::rename(&temporary, &path)
-        })();
-        if result.is_err() {
-            let _ = fs::remove_file(&temporary);
-        }
-        result
+        crate::persistence::replace_synced(&path, &serde_json::to_vec_pretty(self)?)
     }
 }
 

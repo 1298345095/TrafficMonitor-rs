@@ -1,23 +1,22 @@
-use std::{
-    fs,
-    path::PathBuf,
-    time::{SystemTime, UNIX_EPOCH},
-};
+#[path = "../src/test_support.rs"]
+mod test_support;
+
+use std::fs;
 use traffic_monitor_rs::{
     display_settings::{DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit, SettingsStore},
     host_settings::{HostSettingsImport, HostSettingsStore, ReimportPolicy},
     user_data::UserData,
 };
 
-struct Fixture(PathBuf);
+struct Fixture(tempfile::TempDir);
 
 #[test]
 fn imported_display_changes_preserve_the_native_cpu_method_and_protect_new_choices() {
     use traffic_monitor_rs::monitor::CpuUsageMethod;
     let fixture = Fixture::new();
-    let source = fixture.0.join("cpu-compat.ini");
+    let source = fixture.0.path().join("cpu-compat.ini");
     fs::write(&source, "[general]\nmonitor_time_span=750\n").unwrap();
-    let data = UserData::open_at(fixture.0.join("cpu-compat-user")).unwrap();
+    let data = UserData::open_at(fixture.0.path().join("cpu-compat-user")).unwrap();
     let store = HostSettingsStore::new(&data);
     let native = SettingsStore::new(&data);
     store
@@ -50,13 +49,13 @@ fn imported_display_changes_preserve_the_native_cpu_method_and_protect_new_choic
 fn host_native_tooltip_switches_apply_and_old_retained_switches_activate_without_plugin_receipts() {
     use traffic_monitor_rs::process_ranking::ProcessRankingSettings;
     let fixture = Fixture::new();
-    let source = fixture.0.join("tips.ini");
+    let source = fixture.0.path().join("tips.ini");
     fs::write(
         &source,
         "[config]\nshow_tool_tip=false\n[task_bar]\nshow_tool_tip=false\n",
     )
     .unwrap();
-    let data = UserData::open_at(fixture.0.join("tips-user")).unwrap();
+    let data = UserData::open_at(fixture.0.path().join("tips-user")).unwrap();
     let store = HostSettingsStore::new(&data);
     store
         .commit(
@@ -92,10 +91,10 @@ fn host_native_tooltip_switches_apply_and_old_retained_switches_activate_without
 fn exact_transparent_area_import_preserves_newer_choices_and_unrelated_ranking_options() {
     use traffic_monitor_rs::process_ranking::ProcessRankingSettings;
     let fixture = Fixture::new();
-    let source = fixture.0.join("ranking-config.ini");
+    let source = fixture.0.path().join("ranking-config.ini");
     let original = b"[task_bar]\nplugin_display_item=TransparentArea,UnknownId\n";
     fs::write(&source, original).unwrap();
-    let data = UserData::open_at(fixture.0.join("ranking-user")).unwrap();
+    let data = UserData::open_at(fixture.0.path().join("ranking-user")).unwrap();
     let store = HostSettingsStore::new(&data);
     let import = HostSettingsImport::read(&source).unwrap();
     assert!(
@@ -145,7 +144,7 @@ fn retained_transparent_area_activates_once_but_never_overwrites_a_new_native_ch
     use traffic_monitor_rs::process_ranking::ProcessRankingSettings;
     for newer in [false, true] {
         let fixture = Fixture::new();
-        let data = UserData::open_at(fixture.0.join("retained-ranking")).unwrap();
+        let data = UserData::open_at(fixture.0.path().join("retained-ranking")).unwrap();
         old_process_receipt(&data);
         let path = data.root().join("host-settings-import.json");
         let mut receipt: serde_json::Value =
@@ -176,7 +175,7 @@ fn retained_transparent_area_activates_once_but_never_overwrites_a_new_native_ch
 #[test]
 fn retained_transparent_area_receipt_failure_restores_exact_old_preferences_for_retry() {
     let fixture = Fixture::new();
-    let data = UserData::open_at(fixture.0.join("ranking-retry")).unwrap();
+    let data = UserData::open_at(fixture.0.path().join("ranking-retry")).unwrap();
     old_process_receipt(&data);
     let receipt_path = data.root().join("host-settings-import.json");
     let mut receipt: serde_json::Value =
@@ -194,10 +193,12 @@ fn retained_transparent_area_receipt_failure_restores_exact_old_preferences_for_
         .root()
         .join(format!("host-settings-import.{}.tmp", std::process::id()));
     fs::write(&block, "pre-existing receipt temporary").unwrap();
+    let lock = test_support::block_replace(&receipt_path);
     let store = HostSettingsStore::new(&data);
     assert!(store.promote_retained_ranking_options().is_err());
     assert_eq!(fs::read(&native).unwrap(), original);
     assert_eq!(fs::read(&receipt_path).unwrap(), before);
+    drop(lock);
     fs::remove_file(block).unwrap();
     assert!(store.promote_retained_ranking_options().unwrap());
 }
@@ -226,7 +227,7 @@ fn old_process_receipt(data: &UserData) {
 fn retained_process_selection_promotes_once_and_preserves_newer_native_choices() {
     for newer in [false, true] {
         let fixture = Fixture::new();
-        let data = UserData::open_at(fixture.0.join("old-process-user")).unwrap();
+        let data = UserData::open_at(fixture.0.path().join("old-process-user")).unwrap();
         old_process_receipt(&data);
         let native = traffic_monitor_rs::display_settings::DisplaySettings::new(
             vec![MonitorItem::ProcessDownload],
@@ -268,7 +269,7 @@ fn retained_process_selection_promotes_once_and_preserves_newer_native_choices()
 #[test]
 fn retained_process_promotion_restores_native_choices_if_its_receipt_cannot_save() {
     let fixture = Fixture::new();
-    let data = UserData::open_at(fixture.0.join("promotion-retry-user")).unwrap();
+    let data = UserData::open_at(fixture.0.path().join("promotion-retry-user")).unwrap();
     old_process_receipt(&data);
     let receipt = data.root().join("host-settings-import.json");
     let before = fs::read(&receipt).unwrap();
@@ -276,6 +277,7 @@ fn retained_process_promotion_restores_native_choices_if_its_receipt_cannot_save
         .root()
         .join(format!("host-settings-import.{}.tmp", std::process::id()));
     fs::write(&blocked, "previous interrupted receipt").unwrap();
+    let lock = test_support::block_replace(&receipt);
     let store = HostSettingsStore::new(&data);
     assert!(store.promote_retained_process_display().is_err());
     assert_eq!(
@@ -287,15 +289,16 @@ fn retained_process_promotion_restores_native_choices_if_its_receipt_cannot_save
         fs::read_to_string(&blocked).unwrap(),
         "previous interrupted receipt"
     );
+    drop(lock);
     fs::remove_file(blocked).unwrap();
     assert!(store.promote_retained_process_display().unwrap());
 }
 #[test]
 fn exact_process_plugin_ids_map_without_claiming_unknown_plugins_or_runtime_ordinals() {
     let fixture = Fixture::new();
-    let source = fixture.0.join("process-config.ini");
+    let source = fixture.0.path().join("process-config.ini");
     fs::write(&source, "[task_bar]\ntbar_display_item=0\nplugin_display_item=SpdDn01,SpdUp01,TransparentArea,OtherPlugin\nitem_order=10,11,12\n").unwrap();
-    let data = UserData::open_at(fixture.0.join("process-user")).unwrap();
+    let data = UserData::open_at(fixture.0.path().join("process-user")).unwrap();
     let store = HostSettingsStore::new(&data);
     store
         .commit(
@@ -355,14 +358,14 @@ fn gpu_import_uses_legacy_bit_four_and_ordinal_four_without_guessing_adapter_nam
         (1_073_741_840, "4,999", vec![MonitorItem::Gpu], true),
     ] {
         let fixture = Fixture::new();
-        let source = fixture.0.join("config.ini");
+        let source = fixture.0.path().join("config.ini");
         // gpu_device is deliberately an unrecognized legacy preference: an
         // arbitrary/ambiguous source name must never replace a native descriptor.
         let text = format!(
             "[task_bar]\ntbar_display_item={mask}\nitem_order={order}\n[general]\ngpu_device=Identical GPU\n"
         );
         fs::write(&source, &text).unwrap();
-        let root = fixture.0.join("rust-user");
+        let root = fixture.0.path().join("rust-user");
         let data = UserData::open_at(&root).unwrap();
         SettingsStore::new(&data)
             .save(
@@ -413,9 +416,9 @@ fn gpu_import_uses_legacy_bit_four_and_ordinal_four_without_guessing_adapter_nam
 #[test]
 fn newer_gpu_choice_preserves_the_display_group_until_explicit_reimport_override() {
     let fixture = Fixture::new();
-    let source = fixture.0.join("config.ini");
+    let source = fixture.0.path().join("config.ini");
     fs::write(&source, "[general]\nmonitor_time_span=500\n").unwrap();
-    let data = UserData::open_at(fixture.0.join("rust-user")).unwrap();
+    let data = UserData::open_at(fixture.0.path().join("rust-user")).unwrap();
     let settings = SettingsStore::new(&data);
     settings
         .save(&DisplaySettings::default().with_gpu_device(Some("descriptor-A".into())))
@@ -481,13 +484,13 @@ fn cpu_frequency_uses_legacy_bit_eleven_and_lite_ordinal_seven_after_restart() {
         ),
     ] {
         let fixture = Fixture::new();
-        let source = fixture.0.join("config.ini");
+        let source = fixture.0.path().join("config.ini");
         fs::write(
             &source,
             format!("[task_bar]\ntbar_display_item={mask}\nitem_order={order}\n"),
         )
         .unwrap();
-        let user_root = fixture.0.join("rust-user");
+        let user_root = fixture.0.path().join("rust-user");
         {
             let data = UserData::open_at(&user_root).unwrap();
             let result = HostSettingsStore::new(&data)
@@ -536,9 +539,9 @@ fn duplicate_key_spacing_uses_lites_space_before_equals_search_precedence() {
         ),
     ] {
         let fixture = Fixture::new();
-        let source = fixture.0.join("config.ini");
+        let source = fixture.0.path().join("config.ini");
         fs::write(&source, text).unwrap();
-        let data = UserData::open_at(fixture.0.join("rust-user")).unwrap();
+        let data = UserData::open_at(fixture.0.path().join("rust-user")).unwrap();
         let store = HostSettingsStore::new(&data);
         store
             .commit(
@@ -570,13 +573,13 @@ fn duplicate_key_spacing_uses_lites_space_before_equals_search_precedence() {
 #[test]
 fn partial_save_failure_keeps_its_os_reason_and_can_be_retried_without_losing_native_settings() {
     let fixture = Fixture::new();
-    let source = fixture.0.join("config.ini");
+    let source = fixture.0.path().join("config.ini");
     fs::write(
         &source,
         "[general]\nmonitor_time_span=500\n[notify_tip]\nmemory_usage_tip_enable=true\n",
     )
     .unwrap();
-    let data = UserData::open_at(fixture.0.join("rust-user")).unwrap();
+    let data = UserData::open_at(fixture.0.path().join("rust-user")).unwrap();
     let blocked = data
         .root()
         .join(format!("notifications.{}.tmp", std::process::id()));
@@ -618,9 +621,9 @@ fn partial_save_failure_keeps_its_os_reason_and_can_be_retried_without_losing_na
 #[test]
 fn invalid_supported_values_report_failure_and_keep_current_values() {
     let fixture = Fixture::new();
-    let source = fixture.0.join("config.ini");
+    let source = fixture.0.path().join("config.ini");
     fs::write(&source,"[general]\nmonitor_time_span=wrong\n[task_bar]\nunit_byte=wrong\n[config]\nskin_selected=Future\n").unwrap();
-    let data = UserData::open_at(fixture.0.join("rust-user")).unwrap();
+    let data = UserData::open_at(fixture.0.path().join("rust-user")).unwrap();
     let result = HostSettingsStore::new(&data)
         .commit(
             &HostSettingsImport::read(&source).unwrap(),
@@ -653,9 +656,9 @@ fn invalid_supported_values_report_failure_and_keep_current_values() {
 #[test]
 fn duplicate_sections_and_keys_keep_the_original_readers_first_occurrence_rule() {
     let fixture = Fixture::new();
-    let source = fixture.0.join("config.ini");
+    let source = fixture.0.path().join("config.ini");
     fs::write(&source,"[general]\nmonitor_time_span=500\nmonitor_time_span=2000\n[general]\ncheck_update_when_start=false\n").unwrap();
-    let data = UserData::open_at(fixture.0.join("rust-user")).unwrap();
+    let data = UserData::open_at(fixture.0.path().join("rust-user")).unwrap();
     HostSettingsStore::new(&data)
         .commit(
             &HostSettingsImport::read(&source).unwrap(),
@@ -687,25 +690,16 @@ fn duplicate_sections_and_keys_keep_the_original_readers_first_occurrence_rule()
 }
 impl Fixture {
     fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "tm-host-settings-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        fs::create_dir_all(&path).unwrap();
-        Self(path)
+        Self(tempfile::tempdir().unwrap())
     }
 }
 
 #[test]
 fn repeated_import_keeps_later_rust_changes_unless_replacement_is_explicit() {
     let fixture = Fixture::new();
-    let source = fixture.0.join("config.ini");
+    let source = fixture.0.path().join("config.ini");
     fs::write(&source, "[general]\nmonitor_time_span=500\n").unwrap();
-    let data = UserData::open_at(fixture.0.join("rust-user")).unwrap();
+    let data = UserData::open_at(fixture.0.path().join("rust-user")).unwrap();
     let store = HostSettingsStore::new(&data);
     let import = HostSettingsImport::read(&source).unwrap();
     store
@@ -753,9 +747,9 @@ fn notifications_and_startup_update_choice_apply_without_using_old_project_relea
         updates::UpdateSettings,
     };
     let fixture = Fixture::new();
-    let source = fixture.0.join("config.ini");
+    let source = fixture.0.path().join("config.ini");
     fs::write(&source,"[general]\ncheck_update_when_start=false\nupdate_source=1\n[notify_tip]\ntraffic_tip_enable=true\ntraffic_tip_value=3\ntraffic_tip_unit=1\nmemory_usage_tip_enable=true\nmemory_tip_value=90\n").unwrap();
-    let data = UserData::open_at(fixture.0.join("rust-user")).unwrap();
+    let data = UserData::open_at(fixture.0.path().join("rust-user")).unwrap();
     let update = UpdateSettings {
         check_at_startup: true,
         source: "https://example.invalid/rust-release".into(),
@@ -804,7 +798,7 @@ fn bomless_config_uses_windows_ansi_codepage_and_preserves_original_bytes() {
         _ => return,
     };
     let fixture = Fixture::new();
-    let source = fixture.0.join("config.ini");
+    let source = fixture.0.path().join("config.ini");
     let mut bytes = b"[config]\nskin_selected=".to_vec();
     bytes.extend(literal);
     bytes.push(b'\n');
@@ -818,13 +812,13 @@ fn bomless_config_uses_windows_ansi_codepage_and_preserves_original_bytes() {
 #[test]
 fn unsupported_monitor_items_are_pending_while_available_items_apply() {
     let fixture = Fixture::new();
-    let source = fixture.0.join("config.ini");
+    let source = fixture.0.path().join("config.ini");
     fs::write(
         &source,
         "[task_bar]\ntbar_display_item=1073741827\nitem_order=999,1,0,9999\n",
     )
     .unwrap();
-    let data = UserData::open_at(fixture.0.join("rust-user")).unwrap();
+    let data = UserData::open_at(fixture.0.path().join("rust-user")).unwrap();
     HostSettingsStore::new(&data)
         .commit(
             &HostSettingsImport::read(&source).unwrap(),
@@ -847,13 +841,13 @@ fn unsupported_monitor_items_are_pending_while_available_items_apply() {
 #[test]
 fn preview_names_the_actual_source_changes_and_repeat_policy_without_writing() {
     let fixture = Fixture::new();
-    let source = fixture.0.join("config.ini");
+    let source = fixture.0.path().join("config.ini");
     fs::write(
         &source,
         "[general]\nmonitor_time_span=500\n[config]\nskin_selected=Future\n",
     )
     .unwrap();
-    let data = UserData::open_at(fixture.0.join("rust-user")).unwrap();
+    let data = UserData::open_at(fixture.0.path().join("rust-user")).unwrap();
     let import = HostSettingsImport::read(&source).unwrap();
     let preview = HostSettingsStore::new(&data)
         .preview(&import, ReimportPolicy::PreserveChanges)
@@ -873,17 +867,17 @@ fn preview_names_the_actual_source_changes_and_repeat_policy_without_writing() {
 #[test]
 fn unreadable_sources_and_unwritable_destination_report_paths_without_applying_settings() {
     let fixture = Fixture::new();
-    let missing = fixture.0.join("missing-config.ini");
+    let missing = fixture.0.path().join("missing-config.ini");
     let error = HostSettingsImport::read(&missing).err().unwrap();
     assert!(error.to_string().contains("missing-config.ini"));
     assert_eq!(
         traffic_monitor_rs::host_settings::windows_error(&error),
         fs::read(&missing).unwrap_err().raw_os_error()
     );
-    let source = fixture.0.join("config.ini");
+    let source = fixture.0.path().join("config.ini");
     let original = b"[general]\nmonitor_time_span=500\n";
     fs::write(&source, original).unwrap();
-    let data = UserData::open_at(fixture.0.join("rust-user")).unwrap();
+    let data = UserData::open_at(fixture.0.path().join("rust-user")).unwrap();
     fs::create_dir(data.root().join("host-settings-import.json")).unwrap();
     let error = HostSettingsStore::new(&data)
         .commit(
@@ -903,19 +897,14 @@ fn unreadable_sources_and_unwritable_destination_report_paths_without_applying_s
     let error = HostSettingsImport::read(&source).err().unwrap();
     assert!(error.to_string().contains("第 2 行"));
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
 
 #[test]
 fn explicit_import_applies_display_and_preserves_future_preferences_after_restart() {
     let fixture = Fixture::new();
-    let source = fixture.0.join("config.ini");
+    let source = fixture.0.path().join("config.ini");
     let bytes = b"\xef\xbb\xbf[general]\r\nmonitor_time_span = 500\r\n[task_bar]\r\ntbar_display_item = 15\r\nitem_order = 1,0,2,3,5\r\nunit_byte = true\r\ntask_bar_speed_unit = 2\r\nmemory_display = 0\r\n[config]\r\nskin_selected = FutureSkin\r\n";
     fs::write(&source, bytes).unwrap();
-    let data = UserData::open_at(fixture.0.join("rust-user")).unwrap();
+    let data = UserData::open_at(fixture.0.path().join("rust-user")).unwrap();
     let import = HostSettingsImport::read(&source).unwrap();
     assert!(import.summary().contains("config.ini"));
     let result = HostSettingsStore::new(&data)

@@ -98,15 +98,5 @@ fn create_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let temporary = path.with_extension(format!(
-        "{}.{}.tmp",
-        path.extension().unwrap_or_default().to_string_lossy(),
-        std::process::id()
-    ));
-    create_synced(&temporary, bytes)?;
-    let result = fs::rename(&temporary, path);
-    if result.is_err() {
-        let _ = fs::remove_file(temporary);
-    }
-    result
+    crate::persistence::replace_synced(path, bytes)
 }

@@ -16,6 +16,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror",
  "traffic-monitor-core",
  "traffic-monitor-taskbar-layout",

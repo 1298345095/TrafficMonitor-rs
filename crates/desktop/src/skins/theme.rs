@@ -2,8 +2,7 @@
 use super::{SkinSettings, invalid};
 use serde::{Deserialize, Serialize};
 use std::{
-    fs,
-    io::{self, Write},
+    fs, io,
     path::{Component, Path, PathBuf},
 };
 
@@ -88,25 +87,8 @@ impl SkinThemeStore {
                 *directory = std::env::current_dir()?.join(&*directory);
             }
         }
-        let temporary = self
-            .path
-            .with_extension(format!("{}.tmp", std::process::id()));
-        let result = (|| {
-            let mut file = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&temporary)?;
-            file.write_all(&serde_json::to_vec_pretty(
-                &serde_json::json!({"version":1,"settings":settings}),
-            )?)?;
-            file.sync_all()?;
-            drop(file);
-            fs::rename(&temporary, &self.path)
-        })();
-        if result.is_err() {
-            let _ = fs::remove_file(temporary);
-        }
-        result
+        let value = serde_json::json!({"version":1,"settings":settings});
+        crate::persistence::replace_synced(&self.path, &serde_json::to_vec_pretty(&value)?)
     }
 }
 

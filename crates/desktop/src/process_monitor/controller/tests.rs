@@ -412,12 +412,14 @@ fn native_choices_save_without_service_and_save_failures_do_not_claim_applicatio
         .join(crate::process_refresh::FILE)
         .with_extension(format!("{}.tmp", std::process::id()));
     std::fs::create_dir(&temporary).unwrap();
+    let lock = crate::test_support::block_replace(&root.join(crate::process_refresh::FILE));
     assert!(handle.set_refresh_ms(250).is_err());
     assert_eq!(
         ProcessRefreshSettings::load(&root).unwrap().refresh_ms,
         1000
     );
     assert_eq!(handle.snapshot().refresh.effective_ms, None);
+    drop(lock);
     std::fs::remove_dir(temporary).unwrap();
     controller.finish_history().unwrap();
     drop(controller);

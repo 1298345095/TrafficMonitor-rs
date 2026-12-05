@@ -1,3 +1,6 @@
+#[path = "../src/test_support.rs"]
+mod test_support;
+
 use std::{fs, time::Duration};
 use traffic_monitor_rs::{
     display_settings::{DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit, SettingsStore},
@@ -235,6 +238,7 @@ fn invalid_settings_are_rejected_and_failed_save_remains_visible() {
     store.save(&DisplaySettings::default()).unwrap();
     let blocked = root.join(format!("display-settings.{}.tmp", std::process::id()));
     fs::write(&blocked, "previous interrupted write").unwrap();
+    let lock = test_support::block_replace(store.path());
     let error = store
         .save(
             &DisplaySettings::new(
@@ -257,5 +261,6 @@ fn invalid_settings_are_rejected_and_failed_save_remains_visible() {
         "previous interrupted write"
     );
     assert_eq!(store.load().unwrap().settings, DisplaySettings::default());
+    drop(lock);
     fs::remove_dir_all(root).unwrap();
 }

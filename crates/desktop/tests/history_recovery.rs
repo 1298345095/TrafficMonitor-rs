@@ -1,3 +1,6 @@
+#[path = "../src/test_support.rs"]
+mod test_support;
+
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -153,9 +156,11 @@ fn failure_to_replace_primary_does_not_put_an_uncommitted_import_in_the_backup()
     let import = import(&root, 1);
     let temporary = root.join(format!("host-traffic.json.{}.tmp", std::process::id()));
     fs::create_dir(&temporary).unwrap();
+    let lock = test_support::block_replace(&primary);
     assert!(history.import_legacy(&import).is_err());
     assert_eq!(fs::read(&primary).unwrap(), native(7));
     assert_eq!(fs::read(root.join(HISTORY_BACKUP_FILE)).unwrap(), native(7));
+    drop(lock);
     fs::remove_dir(&temporary).unwrap();
     assert!(history.import_legacy(&import).unwrap().changed);
     fs::remove_dir_all(root).unwrap();

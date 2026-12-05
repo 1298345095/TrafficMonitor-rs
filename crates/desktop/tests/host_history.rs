@@ -329,9 +329,9 @@ fn worker_history_events_preserve_real_windows_file_error_codes_and_paths() {
         assert!(std::time::Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(25));
     }
-    let temporary = save_root.join(format!("host-traffic.json.{}.tmp", std::process::id()));
+    let temporary = save_root.join("host-traffic.json");
     fs::create_dir(&temporary).unwrap();
-    let expected_save_code = fs::File::create(&temporary).unwrap_err().raw_os_error();
+    let expected_save_code = fs::read(&temporary).unwrap_err().raw_os_error();
     assert!(
         expected_save_code.is_some(),
         "fixture must exercise a real OS error"

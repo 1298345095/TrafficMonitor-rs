@@ -8,8 +8,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
-    fs,
-    io::{self, Write},
+    fs, io,
     path::{Path, PathBuf},
 };
 mod worker;
@@ -333,19 +332,11 @@ impl ProcessHistory {
         if !self.dirty {
             return Ok(());
         }
-        let temporary = self
-            .path
-            .with_extension(format!("json.{}.tmp", std::process::id()));
-        let result = (|| {
+        let result = (|| -> io::Result<()> {
             let bytes = serde_json::to_vec(&self.data)?;
-            let mut file = fs::File::create(&temporary)?;
-            file.write_all(&bytes)?;
-            file.sync_all()?;
-            drop(file);
-            fs::rename(&temporary, &self.path)
+            crate::persistence::replace_synced(&self.path, &bytes)
         })();
         if let Err(error) = result {
-            let _ = fs::remove_file(&temporary);
             #[cfg(test)]
             if let Some(observer) = &mut self.save_observer {
                 observer(false);

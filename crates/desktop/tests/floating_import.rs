@@ -1,3 +1,6 @@
+#[path = "../src/test_support.rs"]
+mod test_support;
+
 use serde_json::json;
 use traffic_monitor_rs::{
     floating::{FloatingSettings, FloatingSettingsStore},
@@ -21,23 +24,23 @@ fn preferences_import_save_failure_keeps_the_actual_windows_error_in_public_outc
         .path()
         .with_extension(format!("{}.tmp", std::process::id()));
     std::fs::write(&blocker, b"blocked native save").unwrap();
-    let expected = std::fs::OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .open(&blocker)
+    native.save(&FloatingSettings::default()).unwrap();
+    let lock = test_support::block_replace(native.path());
+    let expected = std::fs::rename(&blocker, native.path())
         .unwrap_err()
         .raw_os_error();
     assert!(expected.is_some());
     let report = HostSettingsStore::new(&data)
         .commit(
             &HostSettingsImport::read(&source).unwrap(),
-            ReimportPolicy::PreserveChanges,
+            ReimportPolicy::ReplaceChanges,
         )
         .unwrap();
     assert!(report.has_failures && !report.floating_applied);
     assert_eq!(report.windows_error, expected);
     assert!(report.summary.contains("floating-settings.json"));
-    assert!(!native.path().exists());
+    assert_eq!(native.load().unwrap(), FloatingSettings::default());
+    drop(lock);
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -69,8 +72,10 @@ fn retained_opacity_and_bounds_activate_over_pre50_native_file_and_protect_expli
     let host = HostSettingsStore::new(&data);
     let temporary = root.join(format!("host-settings-import.{}.tmp", std::process::id()));
     std::fs::write(&temporary, b"blocked receipt").unwrap();
+    let lock = test_support::block_replace(&root.join("host-settings-import.json"));
     assert!(host.promote_retained_floating().is_err());
     assert_eq!(native.load().unwrap().opacity, None);
+    drop(lock);
     std::fs::remove_file(temporary).unwrap();
     assert!(host.promote_retained_floating().unwrap());
     let loaded = native.load().unwrap();
@@ -182,20 +187,20 @@ fn retained_ticket16_preferences_activate_once_and_retry_without_reopening_the_s
     std::fs::remove_file(&source).unwrap();
     let store = HostSettingsStore::new(&data);
     let native = FloatingSettingsStore::new(&root);
-    let temporary = native
-        .path()
-        .with_extension(format!("{}.tmp", std::process::id()));
-    std::fs::write(&temporary, b"blocked save").unwrap();
+    let blocked_destination = native.path();
+    std::fs::create_dir(blocked_destination).unwrap();
     assert!(store.promote_retained_floating().is_err());
-    assert!(!native.path().exists());
-    std::fs::remove_file(temporary).unwrap();
+    assert!(!native.path().is_file());
+    std::fs::remove_dir(blocked_destination).unwrap();
     let receipt_temporary = root.join(format!("host-settings-import.{}.tmp", std::process::id()));
     std::fs::write(&receipt_temporary, b"blocked receipt save").unwrap();
+    let lock = test_support::block_replace(&root.join("host-settings-import.json"));
     assert!(store.promote_retained_floating().is_err());
     assert!(
         !native.path().exists(),
         "failed activation must remain retryable when its receipt cannot be committed"
     );
+    drop(lock);
     std::fs::remove_file(receipt_temporary).unwrap();
     assert!(store.promote_retained_floating().unwrap());
     assert_eq!(
@@ -369,6 +374,7 @@ fn a_previously_unmapped_group_protects_later_edits_and_failed_replacement_does_
         .path()
         .with_extension(format!("{}.tmp", std::process::id()));
     std::fs::write(&temporary, b"blocked native replacement").unwrap();
+    let lock = test_support::block_replace(native.path());
     let failed = store
         .commit(&import, ReimportPolicy::ReplaceChanges)
         .unwrap();
@@ -376,6 +382,7 @@ fn a_previously_unmapped_group_protects_later_edits_and_failed_replacement_does_
     assert!(failed.windows_error.is_some());
     assert!(failed.summary.contains("floating-settings.json"));
     assert_eq!(native.load().unwrap(), chosen);
+    drop(lock);
     std::fs::remove_file(temporary).unwrap();
     assert!(
         !store

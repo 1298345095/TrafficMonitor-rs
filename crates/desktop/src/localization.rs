@@ -6,8 +6,7 @@ use serde_json::json;
 use std::{
     borrow::Cow,
     collections::BTreeMap,
-    fs,
-    io::{self, Write},
+    fs, io,
     path::{Path, PathBuf},
     sync::OnceLock,
 };
@@ -118,27 +117,11 @@ impl LanguageStore {
     /// # Errors
     /// Reports failed durable writes; an unsuccessful save preserves the previous choice.
     pub fn save(&self, settings: &LanguageSettings) -> io::Result<()> {
-        let temporary = self
-            .path
-            .with_extension(format!("{}.tmp", std::process::id()));
-        let mut created = false;
-        let mut write = || -> io::Result<()> {
-            let mut file = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&temporary)?;
-            created = true;
-            file.write_all(&serde_json::to_vec_pretty(&json!({"version":1,"language":settings.requested,"legacy_alias":settings.legacy_alias}))?)?;
-            file.sync_all()?;
-            drop(file);
-            fs::rename(&temporary, &self.path)
+        let write = || -> io::Result<()> {
+            let value = json!({"version":1,"language":settings.requested,"legacy_alias":settings.legacy_alias});
+            crate::persistence::replace_synced(&self.path, &serde_json::to_vec_pretty(&value)?)
         };
-        write().map_err(|error| {
-            if created {
-                let _ = fs::remove_file(&temporary);
-            }
-            io::Error::other(format!("{}：{error}", self.path.display()))
-        })
+        write().map_err(|error| io::Error::other(format!("{}：{error}", self.path.display())))
     }
 }
 

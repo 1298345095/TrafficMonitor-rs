@@ -1,35 +1,17 @@
-use std::{
-    fs,
-    path::PathBuf,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::{fs, path::PathBuf};
 use traffic_monitor_rs::localization::{LanguageSession, LanguageSettings, LanguageStore};
 
-struct Fixture(PathBuf);
+struct Fixture(tempfile::TempDir);
 impl Fixture {
     fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "tm-language-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        fs::create_dir_all(&path).unwrap();
-        Self(path)
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        Self(tempfile::tempdir().unwrap())
     }
 }
 
 #[test]
 fn saved_language_applies_on_next_start_without_changing_the_current_session() {
     let fixture = Fixture::new();
-    let store = LanguageStore::new(&fixture.0);
+    let store = LanguageStore::new(fixture.0.path());
     let current = LanguageSession::start(&store, "zh-CN").unwrap();
     assert_eq!(current.text("ui.upload"), "上传");
     let selected = LanguageSettings::for_language("en-US").unwrap();
@@ -182,10 +164,10 @@ fn confirmed_host_import_saves_one_language_for_the_next_start_and_keeps_origina
         user_data::UserData,
     };
     let fixture = Fixture::new();
-    let source = fixture.0.join("host.ini");
+    let source = fixture.0.path().join("host.ini");
     let bytes = b"[general]\nlanguage=en-US|English|Translator\n";
     fs::write(&source, bytes).unwrap();
-    let data = UserData::open_at(fixture.0.join("user")).unwrap();
+    let data = UserData::open_at(fixture.0.path().join("user")).unwrap();
     let language = LanguageStore::new(data.root());
     let current = LanguageSession::start(&language, "zh-CN").unwrap();
     let host = HostSettingsStore::new(&data);
@@ -219,9 +201,9 @@ fn native_language_choice_wins_until_the_user_explicitly_replaces_it_during_impo
         user_data::UserData,
     };
     let fixture = Fixture::new();
-    let source = fixture.0.join("host.ini");
+    let source = fixture.0.path().join("host.ini");
     fs::write(&source, b"[general]\nlanguage=en-US|English|Translator\n").unwrap();
-    let data = UserData::open_at(fixture.0.join("user")).unwrap();
+    let data = UserData::open_at(fixture.0.path().join("user")).unwrap();
     let language = LanguageStore::new(data.root());
     let chosen = LanguageSettings::for_language("zh-CN").unwrap();
     language.save(&chosen).unwrap();
@@ -252,9 +234,9 @@ fn retained_language_activates_without_reopening_the_source_and_preserves_native
     };
     for native_choice in [false, true] {
         let fixture = Fixture::new();
-        let source = fixture.0.join("host.ini");
+        let source = fixture.0.path().join("host.ini");
         fs::write(&source, b"[general]\nlanguage=en-US|English|Translator\n").unwrap();
-        let data = UserData::open_at(fixture.0.join("user")).unwrap();
+        let data = UserData::open_at(fixture.0.path().join("user")).unwrap();
         let host = HostSettingsStore::new(&data);
         host.commit(
             &HostSettingsImport::read(&source).unwrap(),
@@ -316,7 +298,7 @@ fn shared_monitor_content_uses_startup_language_in_isolated_processes() {
         return;
     };
     let fixture = Fixture::new();
-    let store = LanguageStore::new(&fixture.0);
+    let store = LanguageStore::new(fixture.0.path());
     store
         .save(&LanguageSettings::for_language(&language).unwrap())
         .unwrap();
@@ -339,7 +321,7 @@ fn shared_monitor_content_uses_startup_language_in_isolated_processes() {
         "saving a preference must not switch the running locale"
     );
     // The parser knows whether a value was supplied; equal-to-default text remains user data.
-    let skin_root = fixture.0.join("skin");
+    let skin_root = fixture.0.path().join("skin");
     fs::create_dir(&skin_root).unwrap();
     for name in ["background.bmp", "background_l.bmp"] {
         fs::copy(
@@ -450,7 +432,7 @@ fn shared_monitor_content_uses_startup_language_in_isolated_processes() {
                 && result.contains("用户/程序.exe"),
             "{result}"
         );
-        let source = fixture.0.join("display-source.ini");
+        let source = fixture.0.path().join("display-source.ini");
         fs::write(
             &source,
             "\u{feff}[general]\nlanguage=en-US|English|翻译者\n[skin]\nup_string=上传: \n",

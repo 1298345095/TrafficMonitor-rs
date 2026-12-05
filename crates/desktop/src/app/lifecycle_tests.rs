@@ -417,9 +417,14 @@ fn run_exit_scenario(
     traffic_monitor_rs::geolocation::GeoSettings { enabled: false }
         .save(data.root())
         .unwrap();
-    if matches!(retry_phase.as_deref(), Some("failed" | "choice")) {
+    let receipt_lock = if matches!(retry_phase.as_deref(), Some("failed" | "choice")) {
         fs::write(&receipt_blocker, b"blocked receipt commit").unwrap();
-    }
+        Some(crate::test_support::block_replace(
+            &root.join("host-settings-import.json"),
+        ))
+    } else {
+        None
+    };
     let driver_retry_phase = retry_phase.clone();
     let (ready_tx, ready_rx) = mpsc::channel();
     let shell = thread::spawn(move || {
@@ -708,6 +713,7 @@ fn run_exit_scenario(
                     .with_extension(format!("{}.tmp", std::process::id()));
                 // The controller runs on another thread in this process; block only its private store.
                 fs::write(&temporary, b"blocked preference save").unwrap();
+                let lock = crate::test_support::block_replace(store.path());
                 PostMessageW(
                     Some(hwnd),
                     WM_COMMAND,
@@ -742,6 +748,7 @@ fn run_exit_scenario(
                 assert!(message.contains("floating-settings.json"));
                 assert_eq!(store.load().unwrap().opacity, Some(40));
                 SendMessageW(dialog, WM_COMMAND, Some(WPARAM(1)), None);
+                drop(lock);
                 fs::remove_file(temporary).unwrap();
                 SendMessageW(
                     hwnd,
@@ -921,6 +928,7 @@ fn run_exit_scenario(
                 .exists(),
             "DPI and normal shutdown must not persist defaults over a pending retained activation"
         );
+        drop(receipt_lock);
         fs::remove_file(receipt_blocker).unwrap();
     } else if retry_phase.as_deref() == Some("retry") {
         let settings = traffic_monitor_rs::floating::FloatingSettingsStore::new(&root)
@@ -944,6 +952,7 @@ fn run_exit_scenario(
         );
         assert_eq!(settings.position, Some((300, 400)));
         if retry_phase.as_deref() == Some("choice") {
+            drop(receipt_lock);
             fs::remove_file(receipt_blocker).unwrap();
         }
     } else {

@@ -1,32 +1,16 @@
-use std::{
-    fs,
-    path::PathBuf,
-    sync::atomic::{AtomicU64, Ordering},
-};
+use std::fs;
 use traffic_monitor_rs::{
     diagnostics::{BUILD_ID, Event, Level, LogContext, LogLimits},
     user_data::{RunLog, UserData},
 };
 
-struct TestData(PathBuf);
+struct TestData(tempfile::TempDir);
 impl TestData {
     fn new() -> Self {
-        static SEQUENCE: AtomicU64 = AtomicU64::new(0);
-        let path = std::env::temp_dir().join(format!(
-            "traffic-monitor-diagnostics-{}-{}",
-            std::process::id(),
-            SEQUENCE.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(&path).unwrap();
-        Self(path)
+        Self(tempfile::tempdir().unwrap())
     }
     fn open(&self) -> UserData {
-        UserData::open_at(&self.0).unwrap()
-    }
-}
-impl Drop for TestData {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).unwrap();
+        UserData::open_at(self.0.path()).unwrap()
     }
 }
 

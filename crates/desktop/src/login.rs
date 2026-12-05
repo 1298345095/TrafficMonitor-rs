@@ -72,26 +72,11 @@ impl LoginSettings {
     /// # Errors
     /// Reports persistence errors; does not change Windows login registration.
     pub fn save(&self, root: &Path) -> io::Result<()> {
-        use std::io::Write as _;
         let path = root.join("login-settings.json");
         // Refuse replacing an unreadable/newer document, matching imported-settings preservation.
         Self::load(root)?;
-        let temporary = root.join(format!("login-settings.{}.tmp", std::process::id()));
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary)?;
-        let result = (|| {
-            let value = serde_json::json!({"version":1,"login_startup_enabled":self.login_startup_enabled,"process_monitoring_enabled":self.process_monitoring_enabled,"silent_startup":self.silent_startup});
-            file.write_all(&serde_json::to_vec_pretty(&value)?)?;
-            file.sync_all()?;
-            drop(file);
-            fs::rename(&temporary, path)
-        })();
-        if result.is_err() {
-            let _ = fs::remove_file(&temporary);
-        }
-        result
+        let value = serde_json::json!({"version":1,"login_startup_enabled":self.login_startup_enabled,"process_monitoring_enabled":self.process_monitoring_enabled,"silent_startup":self.silent_startup});
+        crate::persistence::replace_synced(&path, &serde_json::to_vec_pretty(&value)?)
     }
 }
 

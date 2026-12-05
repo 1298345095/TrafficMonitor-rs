@@ -1,3 +1,6 @@
+#[path = "../src/test_support.rs"]
+mod test_support;
+
 use std::path::Path;
 use traffic_monitor_rs::skins::{SkinSettings, SkinThemeSettings, SkinThemeStore};
 
@@ -51,6 +54,7 @@ fn failed_theme_preference_save_retains_the_previous_file_and_missing_targets_ar
         .path()
         .with_extension(format!("{}.tmp", std::process::id()));
     std::fs::create_dir(&temporary).unwrap();
+    let lock = test_support::block_replace(store.path());
     let preferences = SkinThemeSettings {
         auto_adapt: true,
         ..Default::default()
@@ -64,6 +68,7 @@ fn failed_theme_preference_save_retains_the_previous_file_and_missing_targets_ar
             .to_string()
             .contains("浅色")
     );
+    drop(lock);
     std::fs::remove_dir_all(root).unwrap();
 }
 

@@ -7,11 +7,7 @@ use crate::{
     process_ranking::ProcessRankingSettings,
 };
 use serde_json::{Value, json};
-use std::{
-    fs,
-    io::{self, Write},
-    path::PathBuf,
-};
+use std::{fs, io, path::PathBuf};
 
 impl HostSettingsStore {
     pub(super) fn path(&self) -> PathBuf {
@@ -79,27 +75,10 @@ impl HostSettingsStore {
     }
 
     pub(super) fn write(&self, value: &Value) -> io::Result<()> {
-        let temporary = self
-            .root
-            .join(format!("host-settings-import.{}.tmp", std::process::id()));
-        let mut created = false;
-        let mut write = || -> io::Result<()> {
-            let mut file = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&temporary)?;
-            created = true;
-            file.write_all(&serde_json::to_vec_pretty(value)?)?;
-            file.sync_all()?;
-            drop(file);
-            fs::rename(&temporary, self.path())
+        let write = || -> io::Result<()> {
+            crate::persistence::replace_synced(&self.path(), &serde_json::to_vec_pretty(value)?)
         };
-        write().map_err(|e| {
-            if created {
-                let _ = fs::remove_file(&temporary);
-            }
-            at_context(format!("无法保存 {}", self.path().display()), e)
-        })
+        write().map_err(|error| at_context(format!("无法保存 {}", self.path().display()), error))
     }
 }
 

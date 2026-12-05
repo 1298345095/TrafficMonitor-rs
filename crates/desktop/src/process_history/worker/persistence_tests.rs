@@ -119,9 +119,8 @@ fn persisted(root: &Path) -> Value {
     serde_json::from_slice(&std::fs::read(root.join(super::super::HISTORY_FILE)).unwrap()).unwrap()
 }
 
-fn temporary(root: &Path) -> PathBuf {
+fn blocked_destination(root: &Path) -> PathBuf {
     root.join(super::super::HISTORY_FILE)
-        .with_extension(format!("json.{}.tmp", std::process::id()))
 }
 
 fn snapshot(sequence: u64, bytes: u64, timestamp: u64) -> ProcessSnapshot {
@@ -318,14 +317,14 @@ fn duplicate_observations_retry_dirty_data_without_recounting() {
     let timestamp = super::super::now_unix_ms().unwrap();
     let mut worker = Worker::start_with_save_hook(
         |root, _| {
-            std::fs::create_dir(temporary(root)).unwrap();
+            std::fs::create_dir(blocked_destination(root)).unwrap();
             (0..3).map(|_| observe(1, 10, timestamp)).collect()
         },
         |_, _| {},
         true,
         |root, success| {
             if !success {
-                std::fs::remove_dir(temporary(root)).unwrap();
+                std::fs::remove_dir(blocked_destination(root)).unwrap();
             }
         },
     );
@@ -351,7 +350,7 @@ fn disconnect_retries_a_failed_last_observation_before_finishing() {
     let timestamp = super::super::now_unix_ms().unwrap();
     let mut worker = Worker::start(
         |root, _| {
-            std::fs::create_dir(temporary(root)).unwrap();
+            std::fs::create_dir(blocked_destination(root)).unwrap();
             vec![observe(1, 10, timestamp)]
         },
         |_, _| {},

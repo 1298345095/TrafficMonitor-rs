@@ -3,8 +3,7 @@ use super::{DisplaySettings, MemoryUnit, MonitorItem, NativeTaskbarPosition, Net
 use crate::{localization::text, monitor::CpuUsageMethod, user_data::UserData};
 use serde_json::{Value, json};
 use std::{
-    fs,
-    io::{self, Write},
+    fs, io,
     path::{Path, PathBuf},
 };
 
@@ -140,29 +139,11 @@ impl SettingsStore {
             "taskbar_target": settings.taskbar_target(),
             "native_taskbar_position": settings.native_taskbar_position(),
         });
-        let temporary = self
-            .path
-            .with_extension(format!("{}.tmp", std::process::id()));
-        let mut temporary_created = false;
         let result = (|| -> io::Result<()> {
             let bytes = serde_json::to_vec_pretty(&value)?;
-            let mut file = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&temporary)?;
-            temporary_created = true;
-            file.write_all(&bytes)?;
-            file.sync_all()?;
-            drop(file);
-            fs::rename(&temporary, &self.path)
+            crate::persistence::replace_synced(&self.path, &bytes)
         })();
-        if let Err(error) = result {
-            if temporary_created {
-                let _ = fs::remove_file(&temporary);
-            }
-            return Err(self.io_error("保存", &error));
-        }
-        Ok(())
+        result.map_err(|error| self.io_error("保存", &error))
     }
     fn io_error(&self, operation: &str, error: &io::Error) -> SettingsError {
         SettingsError {

@@ -21,6 +21,7 @@ pub mod native_image;
 pub mod native_ui_dpi;
 pub mod network_details;
 pub mod notifications;
+mod persistence;
 pub mod process_actions;
 pub mod process_details;
 pub mod process_history;
@@ -46,3 +47,6 @@ pub mod user_data;
 
 #[cfg(test)]
 extern crate self as traffic_monitor_rs;
+
+#[cfg(test)]
+mod test_support;

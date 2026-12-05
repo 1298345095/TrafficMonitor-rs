@@ -1,3 +1,6 @@
+#[path = "../src/test_support.rs"]
+mod test_support;
+
 use std::fs;
 use traffic_monitor_rs::{
     display_settings::{DisplaySettings, SettingsStore},
@@ -134,8 +137,10 @@ fn failed_target_receipt_write_rolls_back_promotion_and_binding_for_retry() {
     native.save(&DisplaySettings::default()).unwrap();
     let blocked = root.join(format!("host-settings-import.{}.tmp", std::process::id()));
     fs::write(&blocked, "owned interrupted receipt fixture").unwrap();
+    let lock = test_support::block_replace(&root.join("host-settings-import.json"));
     assert!(importer.promote_retained_taskbar_target().is_err());
     assert_eq!(native.load().unwrap().settings.taskbar_target(), None);
+    drop(lock);
     fs::remove_file(&blocked).unwrap();
     assert!(importer.promote_retained_taskbar_target().unwrap());
     let pending = native.load().unwrap().settings;
@@ -144,8 +149,10 @@ fn failed_target_receipt_write_rolls_back_promotion_and_binding_for_retry() {
         label: "Display 2".into(),
     }];
     fs::write(&blocked, "owned interrupted receipt fixture").unwrap();
+    let lock = test_support::block_replace(&root.join("host-settings-import.json"));
     assert!(importer.bind_taskbar_target(&candidates).is_err());
     assert_eq!(native.load().unwrap().settings, pending);
+    drop(lock);
     fs::remove_file(blocked).unwrap();
     importer.bind_taskbar_target(&candidates).unwrap();
     assert_eq!(

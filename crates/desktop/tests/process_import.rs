@@ -1,3 +1,6 @@
+#[path = "../src/test_support.rs"]
+mod test_support;
+
 use std::{
     fs,
     path::PathBuf,
@@ -313,10 +316,12 @@ fn updated_or_moved_snapshot_replaces_only_legacy_and_failed_write_retries_once(
         .join("process-traffic.json")
         .with_extension(format!("json.{}.tmp", std::process::id()));
     fs::create_dir(&blocker).unwrap();
+    let lock = test_support::block_replace(&root.join("process-traffic.json"));
     assert!(history.import(&second).is_err());
     let persisted = ProcessHistory::open(&root).unwrap();
     let rows = persisted.rows(HistoryRange::Today, time, ProcessSort::Name, false);
     assert_eq!((rows[0].download_total, rows[0].upload_total), (300, 150));
+    drop(lock);
     fs::remove_dir(&blocker).unwrap();
     history.save().unwrap();
     drop(history);
