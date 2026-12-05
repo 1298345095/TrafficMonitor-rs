@@ -47,12 +47,7 @@ fn native_error(operation: &str, code: u32) -> CaptureError {
     }
 }
 fn windows_error(operation: &str, error: windows_result::Error) -> CaptureError {
-    let error = win(error);
-    CaptureError {
-        operation: operation.into(),
-        windows_error: error.raw_os_error(),
-        message: error.to_string(),
-    }
+    CaptureError::from_io(operation, &win(error))
 }
 fn decode_counters(
     operation: &str,

@@ -126,11 +126,10 @@ impl UdpFallbackCollector {
             self.worker = None;
             self.domains = domains;
             let input = native::NativeInput::start(&self.domains)?;
-            self.worker = Some(RawWorker::start(input).map_err(|error| CaptureError {
-                operation: "UDP raw worker start".into(),
-                windows_error: error.raw_os_error(),
-                message: error.to_string(),
-            })?);
+            self.worker = Some(
+                RawWorker::start(input)
+                    .map_err(|error| CaptureError::from_io("UDP raw worker start", &error))?,
+            );
             return Ok(UdpFrame::state(&self.domains, CaptureState::Starting, None));
         }
         let drain = self

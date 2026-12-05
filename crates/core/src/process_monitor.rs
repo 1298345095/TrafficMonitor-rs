@@ -93,6 +93,18 @@ pub struct CaptureError {
     pub message: String,
 }
 
+impl CaptureError {
+    /// Copies the operation, direct OS code and display message into transport fields.
+    #[must_use]
+    pub fn from_io(operation: &str, error: &std::io::Error) -> Self {
+        Self {
+            operation: operation.into(),
+            windows_error: error.raw_os_error(),
+            message: error.to_string(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CaptureMode {
     Owned,

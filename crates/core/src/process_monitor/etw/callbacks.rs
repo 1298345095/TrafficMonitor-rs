@@ -159,11 +159,10 @@ pub(super) unsafe fn on_event_with_identity(
         }
         Ok(_) => {}
         Err(error) => {
-            state.error = Some(CaptureError {
-                operation: "TDH network PID/size/endpoints".into(),
-                windows_error: error.raw_os_error(),
-                message: error.to_string(),
-            });
+            state.error = Some(CaptureError::from_io(
+                "TDH network PID/size/endpoints",
+                &error,
+            ));
         }
     }
 }

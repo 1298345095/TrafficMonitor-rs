@@ -212,11 +212,8 @@ fn run() {
             }
             if pipe.publication_due(sampled.elapsed()) {
                 if let Some(current_collector) = collector.as_mut() {
-                    let topology = NetworkTopology::query().map_err(|error| CaptureError {
-                        operation: "network topology".into(),
-                        windows_error: error.raw_os_error(),
-                        message: error.to_string(),
-                    });
+                    let topology = NetworkTopology::query()
+                        .map_err(|error| CaptureError::from_io("network topology", &error));
                     let mut snapshot = current_collector.snapshot(log, &topology)?;
                     if snapshot.session_id != session_id {
                         session_id = snapshot.session_id;

@@ -41,11 +41,7 @@ use windows_core::Owned;
 const MAX_TABLE_BYTES: u32 = 4 * 1024 * 1024;
 const MAX_READS_PER_POLL: usize = 256;
 fn error(operation: &str, code: i32) -> CaptureError {
-    CaptureError {
-        operation: operation.into(),
-        windows_error: Some(code),
-        message: io::Error::from_raw_os_error(code).to_string(),
-    }
+    CaptureError::from_io(operation, &io::Error::from_raw_os_error(code))
 }
 fn last_wsa(operation: &str) -> CaptureError {
     // SAFETY: thread-local error is read immediately after the failing Winsock operation.
@@ -435,12 +431,7 @@ impl ProcessPins {
 impl ProcessPin {
     fn open(pid: u32) -> Result<Self, CaptureError> {
         let convert = |operation: &str, value: windows_result::Error| {
-            let value = win(value);
-            CaptureError {
-                operation: operation.into(),
-                windows_error: value.raw_os_error(),
-                message: value.to_string(),
-            }
+            CaptureError::from_io(operation, &win(value))
         };
         // SAFETY: query/synchronize access only; unique handle retained until all packet attribution finishes.
         let handle = unsafe {

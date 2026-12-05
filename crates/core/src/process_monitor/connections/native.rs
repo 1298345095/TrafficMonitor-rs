@@ -31,13 +31,6 @@ use windows::Win32::{
 };
 use windows_core::Owned;
 use windows_strings::PWSTR;
-fn error(operation: &str, value: &io::Error) -> CaptureError {
-    CaptureError {
-        operation: operation.into(),
-        windows_error: value.raw_os_error(),
-        message: value.to_string(),
-    }
-}
 #[allow(clippy::needless_pass_by_value, reason = "Result::map_err adapter")]
 fn win(value: windows_result::Error) -> io::Error {
     io::Error::from_raw_os_error(value.code().0 & 0xffff)
@@ -123,8 +116,10 @@ fn processes(identities: &[ProcessIdentity]) -> Pinned {
                 Ok(handle) => Some(handle),
                 Err(value) => {
                     process.identity.started_at_100ns = None;
-                    process.path_error =
-                        Some(error("OpenProcess/GetProcessTimes identity", &value));
+                    process.path_error = Some(CaptureError::from_io(
+                        "OpenProcess/GetProcessTimes identity",
+                        &value,
+                    ));
                     None
                 }
             };
@@ -342,7 +337,9 @@ pub(super) fn query(
                     count += 1;
                 }
             }
-            Err(value) => snapshot.errors.push(error(operation, &value)),
+            Err(value) => snapshot
+                .errors
+                .push(CaptureError::from_io(operation, &value)),
         }
     }
     for (mut process, handle) in pinned {
@@ -354,13 +351,14 @@ pub(super) fn query(
                 match path(&handle) {
                     Ok(value) => process.path = Some(value),
                     Err(value) => {
-                        process.path_error = Some(error("QueryFullProcessImageNameW", &value));
+                        process.path_error =
+                            Some(CaptureError::from_io("QueryFullProcessImageNameW", &value));
                     }
                 }
                 process.rows = rows.remove(&process.identity.pid).unwrap_or_default();
             } else {
                 process.identity.started_at_100ns = None;
-                process.path_error = Some(error(
+                process.path_error = Some(CaptureError::from_io(
                     "process lifetime check",
                     &io::Error::other(
                         "process exited or identity could not be verified across system table query",

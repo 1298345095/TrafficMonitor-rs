@@ -30,11 +30,7 @@ pub(crate) struct StartFailure {
 impl StartFailure {
     fn new(operation: &str, error: &io::Error, source: Option<CaptureSource>) -> Self {
         Self {
-            error: CaptureError {
-                operation: operation.into(),
-                windows_error: error.raw_os_error(),
-                message: error.to_string(),
-            },
+            error: CaptureError::from_io(operation, error),
             source: source.map(Box::new),
         }
     }
@@ -177,11 +173,7 @@ impl TcpCollector {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Err(error) = emitted {
-            state.error = Some(CaptureError {
-                operation: "ETW heartbeat write".into(),
-                windows_error: error.raw_os_error(),
-                message: error.to_string(),
-            });
+            state.error = Some(CaptureError::from_io("ETW heartbeat write", &error));
         }
         let mut snapshot = assemble_snapshot(
             &mut state,

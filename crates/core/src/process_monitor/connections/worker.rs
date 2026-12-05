@@ -116,11 +116,7 @@ impl ConnectionMonitor {
                 sampled_at_unix_ms: unix_ms(),
                 processes: Vec::new(),
                 truncated: false,
-                errors: vec![CaptureError {
-                    operation: "connection worker start".into(),
-                    windows_error: error.raw_os_error(),
-                    message: error.to_string(),
-                }],
+                errors: vec![CaptureError::from_io("connection worker start", &error)],
             });
         }
         Self { shared, wake }
