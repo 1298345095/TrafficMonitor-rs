@@ -8,7 +8,8 @@ use super::{
     ConnectionRow, ConnectionSnapshot, MAX_CONNECTION_BYTES, MAX_CONNECTION_PROCESSES,
     MAX_CONNECTION_ROWS, ProcessConnections,
 };
-use crate::process_monitor::{CaptureError, ProcessIdentity, Protocol};
+use crate::process_monitor::{CaptureError, ProcessIdentity, Protocol, process_creation_time};
+use crate::windows_error::win;
 use std::{
     collections::BTreeMap,
     io,
@@ -16,7 +17,7 @@ use std::{
     net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6},
 };
 use windows::Win32::{
-    Foundation::{ERROR_INSUFFICIENT_BUFFER, FILETIME, HANDLE, WAIT_TIMEOUT},
+    Foundation::{ERROR_INSUFFICIENT_BUFFER, HANDLE, WAIT_TIMEOUT},
     NetworkManagement::IpHelper::{
         GetExtendedTcpTable, GetExtendedUdpTable, MIB_TCP6ROW_OWNER_PID, MIB_TCP6TABLE_OWNER_PID,
         MIB_TCPROW_OWNER_PID, MIB_TCPTABLE_OWNER_PID, MIB_UDP6ROW_OWNER_PID,
@@ -25,34 +26,12 @@ use windows::Win32::{
     },
     Networking::WinSock::{AF_INET, AF_INET6},
     System::Threading::{
-        GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-        PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW, WaitForSingleObject,
+        OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+        QueryFullProcessImageNameW, WaitForSingleObject,
     },
 };
 use windows_core::Owned;
 use windows_strings::PWSTR;
-#[allow(clippy::needless_pass_by_value, reason = "Result::map_err adapter")]
-fn win(value: windows_result::Error) -> io::Error {
-    io::Error::from_raw_os_error(value.code().0 & 0xffff)
-}
-fn birth(handle: &Owned<HANDLE>) -> io::Result<u64> {
-    let mut created = FILETIME::default();
-    let mut exit = FILETIME::default();
-    let mut kernel = FILETIME::default();
-    let mut user = FILETIME::default();
-    // SAFETY: live query handle and initialized writable FILETIMEs live through the call.
-    unsafe {
-        GetProcessTimes(
-            **handle,
-            &raw mut created,
-            &raw mut exit,
-            &raw mut kernel,
-            &raw mut user,
-        )
-    }
-    .map_err(win)?;
-    Ok(u64::from(created.dwLowDateTime) | u64::from(created.dwHighDateTime) << 32)
-}
 fn path(handle: &Owned<HANDLE>) -> io::Result<String> {
     let mut buffer = vec![0_u16; 32768];
     let mut length = u32::try_from(buffer.len()).expect("bounded path buffer");
@@ -105,7 +84,7 @@ fn processes(identities: &[ProcessIdentity]) -> Pinned {
                         .map_err(win)?,
                     )
                 };
-                if birth(&handle)? != expected {
+                if process_creation_time(&handle).map_err(win)? != expected {
                     return Err(io::Error::other(
                         "PID lifetime changed before connection query",
                     ));
@@ -347,7 +326,7 @@ pub(super) fn query(
         if let Some(handle) = handle {
             // SAFETY: owned synchronize handle and zero timeout never wait for a process.
             let alive = unsafe { WaitForSingleObject(*handle, 0) } == WAIT_TIMEOUT;
-            if alive && birth(&handle).ok() == process.identity.started_at_100ns {
+            if alive && process_creation_time(&handle).ok() == process.identity.started_at_100ns {
                 match path(&handle) {
                     Ok(value) => process.path = Some(value),
                     Err(value) => {

@@ -1,14 +1,8 @@
 //! Whole-machine CPU usage choice; PDH stays on the base sampling thread.
-use super::{CpuCounters, Reading, SamplingError};
+use super::{CpuCounters, Reading, SamplingError, pdh::CounterQuery};
 use std::time::{Duration, Instant};
-use windows::Win32::System::Performance::{
-    PDH_CSTATUS_NEW_DATA, PDH_CSTATUS_VALID_DATA, PDH_FMT_COUNTERVALUE, PDH_FMT_DOUBLE,
-    PDH_HCOUNTER, PDH_HQUERY, PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData,
-    PdhGetFormattedCounterValue, PdhOpenQueryW,
-};
-use windows_strings::{PCWSTR, w};
 
-const COUNTER_PATH: PCWSTR = w!("\\Processor Information(_Total)\\% Processor Utility");
+const COUNTER_PATH: &str = r"\Processor Information(_Total)\% Processor Utility";
 const MAX_SAMPLE_GAP: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -77,7 +71,7 @@ impl CpuTime {
 #[derive(Default)]
 pub(super) struct CpuUsage {
     method: CpuUsageMethod,
-    query: Option<Query>,
+    query: Option<CounterQuery>,
     previous: Option<Instant>,
 }
 
@@ -108,7 +102,7 @@ impl CpuUsage {
         }
         self.previous = Some(Instant::now());
         let Some(query) = self.query.as_ref() else {
-            return match Query::open() {
+            return match CounterQuery::open(COUNTER_PATH) {
                 Ok(query) => {
                     self.query = Some(query);
                     Reading::Sampling
@@ -116,80 +110,16 @@ impl CpuUsage {
                 Err(_) => cpu_time,
             };
         };
-        if let Ok(value) = query.sample() {
-            Reading::Available(value)
+        if let Ok(percent) = query.sample()
+            && percent.is_finite()
+            && percent >= 0.0
+        {
+            // Processor Utility can exceed 100 with turbo boost.
+            Reading::Available(percent.min(100.0))
         } else {
             self.query = None;
             cpu_time
         }
-    }
-}
-
-struct Query {
-    handle: PDH_HQUERY,
-    counter: PDH_HCOUNTER,
-}
-
-impl Drop for Query {
-    fn drop(&mut self) {
-        // SAFETY: this thread owns the successful allocation; closing it also frees its counter.
-        unsafe { PdhCloseQuery(self.handle) };
-    }
-}
-
-fn status(operation: &str, code: u32) -> Result<(), SamplingError> {
-    if code == 0 {
-        Ok(())
-    } else {
-        Err(SamplingError {
-            message: format!("{operation}: 0x{code:08X}"),
-            windows_error: Some(i32::from_ne_bytes(code.to_ne_bytes())),
-        })
-    }
-}
-
-impl Query {
-    fn open() -> Result<Self, SamplingError> {
-        let mut handle = PDH_HQUERY::default();
-        // SAFETY: null selects local real-time counters; output is writable for this call.
-        status("PdhOpenQueryW", unsafe {
-            PdhOpenQueryW(PCWSTR::null(), 0, &raw mut handle)
-        })?;
-        let mut query = Self {
-            handle,
-            counter: PDH_HCOUNTER::default(),
-        };
-        // SAFETY: query owns the handle; path is static terminated UTF-16 and output is writable.
-        status("CPU PdhAddEnglishCounterW", unsafe {
-            PdhAddEnglishCounterW(handle, COUNTER_PATH, 0, &raw mut query.counter)
-        })?;
-        // SAFETY: primes the owned counter; no rate is displayed until the second collection.
-        status("CPU PdhCollectQueryData", unsafe {
-            PdhCollectQueryData(handle)
-        })?;
-        Ok(query)
-    }
-
-    fn sample(&self) -> Result<f64, SamplingError> {
-        // SAFETY: the base worker exclusively owns this active query and all its counters.
-        status("CPU PdhCollectQueryData", unsafe {
-            PdhCollectQueryData(self.handle)
-        })?;
-        let mut value = PDH_FMT_COUNTERVALUE::default();
-        // SAFETY: active counter belongs to this query; DOUBLE selects the initialized union field.
-        status("CPU PdhGetFormattedCounterValue", unsafe {
-            PdhGetFormattedCounterValue(self.counter, PDH_FMT_DOUBLE, None, &raw mut value)
-        })?;
-        if value.CStatus != PDH_CSTATUS_VALID_DATA && value.CStatus != PDH_CSTATUS_NEW_DATA {
-            status("CPU PDH counter status", value.CStatus)?;
-        }
-        // SAFETY: successful DOUBLE formatting with valid CStatus initialized doubleValue.
-        let percent = unsafe { value.Anonymous.doubleValue };
-        if !percent.is_finite() || percent < 0.0 {
-            return Err("PDH returned invalid CPU usage".into());
-        }
-        // Processor Utility may exceed 100 with turbo boost; match the original display limit.
-        Ok(percent.min(100.0))
     }
 }
 
@@ -213,11 +143,7 @@ mod tests {
             matches!(usage.sample(Reading::Unavailable("CPU time unavailable".into())), Reading::Available(v) if (0.0..=100.0).contains(&v))
         );
         let query = usage.query.as_ref().expect("PDH query must remain active");
-        // SAFETY: remove our own counter once to exercise fallback without changing system providers.
-        assert_eq!(
-            unsafe { windows::Win32::System::Performance::PdhRemoveCounter(query.counter) },
-            0
-        );
+        query.invalidate_counter();
         assert_eq!(
             usage.sample(Reading::Available(37.0)),
             Reading::Available(37.0)

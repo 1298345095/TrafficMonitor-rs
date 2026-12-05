@@ -35,7 +35,7 @@ pub struct Import {
     frozen: Option<Frozen>,
     preview: Option<mpsc::Receiver<Prepared>>,
     worker: Option<ProcessImportWorker>,
-    pending: Option<mpsc::Receiver<Result<String, String>>>,
+    pending: Option<super::CommandReply>,
     summary: String,
     error: bool,
     preparing: bool,
@@ -255,11 +255,7 @@ impl Import {
                 _ => {}
             }
         }
-        if let Some(result) = self.pending.as_ref().and_then(|r| r.try_recv().ok()) {
-            self.pending = None;
-            self.error = result.is_err();
-            self.summary = result.unwrap_or_else(|error| error);
-        }
+        super::poll_reply_status(&mut self.pending, &mut self.summary, &mut self.error);
     }
     pub fn view(&self, feature: Feature, context: &ViewContext<DialogWindow>) -> View {
         let mut rows = vec![info(

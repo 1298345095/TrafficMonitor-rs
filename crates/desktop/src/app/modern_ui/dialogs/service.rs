@@ -1,6 +1,6 @@
 use super::{
     Button, ComboBox, Command, DialogInput, DialogWindow, Feature, Orientation, ServiceAction,
-    StackPanel, TextBlock, TextWrapping, View, ViewContext, forms, info, mpsc, request, tr,
+    StackPanel, TextBlock, TextWrapping, View, ViewContext, forms, info, request, tr,
 };
 #[derive(Clone)]
 pub enum Message {
@@ -13,7 +13,7 @@ pub enum Message {
 }
 pub struct Service {
     period: usize,
-    pending: Option<mpsc::Receiver<Result<String, String>>>,
+    pending: Option<super::CommandReply>,
     status: String,
     error: bool,
     location: String,
@@ -60,15 +60,7 @@ impl Service {
         }
     }
     pub fn poll(&mut self) {
-        if let Some(result) = self
-            .pending
-            .as_ref()
-            .and_then(|pending| pending.try_recv().ok())
-        {
-            self.pending = None;
-            self.error = result.is_err();
-            self.status = result.unwrap_or_else(|error| error);
-        }
+        super::poll_reply_status(&mut self.pending, &mut self.status, &mut self.error);
     }
     pub fn update(&mut self, message: Message, input: &DialogInput) {
         match message {

@@ -3,7 +3,7 @@
     unsafe_code,
     reason = "audited owned HICON/process-handle/COM boundary"
 )]
-use crate::process_monitor::ProcessIdentity;
+use crate::process_monitor::{ProcessIdentity, process_creation_time};
 use std::{
     collections::{BTreeMap, BTreeSet},
     mem::size_of,
@@ -11,10 +11,9 @@ use std::{
     thread,
 };
 use windows::Win32::{
-    Foundation::FILETIME,
     Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES,
     System::Threading::{
-        GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
         QueryFullProcessImageNameW,
     },
     UI::{
@@ -107,19 +106,7 @@ fn load(identity: &ProcessIdentity) -> Option<OwnedIcon> {
     unsafe {
         let process =
             Owned::new(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, identity.pid).ok()?);
-        let mut birth = FILETIME::default();
-        let mut exit = FILETIME::default();
-        let mut kernel = FILETIME::default();
-        let mut user = FILETIME::default();
-        GetProcessTimes(
-            *process,
-            &raw mut birth,
-            &raw mut exit,
-            &raw mut kernel,
-            &raw mut user,
-        )
-        .ok()?;
-        let actual = u64::from(birth.dwLowDateTime) | u64::from(birth.dwHighDateTime) << 32;
+        let actual = process_creation_time(&process).ok()?;
         if actual != expected_birth {
             return None;
         }

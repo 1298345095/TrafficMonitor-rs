@@ -32,6 +32,18 @@ pub(crate) struct Property {
     pub metadata: i64,
 }
 
+pub(crate) fn parse_margin(value: &str) -> Option<[f64; 4]> {
+    let mut values = value.split(',');
+    let mut sides = [0.0; 4];
+    for side in &mut sides {
+        *side = values.next()?.parse::<f64>().ok()?;
+        if !side.is_finite() {
+            return None;
+        }
+    }
+    values.next().is_none().then_some(sides)
+}
+
 #[derive(Default)]
 struct Chain {
     source_count: u32,
@@ -183,15 +195,7 @@ impl Lease {
             None
         };
         let requested = if margin {
-            let sides: Vec<f64> = original
-                .value
-                .split(',')
-                .map(str::parse)
-                .collect::<std::result::Result<_, _>>()
-                .map_err(|_| E_INVALIDARG)?;
-            if sides.len() != 4 || sides.iter().any(|side| !side.is_finite()) {
-                return Err(E_INVALIDARG.into());
-            }
+            let sides = parse_margin(&original.value).ok_or(E_INVALIDARG)?;
             format!(
                 "{},{},{},{}",
                 sides[0]

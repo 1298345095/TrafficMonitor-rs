@@ -597,37 +597,8 @@ fn filetime_at(time: SystemTime) -> i64 {
 /// Queries only an explicitly supplied fixture process, never a global process table.
 /// # Errors
 /// Returns the exact process-query/lifetime error; missing birth is never guessed.
-#[allow(unsafe_code, reason = "read-only pinned fixture lifetime query")]
 pub fn fixture_process_birth(pid: u32) -> io::Result<u64> {
-    use windows::Win32::{
-        Foundation::FILETIME,
-        System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
-    };
-    // SAFETY: read-only native query; the wrapper uniquely closes the returned process handle.
-    let handle = unsafe {
-        windows_core::Owned::new(
-            OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
-                .map_err(crate::windows_error::win)?,
-        )
-    };
-    let (mut birth, mut exit, mut kernel, mut user) = (
-        FILETIME::default(),
-        FILETIME::default(),
-        FILETIME::default(),
-        FILETIME::default(),
-    );
-    // SAFETY: initialized distinct writable FILETIME outputs and live owned process handle.
-    unsafe {
-        GetProcessTimes(
-            *handle,
-            &raw mut birth,
-            &raw mut exit,
-            &raw mut kernel,
-            &raw mut user,
-        )
-    }
-    .map_err(crate::windows_error::win)?;
-    Ok((u64::from(birth.dwHighDateTime) << 32) | u64::from(birth.dwLowDateTime))
+    super::process_handle::creation_time_for_pid(pid)
 }
 
 #[cfg(test)]

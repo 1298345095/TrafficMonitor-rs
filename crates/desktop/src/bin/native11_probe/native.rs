@@ -13,9 +13,10 @@ use std::{
     mem::size_of,
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
+use traffic_monitor_core::process_monitor::process_creation_time;
 use windows::Win32::Graphics::Gdi::MapWindowPoints;
 use windows::Win32::{
-    Foundation::{FILETIME, HWND, LPARAM, POINT, RECT},
+    Foundation::{HWND, LPARAM, POINT, RECT},
     System::{
         LibraryLoader::{
             FindResourceW, GetModuleHandleW, GetProcAddress, LoadResource, LockResource,
@@ -25,7 +26,7 @@ use windows::Win32::{
             GetVersionExW, GetWindowsDirectoryW, IMAGE_FILE_MACHINE, OSVERSIONINFOW,
         },
         Threading::{
-            GetCurrentProcess, GetProcessTimes, IsWow64Process2, OpenProcess, PROCESS_NAME_WIN32,
+            GetCurrentProcess, IsWow64Process2, OpenProcess, PROCESS_NAME_WIN32,
             PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
         },
     },
@@ -292,22 +293,10 @@ fn root_identity(hwnd: HWND) -> windows_result::Result<Identity> {
                 windows::Win32::Foundation::E_ACCESSDENIED,
             ));
         }
-        let mut created = FILETIME::default();
-        let mut exited = FILETIME::default();
-        let mut kernel = FILETIME::default();
-        let mut user = FILETIME::default();
-        GetProcessTimes(
-            *process,
-            &raw mut created,
-            &raw mut exited,
-            &raw mut kernel,
-            &raw mut user,
-        )?;
         Ok(Identity {
             hwnd: hwnd.0 as u64,
             pid: process_id,
-            created_filetime: (u64::from(created.dwHighDateTime) << 32)
-                | u64::from(created.dwLowDateTime),
+            created_filetime: process_creation_time(&process)?,
         })
     }
 }

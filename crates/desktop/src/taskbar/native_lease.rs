@@ -7,11 +7,11 @@ use super::{
     rect, register_view_class, set_rect, view_state, w, wide,
 };
 use crate::display_settings::NativeTaskbarPosition;
+use crate::process_monitor::process_creation_time;
 use windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT;
 use windows::Win32::{
-    Foundation::FILETIME,
     Graphics::Gdi::ClientToScreen,
-    System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
+    System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
     UI::WindowsAndMessaging::GetClassNameW,
 };
 use windows_core::Owned;
@@ -599,26 +599,14 @@ impl TaskbarDisplay {
 }
 
 fn birth(process_id: u32) -> Result<u64, String> {
-    // SAFETY: query-only handle belongs to this call; initialized output scalars are writable.
-    unsafe {
-        let process = Owned::new(
+    // SAFETY: OpenProcess transfers a unique query-only handle to Owned.
+    let process = unsafe {
+        Owned::new(
             OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process_id)
                 .map_err(|e| failure("native taskbar process identity", e))?,
-        );
-        let mut created = FILETIME::default();
-        let mut exit = FILETIME::default();
-        let mut kernel = FILETIME::default();
-        let mut user = FILETIME::default();
-        let result = GetProcessTimes(
-            *process,
-            &raw mut created,
-            &raw mut exit,
-            &raw mut kernel,
-            &raw mut user,
-        );
-        result.map_err(|e| failure("native taskbar process birth", e))?;
-        Ok((u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
-    }
+        )
+    };
+    process_creation_time(&process).map_err(|e| failure("native taskbar process birth", e))
 }
 
 fn class_name(window: HWND) -> String {

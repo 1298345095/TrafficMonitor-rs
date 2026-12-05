@@ -9,9 +9,8 @@ use super::{
     packet,
     worker::{InputBatch, RawInput},
 };
-use crate::{
-    process_monitor::{CaptureError, MAX_PROCESSES, ProcessIdentity},
-    windows_error::win,
+use crate::process_monitor::{
+    CaptureError, MAX_PROCESSES, ProcessIdentity, process_handle::PinnedProcess,
 };
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::{
@@ -23,20 +22,15 @@ use windows::Win32::NetworkManagement::IpHelper::{
     GetExtendedUdpTable, MIB_UDPROW_OWNER_MODULE, MIB_UDPTABLE_OWNER_MODULE, UDP_TABLE_OWNER_MODULE,
 };
 use windows::Win32::{
-    Foundation::{FILETIME, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT},
+    Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT},
     Networking::WinSock::{
         AF_INET, FIONBIO, IN_ADDR, IN_ADDR_0, IPPROTO_IP, POLLERR, POLLHUP, POLLNVAL, POLLRDNORM,
         RCVALL_ON, SEND_RECV_FLAGS, SIO_RCVALL, SOCK_RAW, SOCKADDR, SOCKADDR_IN, SOCKET,
         WSA_FLAG_NO_HANDLE_INHERIT, WSACleanup, WSADATA, WSAEWOULDBLOCK, WSAGetLastError, WSAIoctl,
         WSAPOLLFD, WSAPoll, WSASocketW, WSAStartup, bind, closesocket, ioctlsocket, recv,
     },
-    System::Threading::{
-        GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-        PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW, WaitForSingleObject,
-    },
+    System::Threading::WaitForSingleObject,
 };
-
-use windows_core::Owned;
 
 const MAX_TABLE_BYTES: u32 = 4 * 1024 * 1024;
 const MAX_READS_PER_POLL: usize = 256;
@@ -382,11 +376,7 @@ pub(super) fn bindings() -> Result<Vec<BoundEndpoint>, CaptureError> {
 }
 
 #[derive(Default)]
-pub(super) struct ProcessPins(BTreeMap<u32, ProcessPin>);
-struct ProcessPin {
-    handle: Owned<HANDLE>,
-    identity: ProcessIdentity,
-}
+pub(super) struct ProcessPins(BTreeMap<u32, PinnedProcess>);
 impl ProcessPins {
     pub(super) fn resolve(
         &mut self,
@@ -397,7 +387,10 @@ impl ProcessPins {
             if self.0.len() >= MAX_PROCESSES {
                 return Err(table_error());
             }
-            self.0.insert(pid, ProcessPin::open(pid)?);
+            self.0.insert(
+                pid,
+                PinnedProcess::open(pid, "OpenProcess/UDP owner", "GetProcessTimes/UDP owner")?,
+            );
         }
         let pin = &self.0[&pid];
         if pin
@@ -428,73 +421,6 @@ impl ProcessPins {
         }
     }
 }
-impl ProcessPin {
-    fn open(pid: u32) -> Result<Self, CaptureError> {
-        let convert = |operation: &str, value: windows_result::Error| {
-            CaptureError::from_io(operation, &win(value))
-        };
-        // SAFETY: query/synchronize access only; unique handle retained until all packet attribution finishes.
-        let handle = unsafe {
-            Owned::new(
-                OpenProcess(
-                    PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
-                    false,
-                    pid,
-                )
-                .map_err(|e| convert("OpenProcess/UDP owner", e))?,
-            )
-        };
-        let (mut created, mut exited, mut kernel, mut user) = (
-            FILETIME::default(),
-            FILETIME::default(),
-            FILETIME::default(),
-            FILETIME::default(),
-        );
-        // SAFETY: live pinned handle and disjoint initialized native time outputs.
-        unsafe {
-            GetProcessTimes(
-                *handle,
-                &raw mut created,
-                &raw mut exited,
-                &raw mut kernel,
-                &raw mut user,
-            )
-        }
-        .map_err(|e| convert("GetProcessTimes/UDP owner", e))?;
-        let birth = u64::from(created.dwLowDateTime) | (u64::from(created.dwHighDateTime) << 32);
-        let mut name = format!("PID {pid}");
-        let mut path = [0_u16; 1024];
-        let mut length = 1024;
-        // SAFETY: pinned query handle and owned UTF-16 path buffer with exact writable capacity.
-        if unsafe {
-            QueryFullProcessImageNameW(
-                *handle,
-                PROCESS_NAME_WIN32,
-                windows_strings::PWSTR(path.as_mut_ptr()),
-                &raw mut length,
-            )
-        }
-        .is_ok()
-        {
-            name = String::from_utf16_lossy(&path[..usize::try_from(length).unwrap_or(0)])
-                .rsplit(['\\', '/'])
-                .next()
-                .unwrap_or("")
-                .chars()
-                .take(256)
-                .collect();
-        }
-        Ok(Self {
-            handle,
-            identity: ProcessIdentity {
-                pid,
-                started_at_100ns: (birth > 0).then_some(birth),
-                name: name.into(),
-            },
-        })
-    }
-}
-
 fn decode_bindings(storage: &[u64], bytes: usize) -> Result<Vec<BoundEndpoint>, CaptureError> {
     let offset = std::mem::offset_of!(MIB_UDPTABLE_OWNER_MODULE, table);
     if bytes < offset || bytes > storage.len().saturating_mul(8) {

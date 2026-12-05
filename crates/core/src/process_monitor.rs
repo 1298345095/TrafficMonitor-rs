@@ -6,6 +6,8 @@ pub use coordinator::CaptureCollector;
 mod etw;
 pub mod fixture_provenance;
 mod heartbeat;
+mod process_handle;
+pub use process_handle::process_creation_time;
 pub(crate) mod tcp_fallback;
 pub(crate) mod udp_fallback;
 pub(crate) use attribution::select_snapshot_with_diagnostics;

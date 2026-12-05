@@ -1,25 +1,16 @@
 use super::{GpuCounters, GpuDevice, GpuEngineCounter};
-use crate::monitor::{Reading, SamplingError};
-use std::{
-    mem::size_of,
-    time::{Duration, Instant},
+use crate::monitor::{Reading, SamplingError, pdh::CounterQuery};
+use std::time::{Duration, Instant};
+use windows::Win32::Graphics::Dxgi::{
+    CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_ERROR_NOT_FOUND, IDXGIFactory1,
 };
-use windows::Win32::{
-    Graphics::Dxgi::{
-        CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_ERROR_NOT_FOUND, IDXGIFactory1,
-    },
-    System::Performance::{
-        PDH_CSTATUS_NEW_DATA, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER,
-        PDH_HQUERY, PDH_MORE_DATA, PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData,
-        PdhGetFormattedCounterArrayW, PdhOpenQueryW,
-    },
-};
-use windows_strings::{PCWSTR, w};
+
+const COUNTER_PATH: &str = r"\GPU Engine(*)\Utilization Percentage";
 
 /// Ordinary-permission DXGI inventory and language-neutral PDH GPU Engine counters.
 /// Construct and sample on the same owner thread; this type never crosses threads.
 pub struct SystemGpuCounters {
-    query: Option<Query>,
+    query: Option<CounterQuery>,
     device_ids: Vec<String>,
     previous: Option<Instant>,
 }
@@ -76,13 +67,13 @@ impl SystemGpuCounters {
 
     fn read(&mut self) -> Result<Reading<Vec<GpuEngineCounter>>, SamplingError> {
         if self.query.is_none() {
-            self.query = Some(Query::open()?);
+            self.query = Some(CounterQuery::open(COUNTER_PATH)?);
             return Ok(Reading::Sampling);
         }
         self.query
             .as_ref()
             .expect("initialized query")
-            .read()
+            .sample_instances(|name, percent| engine_counter(&name, percent))
             .map(Reading::Available)
     }
 }
@@ -133,157 +124,17 @@ fn devices() -> Result<Vec<GpuDevice>, SamplingError> {
     Ok(devices)
 }
 
-struct Query {
-    handle: PDH_HQUERY,
-    counter: PDH_HCOUNTER,
+fn engine_counter(name: &str, percent: Reading<f64>) -> Option<GpuEngineCounter> {
+    let (_, suffix) = name.split_once("_luid_")?;
+    let (luid, _) = suffix.split_once("_phys_")?;
+    let (_, engine_type) = name.rsplit_once("_engtype_")?;
+    Some(GpuEngineCounter {
+        device_id: format!("luid_{luid}"),
+        engine_type: engine_type.into(),
+        percent,
+    })
 }
 
-impl Drop for Query {
-    fn drop(&mut self) {
-        // SAFETY: query owns this successful PDH allocation; closing releases its counters once.
-        unsafe { PdhCloseQuery(self.handle) };
-    }
-}
-
-impl Query {
-    fn open() -> Result<Self, SamplingError> {
-        let mut handle = PDH_HQUERY::default();
-        // SAFETY: null means local real-time counters; output handle is writable.
-        status(
-            unsafe { PdhOpenQueryW(PCWSTR::null(), 0, &raw mut handle) },
-            "PdhOpenQueryW",
-        )?;
-        let mut query = Self {
-            handle,
-            counter: PDH_HCOUNTER::default(),
-        };
-        // SAFETY: owned query and static UTF-16 counter path; output is writable.
-        status(
-            unsafe {
-                PdhAddEnglishCounterW(
-                    handle,
-                    w!("\\GPU Engine(*)\\Utilization Percentage"),
-                    0,
-                    &raw mut query.counter,
-                )
-            },
-            "PdhAddEnglishCounterW",
-        )?;
-        // SAFETY: owned query; prime rate counters before the next timed sample.
-        status(
-            unsafe { PdhCollectQueryData(handle) },
-            "PdhCollectQueryData",
-        )?;
-        Ok(query)
-    }
-
-    fn read(&self) -> Result<Vec<GpuEngineCounter>, SamplingError> {
-        // SAFETY: owned query; only this thread calls it.
-        status(
-            unsafe { PdhCollectQueryData(self.handle) },
-            "PdhCollectQueryData",
-        )?;
-        // Instances can appear between sizing and reading. Retry with a fresh zero-size query.
-        for _ in 0..3 {
-            let (mut bytes, mut count) = (0, 0);
-            // SAFETY: zero-size sizing call writes only the two stack outputs.
-            let result = unsafe {
-                PdhGetFormattedCounterArrayW(
-                    self.counter,
-                    PDH_FMT_DOUBLE,
-                    &raw mut bytes,
-                    &raw mut count,
-                    None,
-                )
-            };
-            if result != PDH_MORE_DATA {
-                status(result, "GPU counter array size")?;
-                return Ok(Vec::new());
-            }
-            // u64 storage guarantees the native structure's eight-byte alignment; extra space holds names.
-            let mut storage = vec![0_u64; (bytes as usize).div_ceil(size_of::<u64>())];
-            let data = storage.as_mut_ptr().cast::<PDH_FMT_COUNTERVALUE_ITEM_W>();
-            // SAFETY: aligned allocation holds at least bytes bytes and remains live while decoding.
-            let result = unsafe {
-                PdhGetFormattedCounterArrayW(
-                    self.counter,
-                    PDH_FMT_DOUBLE,
-                    &raw mut bytes,
-                    &raw mut count,
-                    Some(data),
-                )
-            };
-            if result == PDH_MORE_DATA {
-                continue;
-            }
-            status(result, "GPU counter array")?;
-            if count as usize
-                > storage.len() * size_of::<u64>() / size_of::<PDH_FMT_COUNTERVALUE_ITEM_W>()
-            {
-                return Err("GPU counter array returned an invalid length".into());
-            }
-            // SAFETY: successful PDH call initializes count items in our aligned owned buffer.
-            let items = unsafe { std::slice::from_raw_parts(data, count as usize) };
-            let mut engines = Vec::new();
-            for item in items {
-                // Decode names within this allocation rather than scanning an unbounded pointer.
-                let start = item.szName.0 as usize;
-                let base = storage.as_ptr() as usize;
-                let end = base + storage.len() * size_of::<u64>();
-                if start < base || start >= end || !start.is_multiple_of(2) {
-                    return Err("GPU counter name is outside its buffer".into());
-                }
-                // SAFETY: validated aligned address points into our initialized allocation.
-                let name = unsafe { std::slice::from_raw_parts(item.szName.0, (end - start) / 2) };
-                let length = name
-                    .iter()
-                    .position(|c| *c == 0)
-                    .ok_or("GPU counter name is unterminated")?;
-                let name = String::from_utf16_lossy(&name[..length]);
-                let Some((_, suffix)) = name.split_once("_luid_") else {
-                    continue;
-                };
-                let Some((luid, _)) = suffix.split_once("_phys_") else {
-                    continue;
-                };
-                let Some((_, engine_type)) = name.rsplit_once("_engtype_") else {
-                    continue;
-                };
-                let percent = if item.FmtValue.CStatus <= PDH_CSTATUS_NEW_DATA {
-                    // SAFETY: PDH_FMT_DOUBLE requests this union member; CStatus confirms valid data.
-                    Reading::Available(unsafe { item.FmtValue.Anonymous.doubleValue })
-                } else {
-                    Reading::Unavailable(pdh_error(item.FmtValue.CStatus, "GPU engine status"))
-                };
-                engines.push(GpuEngineCounter {
-                    device_id: format!("luid_{luid}"),
-                    engine_type: engine_type.into(),
-                    percent,
-                });
-            }
-            return Ok(engines);
-        }
-        Err("GPU 计数器设备变化过快；下次采样重新建立查询".into())
-    }
-}
-
-fn status(code: u32, operation: &str) -> Result<(), SamplingError> {
-    if code == 0 {
-        Ok(())
-    } else {
-        Err(pdh_error(code, operation))
-    }
-}
-#[allow(
-    clippy::cast_possible_wrap,
-    reason = "Windows error code bit pattern is preserved"
-)]
-fn pdh_error(code: u32, operation: &str) -> SamplingError {
-    SamplingError {
-        message: format!("{operation}: 0x{code:08X}"),
-        windows_error: Some(code as i32),
-    }
-}
 fn win_error(error: &windows_result::Error) -> SamplingError {
     SamplingError {
         message: error.to_string(),

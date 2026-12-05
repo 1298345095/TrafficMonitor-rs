@@ -1,5 +1,5 @@
 use super::{DiskCounters, DiskDevice, DiskIdleCounter};
-use crate::monitor::{Reading, SamplingError};
+use crate::monitor::{Reading, SamplingError, pdh::CounterQuery};
 use std::{
     mem::size_of,
     time::{Duration, Instant},
@@ -14,19 +14,16 @@ use windows::Win32::{
             IOCTL_STORAGE_QUERY_PROPERTY, PropertyStandardQuery, STORAGE_DESCRIPTOR_HEADER,
             STORAGE_DEVICE_DESCRIPTOR, STORAGE_PROPERTY_QUERY, StorageDeviceProperty,
         },
-        Performance::{
-            PDH_CSTATUS_NEW_DATA, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER,
-            PDH_HQUERY, PDH_MORE_DATA, PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData,
-            PdhGetFormattedCounterArrayW, PdhOpenQueryW,
-        },
     },
 };
 use windows_core::Owned;
-use windows_strings::{PCWSTR, w};
+use windows_strings::PCWSTR;
+
+const COUNTER_PATH: &str = r"\PhysicalDisk(*)\% Idle Time";
 
 /// Thread-owned, ordinary-permission read-only PDH/storage queries.
 pub struct SystemDiskCounters {
-    query: Option<Query>,
+    query: Option<CounterQuery>,
     devices: Vec<DiskDevice>,
     previous: Option<Instant>,
 }
@@ -58,7 +55,7 @@ impl SystemDiskCounters {
         }
         self.previous = Some(Instant::now());
         let Some(query) = self.query.as_ref() else {
-            return match Query::open() {
+            return match CounterQuery::open(COUNTER_PATH) {
                 Ok(query) => {
                     self.query = Some(query);
                     DiskCounters {
@@ -72,7 +69,12 @@ impl SystemDiskCounters {
                 },
             };
         };
-        match query.read() {
+        match query.sample_instances(|instance, idle_percent| {
+            Some(DiskIdleCounter {
+                instance,
+                idle_percent,
+            })
+        }) {
             Ok(idle) => {
                 let devices: Vec<_> = idle
                     .iter()
@@ -106,125 +108,6 @@ impl SystemDiskCounters {
                 }
             }
         }
-    }
-}
-
-struct Query {
-    handle: PDH_HQUERY,
-    counter: PDH_HCOUNTER,
-}
-impl Drop for Query {
-    fn drop(&mut self) {
-        // SAFETY: owns one successful allocation; PDH closes its counters with the query.
-        unsafe { PdhCloseQuery(self.handle) };
-    }
-}
-impl Query {
-    fn open() -> Result<Self, SamplingError> {
-        let mut handle = PDH_HQUERY::default();
-        // SAFETY: null selects local real-time data; output handle is writable.
-        status(
-            unsafe { PdhOpenQueryW(PCWSTR::null(), 0, &raw mut handle) },
-            "PdhOpenQueryW",
-        )?;
-        let mut query = Self {
-            handle,
-            counter: PDH_HCOUNTER::default(),
-        };
-        // SAFETY: owned query, static language-neutral path, writable counter output.
-        status(
-            unsafe {
-                PdhAddEnglishCounterW(
-                    handle,
-                    w!("\\PhysicalDisk(*)\\% Idle Time"),
-                    0,
-                    &raw mut query.counter,
-                )
-            },
-            "PhysicalDisk % Idle Time",
-        )?;
-        // SAFETY: owned query; primes the rate counter without presenting a zero.
-        status(
-            unsafe { PdhCollectQueryData(handle) },
-            "PdhCollectQueryData",
-        )?;
-        Ok(query)
-    }
-    fn read(&self) -> Result<Vec<DiskIdleCounter>, SamplingError> {
-        // SAFETY: this worker exclusively owns the query.
-        status(
-            unsafe { PdhCollectQueryData(self.handle) },
-            "PdhCollectQueryData",
-        )?;
-        for _ in 0..3 {
-            let (mut bytes, mut count) = (0, 0);
-            // SAFETY: sizing call writes only initialized stack outputs.
-            let result = unsafe {
-                PdhGetFormattedCounterArrayW(
-                    self.counter,
-                    PDH_FMT_DOUBLE,
-                    &raw mut bytes,
-                    &raw mut count,
-                    None,
-                )
-            };
-            if result != PDH_MORE_DATA {
-                status(result, "disk counter array size")?;
-                return Ok(Vec::new());
-            }
-            let mut storage = vec![0_u64; (bytes as usize).div_ceil(size_of::<u64>())];
-            let data = storage.as_mut_ptr().cast::<PDH_FMT_COUNTERVALUE_ITEM_W>();
-            // SAFETY: eight-byte aligned allocation is at least bytes bytes and lives through decoding.
-            let result = unsafe {
-                PdhGetFormattedCounterArrayW(
-                    self.counter,
-                    PDH_FMT_DOUBLE,
-                    &raw mut bytes,
-                    &raw mut count,
-                    Some(data),
-                )
-            };
-            if result == PDH_MORE_DATA {
-                continue;
-            }
-            status(result, "disk counter array")?;
-            if count as usize
-                > storage.len() * size_of::<u64>() / size_of::<PDH_FMT_COUNTERVALUE_ITEM_W>()
-            {
-                return Err("磁盘计数器数组长度无效".into());
-            }
-            // SAFETY: successful call initializes count native items within our aligned allocation.
-            let items = unsafe { std::slice::from_raw_parts(data, count as usize) };
-            let mut values = Vec::new();
-            for item in items {
-                let start = item.szName.0 as usize;
-                let base = storage.as_ptr() as usize;
-                let end = base + storage.len() * size_of::<u64>();
-                if start < base || start >= end || !start.is_multiple_of(2) {
-                    return Err("磁盘计数器名称超出缓冲区".into());
-                }
-                // SAFETY: validated aligned pointer lies within the live allocation.
-                let name = unsafe { std::slice::from_raw_parts(item.szName.0, (end - start) / 2) };
-                let length = name
-                    .iter()
-                    .position(|c| *c == 0)
-                    .ok_or("磁盘计数器名称未终止")?;
-                let idle_percent = if item.FmtValue.CStatus == 0
-                    || item.FmtValue.CStatus == PDH_CSTATUS_NEW_DATA
-                {
-                    // SAFETY: PDH_FMT_DOUBLE requests this union field; status declares valid data.
-                    Reading::Available(unsafe { item.FmtValue.Anonymous.doubleValue })
-                } else {
-                    Reading::Unavailable(pdh_error(item.FmtValue.CStatus, "PhysicalDisk instance"))
-                };
-                values.push(DiskIdleCounter {
-                    instance: String::from_utf16_lossy(&name[..length]),
-                    idle_percent,
-                });
-            }
-            return Ok(values);
-        }
-        Err("磁盘设备持续变化；下次采样重试".into())
     }
 }
 
@@ -324,19 +207,6 @@ fn disk_identity(instance: &str) -> Result<String, SamplingError> {
         serial
     ])
     .to_string())
-}
-fn status(code: u32, operation: &str) -> Result<(), SamplingError> {
-    if code == 0 {
-        Ok(())
-    } else {
-        Err(pdh_error(code, operation))
-    }
-}
-fn pdh_error(code: u32, operation: &str) -> SamplingError {
-    SamplingError {
-        message: format!("{operation}: PDH 0x{code:08X}"),
-        windows_error: Some(i32::from_ne_bytes(code.to_ne_bytes())),
-    }
 }
 fn win_error(operation: &str, error: &windows_result::Error) -> SamplingError {
     SamplingError {

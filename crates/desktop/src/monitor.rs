@@ -12,6 +12,7 @@ mod cpu;
 pub use cpu::CpuUsageMethod;
 mod disk;
 mod frequency;
+mod pdh;
 pub use disk::{DiskCounters, DiskDevice, DiskIdleCounter, DiskSnapshot, SystemDiskCounters};
 mod gpu;
 pub(crate) mod system;

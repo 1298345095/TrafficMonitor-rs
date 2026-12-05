@@ -73,7 +73,7 @@ pub(super) struct SettingsWindow {
     status: String,
     error: bool,
     saving: Option<DisplayDraft>,
-    hover_save: Option<mpsc::Receiver<Result<String, String>>>,
+    hover_save: Option<dialogs::CommandReply>,
 }
 
 impl Component for SettingsWindow {
@@ -244,15 +244,7 @@ impl SettingsWindow {
 
     fn poll(&mut self, context: &ComponentContext<Self>) {
         self.timer = None;
-        if let Some(result) = self
-            .hover_save
-            .as_ref()
-            .and_then(|reply| reply.try_recv().ok())
-        {
-            self.hover_save = None;
-            self.error = result.is_err();
-            self.status = result.unwrap_or_else(|error| error);
-        }
+        dialogs::poll_reply_status(&mut self.hover_save, &mut self.status, &mut self.error);
         if self.hover_save.is_some() {
             self.timer = Some(context.set_timeout(POLL_INTERVAL, Message::Poll));
         }

@@ -56,6 +56,13 @@ pub(crate) struct Node {
     pub children: u32,
 }
 
+fn tree_root(nodes: &HashMap<u64, Node>, mut element: u64) -> u64 {
+    while let Some(node) = nodes.get(&element).filter(|node| node.parent != 0) {
+        element = node.parent;
+    }
+    element
+}
+
 impl Session {
     pub(crate) fn connect(site: &IUnknown, attach: &Attach) -> Result<Arc<Self>> {
         let service: IVisualTreeService3 = site.cast()?;
@@ -158,10 +165,7 @@ impl Session {
             {
                 continue;
             }
-            let mut ancestor = handle;
-            while let Some(parent) = nodes.get(&ancestor).filter(|node| node.parent != 0) {
-                ancestor = parent.parent;
-            }
+            let ancestor = tree_root(&nodes, handle);
             if nodes
                 .get(&ancestor)
                 .is_none_or(|node| node.kind != "Windows.UI.Xaml.Hosting.DesktopWindowXamlSource")
@@ -213,18 +217,12 @@ impl Session {
     }
 
     pub(crate) fn notification_width(&self, repeater: u64) -> Result<f64> {
-        fn root(nodes: &HashMap<u64, Node>, mut element: u64) -> u64 {
-            while let Some(node) = nodes.get(&element).filter(|node| node.parent != 0) {
-                element = node.parent;
-            }
-            element
-        }
         let nodes = self.nodes.lock().map_err(|_| E_FAIL)?.clone();
-        let host = root(&nodes, repeater);
+        let host = tree_root(&nodes, repeater);
         let matches: Vec<_> = nodes
             .iter()
             .filter(|(handle, node)| {
-                node.kind == "SystemTray.SystemTrayFrame" && root(&nodes, **handle) == host
+                node.kind == "SystemTray.SystemTrayFrame" && tree_root(&nodes, **handle) == host
             })
             .map(|(handle, _)| *handle)
             .collect();
@@ -237,13 +235,8 @@ impl Session {
             return Err(E_FAIL.into());
         }
         let margin = crate::property::get(&service, *tray, "Margin")?;
-        let sides = margin
-            .value
-            .split(',')
-            .map(str::parse::<f64>)
-            .collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|_| E_FAIL)?;
-        if sides.len() != 4 || sides.iter().any(|value| !value.is_finite() || *value < 0.0) {
+        let sides = crate::property::parse_margin(&margin.value).ok_or(E_FAIL)?;
+        if sides.iter().any(|value| *value < 0.0) {
             return Err(E_FAIL.into());
         }
         let width = crate::property::number(&service, *tray, "ActualWidth")? + sides[0] + sides[2];

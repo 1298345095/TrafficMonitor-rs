@@ -8,6 +8,7 @@ use super::{
 use crate::{
     process_monitor::{
         CaptureError, MAX_PROCESSES, ProcessIdentity, connections::MAX_CONNECTION_ROWS,
+        process_handle::PinnedProcess,
     },
     windows_error::win,
 };
@@ -24,15 +25,10 @@ use windows::Win32::NetworkManagement::IpHelper::{
     TCP_ESTATS_DATA_RW_v0, TCP_TABLE_OWNER_MODULE_ALL, TcpConnectionEstatsData,
 };
 use windows::Win32::{
-    Foundation::{FILETIME, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT},
+    Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT},
     Networking::WinSock::{AF_INET, AF_INET6},
-    System::Threading::{
-        GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-        PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW, WaitForSingleObject,
-    },
+    System::Threading::WaitForSingleObject,
 };
-
-use windows_core::Owned;
 
 const MAX_TABLE_ROWS: usize = 16_384;
 const MAX_TABLE_BYTES: u32 = 4 * 1024 * 1024;
@@ -85,11 +81,7 @@ fn decode_counters(
 
 #[derive(Default)]
 pub(super) struct SystemApi {
-    processes: BTreeMap<u32, ProcessLease>,
-}
-struct ProcessLease {
-    handle: Owned<HANDLE>,
-    identity: ProcessIdentity,
+    processes: BTreeMap<u32, PinnedProcess>,
 }
 enum NativeRow {
     V4(MIB_TCPROW_LH),
@@ -140,7 +132,10 @@ impl TcpApi for SystemApi {
             if self.processes.len() >= MAX_PROCESSES {
                 return Err(invalid_table());
             }
-            self.processes.insert(pid, ProcessLease::open(pid)?);
+            self.processes.insert(
+                pid,
+                PinnedProcess::open(pid, "TCP process open", "TCP process lifetime")?,
+            );
         }
         Ok(self.processes[&pid].identity.clone())
     }
@@ -266,69 +261,6 @@ fn table(family: u32) -> Result<(Vec<u64>, usize), CaptureError> {
         windows_error: Some(122),
         message: "table changed repeatedly while allocating a bounded buffer".into(),
     })
-}
-impl ProcessLease {
-    fn open(pid: u32) -> Result<Self, CaptureError> {
-        // SAFETY: opens only a query/synchronize process handle, retained until after this poll's liveness check.
-        let handle = unsafe {
-            Owned::new(
-                OpenProcess(
-                    PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
-                    false,
-                    pid,
-                )
-                .map_err(|error| windows_error("TCP process open", error))?,
-            )
-        };
-        let (mut created, mut exited, mut kernel, mut user) = (
-            FILETIME::default(),
-            FILETIME::default(),
-            FILETIME::default(),
-            FILETIME::default(),
-        );
-        // SAFETY: live owned process handle and initialized FILETIME outputs.
-        unsafe {
-            GetProcessTimes(
-                *handle,
-                &raw mut created,
-                &raw mut exited,
-                &raw mut kernel,
-                &raw mut user,
-            )
-        }
-        .map_err(|error| windows_error("TCP process lifetime", error))?;
-        let birth = u64::from(created.dwLowDateTime) | (u64::from(created.dwHighDateTime) << 32);
-        let mut name = format!("PID {pid}");
-        let mut path = [0_u16; 1024];
-        let mut count = 1024;
-        // SAFETY: live query handle and owned writable path buffer with its UTF-16 capacity.
-        if unsafe {
-            QueryFullProcessImageNameW(
-                *handle,
-                PROCESS_NAME_WIN32,
-                windows_strings::PWSTR(path.as_mut_ptr()),
-                &raw mut count,
-            )
-        }
-        .is_ok()
-        {
-            name = String::from_utf16_lossy(&path[..usize::try_from(count).unwrap_or(0)])
-                .rsplit(['\\', '/'])
-                .next()
-                .unwrap_or("")
-                .chars()
-                .take(256)
-                .collect();
-        }
-        Ok(Self {
-            handle,
-            identity: ProcessIdentity {
-                pid,
-                started_at_100ns: (birth != 0).then_some(birth),
-                name: name.into(),
-            },
-        })
-    }
 }
 fn invalid_table() -> CaptureError {
     CaptureError {

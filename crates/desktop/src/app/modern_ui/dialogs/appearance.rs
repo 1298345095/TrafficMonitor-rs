@@ -97,7 +97,7 @@ pub struct Editor {
     preset_destination: usize,
     loaded: bool,
     invalid: BTreeSet<Field>,
-    pending: Option<mpsc::Receiver<Result<String, String>>>,
+    pending: Option<super::CommandReply>,
     status: String,
     error: bool,
     selected_color: Option<Field>,
@@ -182,15 +182,7 @@ impl Editor {
                 }
             }
         }
-        if let Some(result) = self
-            .pending
-            .as_ref()
-            .and_then(|pending| pending.try_recv().ok())
-        {
-            self.pending = None;
-            self.error = result.is_err();
-            self.status = result.unwrap_or_else(|error| error);
-        }
+        super::poll_reply_status(&mut self.pending, &mut self.status, &mut self.error);
     }
     fn read_skin(&mut self) {
         let directory = path(&self.directory);

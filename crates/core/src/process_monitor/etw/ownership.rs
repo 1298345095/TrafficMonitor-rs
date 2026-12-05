@@ -1,6 +1,7 @@
 //! Durable ownership proof for the one application logger, retained across service crashes.
 use super::session::Properties;
 use crate::diagnostics::{Event, Level, RunLog};
+use crate::process_monitor::{process_creation_time, process_handle::creation_time_for_pid};
 use crate::windows_error::win;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -9,15 +10,13 @@ use std::{
     path::{Path, PathBuf},
 };
 use windows::Win32::{
-    Foundation::{
-        ERROR_INVALID_PARAMETER, ERROR_WMI_INSTANCE_NOT_FOUND, FILETIME, HANDLE, WIN32_ERROR,
-    },
+    Foundation::{ERROR_INVALID_PARAMETER, ERROR_WMI_INSTANCE_NOT_FOUND, WIN32_ERROR},
     System::{
         Diagnostics::Etw::{
             CONTROLTRACE_HANDLE, ControlTraceW, EVENT_TRACE_CONTROL_QUERY, EVENT_TRACE_CONTROL_STOP,
         },
         Threading::{
-            GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+            OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
             WaitForSingleObject,
         },
     },
@@ -48,7 +47,7 @@ impl Owner {
         }
         let record = Record {
             pid: std::process::id(),
-            created: created(std::process::id())?,
+            created: creation_time_for_pid(std::process::id())?,
             session_id,
         };
         // The installation's protected machine directory prevents desktop clients from replacing this proof.
@@ -265,33 +264,6 @@ fn reclaim_record(
     }
     Ok(())
 }
-fn created(pid: u32) -> io::Result<u64> {
-    // SAFETY: read-only query of the specified PID; this wrapper owns the resulting handle.
-    let handle = unsafe {
-        Owned::new(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).map_err(win)?)
-    };
-    process_created(&handle)
-}
-fn process_created(handle: &Owned<HANDLE>) -> io::Result<u64> {
-    let (mut birth, mut exit, mut kernel, mut user) = (
-        FILETIME::default(),
-        FILETIME::default(),
-        FILETIME::default(),
-        FILETIME::default(),
-    );
-    // SAFETY: owned read-only process handle and writable FILETIME outputs.
-    unsafe {
-        GetProcessTimes(
-            **handle,
-            &raw mut birth,
-            &raw mut exit,
-            &raw mut kernel,
-            &raw mut user,
-        )
-    }
-    .map_err(win)?;
-    Ok((u64::from(birth.dwHighDateTime) << 32) | u64::from(birth.dwLowDateTime))
-}
 fn lifetime_alive(pid: u32, birth: u64) -> io::Result<bool> {
     // SAFETY: read-only query/synchronize access to exactly the recorded PID, no mutation.
     let handle = match unsafe {
@@ -306,7 +278,7 @@ fn lifetime_alive(pid: u32, birth: u64) -> io::Result<bool> {
         Err(error) if error.code() == ERROR_INVALID_PARAMETER.to_hresult() => return Ok(false),
         Err(error) => return Err(win(error)),
     };
-    if process_created(&handle)? != birth {
+    if process_creation_time(&handle).map_err(win)? != birth {
         return Ok(false);
     }
     // SAFETY: zero timeout only observes the live owned process handle.
@@ -506,7 +478,7 @@ mod tests {
             &path,
             serde_json::to_vec(&Record {
                 pid: std::process::id(),
-                created: created(std::process::id()).unwrap(),
+                created: creation_time_for_pid(std::process::id()).unwrap(),
                 session_id: 78,
             })
             .unwrap(),

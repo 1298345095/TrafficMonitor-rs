@@ -4,7 +4,7 @@ use super::{
     Feature, FontIcon, FontWeight, Grid, GridLength, HorizontalAlignment, Image, ItemsRepeater,
     Orientation, ScrollBarVisibility, ScrollViewer, StackPanel, TextBlock, TextTrimming,
     TextWrapping, ThemeBrush, Thickness, VerticalAlignment, View, ViewContext, VirtualSource,
-    forms, info, mpsc, request, tr,
+    forms, info, request, tr,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -76,7 +76,7 @@ pub struct Process {
     status: String,
     error: String,
     save: bool,
-    save_reply: Option<mpsc::Receiver<Result<String, String>>>,
+    save_reply: Option<super::CommandReply>,
     last_query: Instant,
 }
 impl Process {
@@ -373,11 +373,8 @@ impl Process {
             self.query();
         }
         self.refresh_metadata(snapshot);
-        if let Some(result) = self.save_reply.as_ref().and_then(|r| r.try_recv().ok()) {
-            self.save_reply = None;
-            if let Err(error) = result {
-                self.error = error;
-            }
+        if let Some(Err(error)) = super::poll_reply(&mut self.save_reply) {
+            self.error = error;
         }
         if self.loaded && self.save && self.save_reply.is_none() && snapshot.root.is_some() {
             self.save = false;

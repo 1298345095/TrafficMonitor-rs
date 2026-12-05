@@ -330,7 +330,9 @@ impl Drop for DialogWindow {
     }
 }
 
-fn request(input: &DialogInput, command: Command) -> mpsc::Receiver<Result<String, String>> {
+pub(super) type CommandReply = mpsc::Receiver<Result<String, String>>;
+
+fn request(input: &DialogInput, command: Command) -> CommandReply {
     let (sender, receiver) = mpsc::channel();
     input
         .common
@@ -338,6 +340,30 @@ fn request(input: &DialogInput, command: Command) -> mpsc::Receiver<Result<Strin
         .send(super::Action::Dialog(Box::new(command), sender));
     receiver
 }
+
+fn poll_reply(pending: &mut Option<CommandReply>) -> Option<Result<String, String>> {
+    let result = match pending.as_ref()?.try_recv() {
+        Ok(result) => result,
+        Err(mpsc::TryRecvError::Empty) => return None,
+        Err(mpsc::TryRecvError::Disconnected) => {
+            Err(tr("ui.cannot_connect_to_the_desktop_controller").into())
+        }
+    };
+    *pending = None;
+    Some(result)
+}
+
+pub(super) fn poll_reply_status(
+    pending: &mut Option<CommandReply>,
+    status: &mut String,
+    error: &mut bool,
+) {
+    if let Some(result) = poll_reply(pending) {
+        *error = result.is_err();
+        *status = result.unwrap_or_else(|error| error);
+    }
+}
+
 fn info(text: &str, error: bool) -> View {
     InfoBar::new()
         .is_open(!text.is_empty())
@@ -364,3 +390,30 @@ pub(super) mod icons;
 mod process;
 
 mod imports;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn command_reply_stays_pending_until_a_result_or_disconnect() {
+        let (sender, receiver) = mpsc::channel();
+        let mut pending = Some(receiver);
+        assert_eq!(poll_reply(&mut pending), None);
+        assert!(pending.is_some());
+
+        sender.send(Ok("saved".into())).unwrap();
+        drop(sender);
+        assert_eq!(poll_reply(&mut pending), Some(Ok("saved".into())));
+        assert!(pending.is_none());
+
+        let (sender, receiver) = mpsc::channel();
+        pending = Some(receiver);
+        drop(sender);
+        assert_eq!(
+            poll_reply(&mut pending),
+            Some(Err(tr("ui.cannot_connect_to_the_desktop_controller").into()))
+        );
+        assert!(pending.is_none());
+    }
+}

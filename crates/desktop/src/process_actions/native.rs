@@ -1,18 +1,16 @@
 //! Owned ordinary-permission process handle pins the instance from verification through effect.
-#![allow(
-    unsafe_code,
-    reason = "owned Win32 handle and initialized creation-time outputs"
-)]
+#![allow(unsafe_code, reason = "owned Win32 handles and Shell API calls")]
 #![deny(unsafe_op_in_unsafe_fn)]
 use super::{Action, ActionOutcome, ActionRequest, ActionTarget};
+use crate::process_monitor::process_creation_time;
 use std::{fs::File, mem::size_of, os::windows::ffi::OsStrExt};
 use windows::Win32::{
-    Foundation::{FILETIME, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT},
+    Foundation::{WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT},
     System::{
         Com::CoTaskMemFree,
         Threading::{
-            GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
-            PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
+            OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+            TerminateProcess, WaitForSingleObject,
         },
     },
     UI::{
@@ -140,23 +138,10 @@ pub(super) fn terminate(target: &ActionTarget) -> ActionOutcome {
         Err(error) if error.code().0 & 0xffff == 87 => return ActionOutcome::AlreadyExited,
         Err(error) => return failure("OpenProcess", &error),
     };
-    let mut created = FILETIME::default();
-    let mut exit = FILETIME::default();
-    let mut kernel = FILETIME::default();
-    let mut user = FILETIME::default();
-    // SAFETY: owned query handle and initialized writable FILETIMEs live through the call.
-    if let Err(error) = unsafe {
-        GetProcessTimes(
-            *handle,
-            &raw mut created,
-            &raw mut exit,
-            &raw mut kernel,
-            &raw mut user,
-        )
-    } {
-        return failure("GetProcessTimes", &error);
-    }
-    let actual = u64::from(created.dwLowDateTime) | u64::from(created.dwHighDateTime) << 32;
+    let actual = match process_creation_time(&handle) {
+        Ok(actual) => actual,
+        Err(error) => return failure("GetProcessTimes", &error),
+    };
     if actual != expected {
         return ActionOutcome::IdentityChanged;
     }

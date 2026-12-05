@@ -1,7 +1,7 @@
 //! Database and update forms reuse the desktop updater and explicit manual checks.
 use super::{
     Button, Command, DialogInput, DialogWindow, Feature, NumberBox, Orientation, StackPanel,
-    TextBlock, TextBox, TextWrapping, View, ViewContext, forms, info, mpsc, request, tr,
+    TextBlock, TextBox, TextWrapping, View, ViewContext, forms, info, request, tr,
 };
 use traffic_monitor_rs::{
     geolocation::update::GeoUpdateSettings,
@@ -26,7 +26,7 @@ pub struct Auxiliary {
     geo: GeoUpdateSettings,
     update: UpdateSettings,
     check: Option<UpdateCheck>,
-    pending: Option<mpsc::Receiver<Result<String, String>>>,
+    pending: Option<super::CommandReply>,
     status: String,
     error: bool,
     loaded: bool,
@@ -102,11 +102,7 @@ impl Auxiliary {
         self.pending.is_some() || self.check.is_some()
     }
     pub fn poll(&mut self) {
-        if let Some(result) = self.pending.as_ref().and_then(|r| r.try_recv().ok()) {
-            self.pending = None;
-            self.error = result.is_err();
-            self.status = result.unwrap_or_else(|e| e);
-        }
+        super::poll_reply_status(&mut self.pending, &mut self.status, &mut self.error);
         if let Some(result) = self.check.as_ref().and_then(UpdateCheck::poll) {
             self.check = None;
             self.status = result.display_text();

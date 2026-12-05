@@ -2,7 +2,7 @@ use super::{
     Button, CalendarDatePicker, CheckBox, ComboBox, Command, ComponentContext, DateTime,
     DialogInput, DialogWindow, Grid, GridLength, ItemsRepeater, Orientation, StackPanel, TextBlock,
     TextBox, TextWrapping, Thickness, VerticalAlignment, View, ViewContext, VirtualSource, info,
-    mpsc, request, tr,
+    request, tr,
 };
 use std::sync::Arc;
 use traffic_monitor_rs::{
@@ -85,7 +85,7 @@ pub struct History {
     revision: u64,
     dirty: bool,
     save_dirty: bool,
-    pending: Option<mpsc::Receiver<Result<String, String>>>,
+    pending: Option<super::CommandReply>,
     status: String,
     error: String,
     save_error: String,
@@ -341,7 +341,6 @@ impl History {
         Some((self.generation, query))
     }
     fn complete_save(&mut self, result: Result<String, String>) {
-        self.pending = None;
         self.save_error = result.err().unwrap_or_default();
     }
     pub fn poll(
@@ -351,11 +350,7 @@ impl History {
         context: &ComponentContext<DialogWindow>,
     ) {
         self.receive_snapshot(snapshot);
-        if let Some(result) = self
-            .pending
-            .as_ref()
-            .and_then(|pending| pending.try_recv().ok())
-        {
+        if let Some(result) = super::poll_reply(&mut self.pending) {
             self.complete_save(result);
         }
         if self.loaded && self.save_dirty && self.pending.is_none() && snapshot.root.is_some() {

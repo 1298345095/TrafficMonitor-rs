@@ -1,15 +1,10 @@
 //! Process lifetime resolution and bounded PID reuse protection.
-use crate::process_monitor::ProcessIdentity;
-use std::collections::BTreeMap;
-use windows::Win32::{
-    Foundation::FILETIME,
-    System::Threading::{
-        GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-        QueryFullProcessImageNameW,
-    },
+use crate::process_monitor::{
+    ProcessIdentity, process_creation_time, process_handle::process_name,
 };
+use std::collections::BTreeMap;
+use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows_core::Owned;
-use windows_strings::PWSTR;
 
 const MAX_IDENTITIES: usize = 4096;
 
@@ -65,52 +60,16 @@ pub(super) fn resolve(pid: u32, event_time: i64) -> ProcessIdentity {
     };
     // SAFETY: successful OpenProcess transferred this unique process handle.
     let handle = unsafe { Owned::new(handle) };
-    let (mut created, mut exited, mut kernel, mut user) = (
-        FILETIME::default(),
-        FILETIME::default(),
-        FILETIME::default(),
-        FILETIME::default(),
-    );
-    // SAFETY: four writable FILETIME outputs and a live process query handle.
-    if unsafe {
-        GetProcessTimes(
-            *handle,
-            &raw mut created,
-            &raw mut exited,
-            &raw mut kernel,
-            &raw mut user,
-        )
-    }
-    .is_err()
-    {
+    let Ok(created) = process_creation_time(&handle) else {
         return result;
-    }
-    let created = (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime);
+    };
     // Never label buffered bytes with a newer process which reused the PID.
     if created > u64::try_from(event_time).unwrap_or(0) {
         return result;
     }
     result.started_at_100ns = Some(created);
-    let mut name = [0; 1024];
-    let mut count = u32::try_from(name.len()).unwrap_or(0);
-    // SAFETY: writable UTF-16 buffer and its actual capacity; returned count excludes terminator.
-    if unsafe {
-        QueryFullProcessImageNameW(
-            *handle,
-            PROCESS_NAME_WIN32,
-            PWSTR(name.as_mut_ptr()),
-            &raw mut count,
-        )
-    }
-    .is_ok()
-    {
-        result.name = String::from_utf16_lossy(&name[..count as usize])
-            .rsplit(['\\', '/'])
-            .next()
-            .unwrap_or("")
-            .chars()
-            .take(256)
-            .collect();
+    if let Ok(name) = process_name(&handle) {
+        result.name = name;
     }
     result
 }

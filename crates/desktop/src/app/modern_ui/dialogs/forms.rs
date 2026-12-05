@@ -2,7 +2,7 @@ use super::{
     Button, ButtonStyle, ComboBox, Command, DialogInput, DialogWindow, Feature, FontWeight,
     HorizontalAlignment, Host, LoginSettings, NotificationSettings, NumberBox,
     NumberBoxSpinButtonPlacementMode, Orientation, ProcessRankingSettings, ShortcutChoice,
-    StackPanel, TextBlock, TextBox, View, ViewContext, info, mpsc, request, tr,
+    StackPanel, TextBlock, TextBox, View, ViewContext, info, request, tr,
 };
 use std::{collections::BTreeSet, path::PathBuf};
 use traffic_monitor_rs::{
@@ -50,7 +50,7 @@ enum Draft {
 pub struct Form {
     draft: Draft,
     invalid: BTreeSet<Field>,
-    pending: Option<mpsc::Receiver<Result<String, String>>>,
+    pending: Option<super::CommandReply>,
     status: String,
     error: bool,
 }
@@ -114,15 +114,7 @@ impl Form {
         self.pending.is_some()
     }
     pub fn poll(&mut self) {
-        if let Some(result) = self
-            .pending
-            .as_ref()
-            .and_then(|pending| pending.try_recv().ok())
-        {
-            self.pending = None;
-            self.error = result.is_err();
-            self.status = result.unwrap_or_else(|error| error);
-        }
+        super::poll_reply_status(&mut self.pending, &mut self.status, &mut self.error);
     }
     #[allow(
         clippy::too_many_lines,
