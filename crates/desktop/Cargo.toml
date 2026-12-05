@@ -14,6 +14,8 @@ name = "traffic_monitor_rs"
 self-contained = ["dep:windows-reactor-setup"]
 
 [dependencies]
+anyhow.workspace = true
+thiserror.workspace = true
 traffic-monitor-core.workspace = true
 traffic-monitor-taskbar-layout = { path = "../taskbar-layout" }
 arc-swap.workspace = true

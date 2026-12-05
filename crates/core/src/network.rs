@@ -11,7 +11,8 @@ pub enum NetworkSelection {
     All,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{message}")]
 pub struct SamplingError {
     pub message: String,
     pub windows_error: Option<i32>,
@@ -29,12 +30,6 @@ impl From<String> for SamplingError {
 impl From<&str> for SamplingError {
     fn from(message: &str) -> Self {
         message.to_owned().into()
-    }
-}
-
-impl std::fmt::Display for SamplingError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.message.fmt(f)
     }
 }
 

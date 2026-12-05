@@ -1,20 +1,11 @@
 //! Error context belongs to the import boundary; underlying filesystem codes remain recoverable.
 use std::io;
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
+#[error("{context}：{source}")]
 struct ImportFileError {
     context: String,
     source: io::Error,
-}
-impl std::fmt::Display for ImportFileError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}：{}", self.context, self.source)
-    }
-}
-impl std::error::Error for ImportFileError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(&self.source)
-    }
 }
 pub(super) fn at_context(context: String, source: io::Error) -> io::Error {
     io::Error::new(source.kind(), ImportFileError { context, source })
@@ -45,18 +36,9 @@ pub fn windows_error(error: &io::Error) -> Option<i32> {
 mod tests {
     use super::*;
 
-    #[derive(Debug)]
-    struct FeatureError(io::Error);
-    impl std::fmt::Display for FeatureError {
-        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            write!(formatter, "feature save failed: {}", self.0)
-        }
-    }
-    impl std::error::Error for FeatureError {
-        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-            Some(&self.0)
-        }
-    }
+    #[derive(Debug, thiserror::Error)]
+    #[error("feature save failed: {0}")]
+    struct FeatureError(#[source] io::Error);
 
     #[test]
     fn native_codes_survive_feature_and_import_contexts() {

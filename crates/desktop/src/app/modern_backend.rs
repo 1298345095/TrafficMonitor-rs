@@ -4,6 +4,7 @@ use super::{
     state::WindowState,
     ui_protocol::{Command, Reply},
 };
+use anyhow::{Context, bail};
 use traffic_monitor_rs::{
     diagnostics::{Event, Level},
     display_settings::DisplaySettings,
@@ -164,33 +165,28 @@ impl WindowState {
             }
             command => command,
         };
-        let result: Result<String, String> = (|| {
+        let result: anyhow::Result<String> = (|| {
             match command {
                 Command::HistoryImport(_) | Command::ProcessImport(_, _) => {
                     unreachable!("deferred imports handled above")
                 }
                 Command::HostImport(import, policy) => {
-                    let result = self
-                        .commit_host_import(hwnd, &import, policy)
-                        .map_err(|e| e.to_string())?;
-                    return if result.has_failures {
-                        Err(result.summary)
-                    } else {
-                        Ok(result.summary)
-                    };
+                    let result = self.commit_host_import(hwnd, &import, policy)?;
+                    if result.has_failures {
+                        bail!(result.summary);
+                    }
+                    return Ok(result.summary);
                 }
                 Command::DetailsSettings(settings) => {
-                    settings.save(&self.data_root).map_err(|e| e.to_string())?;
+                    settings.save(&self.data_root)?;
                     self.modern.details_settings.replace(Some(settings));
                 }
                 Command::Skin(settings, theme) => {
-                    settings.validate().map_err(|error| error.to_string())?;
-                    self.preferences
-                        .skin_theme_store
-                        .save(&theme)
-                        .map_err(|e| e.to_string())?;
+                    settings.validate()?;
+                    self.preferences.skin_theme_store.save(&theme)?;
                     self.preferences.skin_theme.replace(theme);
-                    self.apply_skin(settings, true)?;
+                    self.apply_skin(settings, true)
+                        .map_err(anyhow::Error::msg)?;
                 }
                 Command::Appearance(mut appearance) => {
                     if appearance.auto_save_preset {
@@ -205,9 +201,7 @@ impl WindowState {
                         };
                         appearance.presets[usize::from(index)] = appearance.colors.clone();
                     }
-                    AppearanceStore::new(&self.data_root)
-                        .save(&appearance)
-                        .map_err(|e| e.to_string())?;
+                    AppearanceStore::new(&self.data_root).save(&appearance)?;
                     self.record_event(Event {
                         level: Level::Info,
                         module: "taskbar_appearance",
@@ -225,21 +219,20 @@ impl WindowState {
                 }
                 Command::Geo(settings, update) => {
                     let mut owner = self.geolocation.updates.borrow_mut();
-                    let manager = owner.as_mut().ok_or_else(|| {
-                        localization::text("ui.the_database_updater_is_unavailable").to_string()
-                    })?;
-                    manager.save_settings(settings).map_err(|e| e.to_string())?;
+                    let manager = owner
+                        .as_mut()
+                        .context(localization::text("ui.the_database_updater_is_unavailable"))?;
+                    manager.save_settings(settings)?;
                     if update {
                         manager.request_update(std::time::SystemTime::now());
                     }
                 }
                 Command::Update(settings) => {
-                    settings.save(&self.data_root).map_err(|e| e.to_string())?;
+                    settings.save(&self.data_root)?;
                     self.updates.borrow_mut().take();
                 }
                 Command::ServiceLogs => {
-                    let location = traffic_monitor_rs::service::ServiceLocation::resolve()
-                        .map_err(|e| e.to_string())?;
+                    let location = traffic_monitor_rs::service::ServiceLocation::resolve()?;
                     let path = wide(&location.diagnostics.join("logs").to_string_lossy());
                     // SAFETY: terminated owned path; the shell retains no borrowed arguments.
                     unsafe {
@@ -253,9 +246,7 @@ impl WindowState {
                         );
                     }
                 }
-                Command::HistoryView(settings) => settings
-                    .save(&self.data_root)
-                    .map_err(|error| error.to_string())?,
+                Command::HistoryView(settings) => settings.save(&self.data_root)?,
                 Command::Service(action) => {
                     self.process.monitor.handle().manage(action);
                     return Ok(localization::text(
@@ -267,54 +258,38 @@ impl WindowState {
                     self.process.monitor.handle().refresh();
                     return Ok(localization::text("ui.service_status_refresh_requested").into());
                 }
-                Command::ProcessRefresh(ms) => self
-                    .process
-                    .monitor
-                    .handle()
-                    .set_refresh_ms(ms)
-                    .map_err(|error| error.to_string())?,
+                Command::ProcessRefresh(ms) => self.process.monitor.handle().set_refresh_ms(ms)?,
                 Command::Login(candidate) => {
                     let candidate = traffic_monitor_rs::login::LoginSettings {
                         silent_startup: self.preferences.login.get().silent_startup,
                         ..candidate
                     };
                     if self.ending.get() {
-                        return Err("程序正在退出。".into());
+                        bail!("程序正在退出。");
                     }
-                    let executable = std::env::current_exe().map_err(|error| error.to_string())?;
-                    candidate
-                        .apply(&self.data_root, &LoginStartup::default(), &executable)
-                        .map_err(|error| error.to_string())?;
+                    let executable = std::env::current_exe()?;
+                    candidate.apply(&self.data_root, &LoginStartup::default(), &executable)?;
                     self.preferences.login.set(candidate);
                     self.process
                         .monitor
                         .handle()
                         .request_collection(candidate.process_monitoring_enabled);
-                    let actual = LoginStartup::default()
-                        .status(candidate, &executable)
-                        .map_err(|error| error.to_string())?;
+                    let actual = LoginStartup::default().status(candidate, &executable)?;
                     return Ok(format!(
                         "{} {}",
                         localization::text("ui.settings_applied_and_saved"),
                         actual.description()
                     ));
                 }
-                Command::Shortcut(host, choice) => ShortcutStore::new(&self.data_root)
-                    .save(host, &choice)
-                    .map_err(|error| error.to_string())?,
+                Command::Shortcut(host, choice) => {
+                    ShortcutStore::new(&self.data_root).save(host, &choice)?;
+                }
                 Command::Notifications(settings) => {
-                    settings
-                        .save(&self.data_root)
-                        .map_err(|error| error.to_string())?;
-                    self.notifications
-                        .borrow_mut()
-                        .apply_settings(settings)
-                        .map_err(|error| error.to_string())?;
+                    settings.save(&self.data_root)?;
+                    self.notifications.borrow_mut().apply_settings(settings)?;
                 }
                 Command::Ranking(settings) => {
-                    settings
-                        .save(&self.data_root)
-                        .map_err(|error| error.to_string())?;
+                    settings.save(&self.data_root)?;
                     let trigger_changed = self
                         .process
                         .ranking_preferences
@@ -335,9 +310,7 @@ impl WindowState {
                         RankingTarget::Floating => settings.floating_tooltip_enabled = enabled,
                         RankingTarget::Taskbar => settings.taskbar_tooltip_enabled = enabled,
                     }
-                    settings
-                        .save(&self.data_root)
-                        .map_err(|error| error.to_string())?;
+                    settings.save(&self.data_root)?;
                     self.process.ranking_preferences.replace(settings);
                     if let Some(ranking) = self.process.hover.borrow().as_ref() {
                         ranking.dismiss();
@@ -346,6 +319,7 @@ impl WindowState {
             }
             Ok(localization::text("ui.settings_applied_and_saved").into())
         })();
+        let result = result.map_err(|error| error.to_string());
         self.record_event(Event {
             level: if result.is_ok() {
                 Level::Info

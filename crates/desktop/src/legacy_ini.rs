@@ -170,22 +170,12 @@ fn decode_ansi(_bytes: &[u8]) -> io::Result<(String, String)> {
     ))
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
+#[error("{}：{source}", .path.display())]
 struct ReadError {
     path: PathBuf,
     source: io::Error,
 }
-impl std::fmt::Display for ReadError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "{}：{}", self.path.display(), self.source)
-    }
-}
-impl std::error::Error for ReadError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(&self.source)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

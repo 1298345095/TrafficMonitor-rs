@@ -17,6 +17,8 @@ pedantic = "warn"
 [workspace.dependencies]
 traffic-monitor-core = { path = "crates/core" }
 arc-swap = "1.9.5"
+anyhow = "1.0.104"
+thiserror = "2.0.21"
 serde = { version = "1.0.229", features = ["derive", "rc"] }
 serde_json = "1.0.154"
 log = { version = "0.4.35", default-features = false, features = ["std", "kv"] }

@@ -55,7 +55,8 @@ pub enum UpdatePhase {
     Failed,
     Disabled,
 }
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{operation}: {message}")]
 pub struct UpdateFailure {
     pub operation: &'static str,
     pub windows_error: Option<i32>,
@@ -77,13 +78,6 @@ impl UpdateFailure {
         }
     }
 }
-impl std::fmt::Display for UpdateFailure {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "{}: {}", self.operation, self.message)
-    }
-}
-impl std::error::Error for UpdateFailure {}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DownloadAttempt {
     pub source: String,

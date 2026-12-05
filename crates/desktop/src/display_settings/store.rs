@@ -13,18 +13,12 @@ pub struct LoadedSettings {
     pub used_defaults: bool,
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
+#[error("{message}")]
 pub struct SettingsError {
     pub windows_error: Option<i32>,
     message: String,
 }
-impl std::fmt::Display for SettingsError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.message.fmt(formatter)
-    }
-}
-impl std::error::Error for SettingsError {}
-
 pub struct SettingsStore {
     path: PathBuf,
 }
