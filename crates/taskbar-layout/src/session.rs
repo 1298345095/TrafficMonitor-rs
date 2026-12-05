@@ -211,6 +211,47 @@ impl Session {
         }
     }
 
+    pub(crate) fn notification_width(&self, repeater: u64) -> Result<f64> {
+        fn root(nodes: &HashMap<u64, Node>, mut element: u64) -> u64 {
+            while let Some(node) = nodes.get(&element).filter(|node| node.parent != 0) {
+                element = node.parent;
+            }
+            element
+        }
+        let nodes = self.nodes.lock().map_err(|_| E_FAIL)?.clone();
+        let host = root(&nodes, repeater);
+        let matches: Vec<_> = nodes
+            .iter()
+            .filter(|(handle, node)| {
+                node.kind == "SystemTray.SystemTrayFrame" && root(&nodes, **handle) == host
+            })
+            .map(|(handle, _)| *handle)
+            .collect();
+        let [tray] = matches.as_slice() else {
+            return Err(E_FAIL.into());
+        };
+        let service = self.service()?;
+        let alignment = crate::property::get(&service, *tray, "HorizontalAlignment")?;
+        if !matches!(alignment.value.as_str(), "2" | "Right") {
+            return Err(E_FAIL.into());
+        }
+        let margin = crate::property::get(&service, *tray, "Margin")?;
+        let sides = margin
+            .value
+            .split(',')
+            .map(str::parse::<f64>)
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|_| E_FAIL)?;
+        if sides.len() != 4 || sides.iter().any(|value| !value.is_finite() || *value < 0.0) {
+            return Err(E_FAIL.into());
+        }
+        let width = crate::property::number(&service, *tray, "ActualWidth")? + sides[0] + sides[2];
+        if !width.is_finite() || width <= 0.0 {
+            return Err(E_FAIL.into());
+        }
+        Ok(width)
+    }
+
     pub(crate) fn claim_taskbar(&self, root: u64) -> Result<()> {
         if !self.taskbars.lock().map_err(|_| E_FAIL)?.insert(root) {
             return Err(E_FAIL.into());

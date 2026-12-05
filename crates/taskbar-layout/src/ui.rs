@@ -1,5 +1,5 @@
 use crate::{
-    property::Lease,
+    property::{Change, Lease},
     protocol::{self, Command},
     session::Session,
 };
@@ -29,7 +29,7 @@ use windows::Win32::{
 use windows_core::Result;
 use windows_strings::{PCWSTR, w};
 
-const CLASS: PCWSTR = w!("TrafficMonitor.TaskbarXamlLayout.v4");
+const CLASS: PCWSTR = w!("TrafficMonitor.TaskbarXamlLayout.v5");
 pub(crate) const DESTROY_MESSAGE: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 1;
 
 struct State {
@@ -74,7 +74,7 @@ impl State {
         &self,
         command: Command,
         service: &crate::bindings::IVisualTreeService3,
-    ) -> Result<()> {
+    ) -> Result<usize> {
         if command.operation == protocol::RELEASE_TASKBAR {
             if let Some(element) = self.taskbars.borrow().get(&command.element).copied() {
                 let existing = self
@@ -96,7 +96,8 @@ impl State {
                 }
             }
             self.taskbars.borrow_mut().remove(&command.element);
-            return self.session.release_taskbar(command.element);
+            self.session.release_taskbar(command.element)?;
+            return Ok(1);
         }
         let element = self
             .session
@@ -106,10 +107,27 @@ impl State {
         if command.operation == protocol::CLAIM_TASKBAR {
             self.session.claim_taskbar(command.element)?;
             self.taskbars.borrow_mut().insert(command.element, element);
-            return Ok(());
+            return Ok(1);
         }
         if self.taskbars.borrow().get(&command.element) != Some(&element) {
             return Err(E_FAIL.into());
+        }
+        if command.operation == protocol::GET_NOTIFICATION_WIDTH {
+            let width_dip = self.session.notification_width(element)?;
+            // SAFETY: taskbar_element mapped this exact XAML source to the requested root HWND.
+            let dpi = unsafe {
+                windows::Win32::UI::HiDpi::GetDpiForWindow(HWND(command.element as *mut _))
+            };
+            let width = (width_dip * f64::from(dpi) / 96.0).round();
+            if dpi == 0 || width < 1.0 || width > f64::from(i32::MAX) {
+                return Err(E_FAIL.into());
+            }
+            #[allow(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "finite positive notification width bounded above"
+            )]
+            return Ok(width as usize + protocol::WIDTH_RESULT_BASE);
         }
         if command.operation == protocol::VERIFY_TASKBAR {
             return if self
@@ -118,7 +136,7 @@ impl State {
                 .iter()
                 .any(|lease| lease.element == element && lease.is_current(service).unwrap_or(false))
             {
-                Ok(())
+                Ok(1)
             } else {
                 Err(E_FAIL.into())
             };
@@ -132,16 +150,22 @@ impl State {
             self.leases.borrow()[index].restore(service)?;
             self.leases.borrow_mut().remove(index);
         }
-        let lease = Lease::prepare(service, element, command.width_dip, true)?;
+        let change = if command.operation == protocol::RESERVE_TASKBAR_RIGHT {
+            Change::RightMargin
+        } else {
+            Change::LeftMargin
+        };
+        let lease = Lease::prepare(service, element, command.width_dip, change)?;
         self.leases.borrow_mut().push(lease);
         self.leases
             .borrow_mut()
             .last_mut()
             .ok_or(E_FAIL)?
-            .apply(service)
+            .apply(service)?;
+        Ok(1)
     }
 
-    fn command(&self, command: Command) -> Result<()> {
+    fn command(&self, command: Command) -> Result<usize> {
         if command.version != protocol::PROTOCOL_VERSION {
             return Err(E_INVALIDARG.into());
         }
@@ -157,7 +181,10 @@ impl State {
         if self.session.owner_process_id != 0
             && matches!(
                 command.operation,
-                protocol::APPLY_MAX_WIDTH | protocol::APPLY_LEFT_MARGIN | protocol::INSPECT
+                protocol::APPLY_MAX_WIDTH
+                    | protocol::APPLY_LEFT_MARGIN
+                    | protocol::APPLY_RIGHT_MARGIN
+                    | protocol::INSPECT
             )
         {
             return Err(E_INVALIDARG.into());
@@ -165,6 +192,8 @@ impl State {
         if matches!(
             command.operation,
             protocol::RESERVE_TASKBAR
+                | protocol::RESERVE_TASKBAR_RIGHT
+                | protocol::GET_NOTIFICATION_WIDTH
                 | protocol::VERIFY_TASKBAR
                 | protocol::CLAIM_TASKBAR
                 | protocol::RELEASE_TASKBAR
@@ -173,7 +202,10 @@ impl State {
         }
         if matches!(
             command.operation,
-            protocol::APPLY_MAX_WIDTH | protocol::APPLY_LEFT_MARGIN | protocol::INSPECT
+            protocol::APPLY_MAX_WIDTH
+                | protocol::APPLY_LEFT_MARGIN
+                | protocol::APPLY_RIGHT_MARGIN
+                | protocol::INSPECT
         ) {
             let node = self
                 .session
@@ -193,7 +225,9 @@ impl State {
                 let properties = crate::property::list(&service, command.element)?;
                 self.session.record(&serde_json::json!({"event":"properties","element":command.element,"values":properties}));
             }
-            protocol::APPLY_MAX_WIDTH | protocol::APPLY_LEFT_MARGIN => {
+            protocol::APPLY_MAX_WIDTH
+            | protocol::APPLY_LEFT_MARGIN
+            | protocol::APPLY_RIGHT_MARGIN => {
                 if self
                     .leases
                     .borrow()
@@ -206,7 +240,11 @@ impl State {
                     &service,
                     command.element,
                     command.width_dip,
-                    command.operation == protocol::APPLY_LEFT_MARGIN,
+                    match command.operation {
+                        protocol::APPLY_LEFT_MARGIN => Change::LeftMargin,
+                        protocol::APPLY_RIGHT_MARGIN => Change::RightMargin,
+                        _ => Change::MaxWidth,
+                    },
                 )?;
                 let mut leases = self.leases.borrow_mut();
                 leases.push(lease);
@@ -222,7 +260,7 @@ impl State {
             }
             _ => return Err(E_INVALIDARG.into()),
         }
-        Ok(())
+        Ok(1)
     }
 }
 
@@ -341,7 +379,7 @@ unsafe extern "system" fn window_proc(
                 {
                     return LRESULT(protocol::RELEASED_LAST_TASKBAR.cast_signed());
                 }
-                return LRESULT(isize::from(result.is_ok()));
+                return LRESULT(result.unwrap_or(0).cast_signed());
             }
             if message == WM_CLOSE {
                 if state.busy.replace(true) {

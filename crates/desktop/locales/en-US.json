@@ -1673,5 +1673,9 @@
   "ui.you_have_changed_the_location_where_the_configuration_and_data_files_saved_it_will_take": "You have changed the location where the configuration and data files saved. It will take effect after restarted. You may need to transfer the configuration and data files to the new location manually.",
   "ui.your_network_and_system_resources_at_a_glance": "Your network and system resources at a glance.",
   "ui.select_at_least_one_taskbar_display": "Select at least one display for taskbar monitoring.",
-  "ui.taskbar_display_disconnected": "Disconnected selected display %{arg0} (selection retained)"
+  "ui.taskbar_display_disconnected": "Disconnected selected display %{arg0} (selection retained)",
+  "ui.native_taskbar_position": "Native taskbar position",
+  "ui.native_taskbar_position_description": "Choose the monitor position on native Windows 11 taskbars for all selected displays",
+  "ui.taskbar_position_left": "Left",
+  "ui.taskbar_position_before_notification_area": "Before the notification area"
 }

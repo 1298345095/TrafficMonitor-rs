@@ -120,6 +120,7 @@ fn command(arguments: &[std::ffi::OsString]) -> Result<(), Box<dyn Error>> {
         operation: match operation.as_ref() {
             "apply" => protocol::APPLY_MAX_WIDTH,
             "margin" => protocol::APPLY_LEFT_MARGIN,
+            "right-margin" => protocol::APPLY_RIGHT_MARGIN,
             "restore" => protocol::RESTORE,
             "detach" => protocol::DETACH,
             "inspect" => protocol::INSPECT,

@@ -34,6 +34,7 @@ impl DisplaySettings {
                 )
             }),
         )
+        .with_native_taskbar_position(self.native_taskbar_position())
     }
 
     #[must_use]

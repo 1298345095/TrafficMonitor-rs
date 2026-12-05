@@ -14,6 +14,13 @@ use windows_core::{BSTR, IInspectable, Interface, Result};
 const VALUE_READ_ONLY: i64 = 2;
 const VALUE_BINDING: i64 = 16;
 
+#[derive(Clone, Copy)]
+pub(crate) enum Change {
+    MaxWidth,
+    LeftMargin,
+    RightMargin,
+}
+
 #[derive(Clone, Debug, serde::Serialize)]
 pub(crate) struct Property {
     pub index: u32,
@@ -76,6 +83,22 @@ pub(crate) fn get(service: &IVisualTreeService3, element: u64, name: &str) -> Re
         .ok_or_else(|| E_INVALIDARG.into())
 }
 
+pub(crate) fn number(service: &IVisualTreeService3, element: u64, name: &str) -> Result<f64> {
+    let property = get(service, element, name)?;
+    let diagnostics: IXamlDiagnostics = service.cast()?;
+    let mut handle = 0;
+    // SAFETY: this mailbox owns the XAML thread; retain and read the exact boxed double.
+    unsafe {
+        service
+            .GetProperty(element, property.index, &raw mut handle)
+            .ok()?;
+        diagnostics
+            .GetIInspectableFromHandle(handle)?
+            .cast::<IPropertyValue>()?
+            .GetDouble()
+    }
+}
+
 pub(crate) fn list(service: &IVisualTreeService3, element: u64) -> Result<Vec<Property>> {
     let mut chain = Chain::default();
     // SAFETY: called on the element's UI thread; the guard owns any returned SDK allocations.
@@ -134,11 +157,12 @@ impl Lease {
         service: &IVisualTreeService3,
         element: u64,
         width: f64,
-        margin: bool,
+        change: Change,
     ) -> Result<Self> {
         if !width.is_finite() || width < 0.0 {
             return Err(E_INVALIDARG.into());
         }
+        let margin = !matches!(change, Change::MaxWidth);
         let original = get(service, element, if margin { "Margin" } else { "MaxWidth" })?;
         if original.metadata & (VALUE_READ_ONLY | VALUE_BINDING) != 0 {
             return Err(E_INVALIDARG.into());
@@ -169,9 +193,19 @@ impl Lease {
             }
             format!(
                 "{},{},{},{}",
-                sides[0] + width,
+                sides[0]
+                    + if matches!(change, Change::LeftMargin) {
+                        width
+                    } else {
+                        0.0
+                    },
                 sides[1],
-                sides[2],
+                sides[2]
+                    + if matches!(change, Change::RightMargin) {
+                        width
+                    } else {
+                        0.0
+                    },
                 sides[3]
             )
         } else {

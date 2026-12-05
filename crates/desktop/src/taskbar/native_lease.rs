@@ -6,6 +6,7 @@ use super::{
     ShowWindow, TaskbarDisplay, TaskbarFont, create_child, create_font, failure, measure, pid,
     rect, register_view_class, set_rect, view_state, w, wide,
 };
+use crate::display_settings::NativeTaskbarPosition;
 use windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT;
 use windows::Win32::{
     Foundation::FILETIME,
@@ -16,6 +17,63 @@ use windows::Win32::{
 use windows_core::Owned;
 
 const BRIDGE_CLASS: &str = "Windows.UI.Composition.DesktopWindowContentBridge";
+
+fn trailing_bounds(
+    original: RECT,
+    visible: i32,
+    ranking: i32,
+    notification: i32,
+) -> Result<(RECT, Option<RECT>, RECT), String> {
+    let extent = visible
+        .checked_add(ranking)
+        .ok_or("native taskbar extent overflow")?;
+    if notification <= 0 || notification >= original.right - original.left {
+        return Err("native taskbar notification width is invalid".into());
+    }
+    let available = super::Axis::Horizontal.with_end(original, original.right - notification);
+    let (view, area, _) = super::Axis::Horizontal.trailing(available, visible, ranking)?;
+    // Shell already accounts for the notification area. Reserve only our own width;
+    // including the tray width here would shrink the task buttons twice.
+    let reserved = super::Axis::Horizontal.with_end(original, original.right - extent);
+    Ok((view, area, reserved))
+}
+
+#[cfg(test)]
+mod placement_tests {
+    use super::*;
+
+    #[test]
+    fn trailing_monitor_follows_tray_width_without_reserving_the_tray_twice() {
+        let original = RECT {
+            left: -1600,
+            top: -48,
+            right: 0,
+            bottom: 0,
+        };
+        for (visible, ranking) in [(134, 0), (302, 100), (450, 150)] {
+            for notification in [100, 230] {
+                let (view, area, reserved) =
+                    trailing_bounds(original, visible, ranking, notification).unwrap();
+                assert_eq!(view.right - view.left, visible);
+                assert_eq!(view.top, original.top);
+                assert_eq!(view.bottom, original.bottom);
+                assert_eq!(view.right + ranking, original.right - notification);
+                if ranking == 0 {
+                    assert!(area.is_none());
+                } else {
+                    let area = area.unwrap();
+                    assert_eq!(area.left, view.right);
+                    assert_eq!(area.right - area.left, ranking);
+                    assert_eq!(area.right, original.right - notification);
+                }
+                assert_eq!(reserved.left, original.left);
+                assert_eq!(original.right - reserved.right, visible + ranking);
+            }
+        }
+        assert!(trailing_bounds(original, 450, 150, 1200).is_err());
+        assert!(trailing_bounds(original, 134, 0, 0).is_err());
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct NativeLease {
@@ -30,6 +88,7 @@ pub(super) struct NativeLease {
     pub context: DPI_AWARENESS_CONTEXT,
     axis: super::Axis,
     active: bool,
+    position: NativeTaskbarPosition,
     connection: Option<traffic_monitor_taskbar_layout::client::Connection>,
 }
 
@@ -113,6 +172,7 @@ impl NativeLease {
                 context,
                 axis,
                 active: false,
+                position: NativeTaskbarPosition::default(),
                 connection: None,
             };
             if !lease.same_host() {
@@ -142,10 +202,9 @@ impl NativeLease {
             && self
                 .current_original()
                 .is_ok_and(|applied| rect(self.bridge).ok() == Some(applied))
-            && self.connection.map_or(
-                !self.active,
-                traffic_monitor_taskbar_layout::client::Connection::is_current,
-            )
+            && self.connection.map_or(!self.active, |connection| {
+                !self.active || connection.is_current()
+            })
     }
 
     fn current_original(&self) -> Result<RECT, String> {
@@ -206,6 +265,13 @@ impl NativeLease {
         if visible <= 0 || ranking < 0 || self.axis.major(original) <= extent {
             return Err("native taskbar has insufficient space for the monitor".into());
         }
+        if self.position == NativeTaskbarPosition::BeforeNotificationArea {
+            let notification = self
+                .connection
+                .ok_or("native taskbar connection is missing")?
+                .notification_width()?;
+            return trailing_bounds(original, visible, ranking, notification);
+        }
         let start = self.axis.end(original) - self.axis.major(original);
         let view = self.axis.with_end(original, start + visible);
         let reserved = self.axis.with_start(original, start + extent);
@@ -218,11 +284,7 @@ impl NativeLease {
         Ok((view, area, reserved))
     }
 
-    pub fn apply(&mut self, value: RECT) -> Result<(), String> {
-        if !self.geometry_owned() {
-            return Err("native taskbar bridge lease was replaced".into());
-        }
-        let current = self.current_original()?;
+    fn connect(&mut self) -> Result<(), String> {
         if self.connection.is_none() {
             let executable =
                 std::env::current_exe().map_err(|e| failure("desktop executable location", e))?;
@@ -234,13 +296,26 @@ impl NativeLease {
                 self.root, &library,
             )?);
         }
+        Ok(())
+    }
+
+    pub fn apply(&mut self, value: RECT) -> Result<(), String> {
+        if !self.geometry_owned() {
+            return Err("native taskbar bridge lease was replaced".into());
+        }
+        let current = self.current_original()?;
+        self.connect()?;
         // Keep the connection before writing so attachment failure can release its undo record.
         self.applied = super::translated(value, current, self.original);
         self.active = true;
-        let extent = value.left - current.left;
-        self.connection
-            .ok_or("native XAML connection is missing")?
-            .reserve(f64::from(extent) * 96.0 / f64::from(self.dpi))?;
+        let connection = self.connection.ok_or("native XAML connection is missing")?;
+        match self.position {
+            NativeTaskbarPosition::Left => connection
+                .reserve(f64::from(value.left - current.left) * 96.0 / f64::from(self.dpi))?,
+            NativeTaskbarPosition::BeforeNotificationArea => connection.reserve_right(
+                f64::from(current.right - value.right) * 96.0 / f64::from(self.dpi),
+            )?,
+        }
         if !self.geometry_owned() {
             return Err("native taskbar bridge reservation verification failed".into());
         }
@@ -249,9 +324,7 @@ impl NativeLease {
 
     pub fn restore(&mut self, _witness: bool) -> Result<DetachOutcome, String> {
         // The adapter owns the exact XAML undo record even after the outer HWND shape changes.
-        if self.active
-            && let Some(connection) = self.connection
-        {
+        if let Some(connection) = self.connection {
             connection.release()?;
         }
         let result = if self.active && self.same_host() {
@@ -289,7 +362,9 @@ impl TaskbarDisplay {
         )?;
         let ranking =
             i32::from(content.ranking_area_width()) * i32::try_from(lease.dpi).unwrap_or(96) / 96;
-        let (view, area, reserved) = lease.bounds(columns.extent, ranking)?;
+        let position = content.native_taskbar_position();
+        // Allocate hidden windows before connecting, so every acquired claim has a Drop owner.
+        let (view, _, _) = lease.bounds(columns.extent, ranking)?;
         register_view_class()?;
         let text = wide(&content.text());
         let state = view_state(controller, font, font_spec, content, columns);
@@ -306,6 +381,17 @@ impl TaskbarDisplay {
             dpi: lease.dpi,
             target_device: super::targets::monitor_identity(lease.root),
         };
+        if let Reservation::Native(lease) = &mut display.reservation {
+            lease.position = position;
+            if position == NativeTaskbarPosition::BeforeNotificationArea {
+                lease.connect()?;
+            }
+        }
+        let Reservation::Native(lease) = display.reservation else {
+            unreachable!()
+        };
+        let (view, area, reserved) = lease.bounds(columns.extent, ranking)?;
+        set_rect(display.window, display.parent, view)?;
         display.layout_ranking_area(area)?;
         display.state.present(window)?;
         lease.exclusive(Some(window), display.ranking_area())?;
@@ -342,6 +428,10 @@ impl TaskbarDisplay {
         }
         // Clone all content needed for layout before synchronous native calls can dispatch paint.
         let content = self.state.content.borrow().clone();
+        if content.native_taskbar_position() != lease.position {
+            self.show_owned(false);
+            return self.rebuild_on(self.root);
+        }
         let font_spec = content
             .taskbar_frame()
             .map_or_else(TaskbarFont::default, |frame| frame.appearance.font.clone());

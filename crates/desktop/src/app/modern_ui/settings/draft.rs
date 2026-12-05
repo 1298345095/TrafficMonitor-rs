@@ -25,6 +25,7 @@ pub(super) struct Draft {
     pub(super) gpu_session: Option<String>,
     pub(super) disk: Option<String>,
     pub(super) taskbar: Option<traffic_monitor_rs::taskbar_target::TaskbarTargetPreference>,
+    pub(super) native_taskbar_position: traffic_monitor_rs::display_settings::NativeTaskbarPosition,
 }
 
 impl Draft {
@@ -61,6 +62,7 @@ impl Draft {
             gpu_session: None,
             disk: settings.disk_device().map(str::to_owned),
             taskbar: settings.taskbar_target().cloned(),
+            native_taskbar_position: settings.native_taskbar_position(),
         }
     }
 
@@ -91,6 +93,7 @@ impl Draft {
                 .with_gpu_device(self.gpu.clone())
                 .with_disk_device(self.disk.clone())
                 .with_taskbar_target(self.taskbar.clone())
+                .with_native_taskbar_position(self.native_taskbar_position)
         })
     }
 
@@ -424,6 +427,35 @@ mod tests {
                 .with_checked(&Target::Device("missing".into()), false),
         );
         assert!(draft.save_request().is_err());
+    }
+
+    #[test]
+    fn native_position_tracks_edits_across_save_acknowledgment_and_revert() {
+        use traffic_monitor_rs::display_settings::NativeTaskbarPosition as Position;
+        let display = DisplaySettings::default();
+        let mut draft = Draft::load(&display, true, None, None);
+        draft.native_taskbar_position = Position::BeforeNotificationArea;
+        assert!(draft.dirty());
+        let request = draft.save_request().unwrap();
+        assert_eq!(
+            request.0.native_taskbar_position(),
+            Position::BeforeNotificationArea
+        );
+        draft.native_taskbar_position = Position::Left;
+        draft.acknowledge_saved(request);
+        assert!(draft.dirty());
+        assert_eq!(
+            draft.candidate().unwrap().native_taskbar_position(),
+            Position::Left
+        );
+        let saved = display.with_native_taskbar_position(Position::BeforeNotificationArea);
+        let mut reopened = Draft::load(&saved, true, None, None);
+        assert!(!reopened.dirty());
+        reopened.refresh_ms = Some(750.0);
+        assert_eq!(
+            reopened.candidate().unwrap().native_taskbar_position(),
+            Position::BeforeNotificationArea
+        );
     }
 
     #[test]

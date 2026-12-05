@@ -2,6 +2,26 @@
 use crate::{localization::text, monitor::CpuUsageMethod};
 use std::time::Duration;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NativeTaskbarPosition {
+    #[default]
+    Left,
+    BeforeNotificationArea,
+}
+
+impl NativeTaskbarPosition {
+    pub const ALL: [Self; 2] = [Self::Left, Self::BeforeNotificationArea];
+
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        text(match self {
+            Self::Left => "ui.taskbar_position_left",
+            Self::BeforeNotificationArea => "ui.taskbar_position_before_notification_area",
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MonitorItem {
     Upload,
@@ -132,6 +152,7 @@ pub struct DisplaySettings {
     gpu_device: Option<String>,
     disk_device: Option<String>,
     taskbar_target: Option<crate::taskbar_target::TaskbarTargetPreference>,
+    native_taskbar_position: NativeTaskbarPosition,
 }
 
 impl Default for DisplaySettings {
@@ -150,6 +171,7 @@ impl Default for DisplaySettings {
             gpu_device: None,
             disk_device: None,
             taskbar_target: None,
+            native_taskbar_position: NativeTaskbarPosition::default(),
         }
     }
 }
@@ -185,6 +207,7 @@ impl DisplaySettings {
             gpu_device: None,
             disk_device: None,
             taskbar_target: None,
+            native_taskbar_position: NativeTaskbarPosition::default(),
         })
     }
     #[must_use]
@@ -239,6 +262,15 @@ impl DisplaySettings {
     #[must_use]
     pub fn taskbar_target(&self) -> Option<&crate::taskbar_target::TaskbarTargetPreference> {
         self.taskbar_target.as_ref()
+    }
+    #[must_use]
+    pub fn with_native_taskbar_position(mut self, position: NativeTaskbarPosition) -> Self {
+        self.native_taskbar_position = position;
+        self
+    }
+    #[must_use]
+    pub const fn native_taskbar_position(&self) -> NativeTaskbarPosition {
+        self.native_taskbar_position
     }
     #[must_use]
     pub const fn network_unit(&self) -> NetworkUnit {

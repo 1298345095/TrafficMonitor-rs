@@ -54,6 +54,7 @@ pub(super) enum Message {
         traffic_monitor_rs::taskbar_target::TaskbarTargetPreference,
         bool,
     ),
+    NativeTaskbarPosition(traffic_monitor_rs::display_settings::NativeTaskbarPosition),
     Network(Option<usize>),
     Floating(FloatingPreference, bool),
     HoverEnabled(RankingTarget, bool),
@@ -119,6 +120,9 @@ impl Component for SettingsWindow {
             | Message::Gpu(None)
             | Message::Disk(None)
             | Message::Network(None) => {}
+            Message::NativeTaskbarPosition(position) => {
+                self.draft.native_taskbar_position = position;
+            }
             Message::Poll => self.poll(context),
             Message::Events => self.events(context),
             Message::Navigate(Some(tag)) => self.page = tag,

@@ -73,9 +73,10 @@ try {
     if (!$buttons) { throw 'Button container not found in the isolation tree' }
     $mailbox = ($events | Where-Object { $_.event -eq 'ui_window' -and $_.thread -eq $buttons.thread } | Select-Object -First 1).hwnd
     $cases = @()
-    foreach ($operation in @('apply', 'margin')) {
+    $leftWidths = @{}
+    foreach ($operation in @('apply', 'margin', 'right-margin')) {
         foreach ($width in @(134,302,450)) {
-            $requested = if ($operation -eq 'margin') { $width / $scale } else { 860 - $width / $scale }
+            $requested = if ($operation -ne 'apply') { $width / $scale } else { 860 - $width / $scale }
             Command $operation $buttons.handle $requested
             $during = Observe "$operation-$width"
             if ((NotificationGeometry $during) -cne $notify) { throw 'Notification area moved' }
@@ -85,6 +86,15 @@ try {
             $originalLast = ($baseline | Where-Object id -eq 'layout-test-button-10').bounds
             if ($operation -eq 'margin' -and [Math]::Abs($first[0] - $originalFirst[0] - $width) -gt 1) { throw 'Incorrect reserved width' }
             if ($operation -eq 'apply' -and $last[2] -ge $originalLast[2]) { throw 'Buttons did not shrink' }
+            if ($operation -eq 'right-margin' -and ($last[2] -ge $originalLast[2] -or $first[0] -ne $originalFirst[0])) { throw 'Trailing reservation did not shrink buttons or leading position changed' }
+            Command inspect $buttons.handle
+            $propertyEvents = @(Get-Content -LiteralPath (Join-Path $run 'xaml.jsonl') | ForEach-Object { $_ | ConvertFrom-Json })
+            $properties = ($propertyEvents | Where-Object { $_.event -eq 'properties' -and $_.element -eq $buttons.handle } | Select-Object -Last 1).values
+            $actualWidth = ($properties | Where-Object name -eq 'ActualWidth').value
+            if ($operation -eq 'margin') { $leftWidths[$width] = $actualWidth }
+            # Grid rounds individual star columns. Opposite margins of equal size must still
+            # produce exactly the same container width, without assuming unrounded geometry.
+            if ($operation -eq 'right-margin' -and $actualWidth -cne $leftWidths[$width]) { throw 'Trailing reservation compressed buttons differently from the matching leading reservation' }
             Command inspect $buttons.parent
             Command restore
             $restored = Observe "$operation-$width-restored"

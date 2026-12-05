@@ -1,5 +1,5 @@
 //! Versioned display settings persistence; formatting never reads these files.
-use super::{DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit};
+use super::{DisplaySettings, MemoryUnit, MonitorItem, NativeTaskbarPosition, NetworkUnit};
 use crate::{localization::text, monitor::CpuUsageMethod, user_data::UserData};
 use serde_json::{Value, json};
 use std::{
@@ -112,11 +112,16 @@ impl SettingsStore {
         if let Some(target) = &target {
             target.validate()?;
         }
+        let position = value.get("native_taskbar_position").map_or_else(
+            || Ok(NativeTaskbarPosition::default()),
+            |value| serde_json::from_value(value.clone()).map_err(|e| e.to_string()),
+        )?;
         DisplaySettings::new(items, network, memory, refresh).map(|s| {
             s.with_cpu_usage_method(cpu_usage_method)
                 .with_gpu_device(gpu_device)
                 .with_disk_device(disk_device)
                 .with_taskbar_target(target)
+                .with_native_taskbar_position(position)
         })
     }
     /// Replaces only this feature's file after the complete new document has been written.
@@ -139,6 +144,7 @@ impl SettingsStore {
             "gpu_device": settings.gpu_device(),
             "disk_device": settings.disk_device(),
             "taskbar_target": settings.taskbar_target(),
+            "native_taskbar_position": settings.native_taskbar_position(),
         });
         let temporary = self
             .path

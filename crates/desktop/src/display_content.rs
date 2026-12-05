@@ -21,6 +21,7 @@ pub struct DisplayContent {
     taskbar_frame: Option<Box<TaskbarFrame>>,
     network_unit: NetworkUnit,
     ranking_area_width: u16,
+    native_taskbar_position: crate::display_settings::NativeTaskbarPosition,
 }
 /// A formatted metric with an explicit identity; views never split combined taskbar text.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,6 +54,18 @@ impl DisplayContent {
     #[must_use]
     pub const fn ranking_area_width(&self) -> u16 {
         self.ranking_area_width
+    }
+    #[must_use]
+    pub fn with_native_taskbar_position(
+        mut self,
+        position: crate::display_settings::NativeTaskbarPosition,
+    ) -> Self {
+        self.native_taskbar_position = position;
+        self
+    }
+    #[must_use]
+    pub const fn native_taskbar_position(&self) -> crate::display_settings::NativeTaskbarPosition {
+        self.native_taskbar_position
     }
     #[must_use]
     pub fn items(&self) -> &[DisplayValue] {
@@ -142,6 +155,7 @@ impl DisplayContent {
             taskbar_frame: None,
             network_unit,
             ranking_area_width: 0,
+            native_taskbar_position: crate::display_settings::NativeTaskbarPosition::default(),
         }
     }
 

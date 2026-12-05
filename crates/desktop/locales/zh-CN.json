@@ -1673,5 +1673,9 @@
   "ui.you_have_changed_the_location_where_the_configuration_and_data_files_saved_it_will_take": "你更改了配置文件和数据文件的保存位置，重启后生效。你可能需要手动将配置文件和数据文件转移到新的位置。",
   "ui.your_network_and_system_resources_at_a_glance": "网络与系统资源，一目了然。",
   "ui.select_at_least_one_taskbar_display": "请至少选择一块显示任务栏监控的屏幕。",
-  "ui.taskbar_display_disconnected": "已断开的所选显示器 %{arg0}（保留勾选）"
+  "ui.taskbar_display_disconnected": "已断开的所选显示器 %{arg0}（保留勾选）",
+  "ui.native_taskbar_position": "原生任务栏显示位置",
+  "ui.native_taskbar_position_description": "选择监控在原生 Windows 11 任务栏中的位置，应用到所有勾选屏幕",
+  "ui.taskbar_position_left": "左侧",
+  "ui.taskbar_position_before_notification_area": "通知区左侧"
 }

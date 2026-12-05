@@ -2,7 +2,9 @@
 #![allow(unsafe_code)]
 use std::time::{Duration, Instant};
 use traffic_monitor_rs::{
-    display_settings::{DisplaySettings, MemoryUnit, MonitorItem, NetworkUnit},
+    display_settings::{
+        DisplaySettings, MemoryUnit, MonitorItem, NativeTaskbarPosition, NetworkUnit,
+    },
     taskbar::{ReconcileOutcome, TaskbarDisplay},
     taskbar_appearance::{Appearance, ThemeState},
 };
@@ -50,7 +52,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             None,
             None,
         )?;
-        let settings = if mode == "minimal" {
+        let settings = if mode.starts_with("minimal") {
             DisplaySettings::new(
                 vec![MonitorItem::Memory],
                 NetworkUnit::Kibibytes,
@@ -60,9 +62,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             DisplaySettings::default()
         };
+        let settings = if mode.ends_with("-right") {
+            settings.with_native_taskbar_position(NativeTaskbarPosition::BeforeNotificationArea)
+        } else {
+            settings
+        };
         let content =
             Appearance::default().content(settings.content(None), None, 1, ThemeState::default());
-        let content = if mode == "ranking" {
+        let content = if mode.starts_with("ranking") {
             content.with_ranking_area(100)
         } else {
             content

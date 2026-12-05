@@ -202,9 +202,32 @@ impl Connection {
     /// # Errors
     /// Returns an unsupported tree, retired element, or failed property operation.
     pub fn reserve(self, width_dip: f64) -> Result<(), String> {
+        self.reserve_operation(protocol::RESERVE_TASKBAR, width_dip)
+    }
+
+    /// Reserves space at the trailing edge while retaining the original Margin for release.
+    /// # Errors
+    /// Returns an unsupported tree, retired element, or failed property operation.
+    pub fn reserve_right(self, width_dip: f64) -> Result<(), String> {
+        self.reserve_operation(protocol::RESERVE_TASKBAR_RIGHT, width_dip)
+    }
+
+    /// Returns the right-aligned notification area's current physical width on this taskbar.
+    /// # Errors
+    /// Rejects an unsupported tray layout or retired taskbar element.
+    pub fn notification_width(self) -> Result<i32, String> {
+        let result = self.send(protocol::GET_NOTIFICATION_WIDTH, 0.0)?;
+        result
+            .checked_sub(protocol::WIDTH_RESULT_BASE)
+            .and_then(|width| i32::try_from(width).ok())
+            .filter(|width| *width > 0)
+            .ok_or_else(|| "taskbar notification geometry is unsupported".into())
+    }
+
+    fn reserve_operation(self, operation: u32, width_dip: f64) -> Result<(), String> {
         let deadline = Instant::now() + CONNECTION_TIMEOUT;
         loop {
-            match self.send(protocol::RESERVE_TASKBAR, width_dip)? {
+            match self.send(operation, width_dip)? {
                 1 => return Ok(()),
                 2 if Instant::now() < deadline => std::thread::sleep(DISCOVERY_INTERVAL),
                 _ => return Err("taskbar XAML shape or reservation is unsupported".into()),

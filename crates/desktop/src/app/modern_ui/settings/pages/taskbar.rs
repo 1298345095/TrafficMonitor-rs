@@ -3,7 +3,7 @@ use super::super::super::widgets::{card, row};
 use super::super::{DesktopCommand, Feature, FloatingPreference, Message, SettingsWindow};
 use traffic_monitor_rs::localization::text as tr;
 use traffic_monitor_rs::{
-    display_settings::{MemoryUnit, MonitorItem, NetworkUnit},
+    display_settings::{MemoryUnit, MonitorItem, NativeTaskbarPosition, NetworkUnit},
     ranking_interactions::RankingTarget,
 };
 use windows_reactor::{
@@ -56,16 +56,38 @@ impl SettingsWindow {
         StackPanel::new()
             .spacing(20.0)
             .children((
-                card(StackPanel::new().spacing(16.0).children((
-                    Self::toggle(
-                        context,
-                        "ui.show_taskbar_window",
-                        "ui.show_monitoring_data_directly_on_the_taskbar",
-                        FloatingPreference::TaskbarVisible,
-                        self.snapshot.floating.taskbar_visible,
-                    ),
-                    self.hover_toggle(context, RankingTarget::Taskbar),
-                ))),
+                card(
+                    StackPanel::new().spacing(16.0).children((
+                        Self::toggle(
+                            context,
+                            "ui.show_taskbar_window",
+                            "ui.show_monitoring_data_directly_on_the_taskbar",
+                            FloatingPreference::TaskbarVisible,
+                            self.snapshot.floating.taskbar_visible,
+                        ),
+                        self.hover_toggle(context, RankingTarget::Taskbar),
+                        row(
+                            "ui.native_taskbar_position",
+                            "ui.native_taskbar_position_description",
+                            ComboBox::new()
+                                .automation_id("native-taskbar-position")
+                                .width(250.0)
+                                .items_source(
+                                    NativeTaskbarPosition::ALL.map(NativeTaskbarPosition::label),
+                                )
+                                .selected_index(NativeTaskbarPosition::ALL.iter().position(
+                                    |position| *position == self.draft.native_taskbar_position,
+                                ))
+                                .on_selection_changed(context.callback(|index: Option<usize>| {
+                                    index
+                                        .and_then(|index| NativeTaskbarPosition::ALL.get(index))
+                                        .copied()
+                                        .map_or(Message::Ready, Message::NativeTaskbarPosition)
+                                }))
+                                .into(),
+                        ),
+                    )),
+                ),
                 Self::section(
                     "ui.monitor_items",
                     vec![

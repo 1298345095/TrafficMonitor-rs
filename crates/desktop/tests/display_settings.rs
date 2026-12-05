@@ -6,6 +6,45 @@ use traffic_monitor_rs::{
 };
 
 #[test]
+fn native_taskbar_position_is_backward_compatible_and_survives_item_edits() {
+    use traffic_monitor_rs::display_settings::NativeTaskbarPosition as Position;
+    let root = std::env::temp_dir().join(format!("tm-native-position-{}", std::process::id()));
+    let data = UserData::open_at(&root).unwrap();
+    let store = SettingsStore::new(&data);
+    store.save(&DisplaySettings::default()).unwrap();
+    let mut old: serde_json::Value =
+        serde_json::from_slice(&fs::read(store.path()).unwrap()).unwrap();
+    old.as_object_mut()
+        .unwrap()
+        .remove("native_taskbar_position");
+    fs::write(store.path(), serde_json::to_vec(&old).unwrap()).unwrap();
+    assert_eq!(
+        store.load().unwrap().settings.native_taskbar_position(),
+        Position::Left
+    );
+    for position in Position::ALL {
+        let settings = DisplaySettings::default().with_native_taskbar_position(position);
+        store.save(&settings).unwrap();
+        let reopened = store
+            .load()
+            .unwrap()
+            .settings
+            .with_items(vec![MonitorItem::Cpu])
+            .unwrap();
+        store.save(&reopened).unwrap();
+        let saved = store.load().unwrap().settings;
+        assert_eq!(saved.native_taskbar_position(), position);
+        assert_eq!(saved.content(None).native_taskbar_position(), position);
+    }
+    old["native_taskbar_position"] = serde_json::json!("unsupported");
+    let bytes = serde_json::to_vec(&old).unwrap();
+    fs::write(store.path(), &bytes).unwrap();
+    assert!(store.load().is_err());
+    assert_eq!(fs::read(store.path()).unwrap(), bytes);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn cpu_usage_method_survives_restart_and_unrelated_item_edits() {
     use traffic_monitor_rs::monitor::CpuUsageMethod;
     let root = std::env::temp_dir().join(format!("tm-cpu-settings-{}", std::process::id()));
