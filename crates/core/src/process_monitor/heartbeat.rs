@@ -98,6 +98,9 @@ impl Progress {
             last_sent_ms: None,
         }
     }
+    pub(super) fn clear_receipt(&mut self) {
+        self.last_sent_ms = None;
+    }
     /// # Safety
     /// The event and its `UserData` must remain live initialized ETW buffers for this call.
     pub(super) unsafe fn receive(&mut self, record: &EVENT_RECORD, elapsed: Duration) {

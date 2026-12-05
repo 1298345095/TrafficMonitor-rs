@@ -194,7 +194,7 @@ pub(super) fn assemble_snapshot(
         && attachment.configure(properties, guid)
     {
         state.identities.clear();
-        state.progress = Progress::new(state.sampler.session_id);
+        state.progress.clear_receipt();
     }
     let mut snapshot = state.sampler.sample(elapsed, unix_ms);
     snapshot.events_lost = loss.0;

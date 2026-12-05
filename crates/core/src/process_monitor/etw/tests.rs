@@ -601,6 +601,22 @@ fn foreign_configuration_change_invalidates_lifetime_cache_and_progress_before_r
         fixture: None,
         attachment: Some(attachment),
     };
+    renew_epoch(&mut state, 99, Duration::ZERO, 100);
+    let receive = |progress: &mut Progress, nonce: u64, ms: u64| {
+        let mut payload = [0; 16];
+        payload[..8].copy_from_slice(&nonce.to_le_bytes());
+        payload[8..].copy_from_slice(&ms.to_le_bytes());
+        let mut record = EVENT_RECORD::default();
+        record.EventHeader.ProviderId = heartbeat::PROVIDER;
+        record.EventHeader.ProcessId = std::process::id();
+        record.EventHeader.EventDescriptor.Id = 1;
+        record.UserDataLength = 16;
+        record.UserData = payload.as_mut_ptr().cast();
+        // SAFETY: this local heartbeat record and its initialized payload outlive receive.
+        unsafe { progress.receive(&record, Duration::from_millis(ms)) };
+    };
+    receive(&mut state.progress, 41, 500);
+    assert!(state.progress.received());
     state.identities.resolve(42, 100, |pid, _| ProcessIdentity {
         pid,
         started_at_100ns: Some(1),
@@ -626,6 +642,13 @@ fn foreign_configuration_change_invalidates_lifetime_cache_and_progress_before_r
         snapshot.capture_source.unwrap().unavailable,
         Some(super::super::AttachmentReason::MissingSystemNetworkOrProcessEvents)
     );
+    assert!(!state.progress.received());
+    // Configuration changes clear old evidence. Only the still-attached native
+    // consumer's nonce can establish fresh progress in the renewed sampling epoch.
+    receive(&mut state.progress, 99, 1500);
+    assert!(!state.progress.received());
+    receive(&mut state.progress, 41, 1500);
+    assert_eq!(state.progress.age_ms(Duration::from_secs(2)), Some(500));
 }
 
 #[test]
