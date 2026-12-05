@@ -32,6 +32,102 @@ fn sample(sequence: u64, entries: &[(u32, u64, &str, u64, u64)]) -> ProcessSnaps
     }
 }
 
+fn assert_first_matches_top(ranking: &ProcessRanking) {
+    for direction in [Direction::Upload, Direction::Download] {
+        let top = ranking.top(direction);
+        let expected = top
+            .first()
+            .map(|row| (&row.identity, row.rate(direction).to_bits()));
+        let first = ranking
+            .first(direction)
+            .map(|row| (&row.identity, row.rate(direction).to_bits()));
+        assert_eq!(first, expected);
+    }
+}
+
+#[test]
+fn borrowed_first_matches_top_across_sizes_directions_and_capture_states() {
+    for count in [
+        0,
+        1,
+        5,
+        32,
+        traffic_monitor_rs::process_monitor::MAX_PROCESSES,
+    ] {
+        let entries: Vec<_> = (1..=count)
+            .map(|index| {
+                (
+                    u32::try_from(index).unwrap(),
+                    1,
+                    "worker.exe",
+                    u64::try_from(index % 17).unwrap(),
+                    u64::try_from(index % 11).unwrap(),
+                )
+            })
+            .collect();
+        let mut ranking = ProcessRanking::default();
+        assert_first_matches_top(&ranking);
+        ranking.observe(Some(&sample(1, &entries)));
+        assert_first_matches_top(&ranking);
+        let mut partial = sample(2, &entries);
+        partial.state = CaptureState::Partial;
+        partial
+            .processes
+            .retain(|row| row.identity.pid.is_multiple_of(2));
+        ranking.observe(Some(&partial));
+        assert_first_matches_top(&ranking);
+        for state in [
+            CaptureState::Idle,
+            CaptureState::Starting,
+            CaptureState::Interrupted,
+            CaptureState::Failed,
+        ] {
+            let mut unavailable = sample(3, &[]);
+            unavailable.state = state;
+            ranking.observe(Some(&unavailable));
+            assert_first_matches_top(&ranking);
+            assert!(ranking.first(Direction::Upload).is_none());
+        }
+    }
+}
+
+#[test]
+fn first_keeps_identity_ties_and_filters_retained_rows_only_for_partial_capture() {
+    let mut ranking = ProcessRanking::default();
+    ranking.observe(Some(&sample(
+        1,
+        &[
+            (30, 1, "last.exe", 1000, 1000),
+            (10, 1, "first.exe", 1000, 1000),
+            (20, 1, "middle.exe", 1000, 1000),
+        ],
+    )));
+    for direction in [Direction::Upload, Direction::Download] {
+        assert_eq!(ranking.first(direction).unwrap().identity.pid, 10);
+    }
+    ranking.observe(Some(&sample(2, &[])));
+    assert_eq!(ranking.first(Direction::Upload).unwrap().identity.pid, 10);
+    assert_eq!(
+        ranking
+            .first(Direction::Upload)
+            .unwrap()
+            .rate(Direction::Upload)
+            .to_bits(),
+        0.0_f64.to_bits()
+    );
+
+    let mut partial = sample(3, &[(20, 1, "middle.exe", 100, 100)]);
+    partial.state = CaptureState::Partial;
+    ranking.observe(Some(&partial));
+    assert_eq!(ranking.first(Direction::Upload).unwrap().identity.pid, 20);
+    partial.sequence = 4;
+    partial.processes.clear();
+    ranking.observe(Some(&partial));
+    assert!(ranking.first(Direction::Upload).is_none());
+    ranking.observe(None);
+    assert!(ranking.first(Direction::Download).is_none());
+}
+
 #[test]
 fn ranking_retains_recent_identity_but_displays_current_zero_in_idle_intervals() {
     let mut ranking = ProcessRanking::default();
@@ -58,12 +154,14 @@ fn recent_activity_score_decays_without_turning_the_score_into_a_displayed_rate(
     ranking.observe(Some(&sample(1, &[(1, 1, "previous.exe", 10_000, 0)])));
     ranking.observe(Some(&sample(2, &[(2, 1, "current.exe", 1_000, 0)])));
     // Pinned reference score: 10000 * 0.7 idle decay * 0.5 fallback = 3500.
+    assert_eq!(ranking.first(Direction::Upload).unwrap().identity.pid, 1);
     let top = ranking.top(Direction::Upload);
     assert_eq!(top[0].identity.pid, 1);
     assert!(top[0].upload_bytes_per_second.abs() < f64::EPSILON);
     assert!((top[1].upload_bytes_per_second - 1000.0).abs() < f64::EPSILON);
     ranking.observe(Some(&sample(3, &[(2, 1, "current.exe", 5_000, 0)])));
     assert_eq!(ranking.top(Direction::Upload)[0].identity.pid, 2);
+    assert_eq!(ranking.first(Direction::Upload).unwrap().identity.pid, 2);
 }
 
 #[test]

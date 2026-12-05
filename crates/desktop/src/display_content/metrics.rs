@@ -118,9 +118,9 @@ impl DisplaySettings {
                 MonitorItem::ProcessDownload => Direction::Download,
                 _ => return,
             };
-            let top = ranking.top(direction);
+            let first = ranking.first(direction);
             let name = if show_name {
-                top.first().map_or("-", |row| row.identity.name.as_str())
+                first.map_or("-", |row| row.identity.name.as_str())
             } else {
                 ""
             };
@@ -128,8 +128,8 @@ impl DisplaySettings {
             let rate = match ranking.state() {
                 CaptureState::Available => self
                     .network_unit()
-                    .format(top.first().map_or(0.0, |row| row.rate(direction))),
-                CaptureState::Partial => top.first().map_or_else(
+                    .format(first.map_or(0.0, |row| row.rate(direction))),
+                CaptureState::Partial => first.map_or_else(
                     || "—".into(),
                     |row| format!("≥ {}", self.network_unit().format(row.rate(direction))),
                 ),

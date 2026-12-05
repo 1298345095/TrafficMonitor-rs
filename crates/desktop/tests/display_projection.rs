@@ -30,6 +30,44 @@ fn snapshot() -> BaseSnapshot {
 }
 
 #[test]
+fn edited_lines_preserve_exact_text_after_growth_shrinkage_and_unicode_labels() {
+    let settings = DisplaySettings::new(
+        vec![MonitorItem::TodayTraffic, MonitorItem::Upload],
+        NetworkUnit::Kibibytes,
+        MemoryUnit::Percent,
+        1000,
+    )
+    .unwrap();
+    let snapshot = snapshot();
+    let original = settings.content(Some(&snapshot));
+    let mut content = original.clone();
+    let mut appearance = Appearance::default();
+    for (label, bytes) in [
+        ("很长的今日流量标签".repeat(3), u64::MAX),
+        ("短".into(), 0),
+        ("流量🙂".into(), 1024),
+        ("短".into(), 0),
+    ] {
+        appearance.item_mut(MonitorItem::TodayTraffic).label = Some(label);
+        content = appearance
+            .content(content, Some(&snapshot), 1, ThemeState::default())
+            .with_today_traffic(Some(bytes));
+        for (line, row) in content.lines().iter().zip(content.items()) {
+            assert_eq!(line, &format!("{}{}", row.label, row.value));
+        }
+    }
+    assert_eq!(content.items()[0].value, "0 KB");
+    assert!(content.lines()[0].ends_with("0 KB"));
+    assert_eq!(original, settings.content(Some(&snapshot)));
+
+    let without_today = DisplaySettings::default().content(Some(&snapshot));
+    assert_eq!(
+        without_today.clone().with_today_traffic(Some(u64::MAX)),
+        without_today
+    );
+}
+
+#[test]
 fn mixed_rows_keep_their_identity_and_measurement_after_all_presentation_layers() {
     let items = vec![
         MonitorItem::Cpu,

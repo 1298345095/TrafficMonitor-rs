@@ -170,6 +170,12 @@ impl RankedProcess {
             Direction::Download => self.download_bytes_per_second,
         }
     }
+    fn compare_rank(&self, other: &Self, direction: Direction) -> std::cmp::Ordering {
+        other
+            .score(direction)
+            .total_cmp(&self.score(direction))
+            .then_with(|| self.identity.cmp(&other.identity))
+    }
     fn score(&self, direction: Direction) -> f64 {
         let rate = self.rate(direction);
         if rate > 0.01 {
@@ -292,21 +298,27 @@ impl ProcessRanking {
     pub const fn state(&self) -> CaptureState {
         self.state
     }
+    fn eligible_rows(&self) -> impl Iterator<Item = &RankedProcess> {
+        self.rows
+            .values()
+            .filter(|row| self.state != CaptureState::Partial || row.idle_rounds == 0)
+    }
+    /// Borrows the first entry in the same order as Top 5 without sorting or copying rows.
+    #[must_use]
+    pub fn first(&self, direction: Direction) -> Option<&RankedProcess> {
+        if !self.state.has_ranking_rates() {
+            return None;
+        }
+        self.eligible_rows()
+            .min_by(|a, b| a.compare_rank(b, direction))
+    }
     #[must_use]
     pub fn top(&self, direction: Direction) -> Vec<RankedProcess> {
         if !self.state.has_ranking_rates() {
             return Vec::new();
         }
-        let mut rows: Vec<_> = self
-            .rows
-            .values()
-            .filter(|row| self.state != CaptureState::Partial || row.idle_rounds == 0)
-            .collect();
-        rows.sort_by(|a, b| {
-            b.score(direction)
-                .total_cmp(&a.score(direction))
-                .then_with(|| a.identity.cmp(&b.identity))
-        });
+        let mut rows: Vec<_> = self.eligible_rows().collect();
+        rows.sort_by(|a, b| a.compare_rank(b, direction));
         rows.into_iter().take(5).cloned().collect()
     }
 }

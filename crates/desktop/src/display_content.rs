@@ -172,7 +172,10 @@ impl DisplayContent {
                 width_hint,
                 process_parts,
             });
-            *line = format!("{}{}", value.label, value.value);
+            line.clear();
+            line.reserve(value.label.len() + value.value.len());
+            line.push_str(&value.label);
+            line.push_str(&value.value);
         }
     }
 }
