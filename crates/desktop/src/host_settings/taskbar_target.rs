@@ -2,7 +2,7 @@
 use super::{
     HostSettingsImport, HostSettingsStore,
     candidates::parse_bool,
-    receipt::{display_value, entries_value},
+    receipt::{display_value, entries_value, entry_effective},
 };
 use crate::{
     display_settings::{DisplaySettings, SettingsStore},
@@ -115,7 +115,8 @@ impl HostSettingsStore {
             }
             if let Some(entries) = receipt["entries"].as_array_mut() {
                 for entry in entries {
-                    if entry["section"] == "task_bar"
+                    if entry_effective(entry) == Some(true)
+                        && entry["section"] == "task_bar"
                         && matches!(
                             entry["key"].as_str(),
                             Some(

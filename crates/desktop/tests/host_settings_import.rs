@@ -620,6 +620,54 @@ fn duplicate_key_spacing_uses_lites_space_before_equals_search_precedence() {
         );
     }
 }
+
+#[test]
+fn import_selection_survives_status_changes_and_old_receipt_migration() {
+    let fixture = Fixture::new();
+    let source = fixture.0.path().join("config.ini");
+    fs::write(
+        &source,
+        "[general]\nmonitor_time_span=500\nmonitor_time_span = 2000\n",
+    )
+    .unwrap();
+    let data = UserData::open_at(fixture.0.path().join("user")).unwrap();
+    let store = HostSettingsStore::new(&data);
+    let mut import = HostSettingsImport::read(&source).unwrap();
+    fs::remove_file(source).unwrap();
+    let duplicate_message = import.entries[0].status.clone();
+    let ignored_status = "失败：示例诊断";
+    import.entries[0].status = ignored_status.into();
+    import.entries[1].status.clone_from(&duplicate_message);
+
+    let commit = |snapshot: &HostSettingsImport| {
+        let result = store
+            .commit(snapshot, ReimportPolicy::ReplaceChanges)
+            .unwrap();
+        assert!(!result.has_failures);
+        assert_eq!(result.display.unwrap().refresh_ms(), 2000);
+    };
+    commit(&import);
+    let path = data.root().join("host-settings-import.json");
+    let mut receipt: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(receipt["entries"][0]["effective"], false);
+    assert_eq!(receipt["entries"][1]["effective"], true);
+    assert_eq!(receipt["entries"][0]["status"], ignored_status);
+    receipt["entries"][1]["status"] = serde_json::json!(duplicate_message);
+    fs::write(&path, serde_json::to_vec(&receipt).unwrap()).unwrap();
+    commit(&store.retained().unwrap().unwrap());
+
+    // Old receipts used the original duplicate message as the only precedence marker.
+    for entry in receipt["entries"].as_array_mut().unwrap() {
+        entry.as_object_mut().unwrap().remove("effective");
+    }
+    receipt["entries"][0]["status"] = serde_json::json!(duplicate_message);
+    receipt["entries"][1]["status"] = serde_json::json!("已应用：显示设置");
+    fs::write(&path, serde_json::to_vec(&receipt).unwrap()).unwrap();
+    commit(&store.retained().unwrap().unwrap());
+    let migrated: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    assert_eq!(migrated["entries"][0]["effective"], false);
+    assert_eq!(migrated["entries"][1]["effective"], true);
+}
 #[test]
 fn partial_save_failure_keeps_its_os_reason_and_can_be_retried_without_losing_native_settings() {
     let fixture = Fixture::new();

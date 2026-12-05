@@ -37,11 +37,13 @@ impl HostSettingsStore {
             .ok_or_else(invalid)?
             .iter()
             .map(|v| {
+                let status = v["status"].as_str().ok_or_else(invalid)?;
                 Ok(ImportedPreference {
                     section: v["section"].as_str().ok_or_else(invalid)?.into(),
                     key: v["key"].as_str().ok_or_else(invalid)?.into(),
                     value: v["value"].as_str().ok_or_else(invalid)?.into(),
-                    status: v["status"].as_str().ok_or_else(invalid)?.into(),
+                    status: status.into(),
+                    effective: entry_effective(v).ok_or_else(invalid)?,
                 })
             })
             .collect::<io::Result<Vec<_>>>()?;
@@ -82,6 +84,14 @@ impl HostSettingsStore {
     }
 }
 
+pub(super) fn entry_effective(entry: &Value) -> Option<bool> {
+    match entry.get("effective") {
+        Some(flag) => flag.as_bool(),
+        // Old v1 receipts stored the parser's choice in the duplicate message.
+        None => Some(!entry["status"].as_str()?.starts_with("未生效：重复")),
+    }
+}
+
 pub(super) fn ranking_options_value(settings: &ProcessRankingSettings) -> Value {
     json!({"transparent_area":settings.transparent_area,"taskbar_tooltip_enabled":settings.taskbar_tooltip_enabled,"floating_tooltip_enabled":settings.floating_tooltip_enabled})
 }
@@ -107,7 +117,7 @@ pub(super) fn entries_value(entries: &[ImportedPreference]) -> Value {
     json!(
         entries
             .iter()
-            .map(|e| json!({"section":e.section,"key":e.key,"value":e.value,"status":e.status}))
+            .map(|e| json!({"section":e.section,"key":e.key,"value":e.value,"status":e.status,"effective":e.effective()}))
             .collect::<Vec<_>>()
     )
 }

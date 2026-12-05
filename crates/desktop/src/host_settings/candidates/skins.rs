@@ -59,7 +59,8 @@ pub(in crate::host_settings) fn import_candidate(
             }));
         }
         for entry in &ini.entries {
-            if entry.section == section
+            if entry.effective()
+                && entry.section == section
                 && [
                     "font_name",
                     "font_size",

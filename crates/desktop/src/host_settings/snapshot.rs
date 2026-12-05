@@ -24,6 +24,7 @@ impl HostSettingsImport {
                     key: entry.key,
                     value: entry.value,
                     status,
+                    effective: entry.effective,
                 }
             })
             .collect();

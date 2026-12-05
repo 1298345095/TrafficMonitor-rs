@@ -24,10 +24,12 @@ pub struct ImportedPreference {
     pub key: String,
     pub value: String,
     pub status: String,
+    /// Whether the legacy INI lookup selects this entry, regardless of its import outcome.
+    pub effective: bool,
 }
 impl ImportedPreference {
-    fn effective(&self) -> bool {
-        !self.status.starts_with("未生效：重复")
+    const fn effective(&self) -> bool {
+        self.effective
     }
 }
 

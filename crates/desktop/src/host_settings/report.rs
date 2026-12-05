@@ -306,7 +306,9 @@ impl HostSettingsStore {
             ));
             if preserve {
                 for entry in &mut entries {
-                    if keys.contains(&(entry.section.as_str(), entry.key.as_str())) {
+                    if entry.effective()
+                        && keys.contains(&(entry.section.as_str(), entry.key.as_str()))
+                    {
                         entry.status = "未生效：保留新版双击动作选择".into();
                     }
                 }

@@ -240,7 +240,9 @@ impl HostSettingsStore {
             })?;
             value["display_baseline"] = display_value(&candidate);
             for entry in &mut entries {
-                if entry.status == "待应用：显示设置" {
+                if entry.effective()
+                    && mapped.contains(&(entry.section.as_str(), entry.key.as_str()))
+                {
                     let partial = entry.section == "task_bar"
                         && (partial_display_entry(entry)
                             || (entry.key == "plugin_display_item"
@@ -395,7 +397,7 @@ impl HostSettingsStore {
         );
         let ranking_failed = ranking_entries
             .iter()
-            .any(|entry| entry.status.starts_with("失败："));
+            .any(|entry| entry.effective() && entry.status.starts_with("失败："));
         for entry in &mut entries {
             if entry.effective()
                 && ranking_keys.contains(&(entry.section.as_str(), entry.key.as_str()))
@@ -518,7 +520,7 @@ impl HostSettingsStore {
         let has_failures = ranking_failed
             || entries
                 .iter()
-                .any(|entry| entry.status.starts_with("失败："));
+                .any(|entry| entry.effective() && entry.status.starts_with("失败："));
         Ok(SettingsImportResult {
             appearance_applied,
             ranking_options_applied,
