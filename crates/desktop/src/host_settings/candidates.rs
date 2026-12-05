@@ -116,23 +116,17 @@ impl HostSettingsImport {
             refresh = ms;
             mapped.push(("general", "monitor_time_span"));
         }
-        let disk = if self.get("general", "hard_disk_name") == Some("_Total") {
+        let mut candidate = current
+            .clone()
+            .with_display_options(items, network, memory, refresh)
+            .expect("validated candidate");
+        if self.get("general", "hard_disk_name") == Some("_Total") {
             mapped.push(("general", "hard_disk_name"));
-            None
-        } else {
-            current.disk_device().map(str::to_owned)
-        };
+            candidate = candidate.with_disk_device(None);
+        }
         let (target, target_keys) = self.taskbar_target_candidate(current.taskbar_target());
         mapped.extend(target_keys);
-        (
-            DisplaySettings::new(items, network, memory, refresh)
-                .expect("validated candidate")
-                .with_cpu_usage_method(current.cpu_usage_method())
-                .with_gpu_device(current.gpu_device().map(str::to_owned))
-                .with_disk_device(disk)
-                .with_taskbar_target(target),
-            mapped,
-        )
+        (candidate.with_taskbar_target(target), mapped)
     }
 
     pub(super) fn process_items(&self, current: &[MonitorItem]) -> Option<Vec<MonitorItem>> {

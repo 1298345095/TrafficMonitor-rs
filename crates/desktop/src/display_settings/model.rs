@@ -188,6 +188,15 @@ impl DisplaySettings {
         memory_unit: MemoryUnit,
         refresh_ms: u32,
     ) -> Result<Self, String> {
+        Self::default().with_display_options(items, network_unit, memory_unit, refresh_ms)
+    }
+    pub(crate) fn with_display_options(
+        self,
+        items: Vec<MonitorItem>,
+        network_unit: NetworkUnit,
+        memory_unit: MemoryUnit,
+        refresh_ms: u32,
+    ) -> Result<Self, String> {
         if items.is_empty() {
             return Err(text("ui.select_at_least_one_monitoring_item").into());
         }
@@ -207,11 +216,7 @@ impl DisplaySettings {
             network_unit,
             memory_unit,
             refresh_ms,
-            cpu_usage_method: CpuUsageMethod::default(),
-            gpu_device: None,
-            disk_device: None,
-            taskbar_target: None,
-            native_taskbar_position: NativeTaskbarPosition::default(),
+            ..self
         })
     }
     #[must_use]
@@ -222,10 +227,12 @@ impl DisplaySettings {
     /// # Errors
     /// Rejects empty or duplicate monitor item lists.
     pub fn with_items(&self, items: Vec<MonitorItem>) -> Result<Self, String> {
-        let validated = Self::new(items, self.network_unit, self.memory_unit, self.refresh_ms)?;
-        let mut updated = self.clone();
-        updated.items = validated.items;
-        Ok(updated)
+        self.clone().with_display_options(
+            items,
+            self.network_unit,
+            self.memory_unit,
+            self.refresh_ms,
+        )
     }
     #[must_use]
     pub fn with_gpu_device(mut self, device: Option<String>) -> Self {

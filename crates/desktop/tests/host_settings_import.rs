@@ -11,6 +11,56 @@ use traffic_monitor_rs::{
 struct Fixture(tempfile::TempDir);
 
 #[test]
+fn refresh_import_respects_native_taskbar_position_and_its_reimport_baseline() {
+    use traffic_monitor_rs::display_settings::NativeTaskbarPosition as Position;
+
+    let fixture = Fixture::new();
+    let source = fixture.0.path().join("config.ini");
+    fs::write(&source, "[general]\nmonitor_time_span=750\n").unwrap();
+    let data = UserData::open_at(fixture.0.path().join("user")).unwrap();
+    let importer = HostSettingsStore::new(&data);
+    let native = SettingsStore::new(&data);
+    native
+        .save(
+            &DisplaySettings::default()
+                .with_native_taskbar_position(Position::BeforeNotificationArea),
+        )
+        .unwrap();
+    importer
+        .commit(
+            &HostSettingsImport::read(&source).unwrap(),
+            ReimportPolicy::PreserveChanges,
+        )
+        .unwrap();
+    let first = native.load().unwrap().settings;
+    assert_eq!(first.refresh_ms(), 750);
+    assert_eq!(
+        first.native_taskbar_position(),
+        Position::BeforeNotificationArea
+    );
+
+    let moved = first.with_native_taskbar_position(Position::Left);
+    native.save(&moved).unwrap();
+    fs::write(&source, "[general]\nmonitor_time_span=500\n").unwrap();
+    let import = HostSettingsImport::read(&source).unwrap();
+    let preview = importer
+        .preview(&import, ReimportPolicy::PreserveChanges)
+        .unwrap();
+    assert!(preview.contains("保留新版修改"), "{preview}");
+    let preserved = importer
+        .commit(&import, ReimportPolicy::PreserveChanges)
+        .unwrap();
+    assert!(preserved.display.is_none());
+    assert_eq!(native.load().unwrap().settings, moved);
+    importer
+        .commit(&import, ReimportPolicy::ReplaceChanges)
+        .unwrap();
+    let replaced = native.load().unwrap().settings;
+    assert_eq!(replaced.refresh_ms(), 500);
+    assert_eq!(replaced.native_taskbar_position(), Position::Left);
+}
+
+#[test]
 fn imported_display_changes_preserve_the_native_cpu_method_and_protect_new_choices() {
     use traffic_monitor_rs::monitor::CpuUsageMethod;
     let fixture = Fixture::new();

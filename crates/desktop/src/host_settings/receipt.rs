@@ -1,7 +1,7 @@
 //! Durable import receipts and compatibility baselines. Receipt reads never reopen source files.
 use super::{HostSettingsImport, HostSettingsStore, ImportedPreference, errors::at_context};
 use crate::{
-    display_settings::{DisplaySettings, MemoryUnit, NetworkUnit},
+    display_settings::{DisplaySettings, MemoryUnit, NativeTaskbarPosition, NetworkUnit},
     floating::FloatingSettings,
     notifications::{NotificationSettings, TrafficUnit},
     process_ranking::ProcessRankingSettings,
@@ -129,6 +129,9 @@ pub(super) fn display_value(settings: &DisplaySettings) -> Value {
     }
     if let Some(target) = settings.taskbar_target() {
         value["taskbar_target"] = json!(target);
+    }
+    if settings.native_taskbar_position() != NativeTaskbarPosition::default() {
+        value["native_taskbar_position"] = json!(settings.native_taskbar_position());
     }
     value
 }
