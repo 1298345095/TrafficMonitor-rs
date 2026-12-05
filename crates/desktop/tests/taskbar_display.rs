@@ -2363,7 +2363,7 @@ fn monitor_pointer_targets_do_not_inherit_the_shell_startup_busy_cursor() {
 
 fn assert_pointer_coverage(display: &TaskbarDisplay) {
     use traffic_monitor_rs::ranking_interactions::{
-        PointerRegion, RankingAction, RankingInteraction, RankingTarget,
+        PointerRegion, RankingAction, RankingActivation, RankingInteraction, RankingTarget,
     };
     use windows::Win32::Foundation::POINT;
     let status = display.status().unwrap();
@@ -2400,7 +2400,7 @@ fn assert_pointer_coverage(display: &TaskbarDisplay) {
                 } else {
                     PointerRegion::Elsewhere
                 };
-                match hover.tick(now, region, false, true) {
+                match hover.tick(now, region, false, RankingActivation::Hover) {
                     Some(RankingAction::Show(RankingTarget::Taskbar)) => shows += 1,
                     None => {}
                     action => panic!("unexpected taskbar hover action {action:?}"),

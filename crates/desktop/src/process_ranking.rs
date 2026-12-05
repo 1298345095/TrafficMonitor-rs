@@ -54,6 +54,7 @@ pub struct ProcessRankingSettings {
     pub popup_enabled: bool,
     #[serde(default = "default_true")]
     pub native_tooltip_enabled: bool,
+    /// Automatically open taskbar cards on hover; false retains explicit click activation.
     #[serde(default = "default_true")]
     pub taskbar_tooltip_enabled: bool,
     #[serde(default = "default_true")]

@@ -10,8 +10,8 @@ use std::{
 use traffic_monitor_rs::{
     process_ranking::ProcessRankingSettings,
     ranking_interactions::{
-        HoverCardBridge, PointerRegion, PopupAvoidance, RankingAction, RankingInteraction,
-        RankingTarget,
+        HoverCardBridge, PointerRegion, PopupAvoidance, RankingAction, RankingActivation,
+        RankingInteraction, RankingTarget,
     },
 };
 use windows::Win32::{
@@ -196,22 +196,32 @@ impl RankingHover {
         }) {
             self.dismiss();
         }
-        let enabled = {
+        let activation = {
             let preferences = self.preferences.borrow();
-            preferences.popup_enabled
-                && anchor.is_none_or(|(target, _)| match target {
-                    RankingTarget::Taskbar => preferences.taskbar_tooltip_enabled,
-                    RankingTarget::Floating => preferences.floating_tooltip_enabled,
-                })
+            let source = anchor
+                .map(|(target, _)| target)
+                .or_else(|| self.anchor.get().map(|source| source.target));
+            if !preferences.popup_enabled
+                || (source == Some(RankingTarget::Floating)
+                    && !preferences.floating_tooltip_enabled)
+            {
+                RankingActivation::Disabled
+            } else if source == Some(RankingTarget::Taskbar) && !preferences.taskbar_tooltip_enabled
+            {
+                RankingActivation::Click
+            } else {
+                RankingActivation::Hover
+            }
         };
         let popup = HWND(self.hover_card.window() as *mut _);
         let mut action = self
             .interaction
             .borrow_mut()
-            .tick(now, region, menu, enabled);
+            .tick(now, region, menu, activation);
         // Several windows share RankingTarget::Taskbar. A visible, unpinned card must
         // follow the new window even when the interaction kind did not change.
         if action.is_none()
+            && activation == RankingActivation::Hover
             && self.interaction.borrow().visible()
             && !self.interaction.borrow().pinned()
             && anchor.is_some_and(|(target, window)| {

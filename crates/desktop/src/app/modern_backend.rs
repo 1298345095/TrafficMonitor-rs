@@ -315,7 +315,16 @@ impl WindowState {
                     settings
                         .save(&self.data_root)
                         .map_err(|error| error.to_string())?;
+                    let trigger_changed = self
+                        .process
+                        .ranking_preferences
+                        .borrow()
+                        .taskbar_tooltip_enabled
+                        != settings.taskbar_tooltip_enabled;
                     *self.process.ranking_preferences.borrow_mut() = settings;
+                    if trigger_changed && let Some(ranking) = self.process.hover.borrow().as_ref() {
+                        ranking.dismiss();
+                    }
                     self.refresh_memory(hwnd);
                     self.reconcile_taskbar(hwnd);
                 }

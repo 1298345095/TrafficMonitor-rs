@@ -201,6 +201,11 @@ impl Form {
                         settings.color_mode = *mode;
                     }
                 }
+                (Draft::Ranking(settings), Field::TaskbarTooltip) => {
+                    if let Some(enabled) = [true, false].get(index) {
+                        settings.taskbar_tooltip_enabled = *enabled;
+                    }
+                }
                 (Draft::Shortcuts(choices), Field::FloatingAction | Field::TaskbarAction) => {
                     let (position, host) = if field == Field::FloatingAction {
                         (0, Host::Floating)
@@ -381,14 +386,14 @@ impl Form {
                     ],
                 ),
                 section(
-                    "ui.hover_cards",
+                    "ui.ranking_popup_behavior",
                     vec![
-                        toggle(
+                        choice(
                             context,
-                            "ui.taskbar_hover_card",
-                            "ui.hover_card_shows_rates_and_top_five",
+                            "ui.taskbar_top_five_trigger",
                             Field::TaskbarTooltip,
-                            settings.taskbar_tooltip_enabled,
+                            &[tr("ui.open_top_five_on_hover"), tr("ui.open_top_five_on_click")],
+                            usize::from(!settings.taskbar_tooltip_enabled),
                         ),
                         toggle(
                             context,

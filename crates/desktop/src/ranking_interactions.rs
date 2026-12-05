@@ -235,6 +235,14 @@ pub enum RankingAction {
     Hide,
 }
 
+/// Whether the current source permits automatic opening or explicit clicks only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RankingActivation {
+    Disabled,
+    Hover,
+    Click,
+}
+
 /// Pinned-source timing: 400 ms to show, 300 ms grace after leaving anchor and popup.
 #[derive(Default)]
 pub struct RankingInteraction {
@@ -244,6 +252,8 @@ pub struct RankingInteraction {
     hover_since: Option<u64>,
     leave_since: Option<u64>,
 }
+const HOVER_DELAY_MS: u64 = 400;
+const LEAVE_GRACE_MS: u64 = 300;
 impl RankingInteraction {
     #[must_use]
     pub const fn visible(&self) -> bool {
@@ -287,19 +297,24 @@ impl RankingInteraction {
         now: u64,
         pointer: PointerRegion,
         menu_open: bool,
-        enabled: bool,
+        activation: RankingActivation,
     ) -> Option<RankingAction> {
-        if menu_open || !enabled {
+        if menu_open || activation == RankingActivation::Disabled {
             return self.dismiss();
         }
         match pointer {
             PointerRegion::Anchor(target) => {
                 self.leave_since = None;
-                if self.target != Some(target) || self.hover_since.is_none() {
+                if activation == RankingActivation::Click {
+                    self.hover_since = None;
+                } else if self.target != Some(target) || self.hover_since.is_none() {
                     self.target = Some(target);
                     self.hover_since = Some(now);
                 }
-                if !self.visible && now.saturating_sub(self.hover_since.unwrap_or(now)) >= 400 {
+                if activation == RankingActivation::Hover
+                    && !self.visible
+                    && now.saturating_sub(self.hover_since.unwrap_or(now)) >= HOVER_DELAY_MS
+                {
                     self.visible = true;
                     return Some(RankingAction::Show(target));
                 }
@@ -309,7 +324,7 @@ impl RankingInteraction {
                 self.hover_since = None;
                 if self.visible && !self.pinned {
                     let since = *self.leave_since.get_or_insert(now);
-                    if now.saturating_sub(since) >= 300 {
+                    if now.saturating_sub(since) >= LEAVE_GRACE_MS {
                         self.visible = false;
                         self.target = None;
                         return Some(RankingAction::Hide);

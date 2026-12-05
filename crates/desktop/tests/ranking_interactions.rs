@@ -1,6 +1,6 @@
 use traffic_monitor_rs::process_ranking::{ProcessRankingSettings, RankingColorMode};
 use traffic_monitor_rs::ranking_interactions::{
-    PointerRegion, RankingAction, RankingInteraction, RankingTarget,
+    PointerRegion, RankingAction, RankingActivation, RankingInteraction, RankingTarget,
 };
 use traffic_monitor_rs::ranking_interactions::{PopupAvoidance, popup_position};
 use windows::Win32::Foundation::RECT;
@@ -9,26 +9,47 @@ use windows::Win32::Foundation::RECT;
 fn hover_waits_keeps_the_popup_and_leaves_with_a_grace_period() {
     let mut interaction = RankingInteraction::default();
     let floating = PointerRegion::Anchor(RankingTarget::Floating);
-    assert_eq!(interaction.tick(1_000, floating, false, true), None);
-    assert_eq!(interaction.tick(1_399, floating, false, true), None);
     assert_eq!(
-        interaction.tick(1_400, floating, false, true),
+        interaction.tick(1_000, floating, false, RankingActivation::Hover),
+        None
+    );
+    assert_eq!(
+        interaction.tick(1_399, floating, false, RankingActivation::Hover),
+        None
+    );
+    assert_eq!(
+        interaction.tick(1_400, floating, false, RankingActivation::Hover),
         Some(RankingAction::Show(RankingTarget::Floating))
     );
     assert_eq!(
-        interaction.tick(1_450, PointerRegion::Popup, false, true),
+        interaction.tick(1_450, PointerRegion::Popup, false, RankingActivation::Hover),
         None
     );
     assert_eq!(
-        interaction.tick(1_500, PointerRegion::Elsewhere, false, true),
+        interaction.tick(
+            1_500,
+            PointerRegion::Elsewhere,
+            false,
+            RankingActivation::Hover
+        ),
         None
     );
     assert_eq!(
-        interaction.tick(1_799, PointerRegion::Elsewhere, false, true),
+        interaction.tick(
+            1_799,
+            PointerRegion::Elsewhere,
+            false,
+            RankingActivation::Hover
+        ),
         None
     );
     assert_eq!(
-        interaction.tick(1_800, PointerRegion::Elsewhere, false, true),
+        interaction.tick(
+            1_800,
+            PointerRegion::Elsewhere,
+            false,
+            RankingActivation::Hover
+        ),
         Some(RankingAction::Hide)
     );
     assert!(!interaction.visible());
@@ -42,11 +63,21 @@ fn taskbar_pin_toggles_and_menu_or_disabled_popup_resets_hover() {
         Some(RankingAction::Show(RankingTarget::Taskbar))
     );
     assert_eq!(
-        interaction.tick(1_000, PointerRegion::Elsewhere, false, true),
+        interaction.tick(
+            1_000,
+            PointerRegion::Elsewhere,
+            false,
+            RankingActivation::Hover
+        ),
         None
     );
     assert_eq!(
-        interaction.tick(9_000, PointerRegion::Elsewhere, false, true),
+        interaction.tick(
+            9_000,
+            PointerRegion::Elsewhere,
+            false,
+            RankingActivation::Hover
+        ),
         None
     );
     assert_eq!(interaction.click(true), Some(RankingAction::Hide));
@@ -55,19 +86,33 @@ fn taskbar_pin_toggles_and_menu_or_disabled_popup_resets_hover() {
         Some(RankingAction::Show(RankingTarget::Taskbar))
     );
     assert_eq!(
-        interaction.tick(10_000, PointerRegion::Elsewhere, true, true),
+        interaction.tick(
+            10_000,
+            PointerRegion::Elsewhere,
+            true,
+            RankingActivation::Hover
+        ),
         Some(RankingAction::Hide)
     );
     let floating = PointerRegion::Anchor(RankingTarget::Floating);
-    assert_eq!(interaction.tick(10_100, floating, true, true), None);
-    assert_eq!(interaction.tick(10_200, floating, false, true), None);
-    assert_eq!(interaction.tick(10_599, floating, false, true), None);
     assert_eq!(
-        interaction.tick(10_600, floating, false, true),
+        interaction.tick(10_100, floating, true, RankingActivation::Hover),
+        None
+    );
+    assert_eq!(
+        interaction.tick(10_200, floating, false, RankingActivation::Hover),
+        None
+    );
+    assert_eq!(
+        interaction.tick(10_599, floating, false, RankingActivation::Hover),
+        None
+    );
+    assert_eq!(
+        interaction.tick(10_600, floating, false, RankingActivation::Hover),
         Some(RankingAction::Show(RankingTarget::Floating))
     );
     assert_eq!(
-        interaction.tick(10_700, floating, false, false),
+        interaction.tick(10_700, floating, false, RankingActivation::Disabled),
         Some(RankingAction::Hide)
     );
     assert_eq!(interaction.click(false), None);
@@ -78,6 +123,7 @@ fn exact_plugin_options_migrate_without_guessing_unknown_keys() {
     let defaults: ProcessRankingSettings =
         serde_json::from_str(r#"{"version":1,"show_process_name":false}"#).unwrap();
     assert!(defaults.popup_enabled && defaults.native_tooltip_enabled);
+    assert!(defaults.taskbar_tooltip_enabled && defaults.floating_tooltip_enabled);
     assert!(!defaults.transparent_area);
     assert_eq!(defaults.transparent_width, 100);
     let imported = defaults
@@ -110,41 +156,123 @@ fn exact_plugin_options_migrate_without_guessing_unknown_keys() {
 }
 
 #[test]
+fn click_mode_never_arms_hover_and_keeps_clicked_cards_until_dismissed() {
+    let mut interaction = RankingInteraction::default();
+    let anchor = PointerRegion::Anchor(RankingTarget::Taskbar);
+    for now in [0, 400, 10_000] {
+        assert_eq!(
+            interaction.tick(now, anchor, false, RankingActivation::Click),
+            None
+        );
+        assert!(!interaction.visible());
+    }
+    assert_eq!(
+        interaction.click(true),
+        Some(RankingAction::Show(RankingTarget::Taskbar))
+    );
+    assert_eq!(
+        interaction.tick(11_000, anchor, false, RankingActivation::Click),
+        None
+    );
+    assert!(interaction.visible() && interaction.pinned());
+    interaction.set_pinned(false);
+    assert_eq!(
+        interaction.tick(11_100, anchor, false, RankingActivation::Click),
+        None
+    );
+    assert!(interaction.visible());
+    assert_eq!(
+        interaction.tick(
+            11_200,
+            PointerRegion::Elsewhere,
+            false,
+            RankingActivation::Click
+        ),
+        None
+    );
+    assert_eq!(
+        interaction.tick(
+            11_500,
+            PointerRegion::Elsewhere,
+            false,
+            RankingActivation::Click
+        ),
+        Some(RankingAction::Hide)
+    );
+    assert_eq!(
+        interaction.tick(12_000, anchor, false, RankingActivation::Click),
+        None
+    );
+    assert_eq!(
+        interaction.tick(12_399, anchor, false, RankingActivation::Hover),
+        None
+    );
+    assert_eq!(
+        interaction.tick(12_798, anchor, false, RankingActivation::Hover),
+        None
+    );
+    assert_eq!(
+        interaction.tick(12_799, anchor, false, RankingActivation::Hover),
+        Some(RankingAction::Show(RankingTarget::Taskbar))
+    );
+}
+
+#[test]
 fn card_pin_keeps_the_visible_session_and_unpin_restores_the_leave_grace() {
     let mut interaction = RankingInteraction::default();
     interaction.tick(
         0,
         PointerRegion::Anchor(RankingTarget::Floating),
         false,
-        true,
+        RankingActivation::Hover,
     );
     assert_eq!(
         interaction.tick(
             400,
             PointerRegion::Anchor(RankingTarget::Floating),
             false,
-            true
+            RankingActivation::Hover
         ),
         Some(RankingAction::Show(RankingTarget::Floating))
     );
     interaction.set_pinned(true);
     assert!(interaction.pinned());
     assert_eq!(
-        interaction.tick(10_000, PointerRegion::Elsewhere, false, true),
+        interaction.tick(
+            10_000,
+            PointerRegion::Elsewhere,
+            false,
+            RankingActivation::Hover
+        ),
         None
     );
     interaction.set_pinned(false);
     assert!(interaction.visible());
     assert_eq!(
-        interaction.tick(10_100, PointerRegion::Elsewhere, false, true),
+        interaction.tick(
+            10_100,
+            PointerRegion::Elsewhere,
+            false,
+            RankingActivation::Hover
+        ),
         None
     );
     assert_eq!(
-        interaction.tick(10_399, PointerRegion::Elsewhere, false, true),
+        interaction.tick(
+            10_399,
+            PointerRegion::Elsewhere,
+            false,
+            RankingActivation::Hover
+        ),
         None
     );
     assert_eq!(
-        interaction.tick(10_400, PointerRegion::Elsewhere, false, true),
+        interaction.tick(
+            10_400,
+            PointerRegion::Elsewhere,
+            false,
+            RankingActivation::Hover
+        ),
         Some(RankingAction::Hide)
     );
 }

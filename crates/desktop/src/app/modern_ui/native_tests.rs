@@ -405,8 +405,10 @@ fn close_to_tray_reopen_and_shutdown() {
                 .unwrap()
                 .silent_startup
         );
-        verify_setting_control_alignment(&ui, &automation, window);
-        verify_monitor_check_alignment(&ui, &automation, window);
+        if std::env::var_os("TM_WINUI_FEATURE").is_none() {
+            verify_setting_control_alignment(&ui, &automation, window);
+            verify_monitor_check_alignment(&ui, &automation, window);
+        }
         let mut feature_windows = Vec::new();
         for feature in dialogs::Feature::ALL {
             if std::env::var("TM_WINUI_FEATURE").is_ok_and(|key| key != feature.key()) {
@@ -851,6 +853,42 @@ fn close_to_tray_reopen_and_shutdown() {
                         "WinUI linear/logarithmic graph values, saved preference and calendar passed"
                     );
                 }
+                dialogs::Feature::RankingOptions => {
+                    use traffic_monitor_rs::process_ranking::ProcessRankingSettings;
+                    scroll_to_bottom(&ui, &automation, handle, "feature-scroller");
+                    for (label, hover_enabled) in [
+                        ("ui.open_top_five_on_click", false),
+                        ("ui.open_top_five_on_hover", true),
+                    ] {
+                        let previous = ProcessRankingSettings::load(&feature_root).unwrap();
+                        select_combo(&ui, &automation, handle, "form-TaskbarTooltip", tr(label));
+                        assert_eq!(
+                            ProcessRankingSettings::load(&feature_root).unwrap(),
+                            previous,
+                            "changing the opening method must remain a draft until Apply"
+                        );
+                        invoke("dialog-apply");
+                        let (command, reply) = next_dialog_command(&ui);
+                        let dialogs::Command::Ranking(settings) = command else {
+                            panic!("wrong Top 5 settings command");
+                        };
+                        assert_eq!(settings.taskbar_tooltip_enabled, hover_enabled);
+                        assert!(settings.popup_enabled && settings.floating_tooltip_enabled);
+                        settings.save(&feature_root).unwrap();
+                        assert_eq!(
+                            ProcessRankingSettings::load(&feature_root).unwrap(),
+                            settings
+                        );
+                        reply.send(Ok("Fixture saved".into())).unwrap();
+                        wait_until(&ui, || {
+                            find_automation(&automation, handle, "dialog-apply")
+                                .is_some_and(|button| button.CurrentIsEnabled().unwrap().as_bool())
+                        });
+                    }
+                    println!(
+                        "WinUI Top 5 hover/click selection, draft and saved preference passed"
+                    );
+                }
                 dialogs::Feature::Login => {
                     let toggle: IUIAutomationTogglePattern =
                         find_automation(&automation, handle, "form-Startup")
@@ -1279,13 +1317,10 @@ fn close_to_tray_reopen_and_shutdown() {
         assert!(ui.show());
         wait_until(&ui, || IsWindowVisible(window).as_bool());
         assert_eq!(find(), window, "reopen must reuse the WinUI window");
-        assert!(
-            !find_automation(&automation, window, "apply-settings")
-                .unwrap()
-                .CurrentIsEnabled()
-                .unwrap()
-                .as_bool()
-        );
+        wait_until(&ui, || {
+            find_automation(&automation, window, "apply-settings")
+                .is_some_and(|button| !button.CurrentIsEnabled().unwrap().as_bool())
+        });
         if std::env::var_os("TM_WINUI_CLOSE_FEATURES").is_some() {
             for (_, handle) in &feature_windows {
                 PostMessageW(

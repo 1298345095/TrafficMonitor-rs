@@ -219,3 +219,57 @@ fn clicking_another_taskbar_reanchors_a_pinned_card_and_clicking_it_again_hides_
         assert!(!bridge.presentation().visible);
     });
 }
+
+#[test]
+fn click_only_setting_keeps_the_clicked_anchor_without_hover_opening_or_following() {
+    with_anchors(|first, second| {
+        let bridge = HoverCardBridge::default();
+        let preferences = Rc::new(RefCell::new(ProcessRankingSettings {
+            taskbar_tooltip_enabled: false,
+            ..ProcessRankingSettings::default()
+        }));
+        let hover = RankingHover::new(bridge.clone(), Rc::clone(&preferences));
+        let taskbars = [(first, None), (second, None)];
+        for (now, source) in [(0, first), (400, first), (1000, second), (1400, second)] {
+            observe(&hover, now, source, &taskbars);
+            assert!(!bridge.presentation().visible);
+        }
+        let bounds = RECT {
+            left: -1200,
+            top: 900,
+            right: -1100,
+            bottom: 948,
+        };
+        let point = POINT { x: -1150, y: 924 };
+        hover.click_anchor(first, bounds, point);
+        observe(&hover, 1500, first, &taskbars);
+        assert!(bridge.presentation().visible && bridge.presentation().pinned);
+        observe(&hover, 1900, second, &taskbars);
+        assert_eq!(bridge.presentation().anchor.left, bounds.left);
+
+        hover.set_pinned(false);
+        observe(&hover, 2000, second, &taskbars);
+        assert!(bridge.presentation().visible);
+        assert_eq!(bridge.presentation().anchor.left, bounds.left);
+        hover.set_pinned(true);
+        hover.click_anchor(first, bounds, point);
+        observe(&hover, 2100, first, &taskbars);
+        observe(&hover, 2500, first, &taskbars);
+        assert!(
+            !bridge.presentation().visible,
+            "click-close must not immediately reopen on hover"
+        );
+
+        preferences.borrow_mut().taskbar_tooltip_enabled = true;
+        observe(&hover, 2600, first, &taskbars);
+        assert!(!bridge.presentation().visible);
+        observe(&hover, 3000, first, &taskbars);
+        assert!(bridge.presentation().visible);
+        preferences.borrow_mut().popup_enabled = false;
+        observe(&hover, 3100, first, &taskbars);
+        assert!(!bridge.presentation().visible);
+        hover.click_anchor(first, bounds, point);
+        assert!(!bridge.presentation().visible);
+        assert!(preferences.borrow().floating_tooltip_enabled);
+    });
+}
