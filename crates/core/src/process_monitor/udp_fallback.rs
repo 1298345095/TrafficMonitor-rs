@@ -5,6 +5,7 @@ mod packet;
 mod worker;
 
 use super::{CaptureError, CaptureState, FlowTraffic, NetworkTopology};
+use crate::capture_retry::CaptureRetry;
 use ownership::ObserverDomain;
 use serde::{Deserialize, Serialize};
 use worker::RawWorker;
@@ -68,7 +69,7 @@ impl UdpFrame {
 pub(crate) struct UdpFallbackCollector {
     worker: Option<RawWorker>,
     domains: Vec<ObserverDomain>,
-    retry: crate::service::CaptureRetry,
+    retry: CaptureRetry,
     origin: std::time::Instant,
     last_error: Option<CaptureError>,
 }
@@ -77,7 +78,7 @@ impl Default for UdpFallbackCollector {
         Self {
             worker: None,
             domains: Vec::new(),
-            retry: crate::service::CaptureRetry::default(),
+            retry: CaptureRetry::default(),
             origin: std::time::Instant::now(),
             last_error: None,
         }

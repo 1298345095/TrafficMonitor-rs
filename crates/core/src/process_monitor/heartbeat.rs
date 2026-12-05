@@ -2,7 +2,7 @@
 //! Successful `EventWrite` is not health evidence; only a fresh callback receipt is.
 #![allow(unsafe_code, reason = "owned ETW provider and native callback payload")]
 #![deny(unsafe_op_in_unsafe_fn)]
-use crate::service::win;
+use crate::windows_error::win;
 use std::{io, time::Duration};
 use windows::Win32::System::Diagnostics::Etw::{
     CONTROLTRACE_HANDLE, EVENT_CONTROL_CODE_ENABLE_PROVIDER, EVENT_DATA_DESCRIPTOR,

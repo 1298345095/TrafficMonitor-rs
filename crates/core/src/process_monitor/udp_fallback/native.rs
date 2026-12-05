@@ -11,7 +11,7 @@ use super::{
 };
 use crate::{
     process_monitor::{CaptureError, MAX_PROCESSES, ProcessIdentity},
-    service::win,
+    windows_error::win,
 };
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::{

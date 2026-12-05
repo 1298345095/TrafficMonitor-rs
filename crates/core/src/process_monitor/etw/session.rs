@@ -1,6 +1,6 @@
 //! Logger configuration and controller rights; attachment never owns a STOP handle.
 use super::SESSION_NAME;
-use crate::{process_monitor::heartbeat::Provider, service::win};
+use crate::{process_monitor::heartbeat::Provider, windows_error::win};
 use std::io;
 use windows::Win32::System::Diagnostics::Etw::{
     CONTROLTRACE_HANDLE, ControlTraceW, EVENT_TRACE_CONTROL_QUERY, EVENT_TRACE_CONTROL_STOP,

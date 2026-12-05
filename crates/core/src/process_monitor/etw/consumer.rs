@@ -5,7 +5,7 @@ use super::{
     session::Session,
     state::{Shared, capture_error},
 };
-use crate::service::win;
+use crate::windows_error::win;
 use std::{
     io,
     sync::{Arc, Mutex},

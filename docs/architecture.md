@@ -109,6 +109,8 @@ WIC 解码工厂在背景复制为冻结 BGRA 后释放。离屏预览的 WIC/Di
 
 ## 服务与进程监控
 
+`core` 的 `capture_retry.rs` 提供采集器与桌面服务恢复共用的单调时钟退避策略；私有 `windows_error.rs` 提供采集与服务共用的 Windows 到 I/O 错误转换。两者均不依赖服务或采集模块。仓库内调用直接使用共享模块，`service::CaptureRetry` 保留为原公开路径的兼容重导出。
+
 `service.rs` 保留 `PipeClient`、`PipeServer`、状态及服务管理的公共入口。
 
 | 模块 | 职责 |

@@ -1,4 +1,5 @@
-use super::native::{Descriptor, wide, win};
+use super::native::{Descriptor, wide};
+use crate::windows_error::win;
 use std::{
     io,
     path::{Path, PathBuf},

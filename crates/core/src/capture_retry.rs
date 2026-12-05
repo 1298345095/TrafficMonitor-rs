@@ -1,4 +1,5 @@
-//! Service-local retry budget. Times are monotonic, independent of desktop polling.
+//! Shared retry budget for native capture and desktop service recovery.
+//! Each caller supplies monotonic times from its own recovery loop.
 use std::time::Duration;
 
 #[derive(Default)]

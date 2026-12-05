@@ -9,7 +9,7 @@ use crate::{
     process_monitor::{
         CaptureError, MAX_PROCESSES, ProcessIdentity, connections::MAX_CONNECTION_ROWS,
     },
-    service::win,
+    windows_error::win,
 };
 use std::{
     collections::BTreeMap,

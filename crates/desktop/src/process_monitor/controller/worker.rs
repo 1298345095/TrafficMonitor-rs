@@ -16,6 +16,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
+use traffic_monitor_core::capture_retry::CaptureRetry;
 
 #[allow(
     clippy::too_many_lines,
@@ -40,7 +41,7 @@ pub(super) fn worker_with_service(
     let mut latest_capture_state = None;
     let mut active_requests = 0;
     let origin = Instant::now();
-    let mut retry = crate::service::CaptureRetry::default();
+    let mut retry = CaptureRetry::default();
     let mut network_selection = NetworkSelection::Automatic;
     let mut selection_epoch = 0_u64;
     let mut sent_selection_epoch = 0_u64;
@@ -94,7 +95,7 @@ pub(super) fn worker_with_service(
                 client = None;
                 latest_sequence = None;
                 latest_capture_state = None;
-                retry = crate::service::CaptureRetry::default();
+                retry = CaptureRetry::default();
                 progress_at = Instant::now();
             }
             Ok(Command::SelectNetwork(selection)) => {

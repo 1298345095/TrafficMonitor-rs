@@ -1,7 +1,7 @@
 //! Durable ownership proof for the one application logger, retained across service crashes.
 use super::session::Properties;
 use crate::diagnostics::{Event, Level, RunLog};
-use crate::service::win;
+use crate::windows_error::win;
 use serde::{Deserialize, Serialize};
 use std::{
     fs, io,

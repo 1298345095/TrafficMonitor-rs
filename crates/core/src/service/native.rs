@@ -2,6 +2,7 @@
 #![allow(unsafe_code, reason = "owned Windows service and pipe handles")]
 #![deny(unsafe_op_in_unsafe_fn)]
 use super::protocol::MAX_MESSAGE;
+use crate::windows_error::win;
 use std::io;
 use windows::Win32::{
     Foundation::{
@@ -32,10 +33,6 @@ use windows_strings::{PCWSTR, w};
 
 pub(crate) fn wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(Some(0)).collect()
-}
-#[allow(clippy::needless_pass_by_value, reason = "Result::map_err conversion")]
-pub(crate) fn win(error: windows_result::Error) -> io::Error {
-    io::Error::from_raw_os_error(error.code().0 & 0xffff)
 }
 pub(crate) struct Descriptor(pub PSECURITY_DESCRIPTOR);
 impl Descriptor {

@@ -9,18 +9,16 @@ mod intervals;
 mod lease;
 mod native;
 mod protocol;
-mod recovery;
-pub use recovery::CaptureRetry;
 mod server;
 mod snapshot;
 
+// Preserve the existing public path; callers within the workspace use the shared module.
+pub use crate::capture_retry::CaptureRetry;
 pub use client::PipeClient;
 pub use installation::{ServiceAction, ServiceLocation, ServiceState, manage, query};
 pub use intervals::IntervalBatch;
 pub use protocol::{CollectionState, CollectionStatus};
 pub use server::PipeServer;
-
-pub(crate) use native::win;
 
 pub const PIPE_NAME: &str = r"\\.\pipe\TrafficMonitor-rs.Collection.v1";
 

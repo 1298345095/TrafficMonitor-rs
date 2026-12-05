@@ -607,7 +607,7 @@ pub fn fixture_process_birth(pid: u32) -> io::Result<u64> {
     let handle = unsafe {
         windows_core::Owned::new(
             OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
-                .map_err(crate::service::win)?,
+                .map_err(crate::windows_error::win)?,
         )
     };
     let (mut birth, mut exit, mut kernel, mut user) = (
@@ -626,7 +626,7 @@ pub fn fixture_process_birth(pid: u32) -> io::Result<u64> {
             &raw mut user,
         )
     }
-    .map_err(crate::service::win)?;
+    .map_err(crate::windows_error::win)?;
     Ok((u64::from(birth.dwHighDateTime) << 32) | u64::from(birth.dwLowDateTime))
 }
 

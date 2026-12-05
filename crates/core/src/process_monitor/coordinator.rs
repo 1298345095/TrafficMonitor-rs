@@ -3,8 +3,8 @@ use super::{AttachmentReason, CaptureMode, CaptureState, ProcessSnapshot};
 use super::{CaptureError, TcpCollector, tcp_fallback::TcpFallbackCollector};
 use super::{etw::NetworkActivity, udp_fallback::FallbackReason};
 use crate::{
+    capture_retry::CaptureRetry,
     diagnostics::{Event, Level, RunLog},
-    service::CaptureRetry,
 };
 use std::time::Duration;
 use std::{
