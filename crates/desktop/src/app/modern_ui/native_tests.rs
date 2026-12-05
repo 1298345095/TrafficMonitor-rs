@@ -1445,7 +1445,7 @@ fn next_dialog_command(ui: &ModernUi) -> (dialogs::Command, Reply) {
     loop {
         for action in ui.actions() {
             match action {
-                Action::Dialog(command, reply) => return (command, reply),
+                Action::Dialog(command, reply) => return (*command, reply),
                 Action::Failed(error) => panic!("WinUI failed: {error}"),
                 _ => {}
             }
@@ -1627,10 +1627,10 @@ unsafe fn verify_hover_switches(
                     let mut handled = false;
                     for action in ui.actions() {
                         match action {
-                            Action::Dialog(
-                                dialogs::Command::HoverEnabled(actual, value),
-                                reply,
-                            ) => {
+                            Action::Dialog(command, reply) => {
+                                let dialogs::Command::HoverEnabled(actual, value) = *command else {
+                                    continue;
+                                };
                                 assert_eq!((actual, value), (target, enabled));
                                 let mut settings = ProcessRankingSettings::load(root).unwrap();
                                 match target {

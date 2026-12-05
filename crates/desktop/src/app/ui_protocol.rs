@@ -64,7 +64,7 @@ pub(super) struct Snapshot {
 
 pub(super) enum Action {
     Hover(HoverAction),
-    Dialog(Command, Reply),
+    Dialog(Box<Command>, Reply),
     Close,
     Save(Box<SettingsRequest>),
     Network(NetworkSelection),

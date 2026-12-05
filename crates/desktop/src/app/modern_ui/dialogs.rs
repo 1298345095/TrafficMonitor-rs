@@ -335,7 +335,7 @@ fn request(input: &DialogInput, command: Command) -> mpsc::Receiver<Result<Strin
     input
         .common
         .controller
-        .send(super::Action::Dialog(command, sender));
+        .send(super::Action::Dialog(Box::new(command), sender));
     receiver
 }
 fn info(text: &str, error: bool) -> View {

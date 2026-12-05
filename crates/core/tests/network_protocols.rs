@@ -664,7 +664,7 @@ fn a_restarted_collector_uses_only_its_own_route_observations() {
     });
     let starting = pipe_snapshot(&mut server, &mut client);
     assert_eq!(starting.state, CaptureState::Starting);
-    assert!(starting.effective_interfaces.is_empty());
+    assert_eq!(starting.effective_interfaces, [] as [u64; 0]);
 
     let mut changed = topology();
     changed.automatic_interface = Some(10);

@@ -312,7 +312,7 @@ impl WindowState {
             match action {
                 Action::Hover(action) => self.modern_hover_action(action),
                 Action::Dialog(command, reply) => {
-                    self.modern_dialog_command(hwnd, command, reply);
+                    self.modern_dialog_command(hwnd, *command, reply);
                 }
                 Action::Close => self.close_or_hide(hwnd, || {
                     if let Some(ui) = self.modern.ui.borrow().as_ref() {

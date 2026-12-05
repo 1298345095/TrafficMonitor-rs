@@ -230,7 +230,7 @@ impl SettingsWindow {
         if current != enabled && self.hover_save.is_none() {
             let (reply, result) = mpsc::channel();
             if context.input().controller.send(Action::Dialog(
-                dialogs::Command::HoverEnabled(target, enabled),
+                Box::new(dialogs::Command::HoverEnabled(target, enabled)),
                 reply,
             )) {
                 self.hover_save = Some(result);
