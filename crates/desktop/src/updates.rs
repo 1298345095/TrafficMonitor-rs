@@ -56,9 +56,10 @@ impl UpdateSettings {
     pub fn save(&self, directory: &Path) -> io::Result<()> {
         let value =
             serde_json::json!({"check_at_startup": self.check_at_startup, "source": self.source});
-        let temporary = directory.join("updates.json.tmp");
-        fs::write(&temporary, serde_json::to_vec_pretty(&value)?)?;
-        fs::rename(temporary, directory.join("updates.json"))
+        crate::persistence::replace_synced(
+            &directory.join("updates.json"),
+            &serde_json::to_vec_pretty(&value)?,
+        )
     }
 }
 

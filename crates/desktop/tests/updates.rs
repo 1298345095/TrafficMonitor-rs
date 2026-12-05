@@ -83,6 +83,24 @@ fn build_metadata_does_not_make_the_same_version_an_update() {
 }
 
 #[test]
+fn saving_preferences_replaces_the_previous_settings_and_preserves_neighboring_files() {
+    use traffic_monitor_rs::updates::UpdateSettings;
+
+    let directory = tempfile::tempdir().unwrap();
+    let neighbor = directory.path().join("updates.json.tmp");
+    std::fs::write(&neighbor, b"unrelated data").unwrap();
+    UpdateSettings::default().save(directory.path()).unwrap();
+    let updated = UpdateSettings {
+        check_at_startup: false,
+        source: "https://example.test/release".into(),
+    };
+    updated.save(directory.path()).unwrap();
+
+    assert_eq!(UpdateSettings::load(directory.path()).unwrap(), updated);
+    assert_eq!(std::fs::read(neighbor).unwrap(), b"unrelated data");
+}
+
+#[test]
 fn saved_disabled_startup_check_does_not_contact_configured_source() {
     use traffic_monitor_rs::updates::{UpdateCheck, UpdateSettings};
     let directory = std::env::temp_dir().join(format!("tm-rs-update-test-{}", std::process::id()));
