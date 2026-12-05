@@ -91,7 +91,7 @@ pub struct Editor {
     directory: String,
     skin_model: Option<Box<LegacySkin>>,
     skin_items: Vec<MonitorItem>,
-    skin_loading: Option<mpsc::Receiver<Result<LoadedSkin, String>>>,
+    skin_loading: Option<mpsc::Receiver<std::io::Result<LoadedSkin>>>,
     theme: SkinThemeSettings,
     appearance: Appearance,
     preset_destination: usize,
@@ -178,7 +178,7 @@ impl Editor {
                 }
                 Err(error) => {
                     self.error = true;
-                    self.status = error;
+                    self.status = error.to_string();
                 }
             }
         }
@@ -203,14 +203,11 @@ impl Editor {
                     let model = directory
                         .as_deref()
                         .map(LegacySkin::read)
-                        .transpose()
-                        .map_err(|error| error.to_string())?
+                        .transpose()?
                         .map(Box::new);
                     let directory = model.as_ref().map(|model| model.directory.clone());
-                    settings
-                        .select_directory(directory)
-                        .map_err(|error| error.to_string())?;
-                    settings.validate().map_err(|error| error.to_string())?;
+                    settings.select_directory(directory)?;
+                    settings.validate()?;
                     Ok(LoadedSkin { settings, model })
                 })();
                 let _ = sender.send(result);

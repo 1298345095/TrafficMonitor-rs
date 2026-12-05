@@ -3,7 +3,6 @@ use super::{
     RANKING_TIMER, SAMPLE_TIMER, TASKBAR_TIMER, modern_ui, ranking_hover::RankingHover,
     startup::PreparedDesktop, state::WindowState,
 };
-use std::error::Error;
 use traffic_monitor_rs::{
     diagnostics::{Event, Level},
     floating::FloatingWindow,
@@ -14,7 +13,7 @@ pub(super) fn initialize(
     state: &WindowState,
     hwnd: HWND,
     prepared: &PreparedDesktop,
-) -> Result<(), Box<dyn Error>> {
+) -> anyhow::Result<()> {
     let login_settings = prepared.login_settings;
     initialize_native(state, hwnd, prepared)?;
     state.reconcile_tray(hwnd);
@@ -107,7 +106,7 @@ fn initialize_native(
     state: &WindowState,
     hwnd: HWND,
     prepared: &PreparedDesktop,
-) -> Result<(), Box<dyn Error>> {
+) -> windows_result::Result<()> {
     let floating_settings = prepared.floating_settings.clone();
     state
         .process

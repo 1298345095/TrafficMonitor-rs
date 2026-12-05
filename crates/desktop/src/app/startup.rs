@@ -10,7 +10,6 @@ use super::{
 };
 use std::{
     cell::{Cell, RefCell},
-    error::Error,
     fmt::Write as _,
     rc::Rc,
 };
@@ -55,7 +54,7 @@ pub(super) struct PreparedDesktop {
 pub(super) fn prepare(
     data: &UserData,
     run_log: &Rc<RefCell<RunLog>>,
-) -> Result<PreparedDesktop, Box<dyn Error>> {
+) -> anyhow::Result<PreparedDesktop> {
     let promotion = HostSettingsStore::new(data).promote_retained_language();
     let _ = run_log.borrow_mut().record(Event {
         level: if promotion.is_err() {
@@ -399,7 +398,9 @@ pub(super) fn prepare(
         let _ = write!(settings_status, "\r\n{process_promotion_status}");
     }
     let monitor = MonitorWorker::start_with_history(data.root().to_path_buf())?;
-    monitor.set_refresh_interval(display_settings.refresh_interval())?;
+    monitor
+        .set_refresh_interval(display_settings.refresh_interval())
+        .map_err(anyhow::Error::msg)?;
     monitor.set_cpu_usage_method(display_settings.cpu_usage_method());
     monitor.select_gpu(display_settings.gpu_device().map(str::to_owned));
     monitor.select_disk(display_settings.disk_device().map(str::to_owned));

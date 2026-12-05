@@ -6,7 +6,7 @@ use super::{
     native::{DesktopWindow, wide},
     state::WindowState,
 };
-use std::{cell::RefCell, error::Error, rc::Rc};
+use std::{cell::RefCell, rc::Rc};
 use traffic_monitor_rs::{
     crashes::{self, CrashConfig},
     diagnostics::{Event, Level},
@@ -22,13 +22,13 @@ use windows_strings::PCWSTR;
     clippy::too_many_lines,
     reason = "keep native resource setup, message loop and teardown in lifetime order"
 )]
-pub fn run() -> Result<(), Box<dyn Error>> {
+pub fn run() -> anyhow::Result<()> {
     let data = UserData::open()?;
     run_with_data(&data)
 }
 
 /// Runs the desktop with an explicit independent data root.
-pub fn run_with_data(data: &UserData) -> Result<(), Box<dyn Error>> {
+pub fn run_with_data(data: &UserData) -> anyhow::Result<()> {
     let run_log = Rc::new(RefCell::new(RunLog::start(data)?));
     let _diagnostics = run_log.borrow().enter();
     {
@@ -82,7 +82,7 @@ pub fn run_with_data(data: &UserData) -> Result<(), Box<dyn Error>> {
     result
 }
 
-fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box<dyn Error>> {
+fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> anyhow::Result<()> {
     let prepared = super::startup::prepare(data, run_log)?;
     // `prepared` keeps the boxed state and popup menus alive until after DesktopWindow drops.
     let state = prepared.state.as_ref();
@@ -135,7 +135,7 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> Result<(), Box
     }
     state.record_process_history_events();
     if let Some(error) = state.failure.borrow_mut().take() {
-        return Err(error.into());
+        anyhow::bail!(error);
     }
     Ok(())
 }

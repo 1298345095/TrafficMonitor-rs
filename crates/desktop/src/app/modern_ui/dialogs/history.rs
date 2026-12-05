@@ -26,7 +26,7 @@ struct Query {
     calendar: bool,
 }
 impl Query {
-    fn run(&self) -> Result<QueryResult, String> {
+    fn run(&self) -> std::io::Result<QueryResult> {
         // The UI hands off only its publication; row ownership is prepared on the worker.
         let rows = self
             .source
@@ -34,21 +34,14 @@ impl Query {
             .map_or_else(Vec::new, |source| source.rows.clone());
         let browser = HistoryBrowser::new(rows);
         let (table, calendar) = if self.calendar {
-            let calendar = browser
-                .calendar(
-                    self.request.start.year(),
-                    self.request.start.month(),
-                    self.request.sunday_first,
-                )
-                .map_err(|error| error.to_string())?;
+            let calendar = browser.calendar(
+                self.request.start.year(),
+                self.request.start.month(),
+                self.request.sunday_first,
+            )?;
             (calendar.clone().into_result(&self.request), Some(calendar))
         } else {
-            (
-                browser
-                    .query(&self.request)
-                    .map_err(|error| error.to_string())?,
-                None,
-            )
+            (browser.query(&self.request)?, None)
         };
         let maximum = table
             .rows
@@ -373,7 +366,10 @@ impl History {
             return;
         };
         context.spawn_background(move |_| {
-            super::Message::History(Message::Result(generation, query.run().map(Box::new)))
+            super::Message::History(Message::Result(
+                generation,
+                query.run().map(Box::new).map_err(|error| error.to_string()),
+            ))
         });
     }
     #[allow(

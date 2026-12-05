@@ -11,7 +11,10 @@ fn finish_query(model: &mut History, calls: &Cell<usize>) -> bool {
         return false;
     };
     calls.set(calls.get() + 1);
-    model.update(Message::Result(generation, query.run().map(Box::new)));
+    model.update(Message::Result(
+        generation,
+        query.run().map(Box::new).map_err(|error| error.to_string()),
+    ));
     true
 }
 
@@ -148,7 +151,10 @@ fn query_inputs_retain_publications_and_reject_late_results() {
     model.receive_snapshot(&snapshot);
     let (generation, query) = model.take_query().unwrap();
     assert!(generation > old_generation);
-    model.update(Message::Result(generation, query.run().map(Box::new)));
+    model.update(Message::Result(
+        generation,
+        query.run().map(Box::new).map_err(|error| error.to_string()),
+    ));
     let imported = Arc::clone(model.result.as_ref().unwrap());
     assert_eq!(imported.summary.total_bytes, original_total + 1024);
     assert!(imported.summary.upload_bytes.is_none());
@@ -188,7 +194,10 @@ fn invalid_dates_cancel_previous_generations_and_can_be_corrected() {
     assert!(model.take_query().is_none());
     let error = model.error.clone();
     assert_ne!(error, "");
-    model.update(Message::Result(generation, query.run().map(Box::new)));
+    model.update(Message::Result(
+        generation,
+        query.run().map(Box::new).map_err(|error| error.to_string()),
+    ));
     assert!(model.result.is_none());
     assert_eq!(model.error, error);
     model.update(Message::Start(query.request.start.to_string()));
@@ -277,7 +286,10 @@ fn page_ranges_and_new_results_keep_shared_rows_and_valid_offsets() {
     Arc::make_mut(snapshot.history.as_mut().unwrap()).rows[0].upload_bytes += 1;
     model.receive_snapshot(&snapshot);
     let (generation, query) = model.take_query().unwrap();
-    model.update(Message::Result(generation, query.run().map(Box::new)));
+    model.update(Message::Result(
+        generation,
+        query.run().map(Box::new).map_err(|error| error.to_string()),
+    ));
     assert_eq!(
         model.page, 0,
         "a shorter accepted result clamps the old page"
