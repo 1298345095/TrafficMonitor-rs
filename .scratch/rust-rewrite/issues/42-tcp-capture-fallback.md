@@ -5,14 +5,18 @@
 **Blocked by:** [41：ETW 会话占用处理](41-etw-session-contention.md)
 
 **Status:** ready-for-agent
-
-**阶段：** 后续功能补齐
-
-**依据：** [已确认规格](../spec.md)、[领域术语](../../../GLOSSARY.md)及规格引用的现行 ADR。ADR 0004 已被 ADR 0007 替代。
-
 **Progress:** in-progress
+**Implementation:** complete
+**Acceptance:** partial
+**Updated:** 2026-12-04
 
-**执行状态：** 2026-10-24 按用户扩展的先行编码许可认领：41代码已通过独立Spec /Standards双审，并在35c8b68完成代码合流；精确bcb4cd1全目标321 passed /0 failed /7 existing ignored。仅推进42代码，正式闭票仍等待41及本票全部验收。41的受控外部会话共存、10实际TUN及原Blocked by均保留，31/48不变。源码/API事实以外部 `E:/RIIR/TrafficMonitor-rs-notes/ticket42-tcp-fallback-source-map.md` 为准备依据；不将原版IPv4限制或忽略EStats返回值的行为当作正确性契约，不在本票提前宣称UDP回退或43的完整切换策略。
+## 当前状态
+
+TCP EStats 回退已接入 Rust 采集服务、进程聚合、快照与界面；差值、生命周期、归属与来源切换边界有回归。UDP 回退与完整切换策略已由 43 实现。
+
+## 剩余工作
+
+补齐当前构建的实际 EStats/ETW 不可用、受控 TCP、连接变化与失败状态验收，不能仅凭编译或私有数据测试闭票。
 
 ## 验收条件
 
@@ -23,7 +27,6 @@
 - [ ] 与 ETW 的数据归属和历史累计衔接，切换时不把两种来源同时累加为同一流量。
 - [ ] 用受控 TCP 收发验证回退数据、ETW 不可用、连接变更与失败状态；完整自动切换策略由 43 收尾。
 
-## Comments
+## 证据
 
-2026-10-24：固定2d的独立integration双轴PASS0、原nonce finding qualification及原日志均保留；组合e92经独立两轴PASS0、同源作者fmt/strict0与根唯一95 harness /415 passed /0 failed /7 ignored后ff-only合入。详见[42/34/49组合merger收据](../evidence/42-34-49-combined-merger-review.md)。本次仅代码合流；实际EStats/ETW、41共存及10 TUN未实测，原六AC/Blocked by/Progress不改，31/55不增。43仅依既有先行编码例外进入编码，不代表42正式闭票。
-
+[TCP 回退合流](../evidence/42-34-49-combined-merger-review.md)、[UDP 与自动切换](43-udp-fallback-mode-switching.md)。

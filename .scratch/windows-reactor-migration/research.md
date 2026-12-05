@@ -1,6 +1,11 @@
 # windows-reactor 本地能力与 Win32 迁移边界
 
-研究日期：2026-12-03。调查阶段只读 `E:/RIIR/windows-rs/crates/libs/reactor` 及直接相关适配 crate；后续实施与验证记录在文末。本文区分源码事实与迁移推论。
+Updated: 2026-12-04
+Progress: resolved
+
+已完成用户授权且 Reactor 0.101.0 能承接的迁移：运行期调试设置错误经 WinUI InfoBar 反馈，设置事件改由 ComponentCompletion 唤醒，移除持续 200ms 轮询。验证记录见文末。
+
+托盘、共享菜单、图标、关闭到托盘/不激活策略及原生宿主继续保留现有适配，等待库补齐能力；这些功能已经存在，不列为待实现功能，也不为清零 Win32 强行迁移。本记录的能力调查基线为 2026-12-03。
 
 ## 结论与版本基线
 
@@ -10,7 +15,7 @@
 
 已执行 `diff -qr crates/libs/reactor/src G:/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-reactor-0.101.0/src`，无差异；本地 Cargo.toml 与缓存 Cargo.toml.orig 也无差异。因此下述 reactor 能力也存在于当前锁定版本的本地 registry 源码，**不是仅本地未接入的新 API**。这项比较只覆盖 reactor；相关 pickers/canvas 的本地源码不能据此自动推定也与 registry 完全相同。
 
-对 TrafficMonitor 当前代码，能先做的是已有 WinUI 窗口内的运行期错误反馈，以及部分组件消息桥接。菜单、托盘和图标有对应 API，但现有产品行为超过 0.101.0 的公开能力，适合作为补齐 crate 后的迁移候选。关闭到托盘、隐藏并保留同一窗口、悬浮窗首次不激活显示、原生资源 HICON、任意屏幕坐标弹出菜单及 Shell 成功/失败观测仍有明确缺口；不能因 API 名字相似就替换现有兼容行为。
+TrafficMonitor 已完成已有 WinUI 窗口内的调试错误反馈和组件消息唤醒迁移。菜单、托盘和图标有对应 API，但现有产品行为超过 0.101.0 的公开能力，适合作为补齐 crate 后的迁移候选。关闭到托盘、隐藏并保留同一窗口、悬浮窗首次不激活显示、原生资源 HICON、任意屏幕坐标弹出菜单及 Shell 成功/失败观测仍有明确缺口；不能因 API 名字相似就替换现有兼容行为。
 
 ## TrafficMonitor 剩余代码对照
 
@@ -18,8 +23,8 @@
 
 | 候选 | 现有 Win32 代码 | Reactor 对应能力 | 本仓库的判断 |
 |---|---|---|---|
-| 已运行 UI 内的错误提示 | `set_debug` 保存失败的 `MessageBoxW`，以及部分经 `show_error` 显示的运行期错误 | `ContentDialog`，或现有 `InfoBar`/错误状态 | 可以先收敛。需要把错误通过拥有者回复送回组件，再显示；启动失败、WinUI 初始化失败、没有可用 XamlRoot 的路径继续原生显示。不能全局替换 `show_error`。 |
-| 组件消息与部分轮询 | 目前设置组件每 200ms 排空 `Event`，桌面/WinUI 分属线程 | `ComponentCompletion::clone().complete(...)`、`complete_with(...)` | 是附带改善点，可把外部更新直接投到存活组件。`Controller::send` 当前方向是 UI → Win32 控制器，它仍需唤醒 Win32 队列；不能把这个方向的 `PostMessageW` 直接替换成组件 completion。 |
+| 已运行 UI 内的错误提示 | `set_debug` 保存失败的 `MessageBoxW`，以及部分经 `show_error` 显示的运行期错误 | `ContentDialog`，或现有 `InfoBar`/错误状态 | 已完成调试设置保存反馈的收敛，错误经拥有者回复回到组件；启动失败、WinUI 初始化失败及无可用 XamlRoot 的路径继续原生显示。 |
+| 组件消息与部分轮询 | 迁移前设置组件每 200ms 排空 `Event`，桌面/WinUI 分属线程 | `ComponentCompletion::clone().complete(...)`、`complete_with(...)` | 已用 ComponentCompletion 唤醒存活组件，移除持续事件轮询。`Controller::send` 当前方向是 UI → Win32 控制器，它仍需唤醒 Win32 队列；不能把这个方向的 `PostMessageW` 直接替换成组件 completion。 |
 | 托盘、悬浮窗、任务栏共享菜单 | `CreatePopupMenu/AppendMenuW/CheckMenuItem/EnableMenuItem/TrackPopupMenu` 与数字命令 ID | `Menu/MenuItem`、`MenuExt`、托盘 `.menu(...)` | 是很明确的后续迁移对象，但应先补菜单 checked/radio 和独立屏幕坐标弹出入口。现有菜单大量依赖勾选，且从原生任务栏/悬浮 HWND 按坐标打开；当前公开 API 无法完整承接。 |
 | 托盘注册、图标/tooltip 更新、回调 | 手写 `NOTIFYICONDATAW`、NIM_ADD/MODIFY/DELETE/SETVERSION、TaskbarCreated 与 v4/legacy 解码 | `ApplicationView::notify_icon`、`NotifyIcon`，内部自带 Shell restart 恢复 | 能覆盖基础设施，但不能整块直接迁。还缺内嵌图标输入、实际注册成败观测、现有失败恢复/降级语义、balloon 及点击行为。要保留六图标/自动主题/恢复入口保护策略。 |
 | 窗口图标安装 | `WM_SETICON`、大/小 HICON、`WM_DPICHANGED` 重载与销毁 | `WindowVisuals::icon(path)` | 只在接受外部 ICO 路径及其交付方式时可替换一部分。当前 EXE 内嵌资源、按 DPI 选择大/小图标的行为没有公开等价入口；暂保留薄适配。 |
@@ -42,9 +47,9 @@
 3. **皮肤悬浮窗与任务栏显示。** 浮窗依赖 DirectComposition、透明/鼠标穿透、非激活和皮肤命中区域；任务栏显示创建 Explorer 层级内的 WS_CHILD，承担按钮区域预留、原生布局观察和恢复。Reactor 的普通顶层 WinUI 窗口不提供等价宿主。`windows-canvas` 的 reactor 适配只适用于新建 WinUI 绘图内容，不自动取代这些原生宿主。[浮窗创建](E:/RIIR/TrafficMonitor-rs/crates/desktop/src/floating/native.rs:100)、[透明输入策略](E:/RIIR/TrafficMonitor-rs/crates/desktop/src/floating/native.rs:356)、[皮肤命中区域](E:/RIIR/TrafficMonitor-rs/crates/desktop/src/floating/native.rs:507)、[任务栏子窗口](E:/RIIR/TrafficMonitor-rs/crates/desktop/src/taskbar.rs:929)、[布局观察](E:/RIIR/TrafficMonitor-rs/crates/desktop/src/taskbar/layout_watch.rs:45)。
 4. **采集和系统服务。** ETW、IP Helper/连接表、SCM、命名管道、进程操作、崩溃转储及硬件计数属于系统/领域适配，Reactor 的公开面没有对应替代。文件选择器已经使用 `windows-pickers` 的 reactor feature，无需重新迁移。[picker 现状](E:/RIIR/TrafficMonitor-rs/crates/desktop/src/file_pickers.rs:1)。
 
-### 建议次序
+### 等待库能力补齐后的候选次序
 
-- 若限定只改 TrafficMonitor：先收敛已有 UI 的运行期错误反馈；按需用 completion 改善组件通知。原生核心层继续保留。
+- TrafficMonitor 内当前授权的错误反馈和 completion 通知已完成，原生核心层继续保留。
 - 若允许为 windows-reactor 补公共能力：先补菜单勾选与原生屏幕坐标弹出，再迁共享菜单；随后补托盘内嵌图标、结构化操作结果、通知和兼容行为，再迁托盘适配。持久化、主题选择和恢复入口保护仍属于 TrafficMonitor。
 - 窗口隐藏/可取消关闭/被动显示和首次不激活可作为下一组独立能力；补齐并验证后，再收敛 close/hover 的 HWND policy。隐藏控制器、任务栏宿主和皮肤渲染应分别判断，不能把“清零 Win32”作为同一迁移的完成条件。
 

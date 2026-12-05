@@ -5,14 +5,18 @@
 **Blocked by:** [10：UDP、IPv6 与网络归属](10-udp-ipv6-network-attribution.md)
 
 **Status:** ready-for-agent
-
-**阶段：** 后续功能补齐
-
-**依据：** [已确认规格](../spec.md)、[领域术语](../../../GLOSSARY.md)及规格引用的现行 ADR。ADR 0004 已被 ADR 0007 替代。
-
 **Progress:** in-progress
+**Implementation:** complete
+**Acceptance:** partial
+**Updated:** 2026-12-04
 
-**执行状态：** 2026-10-24 用户已扩展先行编码许可：父票代码已实现并通过独立双审时，可先编码，正式闭票仍满足原依赖 /实测。19已先启动；本票基于10已审代码在另一独立工作树推进，10实际TUN验收、Blocked by及本票原六AC保留，31/48不变。外部只读API研究见 `E:/RIIR/TrafficMonitor-rs-notes/ticket41-attach-feasibility.md`，不是实机验收。
+## 当前状态
+
+已实现自有/外部 ETW 会话区分、可附加时的采集、能力/失败说明及所有权清理；不再是等待编码。
+
+## 剩余工作
+
+以当前服务构建补齐受控外部会话可附加、不可附加、状态变化和退出清理的真实共存验收。
 
 ## 验收条件
 
@@ -23,3 +27,6 @@
 - [ ] 会话状态变化和附加失败不阻塞基础监控及 UI，继续遵守应用退出后释放自身请求的规则。
 - [ ] 与受控占用会话共同运行，验证可附加、不可附加及退出清理；传统采集由 42、43 接入。
 
+## 证据
+
+[关联 TCP 回退合流](../evidence/42-34-49-combined-merger-review.md)、[已接受采集与归属证据](../evidence/10-19-20-final-tun-and-closure.md)。

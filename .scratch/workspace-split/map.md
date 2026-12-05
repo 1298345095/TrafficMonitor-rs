@@ -1,15 +1,17 @@
-# 三 package workspace
+# Workspace 当前状态
 
-## Notes
+Updated: 2026-12-04
 
-按 [spec](spec.md) 从 5bc0909 实施，依赖方向为 desktop → core ← collector。
+## 当前组成
 
-## Decisions-so-far
+当前有四个 Cargo package：`desktop`、`core`、`service` 和 `taskbar-layout`。桌面和采集服务仍为两个产品进程；`taskbar-layout` 是用户接受的 Explorer/XAML 布局 DLL，不是第三个常驻产品进程。
 
-- [01-three-packages](issues/01-three-packages.md) 已完成：三个 package、迁移测试、
-  统一构建身份与两个产品分开打包。冻结实现 c05cffe；229 项测试、13 项身份检查和
-  52 文件 ZIP 校验通过。服务 1,616,384 B，保留动态 CRT。
+依赖方向：`desktop → core ← service`，以及 `desktop → taskbar-layout`。
 
-## Fog
+## 已完成
 
-无本次拆分待处理项；未启动产品进行新一轮人工界面验收。
+[01：三 package 拆分](issues/01-three-packages.md) 已完成。后续按 [ADR 0016](../../docs/adr/0016-native-taskbar-xaml-layout.md) 增加布局适配 crate；无需继续进行旧拆分任务。当前依赖与交付边界以根 Cargo.toml 和 ADR 为准。
+
+## 待办
+
+没有剩余拆分工作。产品功能与验收状态见 [当前索引](../rust-rewrite/README.md)。

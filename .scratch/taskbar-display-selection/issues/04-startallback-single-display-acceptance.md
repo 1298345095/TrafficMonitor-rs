@@ -1,7 +1,7 @@
 # StartAllBack 实机单屏兼容验收
 
 Status: ready-for-agent
-Progress: verified on the recorded single-display host
+Progress: resolved
 
 ## 范围与环境
 

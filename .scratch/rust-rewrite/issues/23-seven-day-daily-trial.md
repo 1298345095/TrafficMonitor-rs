@@ -5,14 +5,18 @@
 **Blocked by:** [22：首版集成验收](22-first-preview-acceptance.md)
 
 **Status:** ready-for-human
-
-**阶段：** 7 天人工日常试用
-
-**依据：** [已确认规格](../spec.md)、[领域术语](../../../GLOSSARY.md)及规格引用的现行 ADR。ADR 0004 已被 ADR 0007 替代。
-
 **Progress:** pending
+**Implementation:** not-applicable
+**Acceptance:** pending
+**Updated:** 2026-12-04
 
-**执行状态：** 2026-10-15 用户已授权按 implement-spec 开始实施；本票等待其阻塞任务完成后进入执行前沿。Status 为分流标签，Progress 记录 pending / in-progress / resolved；未完成的验收不得标为 resolved。
+## 当前状态
+
+当前记录没有绑定一个固定构建的完整七天日常试用结论。
+
+## 剩余工作
+
+22 完成后由用户真实使用并记录七天；自动化、专项故障注入和不同构建的零散运行不能代替该结论。
 
 ## 验收条件
 
@@ -24,3 +28,6 @@
 - [ ] 本任务需要用户真实使用与确认，代理可以汇总记录，不能用自动测试、等待计时或编造观察代替。
 - [ ] 输出清楚的通过/未通过结论及依据，未解决问题单列后续任务。
 
+## 证据
+
+[首版集成验收](22-first-preview-acceptance.md)。

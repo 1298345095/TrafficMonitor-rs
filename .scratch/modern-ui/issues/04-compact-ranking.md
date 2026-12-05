@@ -1,6 +1,7 @@
 # Top 5 紧凑排行布局
 
 Status: ready-for-human
+Progress: resolved
 
 用户反馈 Top 5 的每项卡片过大，截图一次只能看到三项，界面没有优先展示完整排行。
 

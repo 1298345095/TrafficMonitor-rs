@@ -1,13 +1,9 @@
-# 01: 参照原版整理菜单和选项窗口
+# 参照原版整理菜单和选项窗口
 
-**Status:** ready-for-agent
-**Progress:** in-progress
+Status: ready-for-agent
+Progress: resolved
+Updated: 2026-12-04
 
-依据：[整理范围](../spec.md)。用户已要求实施，并指定学习原版 TrafficMonitor。
+菜单分组和旧四页选项整理已交付；当前设置已进一步迁入六页 Reactor/WinUI 窗口，旧 Win32 表单与绘制代码已退休。
 
-- [x] 菜单按用途分组，保留功能及状态。
-- [x] 选项按原版分类分页，新增进程功能单独集中。
-- [x] 原生布局、导航、保存与已有行为回归通过。
-- [ ] 源码复核和固定包观察完成。
-
-源码双轴复核通过；563项测试通过/7忽略及私有桌面四页图片结果见[证据](../evidence.md)。
+证据：[当时的整理证据](../evidence.md)、[当前设置窗口](../../modern-ui/issues/01-reactor-settings.md)、[旧表单退休](../../../docs/adr/0012-retire-win32-forms.md)。

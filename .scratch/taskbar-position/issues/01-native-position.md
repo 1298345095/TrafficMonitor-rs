@@ -1,7 +1,7 @@
 # 原生任务栏左右位置选项
 
 Status: ready-for-agent
-Progress: implemented and verified on the recorded native single-display host
+Progress: resolved
 
 实现设置保存、WinUI 选项、原生右边距预约及通知区前的窗口定位。保留左侧默认与经典布局。验证配置兼容、实时切换、多屏/DPI、透明背景、任务按钮空间及释放恢复。
 

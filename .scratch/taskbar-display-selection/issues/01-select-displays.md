@@ -1,7 +1,7 @@
 # 多选任务栏显示器
 
 Status: ready-for-agent
-Progress: implemented and verified on the recorded VM
+Progress: resolved
 
 依据：[规格](../spec.md)。实现 WinUI 勾选列表、旧设置兼容、多份独立任务栏窗口、共享 XAML 连接及按任务栏释放。
 

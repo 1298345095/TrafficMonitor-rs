@@ -1,6 +1,7 @@
 # 迁移其他功能窗口
 
 Status: ready-for-human
+Progress: resolved
 
 用户要求其余界面也迁移到 WinUI 3。包括网络详情、宿主历史、可选采集服务、皮肤、任务栏外观、登录、快捷操作、语言、通知、Top 5 及其选项、进程详情、地理数据库、三类导入和帮助/更新，共 17 个功能窗口，另包括运行诊断窗口，共 18 个。任务栏嵌入和皮肤悬浮窗继续使用其专用原生绘图；标准 Windows 文件属性、定位文件等系统界面保持系统所有权。
 
@@ -13,4 +14,4 @@ Status: ready-for-human
 - 已接入 Reactor Application 多窗口基础，主设置窗口原有生命周期 UIA 测试通过。
 - 18 个窗口的实际 WinUI 控件及 typed command 均已接入；没有占位窗口。静态表单、异步预览/确认、虚拟列表、图标复制、进程操作和统一退出已实现。
 - 中英文及最小宽度 UIA、108 项相关回归及生产 bin Clippy 通过；最终日历/进程详情定向 UIA 和历史/本地化 14 项回归通过。实现提交为 `4151621`、`18b67e0`。
-- 最终精简 ZIP、独立目录框架加载、18 窗口统一退出及包外符号核验均通过。自动实现已完成，待用户在实际桌面体验；下载与证据见 [feature-windows-evidence.md](../feature-windows-evidence.md)。
+- 最终精简 ZIP、独立目录框架加载、18 窗口统一退出及包外符号核验均通过。实现、自动化与正式打包验证已完成；整包日常与采集验收由 [22](../../rust-rewrite/issues/22-first-preview-acceptance.md) 汇总，下载与证据见 [feature-windows-evidence.md](../feature-windows-evidence.md)。

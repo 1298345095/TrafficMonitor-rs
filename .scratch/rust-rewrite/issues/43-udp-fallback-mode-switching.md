@@ -5,14 +5,18 @@
 **Blocked by:** [42：TCP 传统采集回退](42-tcp-capture-fallback.md)
 
 **Status:** ready-for-agent
-
-**阶段：** 后续功能补齐
-
-**依据：** [已确认规格](../spec.md)、[领域术语](../../../GLOSSARY.md)及规格引用的现行 ADR。ADR 0004 已被 ADR 0007 替代。
-
 **Progress:** in-progress
+**Implementation:** complete
+**Acceptance:** partial
+**Updated:** 2026-12-04
 
-**执行状态：** 2026-10-24 按用户既有先行编码例外认领，仅进入代码实施前沿：父42代码已独立双审并在e92组合完成95 harness /415 passed /0 failed /7 ignored、同源fmt/strict通过后合流。正式42、41共存及10实际TUN仍未完成，原Blocked by与七AC保持；Status仍ready-for-agent，未完成验收不得resolve，31/55不增。后续由根创建独立managed worktree并指派作者，本次只有docs认领，没有43实现或新实机操作。
+## 当前状态
+
+UDP4 raw adapter、TCP/UDP 区间合并、15 秒 ETW 静默回退及事件恢复切回均已合入；旧的“候选待合并”状态过期。来源边界、去重、资源退出和能力披露已有离线验证。
+
+## 剩余工作
+
+补齐真实 raw/ETW/服务下的回退、恢复、全部失败和负载验收。传统 UDP 的协议/地址族及广播组播接收限制仍按实际能力说明，不能声称全协议覆盖。
 
 ## 验收条件
 
@@ -24,11 +28,6 @@
 - [ ] 通过 ETW 主导、静默、回退、恢复与全部失败场景验证数据和状态，记录传统采集在 ETW 有效时已停用的证据。
 - [ ] 以受控流量观察切换前后吞吐与采集负载，不直接照搬旧插件的性能宣传作为新实现结论。
 
-## Comments
+## 证据
 
-2026-10-24：先行编码依据及父代码门禁见[42/34/49组合合流复核](../evidence/42-34-49-combined-merger-review.md)。2026-10-15的等待阻塞任务记录由Git历史保留；本次编码例外不改原依赖、七AC或正式验收顺序。
-
-2026-10-25：作者完成 UDP4 raw adapter、同一发布区间内 TCP/UDP 合并、15 秒网络静默/新增事件恢复策略及能力说明的离线代码候选；见[作者离线记录](../evidence/43-udp-fallback-author-offline.md)。仅进入独立审查前沿，原 Blocked by、七 AC、Status 和 Progress 保留；无实际 raw/ETW/SCM/UAC/网络负载或当前桌面验收。
-
-2026-10-25：针对独立 Spec 的接口饥饿及广播/组播接收披露两条 P2 完成离线修复候选；见[双审反馈修复记录](../evidence/43-udp-fallback-review-fixes.md)。仅修复有界读取公平性及真实能力说明，不缩减原功能承诺或关闭七 AC/正式依赖；待根安排修复后审查和合并验证。
-
+[已合入版本与双审收据](../evidence/20261025-tray-refresh-peer-merger.md)、[原始回退实现](../evidence/43-udp-fallback-author-offline.md)、[回退边界修复](../evidence/43-udp-fallback-review-fixes.md)。
