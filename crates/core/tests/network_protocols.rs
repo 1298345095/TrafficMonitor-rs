@@ -636,6 +636,57 @@ fn native_network_topology_changes_discard_crossing_interval_and_then_recover() 
 }
 
 #[test]
+fn a_restarted_collector_uses_only_its_own_route_observations() {
+    use traffic_monitor_core::{
+        process_monitor::{CaptureState, ProcessSnapshot},
+        service::{PipeClient, PipeServer},
+    };
+    let name = format!(
+        r"\\.\pipe\TrafficMonitor-rs.TopologyRestart.{}",
+        std::process::id()
+    );
+    let mut server = PipeServer::bind(&name).unwrap();
+    let mut client = PipeClient::connect(&name, std::process::id()).unwrap();
+    client.request_collection(true).unwrap();
+    pipe_status(&mut server, &mut client);
+    server.publish_network_snapshot(snapshot(), Ok(topology()));
+
+    client.request_collection(false).unwrap();
+    pipe_status(&mut server, &mut client);
+    server.publish_snapshot(ProcessSnapshot::idle());
+    client.request_collection(true).unwrap();
+    pipe_status(&mut server, &mut client);
+    let session_id = 21;
+    server.publish_snapshot(ProcessSnapshot {
+        session_id,
+        state: CaptureState::Starting,
+        ..ProcessSnapshot::idle()
+    });
+    let starting = pipe_snapshot(&mut server, &mut client);
+    assert_eq!(starting.state, CaptureState::Starting);
+    assert!(starting.effective_interfaces.is_empty());
+
+    let mut changed = topology();
+    changed.automatic_interface = Some(10);
+    let mut fresh = snapshot();
+    fresh.session_id = session_id;
+    server.publish_network_snapshot(fresh, Ok(changed));
+    let fresh = pipe_snapshot(&mut server, &mut client);
+    assert_eq!(fresh.state, CaptureState::Available);
+    assert_eq!(fresh.effective_interfaces, [10]);
+    assert_eq!(fresh.processes[0].upload_bytes, 1000);
+
+    // A source handoff opens a new epoch without publishing an idle boundary.
+    let mut handoff = snapshot();
+    handoff.session_id = session_id + 1;
+    server.publish_network_snapshot(handoff, Ok(topology()));
+    let handoff = pipe_snapshot(&mut server, &mut client);
+    assert_eq!(handoff.state, CaptureState::Available);
+    assert_eq!(handoff.effective_interfaces, [20]);
+    assert_eq!(handoff.processes[0].upload_bytes, 1000);
+}
+
+#[test]
 fn a_lease_never_replays_a_snapshot_published_before_its_request() {
     use traffic_monitor_core::service::{PipeClient, PipeServer};
     let name = format!(

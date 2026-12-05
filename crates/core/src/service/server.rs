@@ -67,12 +67,9 @@ impl PipeServer {
         })
     }
 
-    /// Queues a completed interval for each active lease before replacing the latest view.
-    /// Only bounded transient delivery is retained; user history belongs to the desktop.
+    /// Publishes an interval without a new adapter observation.
     pub fn publish_snapshot(&mut self, snapshot: ProcessSnapshot) {
-        self.snapshot = snapshot;
-        self.admit_intervals();
-        self.seal_fixture();
+        self.publish(snapshot, None);
     }
     fn admit_intervals(&mut self) {
         for connection in self
@@ -151,11 +148,24 @@ impl PipeServer {
     /// the crossing interval, so old events cannot be reassigned to a new interface.
     pub fn publish_network_snapshot(
         &mut self,
-        mut snapshot: ProcessSnapshot,
+        snapshot: ProcessSnapshot,
         topology: Result<NetworkTopology, CaptureError>,
     ) {
+        self.publish(snapshot, Some(topology));
+    }
+
+    fn publish(
+        &mut self,
+        mut snapshot: ProcessSnapshot,
+        topology: Option<Result<NetworkTopology, CaptureError>>,
+    ) {
+        // An interval can cross a route change only within one capture epoch.
+        // Idle and source handoff boundaries retire the old attribution table.
+        if snapshot.session_id != self.snapshot.session_id || snapshot.state == CaptureState::Idle {
+            self.topology = None;
+        }
         match topology {
-            Ok(topology) => {
+            Some(Ok(topology)) => {
                 if snapshot.state != CaptureState::Failed
                     && self.topology.as_ref().is_some_and(|old| old != &topology)
                 {
@@ -172,13 +182,14 @@ impl PipeServer {
                 }
                 self.topology = Some(topology);
             }
-            Err(error) => {
+            Some(Err(error)) => {
                 self.topology = None;
                 snapshot.flows.clear();
                 snapshot.processes.clear();
                 snapshot.state = CaptureState::Failed;
                 snapshot.error = Some(error);
             }
+            None => {}
         }
         self.snapshot = snapshot;
         self.admit_intervals();
