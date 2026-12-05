@@ -280,6 +280,8 @@ fn legacy_bytes_preferences_become_automatic_and_new_explicit_units_round_trip()
     let root = std::env::temp_dir().join(format!("tm-history-auto-units-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     let path = root.join("history-view.json");
+    let neighbor = root.join(format!("history-view.{}.tmp", std::process::id()));
+    std::fs::write(&neighbor, b"another writer").unwrap();
     for (legacy_unit, expected) in [
         (0, Unit::Automatic),
         (1, Unit::KiB),
@@ -310,5 +312,6 @@ fn legacy_bytes_preferences_become_automatic_and_new_explicit_units_round_trip()
         assert_eq!(BrowserSettings::load(&root).unwrap(), settings);
     }
     assert!(!root.join("host-traffic.json").exists());
+    assert_eq!(std::fs::read(&neighbor).unwrap(), b"another writer");
     std::fs::remove_dir_all(root).unwrap();
 }

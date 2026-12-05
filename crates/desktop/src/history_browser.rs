@@ -426,11 +426,9 @@ impl BrowserSettings {
     /// A failed replace leaves the previous settings intact.
     pub fn save(&self, root: &Path) -> io::Result<()> {
         let path = root.join("history-view.json");
-        let temporary = root.join(format!("history-view.{}.tmp", std::process::id()));
         let bytes = serde_json::to_vec_pretty(
             &json!({"version":HISTORY_VIEW_VERSION,"calendar":self.calendar,"grouping":self.grouping as u8,"sort":self.sort as u8,"descending":self.descending,"unit":self.unit as u8,"sunday_first":self.sunday_first,"scale":self.scale as u8}),
         )?;
-        std::fs::write(&temporary, bytes)?;
-        std::fs::rename(&temporary, path)
+        crate::persistence::replace_synced(&path, &bytes)
     }
 }

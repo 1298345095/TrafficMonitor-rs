@@ -110,9 +110,7 @@ impl NotificationSettings {
         let bytes = serde_json::to_vec_pretty(
             &json!({"version":1,"traffic_tip_enable":self.traffic_tip_enable,"traffic_tip_value":self.traffic_tip_value,"traffic_tip_unit":u8::from(self.traffic_tip_unit == TrafficUnit::Gb),"memory_usage_tip_enable":self.memory_usage_tip_enable,"memory_tip_value":self.memory_tip_value}),
         )?;
-        let temporary = root.join(format!("notifications.{}.tmp", std::process::id()));
-        fs::write(&temporary, bytes)?;
-        fs::rename(temporary, root.join("notifications.json"))
+        crate::persistence::replace_synced(&root.join("notifications.json"), &bytes)
     }
 }
 

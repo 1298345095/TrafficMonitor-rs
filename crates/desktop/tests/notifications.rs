@@ -146,6 +146,8 @@ fn saved_and_imported_preferences_survive_restart_and_invalid_values_preserve_th
         std::process::id()
     ));
     std::fs::create_dir_all(&root).unwrap();
+    let neighbor = root.join(format!("notifications.{}.tmp", std::process::id()));
+    std::fs::write(&neighbor, b"another writer").unwrap();
     let settings = NotificationSettings {
         traffic_tip_enable: true,
         traffic_tip_value: 32767,
@@ -171,6 +173,7 @@ fn saved_and_imported_preferences_survive_restart_and_invalid_values_preserve_th
     assert!(invalid.save(&root).is_err());
     assert!(engine.apply_settings(invalid).is_err());
     assert_eq!(NotificationSettings::load(&root).unwrap(), imported);
+    assert_eq!(std::fs::read(&neighbor).unwrap(), b"another writer");
     assert_eq!(engine.settings(), &imported);
     let mut restarted =
         NotificationEngine::new(NotificationSettings::load(&root).unwrap()).unwrap();

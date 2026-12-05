@@ -678,10 +678,17 @@ fn partial_save_failure_keeps_its_os_reason_and_can_be_retried_without_losing_na
     )
     .unwrap();
     let data = UserData::open_at(fixture.0.path().join("rust-user")).unwrap();
-    let blocked = data
-        .root()
-        .join(format!("notifications.{}.tmp", std::process::id()));
-    fs::create_dir(&blocked).unwrap();
+    let notification_path = data.root().join("notifications.json");
+    traffic_monitor_rs::notifications::NotificationSettings::default()
+        .save(data.root())
+        .unwrap();
+    let lock = test_support::block_replace(&notification_path);
+    let probe = data.root().join("replacement-probe");
+    fs::write(&probe, b"probe").unwrap();
+    let expected_error = fs::rename(&probe, &notification_path)
+        .unwrap_err()
+        .raw_os_error();
+    assert!(expected_error.is_some());
     let import = HostSettingsImport::read(&source).unwrap();
     let store = HostSettingsStore::new(&data);
     let result = store
@@ -689,10 +696,7 @@ fn partial_save_failure_keeps_its_os_reason_and_can_be_retried_without_losing_na
         .unwrap();
     assert!(result.has_failures);
     assert!(result.summary.contains("有失败项"), "{}", result.summary);
-    assert_eq!(
-        result.windows_error,
-        fs::write(&blocked, []).unwrap_err().raw_os_error()
-    );
+    assert_eq!(result.windows_error, expected_error);
     assert_eq!(
         SettingsStore::new(&data)
             .load()
@@ -706,7 +710,7 @@ fn partial_save_failure_keeps_its_os_reason_and_can_be_retried_without_losing_na
             .unwrap()
             .memory_usage_tip_enable
     );
-    fs::remove_dir(&blocked).unwrap();
+    drop(lock);
     store
         .commit(&import, ReimportPolicy::PreserveChanges)
         .unwrap();
