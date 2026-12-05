@@ -103,6 +103,17 @@ fn old_receipt_promotes_desired_login_without_registration_and_keeps_newer_choic
             .save(&root)
             .unwrap();
         }
+        let native = root.join("login-settings.json");
+        let original = native_choice.map(|_| std::fs::read(&native).unwrap());
+        let receipt_before = std::fs::read(&receipt).unwrap();
+        let lock = test_support::block_replace(&receipt);
+        assert!(store.promote_retained_login().is_err());
+        assert_eq!(std::fs::read(&receipt).unwrap(), receipt_before);
+        match original {
+            Some(bytes) => assert_eq!(std::fs::read(&native).unwrap(), bytes),
+            None => assert!(!native.try_exists().unwrap()),
+        }
+        drop(lock);
         assert_eq!(
             store.promote_retained_login().unwrap(),
             native_choice.is_none()

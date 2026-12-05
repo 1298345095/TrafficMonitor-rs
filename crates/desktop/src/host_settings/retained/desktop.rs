@@ -109,7 +109,7 @@ impl HostSettingsStore {
         receipt["entries"] = entries_value(&import.entries);
         if let Err(error) = self.write(&receipt) {
             let restored = if let Some(bytes) = original {
-                fs::write(&path, bytes)
+                crate::persistence::replace_synced(&path, &bytes)
             } else {
                 fs::remove_file(&path)
             };
@@ -305,7 +305,8 @@ impl HostSettingsStore {
         let Some(enabled) = import.get("general", "auto_run").and_then(parse_bool) else {
             return Ok(false);
         };
-        let native_exists = self.root.join("login-settings.json").exists();
+        let native_path = self.root.join("login-settings.json");
+        let native_exists = native_path.try_exists()?;
         let mut settings = LoginSettings::load(&self.root)?;
         let status = if native_exists {
             "未生效：保留新版登录选择；可勾选覆盖后再次导入"
@@ -325,7 +326,15 @@ impl HostSettingsStore {
             settings.login_startup_enabled
         });
         value["entries"] = entries_value(&import.entries);
-        self.write(&value)?;
+        if let Err(error) = self.write(&value) {
+            if !native_exists && let Err(rollback) = fs::remove_file(&native_path) {
+                return Err(at_context(
+                    format!("登录选择导入状态未保存，且无法移除新建设置：{rollback}"),
+                    error,
+                ));
+            }
+            return Err(error);
+        }
         Ok(!native_exists)
     }
 }
