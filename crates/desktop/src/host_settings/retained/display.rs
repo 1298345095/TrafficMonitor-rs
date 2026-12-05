@@ -14,7 +14,7 @@ impl HostSettingsStore {
     /// # Errors
     /// Reports native/receipt failures; native settings are restored if the receipt fails.
     pub fn promote_retained_process_display(&self) -> io::Result<bool> {
-        let Some(mut import) = self.retained()? else {
+        let Some((mut receipt, mut import)) = self.retained_with_receipt()? else {
             return Ok(false);
         };
         let pending = import.entries.iter().any(|entry| {
@@ -31,9 +31,6 @@ impl HostSettingsStore {
         if !pending {
             return Ok(false);
         }
-        let mut receipt = self
-            .document()?
-            .ok_or_else(|| io::Error::other("保留的配置导入记录不存在"))?;
         let data = UserData::open_at(&self.root)?;
         let native = SettingsStore::new(&data);
         let loaded = native.load().map_err(io::Error::other)?;
@@ -93,10 +90,7 @@ impl HostSettingsStore {
     /// # Errors
     /// Reports native/receipt failures and restores settings when receipt persistence fails.
     pub fn promote_retained_total_today_display(&self) -> io::Result<bool> {
-        let Some(mut receipt) = self.document()? else {
-            return Ok(false);
-        };
-        let Some(mut import) = self.retained()? else {
+        let Some((mut receipt, mut import)) = self.retained_with_receipt()? else {
             return Ok(false);
         };
         if import
@@ -163,10 +157,7 @@ impl HostSettingsStore {
     /// # Errors
     /// Reports native or receipt persistence errors; a receipt failure restores the native settings.
     pub fn promote_retained_disk_display(&self) -> io::Result<bool> {
-        let Some(mut receipt) = self.document()? else {
-            return Ok(false);
-        };
-        let Some(mut import) = self.retained()? else {
+        let Some((mut receipt, mut import)) = self.retained_with_receipt()? else {
             return Ok(false);
         };
         let data = UserData::open_at(&self.root)?;

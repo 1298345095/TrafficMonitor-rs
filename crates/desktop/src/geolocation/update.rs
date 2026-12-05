@@ -114,6 +114,15 @@ pub struct GeoUpdateStatus {
     pub ipv4: FamilyUpdate,
     pub ipv6: FamilyUpdate,
 }
+impl GeoUpdateStatus {
+    fn family_mut(&mut self, family: IpFamily) -> &mut FamilyUpdate {
+        match family {
+            IpFamily::V4 => &mut self.ipv4,
+            IpFamily::V6 => &mut self.ipv6,
+        }
+    }
+}
+
 impl Default for GeoUpdateStatus {
     fn default() -> Self {
         Self {

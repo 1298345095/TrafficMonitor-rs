@@ -166,6 +166,46 @@ fn fresh_preferences_import_reports_invalid_values_and_never_replaces_native_cho
 }
 
 #[test]
+fn preview_and_commit_agree_on_floating_choices_predating_the_receipt_baseline() {
+    for native_choice in [false, true] {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("config.ini");
+        let bytes = b"[config]\nlock_window_pos=true\n";
+        std::fs::write(&source, bytes).unwrap();
+        let import = HostSettingsImport::read(&source).unwrap();
+        let data = UserData::open_at(temp.path().join("user")).unwrap();
+        let store = HostSettingsStore::new(&data);
+        let receipt = json!({
+            "version": 1, "source": source, "source_bytes": bytes.as_slice(),
+            "encoding": import.encoding, "entries": []
+        });
+        std::fs::write(
+            data.root().join("host-settings-import.json"),
+            serde_json::to_vec(&receipt).unwrap(),
+        )
+        .unwrap();
+
+        let native = FloatingSettingsStore::new(data.root());
+        if native_choice {
+            native.save(&FloatingSettings::default()).unwrap();
+        }
+        let policy = ReimportPolicy::PreserveChanges;
+        let preview = store.preview(&import, policy).unwrap();
+        assert!(
+            preview.contains(if native_choice {
+                "主悬浮窗：保留新版修改"
+            } else {
+                "主悬浮窗：当前"
+            }),
+            "{preview}"
+        );
+        let result = store.commit(&import, policy).unwrap();
+        assert_eq!(result.floating_applied, !native_choice);
+        assert_eq!(native.load().unwrap().locked, !native_choice);
+    }
+}
+
+#[test]
 fn retained_ticket16_preferences_activate_once_and_retry_without_reopening_the_source() {
     let root = std::env::temp_dir().join(format!("tm-floating-retained-{}", std::process::id()));
     let data = UserData::open_at(&root).unwrap();

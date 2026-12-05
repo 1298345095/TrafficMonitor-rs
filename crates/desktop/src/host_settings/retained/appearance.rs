@@ -28,14 +28,9 @@ impl HostSettingsStore {
         if native.path().try_exists()? {
             return Ok(false);
         }
-        let Some(mut import) = self.retained()? else {
+        let Some((mut receipt, mut import)) = self.retained_with_receipt()? else {
             return Ok(false);
         };
-        let mut receipt = self.document()?.ok_or_else(|| {
-            io::Error::other(l10n::text(
-                "ui.retained_settings_import_record_does_not_exist",
-            ))
-        })?;
         let data = UserData::open_at(&self.root)?;
         let display_store = SettingsStore::new(&data);
         let display = display_store.load().map_err(io::Error::other)?.settings;
@@ -96,10 +91,7 @@ impl HostSettingsStore {
     /// # Errors
     /// Reports native/receipt failures and restores appearance when receipt persistence fails.
     pub fn promote_retained_total_today_appearance(&self) -> io::Result<bool> {
-        let Some(mut receipt) = self.document()? else {
-            return Ok(false);
-        };
-        let Some(mut import) = self.retained()? else {
+        let Some((mut receipt, mut import)) = self.retained_with_receipt()? else {
             return Ok(false);
         };
         let native = AppearanceStore::new(&self.root);

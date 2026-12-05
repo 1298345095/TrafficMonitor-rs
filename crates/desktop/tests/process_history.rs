@@ -328,3 +328,48 @@ fn multi_day_average_uses_the_full_sum_even_when_displayed_total_saturates() {
     assert_eq!(rows[0].upload_rate, Some(expected));
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn live_and_historical_rows_keep_their_name_order_and_traffic_tie_breaks() {
+    use traffic_monitor_rs::process_details::ProcessDetailsModel;
+
+    let root = tempfile::tempdir().unwrap();
+    let mut history = ProcessHistory::open(root.path()).unwrap();
+    let mut live = ProcessDetailsModel::default();
+    let mut snapshot = sample(1, 100, 10, 20);
+    snapshot.processes[0].identity.name = "alpha.exe".into();
+    let mut other = snapshot.processes[0].clone();
+    other.identity.pid = 43;
+    other.identity.name = "Zeta.exe".into();
+    snapshot.processes.push(other);
+    let stamp = time(24, 60);
+    history.observe(&snapshot, stamp).unwrap();
+    live.update(Some(&snapshot));
+
+    let live_first = |sort, descending| {
+        live.rows(sort, descending, &std::collections::BTreeSet::new())[0]
+            .name
+            .clone()
+    };
+    let history_first = |sort, descending| {
+        history.rows(HistoryRange::Today, stamp, sort, descending)[0]
+            .name
+            .clone()
+    };
+    assert_eq!(live_first(ProcessSort::Name, false), "alpha.exe");
+    for sort in [ProcessSort::Name, ProcessSort::Pid, ProcessSort::Started] {
+        assert_eq!(history_first(sort, false), "Zeta.exe");
+        assert_eq!(history_first(sort, true), "alpha.exe");
+    }
+    for sort in [
+        ProcessSort::Upload,
+        ProcessSort::Download,
+        ProcessSort::UploadTotal,
+        ProcessSort::DownloadTotal,
+    ] {
+        for (descending, expected) in [(false, "Zeta.exe"), (true, "alpha.exe")] {
+            assert_eq!(live_first(sort, descending), expected);
+            assert_eq!(history_first(sort, descending), expected);
+        }
+    }
+}

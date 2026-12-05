@@ -1,10 +1,16 @@
 //! Durable import receipts and compatibility baselines. Receipt reads never reopen source files.
-use super::{HostSettingsImport, HostSettingsStore, ImportedPreference, errors::at_context};
+use super::{
+    HostSettingsImport, HostSettingsStore, ImportedPreference, ReimportPolicy, errors::at_context,
+};
 use crate::{
     display_settings::{DisplaySettings, MemoryUnit, NativeTaskbarPosition, NetworkUnit},
-    floating::FloatingSettings,
+    floating::{FloatingSettings, FloatingSettingsStore},
+    host_shortcuts::{Host, ShortcutChoice, ShortcutStore},
+    localization::LanguageStore,
     notifications::{NotificationSettings, TrafficUnit},
     process_ranking::ProcessRankingSettings,
+    skins::SkinSettingsStore,
+    taskbar_appearance::AppearanceStore,
 };
 use serde_json::{Value, json};
 use std::{fs, io, path::PathBuf};
@@ -17,9 +23,18 @@ impl HostSettingsStore {
     /// # Errors
     /// Returns the retained source snapshot or reports damaged/unsupported import metadata.
     pub fn retained(&self) -> io::Result<Option<HostSettingsImport>> {
-        let Some(value) = self.document()? else {
+        Ok(self.retained_with_receipt()?.map(|(_, import)| import))
+    }
+
+    pub(super) fn retained_with_receipt(&self) -> io::Result<Option<(Value, HostSettingsImport)>> {
+        let Some(receipt) = self.document()? else {
             return Ok(None);
         };
+        let import = self.decode_retained(&receipt)?;
+        Ok(Some((receipt, import)))
+    }
+
+    pub(super) fn decode_retained(&self, value: &Value) -> io::Result<HostSettingsImport> {
         let invalid =
             || io::Error::other(format!("{}：保留的配置导入格式无效", self.path().display()));
         let bytes = value["source_bytes"]
@@ -47,12 +62,41 @@ impl HostSettingsStore {
                 })
             })
             .collect::<io::Result<Vec<_>>>()?;
-        Ok(Some(HostSettingsImport {
+        Ok(HostSettingsImport {
             source: PathBuf::from(value["source"].as_str().ok_or_else(invalid)?),
             source_bytes: bytes,
             encoding: value["encoding"].as_str().ok_or_else(invalid)?.into(),
             entries,
-        }))
+        })
+    }
+
+    /// Keep an unknown baseline when an old receipt cannot establish who chose a native value.
+    pub(super) fn group_baseline(
+        &self,
+        prior: Option<&Value>,
+        key: &str,
+        current: &Value,
+    ) -> io::Result<Value> {
+        if let Some(baseline) = prior.and_then(|value| value.get(key)) {
+            return Ok(baseline.clone());
+        }
+        let unknown = match key {
+            // An explicit language choice is protected even on the first import.
+            "language_baseline" => LanguageStore::new(&self.root).path().try_exists()?,
+            _ if prior.is_none() => false,
+            "display_baseline" => true,
+            "login_baseline" => self.root.join("login-settings.json").exists(),
+            "floating_baseline" => FloatingSettingsStore::new(&self.root).path().try_exists()?,
+            "ranking_options_baseline" => self.has_ranking_area_choice()?,
+            "skins_baseline" => SkinSettingsStore::new(&self.root).path().try_exists()?,
+            "appearance_baseline" => AppearanceStore::new(&self.root).path().try_exists()?,
+            _ => false,
+        };
+        Ok(if unknown {
+            Value::Null
+        } else {
+            current.clone()
+        })
     }
 
     pub(super) fn document(&self) -> io::Result<Option<Value>> {
@@ -82,6 +126,26 @@ impl HostSettingsStore {
         };
         write().map_err(|error| at_context(format!("无法保存 {}", self.path().display()), error))
     }
+}
+
+pub(super) fn shortcut_baseline(
+    prior: Option<&Value>,
+    store: &ShortcutStore,
+    host: Host,
+    current: &ShortcutChoice,
+    policy: ReimportPolicy,
+) -> io::Result<Value> {
+    if store.has_native_choice(host)? && policy == ReimportPolicy::PreserveChanges {
+        return Ok(Value::Null);
+    }
+    if let Some(baseline) = prior.and_then(|value| value.get(host.baseline())) {
+        return Ok(baseline.clone());
+    }
+    Ok(if store.path(host).try_exists()? {
+        Value::Null
+    } else {
+        json!(current)
+    })
 }
 
 pub(super) fn entry_effective(entry: &Value) -> Option<bool> {

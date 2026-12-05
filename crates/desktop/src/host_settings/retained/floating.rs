@@ -17,16 +17,13 @@ impl HostSettingsStore {
         if native.path().try_exists()? {
             return self.promote_retained_floating_preferences();
         }
-        let Some(mut import) = self.retained()? else {
+        let Some((mut receipt, mut import)) = self.retained_with_receipt()? else {
             return Ok(false);
         };
         let (candidate, keys) = import.floating_candidate(&FloatingSettings::default());
         if keys.is_empty() {
             return self.promote_retained_floating_preferences();
         }
-        let mut receipt = self
-            .document()?
-            .ok_or_else(|| io::Error::other("保留的配置导入记录不存在"))?;
         native
             .save(&candidate)
             .map_err(|error| at_context(format!("无法激活 {}", native.path().display()), error))?;
@@ -56,12 +53,9 @@ impl HostSettingsStore {
     }
 
     fn promote_retained_floating_preferences(&self) -> io::Result<bool> {
-        let Some(import) = self.retained()? else {
+        let Some((mut receipt, import)) = self.retained_with_receipt()? else {
             return Ok(false);
         };
-        let mut receipt = self
-            .document()?
-            .ok_or_else(|| io::Error::other("保留的配置导入记录不存在"))?;
         let store = FloatingSettingsStore::new(&self.root);
         let existed = store.path().try_exists()?;
         let previous = store.load()?;

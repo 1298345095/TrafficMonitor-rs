@@ -3,10 +3,10 @@ use super::{
     HostSettingsImport, HostSettingsStore, ImportedPreference, ReimportPolicy,
     candidates::{appearance_candidate, parse_bool, shortcut_candidate, skin_candidate},
     errors::at_context,
-    policy::{
-        baseline_matches, mark_protected_appearance_units, protect_inherited_appearance_units,
+    policy::{mark_protected_appearance_units, protect_inherited_appearance_units},
+    receipt::{
+        display_value, floating_value, notification_value, ranking_options_value, shortcut_baseline,
     },
-    receipt::{display_value, floating_value, notification_value, ranking_options_value},
 };
 use crate::{
     display_settings::{DisplaySettings, SettingsStore},
@@ -62,7 +62,6 @@ impl HostSettingsStore {
         let current = display_store.load().map_err(io::Error::other)?.settings;
         let (candidate, display_keys) = import.display_candidate(&current);
         let appearance_store = AppearanceStore::new(&self.root);
-        let has_native_appearance = appearance_store.path().try_exists()?;
         let appearance = appearance_store.load()?;
         let (mut appearance_candidate, mut appearance_owned_keys) =
             appearance_candidate(import, &appearance);
@@ -106,7 +105,6 @@ impl HostSettingsStore {
         let auto_run = import.get("general", "auto_run").and_then(parse_bool);
         let language_store = LanguageStore::new(&self.root);
         let language = language_store.load()?;
-        let has_native_language = language_store.path().try_exists()?;
         let language_candidate = import
             .get("general", "language")
             .and_then(|raw| LanguageSettings::from_legacy(raw).ok());
@@ -203,18 +201,8 @@ impl HostSettingsStore {
             if keys.is_empty() {
                 continue;
             }
-            let preserve = (prior.is_some() || (key == "language_baseline" && has_native_language))
-                && policy == ReimportPolicy::PreserveChanges
-                && !(key == "login_baseline"
-                    && prior.as_ref().and_then(|v| v.get(key)).is_none()
-                    && !self.root.join("login-settings.json").exists())
-                && !(key == "ranking_options_baseline"
-                    && prior.as_ref().and_then(|v| v.get(key)).is_none()
-                    && !self.has_ranking_area_choice()?)
-                && !(key == "appearance_baseline"
-                    && prior.as_ref().and_then(|value| value.get(key)).is_none()
-                    && !has_native_appearance)
-                && !baseline_matches(key, prior.as_ref().and_then(|v| v.get(key)), &current);
+            let baseline = self.group_baseline(prior.as_ref(), key, &current)?;
+            let preserve = policy.preserves(key, &baseline, &current);
             lines.push(if preserve {
                 l10n::format(
                     "ui.preserve_native_changes_current_source_suggests",
@@ -288,11 +276,8 @@ impl HostSettingsStore {
             if keys.is_empty() {
                 continue;
             }
-            let preserve = policy == ReimportPolicy::PreserveChanges
-                && (shortcuts.has_native_choice(host)?
-                    || (shortcuts.path(host).try_exists()?
-                        && prior.as_ref().and_then(|value| value.get(host.baseline()))
-                            != Some(&json!(current))));
+            let baseline = shortcut_baseline(prior.as_ref(), &shortcuts, host, &current, policy)?;
+            let preserve = policy.preserves(host.baseline(), &baseline, &json!(current));
             lines.push(format!(
                 "[{}] 双击动作：{} → {}；{}",
                 host.section(),

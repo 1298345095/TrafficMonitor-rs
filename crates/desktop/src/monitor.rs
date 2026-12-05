@@ -10,6 +10,7 @@ use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTAT
 
 mod cpu;
 pub use cpu::CpuUsageMethod;
+mod device_worker;
 mod disk;
 mod frequency;
 mod pdh;

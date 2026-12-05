@@ -4,6 +4,7 @@ use crate::process_monitor::{
     CaptureState, ConnectionSnapshot, ProcessConnections, ProcessIdentity, ProcessSnapshot,
 };
 use serde::{Deserialize, Serialize};
+use std::cmp::Ordering;
 use std::fmt::Write as _;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -33,6 +34,41 @@ impl ProcessSort {
         Self::UploadTotal,
         Self::DownloadTotal,
     ];
+
+    pub(crate) fn compare_rows(
+        self,
+        a: &ProcessDetailsRow,
+        b: &ProcessDetailsRow,
+        descending: bool,
+        compare_names: impl FnOnce(&str, &str) -> Ordering,
+    ) -> Ordering {
+        let result = match self {
+            Self::Name => compare_names(&a.name, &b.name),
+            Self::Pid => a
+                .identity
+                .as_ref()
+                .map(|v| v.pid)
+                .cmp(&b.identity.as_ref().map(|v| v.pid)),
+            Self::Started => a
+                .identity
+                .as_ref()
+                .and_then(|v| v.started_at_100ns)
+                .cmp(&b.identity.as_ref().and_then(|v| v.started_at_100ns)),
+            Self::Upload => a
+                .upload_rate
+                .unwrap_or(-1.0)
+                .total_cmp(&b.upload_rate.unwrap_or(-1.0)),
+            Self::Download => a
+                .download_rate
+                .unwrap_or(-1.0)
+                .total_cmp(&b.download_rate.unwrap_or(-1.0)),
+            Self::UploadTotal => a.upload_total.cmp(&b.upload_total),
+            Self::DownloadTotal => a.download_total.cmp(&b.download_total),
+        }
+        .then_with(|| a.name.cmp(&b.name))
+        .then_with(|| a.identity.cmp(&b.identity));
+        if descending { result.reverse() } else { result }
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ProcessDetailsSettings {
@@ -188,7 +224,7 @@ impl ProcessDetailsModel {
             )
             .into();
         };
-        if identity.started_at_100ns.is_none() || self.connection_details(identity).is_none() {
+        let mut text = if self.connection_details(identity).is_none() {
             let issue = snapshot
                 .processes
                 .iter()
@@ -197,7 +233,7 @@ impl ProcessDetailsModel {
                         && process.identity.started_at_100ns.is_none()
                 })
                 .and_then(|process| process.path_error.as_ref());
-            let mut text = issue.map_or_else(
+            issue.map_or_else(
                 || {
                     l10n::text(
                         "ui.connection_identity_unavailable_the_process_exited_its_identity_is_incomplete_it_is_untr",
@@ -214,23 +250,16 @@ impl ProcessDetailsModel {
                         ],
                     )
                 },
-            );
-            for error in &snapshot.errors {
-                let _ = write!(
-                    text,
-                    " {} ({:?}): {}",
-                    error.operation, error.windows_error, error.message
-                );
+            )
+        } else {
+            let mut text = l10n::text("ui.system_connections_across_all_adapters_including_listeners_and_udp_endpoints_refreshed_a").to_owned();
+            if snapshot.truncated || !snapshot.errors.is_empty() {
+                text.push_str(l10n::text(
+                    "ui.the_snapshot_is_incomplete_counts_for_missing_members_or_incomplete_row_sets_are_unavail",
+                ));
             }
-            return text;
-        }
-        let mut text =
-            l10n::text("ui.system_connections_across_all_adapters_including_listeners_and_udp_endpoints_refreshed_a").to_owned();
-        if snapshot.truncated || !snapshot.errors.is_empty() {
-            text.push_str(l10n::text(
-                "ui.the_snapshot_is_incomplete_counts_for_missing_members_or_incomplete_row_sets_are_unavail",
-            ));
-        }
+            text
+        };
         for error in &snapshot.errors {
             let _ = write!(
                 text,
@@ -293,11 +322,11 @@ impl ActivityState {
                 .cloned()
         });
         let Some(snapshot) = snapshot else {
-            self.invalidate();
+            self.reset_rates(None);
             return;
         };
         if snapshot.state != CaptureState::Available || snapshot.interval_ns == 0 {
-            self.invalidate();
+            self.reset_rates(None);
             return;
         }
         let stamp = (snapshot.session_id, snapshot.sequence);
@@ -305,14 +334,7 @@ impl ActivityState {
             return;
         }
         self.latest = Some(stamp);
-        // Incomplete identities are current observations only. Keeping one per interval would
-        // grow forever for an inaccessible process while pretending to identify lifetimes.
-        self.retained.retain(|key, _| key.born.is_some());
-        for row in self.retained.values_mut() {
-            row.upload_rate = Some(0.0);
-            row.download_rate = Some(0.0);
-            row.active = false;
-        }
+        self.reset_rates(Some(0.0));
         for traffic in &snapshot.processes {
             let identity = &traffic.identity;
             // An unresolved PID is an interval observation, never a claim about a process lifetime.
@@ -359,11 +381,13 @@ impl ActivityState {
             row.active = traffic.upload_bytes > 0 || traffic.download_bytes > 0;
         }
     }
-    fn invalidate(&mut self) {
+    fn reset_rates(&mut self, rate: Option<f64>) {
+        // Incomplete identities are current observations only. Keeping one per interval would
+        // grow forever for an inaccessible process while pretending to identify lifetimes.
         self.retained.retain(|key, _| key.born.is_some());
         for row in self.retained.values_mut() {
-            row.upload_rate = None;
-            row.download_rate = None;
+            row.upload_rate = rate;
+            row.download_rate = rate;
             row.active = false;
         }
     }
@@ -439,32 +463,9 @@ impl ActivityState {
             })
             .collect();
         let compare = |a: &ProcessDetailsRow, b: &ProcessDetailsRow| {
-            let result = match sort {
-                ProcessSort::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
-                ProcessSort::Pid => a
-                    .identity
-                    .as_ref()
-                    .map(|v| v.pid)
-                    .cmp(&b.identity.as_ref().map(|v| v.pid)),
-                ProcessSort::Started => a
-                    .identity
-                    .as_ref()
-                    .and_then(|v| v.started_at_100ns)
-                    .cmp(&b.identity.as_ref().and_then(|v| v.started_at_100ns)),
-                ProcessSort::Upload => a
-                    .upload_rate
-                    .unwrap_or(-1.0)
-                    .total_cmp(&b.upload_rate.unwrap_or(-1.0)),
-                ProcessSort::Download => a
-                    .download_rate
-                    .unwrap_or(-1.0)
-                    .total_cmp(&b.download_rate.unwrap_or(-1.0)),
-                ProcessSort::UploadTotal => a.upload_total.cmp(&b.upload_total),
-                ProcessSort::DownloadTotal => a.download_total.cmp(&b.download_total),
-            }
-            .then_with(|| a.name.cmp(&b.name))
-            .then_with(|| a.identity.cmp(&b.identity));
-            if descending { result.reverse() } else { result }
+            sort.compare_rows(a, b, descending, |left, right| {
+                left.to_lowercase().cmp(&right.to_lowercase())
+            })
         };
         groups.sort_by(|a, b| compare(&a.1, &b.1));
         let mut rows = Vec::new();

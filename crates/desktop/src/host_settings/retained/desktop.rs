@@ -20,10 +20,7 @@ impl HostSettingsStore {
     /// # Errors
     /// Reports persistence failures; the original source is never reopened.
     pub fn promote_retained_shortcuts(&self) -> io::Result<bool> {
-        let Some(mut receipt) = self.document()? else {
-            return Ok(false);
-        };
-        let Some(import) = self.retained()? else {
+        let Some((mut receipt, import)) = self.retained_with_receipt()? else {
             return Ok(false);
         };
         let mut entries = import.entries.clone();
@@ -80,9 +77,7 @@ impl HostSettingsStore {
         if receipt.get("ranking_options_baseline").is_some() || self.has_ranking_area_choice()? {
             return Ok(false);
         }
-        let Some(mut import) = self.retained()? else {
-            return Ok(false);
-        };
+        let mut import = self.decode_retained(&receipt)?;
         let current = ProcessRankingSettings::load(&self.root)?;
         let (candidate, keys) = import.ranking_candidate(&current);
         if keys.is_empty() {
@@ -153,7 +148,7 @@ impl HostSettingsStore {
         if native_exists {
             native.load()?;
         }
-        let Some(mut import) = self.retained()? else {
+        let Some((mut receipt, mut import)) = self.retained_with_receipt()? else {
             return Ok(false);
         };
         let mut candidate = TraySettings::default();
@@ -214,9 +209,6 @@ impl HostSettingsStore {
         if !changed {
             return Ok(false);
         }
-        let mut receipt = self
-            .document()?
-            .ok_or_else(|| io::Error::other("保留的配置导入记录不存在"))?;
         if mapped {
             native.save(candidate)?;
             receipt["tray_baseline"] = json!(candidate);
@@ -244,9 +236,7 @@ impl HostSettingsStore {
         if receipt.get("language_baseline").is_some() {
             return Ok(false);
         }
-        let Some(mut import) = self.retained()? else {
-            return Ok(false);
-        };
+        let mut import = self.decode_retained(&receipt)?;
         let Some(raw) = import.get("general", "language") else {
             return Ok(false);
         };
@@ -299,9 +289,7 @@ impl HostSettingsStore {
         if value.get("login_baseline").is_some() {
             return Ok(false);
         }
-        let Some(mut import) = self.retained()? else {
-            return Ok(false);
-        };
+        let mut import = self.decode_retained(&value)?;
         let Some(enabled) = import.get("general", "auto_run").and_then(parse_bool) else {
             return Ok(false);
         };

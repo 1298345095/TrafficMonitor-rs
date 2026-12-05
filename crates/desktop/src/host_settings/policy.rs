@@ -105,6 +105,12 @@ pub(super) fn partial_display_entry(entry: &ImportedPreference) -> bool {
     }
 }
 
+impl ReimportPolicy {
+    pub(super) fn preserves(self, key: &str, baseline: &Value, current: &Value) -> bool {
+        self == Self::PreserveChanges && !baseline_matches(key, Some(baseline), current)
+    }
+}
+
 pub(super) fn baseline_matches(key: &str, baseline: Option<&Value>, current: &Value) -> bool {
     let Some(baseline) = baseline.filter(|value| !value.is_null()) else {
         return false;

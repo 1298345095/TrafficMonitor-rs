@@ -267,22 +267,13 @@ impl GeoDatabase {
 }
 
 fn load_family(path: &Path, family: IpFamily) -> Result<xdb::Xdb, GeoResult> {
-    use std::io::Read as _;
-    let file = std::fs::File::open(path).map_err(|error| {
-        if error.kind() == std::io::ErrorKind::NotFound {
+    xdb::Xdb::open(path, family).map_err(|error| match error {
+        xdb::LoadError::Open(error) if error.kind() == std::io::ErrorKind::NotFound => {
             GeoResult::FamilyMissing(family)
-        } else {
-            GeoResult::Unavailable {
-                error: format!("{}: {error}", path.display()),
-            }
         }
-    })?;
-    let mut bytes = Vec::new();
-    file.take(128 * 1024 * 1024 + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|error| GeoResult::Unavailable {
+        xdb::LoadError::Open(error) | xdb::LoadError::Read(error) => GeoResult::Unavailable {
             error: format!("{}: {error}", path.display()),
-        })?;
-    xdb::Xdb::from_bytes(bytes, family)
-        .map_err(|error| GeoResult::InvalidDatabase { family, error })
+        },
+        xdb::LoadError::Invalid(error) => GeoResult::InvalidDatabase { family, error },
+    })
 }

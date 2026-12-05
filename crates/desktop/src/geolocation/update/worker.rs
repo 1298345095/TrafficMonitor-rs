@@ -2,9 +2,12 @@ use super::{
     DatabaseStamp, DownloadAttempt, GeoSources, GeoUpdateStatus, InstallState, Job, Reply,
     UpdateFailure, UpdatePhase,
 };
-use crate::geolocation::{GeoPaths, IpFamily, xdb::Xdb};
+use crate::geolocation::{
+    GeoPaths, IpFamily,
+    xdb::{LoadError, MAX_DATABASE_BYTES, Xdb},
+};
 use std::{
-    fs::{self, File},
+    fs,
     io::{Read, Write},
     path::{Path, PathBuf},
     sync::{
@@ -13,16 +16,14 @@ use std::{
     },
     time::Duration,
 };
-const MAX_BYTES: u64 = 128 * 1024 * 1024;
 fn valid(path: &Path, family: IpFamily) -> Result<(), UpdateFailure> {
-    let file = File::open(path).map_err(|error| UpdateFailure::io("open database", &error))?;
-    let mut bytes = Vec::new();
-    file.take(MAX_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|error| UpdateFailure::io("read database", &error))?;
-    Xdb::from_bytes(bytes, family)
+    Xdb::open(path, family)
         .map(drop)
-        .map_err(|error| UpdateFailure::new("validate database", error))
+        .map_err(|error| match error {
+            LoadError::Open(error) => UpdateFailure::io("open database", &error),
+            LoadError::Read(error) => UpdateFailure::io("read database", &error),
+            LoadError::Invalid(error) => UpdateFailure::new("validate database", error),
+        })
 }
 struct Staging(PathBuf);
 impl Drop for Staging {
@@ -76,7 +77,7 @@ fn download(
     let mut reader = response
         .body_mut()
         .with_config()
-        .limit(MAX_BYTES + 1)
+        .limit(MAX_DATABASE_BYTES + 1)
         .reader();
     let mut buffer = [0; 16 * 1024];
     let mut received = 0_u64;
@@ -94,7 +95,7 @@ fn download(
             break;
         }
         received += u64::try_from(length).expect("bounded read length");
-        if received > MAX_BYTES {
+        if received > MAX_DATABASE_BYTES {
             return Err(UpdateFailure::new(
                 "read response",
                 "database exceeds 128 MiB",
@@ -122,10 +123,6 @@ fn download(
     install.committed.fetch_add(1, Ordering::Release);
     Ok(())
 }
-#[allow(
-    clippy::too_many_lines,
-    reason = "keep sequential per-family validation, fallback and install transitions together"
-)]
 pub(super) fn run(
     root: &Path,
     sources: &GeoSources,
@@ -138,6 +135,14 @@ pub(super) fn run(
     if !current() {
         return;
     }
+    let publish = |status| {
+        output
+            .send(Reply {
+                generation: job.generation,
+                status,
+            })
+            .is_ok()
+    };
     let paths = GeoPaths::in_root(root);
     let mut status = GeoUpdateStatus {
         running: true,
@@ -150,11 +155,7 @@ pub(super) fn run(
         if !current() {
             return;
         }
-        let report = if family == IpFamily::V4 {
-            &mut status.ipv4
-        } else {
-            &mut status.ipv6
-        };
+        let report = status.family_mut(family);
         report.database_error = valid(&path, family).err();
         report.available = report.database_error.is_none();
         report.modified = fs::metadata(&path)
@@ -169,25 +170,21 @@ pub(super) fn run(
         });
         if !job.force && report.available && !due {
             report.phase = UpdatePhase::Current;
+        } else if candidates.is_empty() {
+            report.phase = UpdatePhase::Failed;
+            report.update_error = Some(UpdateFailure::new(
+                "source selection",
+                "no database sources configured",
+            ));
         } else {
             for source in candidates {
                 if !current() {
                     return;
                 }
-                let report = if family == IpFamily::V4 {
-                    &mut status.ipv4
-                } else {
-                    &mut status.ipv6
-                };
+                let report = status.family_mut(family);
                 report.phase = UpdatePhase::Downloading;
                 report.source = Some(source.clone());
-                if output
-                    .send(Reply {
-                        generation: job.generation,
-                        status: status.clone(),
-                    })
-                    .is_err()
-                {
+                if !publish(status.clone()) {
                     return;
                 }
                 let result = download(
@@ -202,11 +199,7 @@ pub(super) fn run(
                 if !current() {
                     return;
                 }
-                let report = if family == IpFamily::V4 {
-                    &mut status.ipv4
-                } else {
-                    &mut status.ipv6
-                };
+                let report = status.family_mut(family);
                 report.attempts.push(DownloadAttempt {
                     source: source.clone(),
                     error: result.as_ref().err().cloned(),
@@ -220,15 +213,6 @@ pub(super) fn run(
                         report.modified = fs::metadata(&path)
                             .ok()
                             .and_then(|value| value.modified().ok());
-                        if output
-                            .send(Reply {
-                                generation: job.generation,
-                                status: status.clone(),
-                            })
-                            .is_err()
-                        {
-                            return;
-                        }
                         break;
                     }
                     Err(error) => {
@@ -237,32 +221,11 @@ pub(super) fn run(
                     }
                 }
             }
-            let report = if family == IpFamily::V4 {
-                &mut status.ipv4
-            } else {
-                &mut status.ipv6
-            };
-            if candidates.is_empty() {
-                report.phase = UpdatePhase::Failed;
-                report.update_error = Some(UpdateFailure::new(
-                    "source selection",
-                    "no database sources configured",
-                ));
-            }
         }
-        if output
-            .send(Reply {
-                generation: job.generation,
-                status: status.clone(),
-            })
-            .is_err()
-        {
+        if !publish(status.clone()) {
             return;
         }
     }
     status.running = false;
-    let _ = output.send(Reply {
-        generation: job.generation,
-        status,
-    });
+    publish(status);
 }

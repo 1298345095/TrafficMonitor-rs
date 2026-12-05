@@ -6,11 +6,12 @@ use super::{
     candidates::{appearance_candidate, parse_bool, shortcut_candidate, skin_candidate},
     errors::at_context,
     policy::{
-        baseline_matches, mark_partial_appearance_colors, mark_protected_appearance_units,
-        partial_display_entry, protect_inherited_appearance_units,
+        mark_partial_appearance_colors, mark_protected_appearance_units, partial_display_entry,
+        protect_inherited_appearance_units,
     },
     receipt::{
         display_value, entries_value, floating_value, notification_value, ranking_options_value,
+        shortcut_baseline,
     },
     report::completion_summary,
     windows_error,
@@ -142,7 +143,6 @@ impl HostSettingsStore {
             .collect();
         let language_store = LanguageStore::new(&self.root);
         let language = language_store.load()?;
-        let has_native_language = language_store.path().try_exists()?;
         let language_candidate = import
             .get("general", "language")
             .and_then(|raw| LanguageSettings::from_legacy(raw).ok());
@@ -158,22 +158,10 @@ impl HostSettingsStore {
             login_candidate.login_startup_enabled = enabled;
             login_keys.push(("general", "auto_run"));
         }
-        let baseline = prior
-            .as_ref()
-            .and_then(|v| v.get("display_baseline"))
-            .filter(|v| !v.is_null());
-        let preserve = prior.is_some()
-            && policy == ReimportPolicy::PreserveChanges
-            && baseline != Some(&display_value(&current));
-        // An older receipt with no known baseline cannot authorize a later
-        // automatic activation merely because a Preserve reimport was attempted.
-        let retained_display_baseline = baseline.cloned().unwrap_or_else(|| {
-            if prior.is_some() {
-                Value::Null
-            } else {
-                display_value(&current)
-            }
-        });
+        let current_display = display_value(&current);
+        let display_baseline =
+            self.group_baseline(prior.as_ref(), "display_baseline", &current_display)?;
+        let preserve = policy.preserves("display_baseline", &display_baseline, &current_display);
         let mut entries = import.entries.clone();
         for entry in &mut entries {
             if entry.effective() && mapped.contains(&(entry.section.as_str(), entry.key.as_str())) {
@@ -185,51 +173,26 @@ impl HostSettingsStore {
                 .into();
             }
         }
-        let mut value = json!({"version":1,"source":import.source.to_string_lossy(),"encoding":import.encoding,"source_bytes":import.source_bytes,"entries":entries_value(&entries), "display_baseline":retained_display_baseline, "notifications_baseline":prior.as_ref().and_then(|v| v.get("notifications_baseline")).cloned().unwrap_or_else(||notification_value(&notifications)), "updates_baseline":prior.as_ref().and_then(|v| v.get("updates_baseline")).cloned().unwrap_or_else(||json!(updates.check_at_startup))});
-        value["login_baseline"] = prior
-            .as_ref()
-            .and_then(|v| v.get("login_baseline"))
-            .cloned()
-            .unwrap_or_else(|| {
-                if prior.is_some() && self.root.join("login-settings.json").exists() {
-                    Value::Null
-                } else {
-                    json!(login.login_startup_enabled)
-                }
-            });
-        // A pre-floating receipt cannot authorize overwriting an existing native file.
-        // Keep an unknown baseline unknown until an explicit replacement is selected.
-        value["floating_baseline"] = match prior.as_ref().and_then(|v| v.get("floating_baseline")) {
-            Some(baseline) => baseline.clone(),
-            None if prior.is_some() && floating_store.path().try_exists()? => Value::Null,
-            None => floating_value(&floating),
-        };
-        value["ranking_options_baseline"] = match prior
-            .as_ref()
-            .and_then(|v| v.get("ranking_options_baseline"))
-        {
-            Some(baseline) => baseline.clone(),
-            None if prior.is_some() && self.has_ranking_area_choice()? => Value::Null,
-            None => ranking_options_value(&ranking),
-        };
-        value["skins_baseline"] = match prior.as_ref().and_then(|v| v.get("skins_baseline")) {
-            Some(baseline) => baseline.clone(),
-            None if prior.is_some() && skin_store.path().try_exists()? => Value::Null,
-            None => json!(skins),
-        };
-        value["language_baseline"] = match prior.as_ref().and_then(|v| v.get("language_baseline")) {
-            Some(baseline) => baseline.clone(),
-            None if has_native_language => Value::Null,
-            None => json!(language),
-        };
-        value["appearance_baseline"] = match prior
-            .as_ref()
-            .and_then(|value| value.get("appearance_baseline"))
-        {
-            Some(baseline) => baseline.clone(),
-            None if prior.is_some() && appearance_store.path().try_exists()? => Value::Null,
-            None => json!(appearance),
-        };
+        let mut value = json!({
+            "version": 1,
+            "source": import.source.to_string_lossy(),
+            "encoding": import.encoding,
+            "source_bytes": import.source_bytes,
+            "entries": entries_value(&entries),
+            "display_baseline": display_baseline,
+        });
+        for (key, native) in [
+            ("notifications_baseline", notification_value(&notifications)),
+            ("updates_baseline", json!(updates.check_at_startup)),
+            ("login_baseline", json!(login.login_startup_enabled)),
+            ("floating_baseline", floating_value(&floating)),
+            ("ranking_options_baseline", ranking_options_value(&ranking)),
+            ("skins_baseline", json!(skins)),
+            ("language_baseline", json!(language)),
+            ("appearance_baseline", json!(appearance)),
+        ] {
+            value[key] = self.group_baseline(prior.as_ref(), key, &native)?;
+        }
         self.write(&value)?;
         if !preserve && !mapped.is_empty() {
             store.save(&candidate).map_err(|e| {
@@ -266,7 +229,6 @@ impl HostSettingsStore {
             &mut entries,
             "notifications_baseline",
             &notification_keys,
-            prior.is_some(),
             policy,
             &notification_value(&notifications),
             notification_value(&notification_candidate),
@@ -279,7 +241,6 @@ impl HostSettingsStore {
             &mut entries,
             "updates_baseline",
             &update_keys,
-            prior.is_some(),
             policy,
             &json!(updates.check_at_startup),
             json!(update_candidate.check_at_startup),
@@ -292,7 +253,6 @@ impl HostSettingsStore {
             &mut entries,
             "login_baseline",
             &login_keys,
-            prior.is_some(),
             policy,
             &json!(login.login_startup_enabled),
             json!(login_candidate.login_startup_enabled),
@@ -327,7 +287,6 @@ impl HostSettingsStore {
             &mut entries,
             "floating_baseline",
             &floating_keys,
-            prior.is_some(),
             policy,
             &floating_value(&floating),
             floating_value(&floating_candidate),
@@ -362,7 +321,6 @@ impl HostSettingsStore {
             &mut entries,
             "skins_baseline",
             &skin_keys,
-            prior.is_some(),
             policy,
             &json!(skins),
             json!(skin_candidate),
@@ -389,7 +347,6 @@ impl HostSettingsStore {
             &mut ranking_entries,
             "ranking_options_baseline",
             &ranking_keys,
-            prior.is_some(),
             policy,
             &ranking_options_value(&ranking),
             ranking_options_value(&ranking_candidate),
@@ -429,7 +386,6 @@ impl HostSettingsStore {
                 &mut entries,
                 "language_baseline",
                 &language_keys,
-                prior.is_some() || has_native_language,
                 policy,
                 &json!(language),
                 json!(candidate),
@@ -453,7 +409,6 @@ impl HostSettingsStore {
             &mut entries,
             "appearance_baseline",
             &appearance_keys,
-            prior.is_some(),
             policy,
             &json!(appearance),
             json!(appearance_candidate),
@@ -481,26 +436,13 @@ impl HostSettingsStore {
             if keys.is_empty() {
                 continue;
             }
-            value[host.baseline()] = prior
-                .as_ref()
-                .and_then(|value| value.get(host.baseline()))
-                .cloned()
-                .unwrap_or_else(|| {
-                    if shortcuts.path(host).exists() {
-                        Value::Null
-                    } else {
-                        json!(current)
-                    }
-                });
-            if shortcuts.has_native_choice(host)? && policy == ReimportPolicy::PreserveChanges {
-                value[host.baseline()] = Value::Null;
-            }
+            value[host.baseline()] =
+                shortcut_baseline(prior.as_ref(), &shortcuts, host, &current, policy)?;
             let (_, error) = apply_group(
                 &mut value,
                 &mut entries,
                 host.baseline(),
                 &keys,
-                prior.is_some() || shortcuts.path(host).try_exists()?,
                 policy,
                 &json!(current),
                 json!(candidate),
@@ -555,7 +497,6 @@ fn apply_group(
     entries: &mut [ImportedPreference],
     baseline_key: &str,
     keys: &[(&str, &str)],
-    repeated: bool,
     policy: ReimportPolicy,
     current: &Value,
     candidate: Value,
@@ -564,9 +505,7 @@ fn apply_group(
     if keys.is_empty() {
         return (false, None);
     }
-    let preserve = repeated
-        && policy == ReimportPolicy::PreserveChanges
-        && !baseline_matches(baseline_key, value.get(baseline_key), current);
+    let preserve = policy.preserves(baseline_key, &value[baseline_key], current);
     let (status, applied, error_code) = if preserve {
         (
             "未生效：保留新版修改；可勾选覆盖后再次导入".into(),

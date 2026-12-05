@@ -430,23 +430,8 @@ fn project_rows(
             connection_count: None,
         })
         .collect();
-    rows.sort_by(|a, b| {
-        let order = match sort {
-            ProcessSort::Upload => a
-                .upload_rate
-                .unwrap_or(-1.0)
-                .total_cmp(&b.upload_rate.unwrap_or(-1.0)),
-            ProcessSort::Download => a
-                .download_rate
-                .unwrap_or(-1.0)
-                .total_cmp(&b.download_rate.unwrap_or(-1.0)),
-            ProcessSort::UploadTotal => a.upload_total.cmp(&b.upload_total),
-            ProcessSort::DownloadTotal => a.download_total.cmp(&b.download_total),
-            _ => a.name.cmp(&b.name),
-        }
-        .then_with(|| a.name.cmp(&b.name));
-        if descending { order.reverse() } else { order }
-    });
+    // History is grouped by exact name. PID and start time are absent on every row.
+    rows.sort_by(|a, b| sort.compare_rows(a, b, descending, str::cmp));
     rows
 }
 fn at_path(path: &Path, error: impl std::fmt::Display) -> io::Error {

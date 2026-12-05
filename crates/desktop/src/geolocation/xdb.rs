@@ -1,6 +1,19 @@
 //! The local ip2region xdb byte format (v2 IPv4; v3 IPv4/IPv6).
 use super::{IpFamily, Region};
-use std::net::IpAddr;
+use std::{
+    fs::File,
+    io::{self, Read},
+    net::IpAddr,
+    path::Path,
+};
+
+pub(super) const MAX_DATABASE_BYTES: u64 = 128 * 1024 * 1024;
+
+pub(super) enum LoadError {
+    Open(io::Error),
+    Read(io::Error),
+    Invalid(String),
+}
 
 const VECTOR_END: usize = 256 + 524_288;
 const INVALID: &str = "无效 xdb 数据库";
@@ -28,10 +41,20 @@ fn u32_at(bytes: &[u8], offset: usize) -> Result<usize, String> {
         .ok_or_else(|| INVALID.into())
 }
 impl Xdb {
+    pub(super) fn open(path: &Path, family: IpFamily) -> Result<Self, LoadError> {
+        let file = File::open(path).map_err(LoadError::Open)?;
+        let mut bytes = Vec::new();
+        // Read one extra byte so an oversized database is rejected even if its prefix is valid.
+        file.take(MAX_DATABASE_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(LoadError::Read)?;
+        Self::from_bytes(bytes, family).map_err(LoadError::Invalid)
+    }
+
     /// # Errors
     /// Rejects an incompatible or malformed local database.
     pub fn from_bytes(bytes: Vec<u8>, family: IpFamily) -> Result<Self, String> {
-        if bytes.len() < VECTOR_END || bytes.len() > 128 * 1024 * 1024 {
+        if bytes.len() < VECTOR_END || bytes.len() as u64 > MAX_DATABASE_BYTES {
             return Err(INVALID.into());
         }
         let version = u16_at(&bytes, 0)?;

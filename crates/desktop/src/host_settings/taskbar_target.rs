@@ -46,10 +46,7 @@ impl HostSettingsStore {
     /// # Errors
     /// Reports settings/receipt failure and restores the old settings on receipt failure.
     pub fn promote_retained_taskbar_target(&self) -> io::Result<bool> {
-        let Some(import) = self.retained()? else {
-            return Ok(false);
-        };
-        let Some(mut receipt) = self.document()? else {
+        let Some((mut receipt, import)) = self.retained_with_receipt()? else {
             return Ok(false);
         };
         let data = UserData::open_at(&self.root)?;

@@ -15,7 +15,7 @@ impl HostSettingsStore {
         if native.path().try_exists()? {
             return Ok(false);
         }
-        let Some(mut import) = self.retained()? else {
+        let Some((mut receipt, mut import)) = self.retained_with_receipt()? else {
             return Ok(false);
         };
         let mut candidate = SkinThemeSettings::default();
@@ -48,9 +48,6 @@ impl HostSettingsStore {
         if !found {
             return Ok(false);
         }
-        let mut receipt = self
-            .document()?
-            .ok_or_else(|| io::Error::other("保留的导入记录不存在"))?;
         native.save(&candidate)?;
         for entry in &mut import.entries {
             if entry.effective()
@@ -84,16 +81,13 @@ impl HostSettingsStore {
         if native.path().try_exists()? {
             return Ok(false);
         }
-        let Some(mut import) = self.retained()? else {
+        let Some((mut receipt, mut import)) = self.retained_with_receipt()? else {
             return Ok(false);
         };
         let (candidate, keys) = skin_candidate(&import, &SkinSettings::default());
         if keys.is_empty() {
             return Ok(false);
         }
-        let mut receipt = self
-            .document()?
-            .ok_or_else(|| io::Error::other("保留的导入记录不存在"))?;
         native.save(&candidate)?;
         for entry in &mut import.entries {
             if entry.effective() && keys.contains(&(entry.section.clone(), entry.key.clone())) {
