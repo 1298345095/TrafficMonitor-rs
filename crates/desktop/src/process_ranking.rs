@@ -16,24 +16,6 @@ pub enum RankingColorMode {
     Dark,
     Light,
 }
-impl RankingColorMode {
-    /// Resolve the shared process-details/ranking preference. Forced modes never
-    /// consult the system; an unavailable app-theme preference falls back to light.
-    #[must_use]
-    pub fn is_dark(self) -> bool {
-        match self {
-            Self::Dark => true,
-            Self::Light => false,
-            Self::System => system_app_dark(),
-        }
-    }
-}
-fn system_app_dark() -> bool {
-    crate::registry::current_user_dword(
-        r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
-        "AppsUseLightTheme",
-    ) == Some(0)
-}
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[allow(
     clippy::struct_excessive_bools,
