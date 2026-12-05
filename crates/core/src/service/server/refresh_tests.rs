@@ -140,7 +140,7 @@ fn delivery_byte_budget_splits_frames_and_accounts_for_every_evicted_interval() 
             identity: ProcessIdentity {
                 pid,
                 started_at_100ns: Some(1),
-                name: "x".repeat(256),
+                name: "x".repeat(256).into(),
             },
             upload_bytes: 200,
             download_bytes: 0,

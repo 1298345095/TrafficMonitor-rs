@@ -84,7 +84,7 @@ fn owner_selection_crossing_is_starting_in_both_the_reply_and_fixture_bucket() {
     let identity = ProcessIdentity {
         pid,
         started_at_100ns: Some(birth),
-        name: String::new(),
+        name: "".into(),
     };
     let table = NetworkTopology {
         automatic_interface: Some(7),
@@ -191,7 +191,7 @@ fn arm_requires_the_selected_fresh_published_etw_boundary() {
     let identity = ProcessIdentity {
         pid,
         started_at_100ns: Some(birth),
-        name: String::new(),
+        name: "".into(),
     };
     let table = NetworkTopology {
         automatic_interface: Some(7),

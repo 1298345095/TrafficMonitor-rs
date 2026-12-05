@@ -34,7 +34,7 @@ pub(super) fn poll_with(api: &mut impl TcpApi) -> Result<Vec<TcpObservation>, Ca
                 ProcessIdentity {
                     pid: row.pid,
                     started_at_100ns: None,
-                    name: format!("PID {}", row.pid),
+                    name: smol_str::format_smolstr!("PID {}", row.pid),
                 },
                 Err(error),
             ),

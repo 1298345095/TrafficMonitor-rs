@@ -521,7 +521,7 @@ fn gpu_process_ellipsis_preserves_rate_and_vertical_cells_at_multiple_dpis() {
                 identity: ProcessIdentity {
                     pid: 42,
                     started_at_100ns: Some(100),
-                    name,
+                    name: name.into(),
                 },
                 upload_bytes: 1024,
                 download_bytes: 2048,

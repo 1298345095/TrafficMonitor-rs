@@ -326,7 +326,7 @@ impl ActivityState {
                 .entry(key)
                 .or_insert_with(|| ProcessDetailsRow {
                     identity: Some(identity.clone()),
-                    name: identity.name.clone(),
+                    name: identity.name.to_string(),
                     group: false,
                     child: false,
                     count: 1,
@@ -339,7 +339,7 @@ impl ActivityState {
                 });
             // A later failed query must never erase a name already obtained for this lifetime.
             if !identity.name.is_empty() && !identity.name.starts_with("PID ") {
-                row.name.clone_from(&identity.name);
+                identity.name.as_str().clone_into(&mut row.name);
                 row.identity = Some(identity.clone());
             }
             row.upload_total = row.upload_total.saturating_add(traffic.upload_bytes);

@@ -303,8 +303,8 @@ impl ProcessHistory {
             for process in &snapshot.processes {
                 changed |= process.upload_bytes != 0
                     || process.download_bytes != 0
-                    || !day.contains_key(&process.identity.name);
-                let total = day.entry(process.identity.name.clone()).or_default();
+                    || !day.contains_key(process.identity.name.as_str());
+                let total = day.entry(process.identity.name.to_string()).or_default();
                 total.upload = total
                     .upload
                     .checked_add(process.upload_bytes)

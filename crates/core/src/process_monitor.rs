@@ -22,6 +22,7 @@ pub use udp_fallback::{FallbackReason, UdpCoverage};
 
 use crate::network::NetworkSelection;
 use serde::{Deserialize, Serialize};
+use smol_str::SmolStr;
 use std::net::SocketAddr;
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
@@ -50,7 +51,8 @@ pub struct ProcessIdentity {
     pub pid: u32,
     /// Windows creation FILETIME, when the process can still be identified.
     pub started_at_100ns: Option<u64>,
-    pub name: String,
+    /// Reused during event aggregation: short names stay inline, long names share storage.
+    pub name: SmolStr,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

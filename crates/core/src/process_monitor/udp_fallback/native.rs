@@ -489,7 +489,7 @@ impl ProcessPin {
             identity: ProcessIdentity {
                 pid,
                 started_at_100ns: (birth > 0).then_some(birth),
-                name,
+                name: name.into(),
             },
         })
     }

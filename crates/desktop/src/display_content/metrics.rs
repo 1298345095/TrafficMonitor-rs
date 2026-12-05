@@ -99,7 +99,18 @@ impl DisplaySettings {
         ranking: &ProcessRanking,
         show_name: bool,
     ) -> DisplayContent {
-        let mut content = self.content(snapshot);
+        self.content_for_items_with_processes(snapshot, self.items(), ranking, show_name)
+    }
+
+    /// A compact floating projection may be empty without changing the saved selection.
+    pub(crate) fn content_for_items_with_processes(
+        &self,
+        snapshot: Option<&BaseSnapshot>,
+        items: &[MonitorItem],
+        ranking: &ProcessRanking,
+        show_name: bool,
+    ) -> DisplayContent {
+        let mut content = self.content_for_items(snapshot, items);
         content.edit_rows(|row| {
             let item = row.value.item;
             let direction = match item {

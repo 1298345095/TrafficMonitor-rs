@@ -146,15 +146,13 @@ impl Shared {
         let identity = self
             .identities
             .resolve(event.pid, timestamp, &mut resolve_identity);
-        let diagnostic_identity = if self.fixture_wants_pid(event.pid, timestamp) {
-            resolve_identity(event.pid, timestamp)
-        } else {
-            identity.clone()
-        };
+        let verified_identity = self
+            .fixture_wants_pid(event.pid, timestamp)
+            .then(|| resolve_identity(event.pid, timestamp));
         if let Some(projection) = self.fixture_projection(
             timestamp,
             event,
-            &diagnostic_identity,
+            verified_identity.as_ref().unwrap_or(&identity),
             Accounting::SentToSampler,
         ) {
             record_evidence(projection);

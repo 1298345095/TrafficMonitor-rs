@@ -101,7 +101,7 @@ mod tests {
             identity: ProcessIdentity {
                 pid: 12,
                 started_at_100ns: Some(34),
-                name,
+                name: name.into(),
             },
             upload_bytes: 56,
             download_bytes: 78,

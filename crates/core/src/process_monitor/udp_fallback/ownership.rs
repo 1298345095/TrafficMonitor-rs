@@ -171,7 +171,7 @@ mod tests {
                     |pid, _| Ok(ProcessIdentity {
                         pid,
                         started_at_100ns: birth,
-                        name: String::new()
+                        name: "".into()
                     })
                 )
                 .is_err()

@@ -9,6 +9,25 @@ use traffic_monitor_rs::{
 };
 
 #[test]
+fn the_full_monitor_item_set_preserves_settings_and_saved_order() {
+    let root = tempfile::tempdir().unwrap();
+    let data = UserData::open_at(root.path()).unwrap();
+    let settings = DisplaySettings::new(
+        MonitorItem::ALL.to_vec(),
+        NetworkUnit::AutomaticBits,
+        MemoryUnit::Gibibytes,
+        500,
+    )
+    .unwrap();
+    let store = SettingsStore::new(&data);
+    store.save(&settings).unwrap();
+    let loaded = store.load().unwrap().settings;
+    assert_eq!(loaded, settings);
+    assert_eq!(loaded.items(), MonitorItem::ALL);
+    root.close().unwrap();
+}
+
+#[test]
 fn native_taskbar_position_is_backward_compatible_and_survives_item_edits() {
     use traffic_monitor_rs::display_settings::NativeTaskbarPosition as Position;
     let root = std::env::temp_dir().join(format!("tm-native-position-{}", std::process::id()));

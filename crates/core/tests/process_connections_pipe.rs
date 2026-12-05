@@ -26,7 +26,7 @@ fn connection_payload_fits_with_maximum_traffic_and_stays_unavailable_after_rele
     let identity = ProcessIdentity {
         pid: 40,
         started_at_100ns: Some(100),
-        name: "😀".repeat(256),
+        name: "😀".repeat(256).into(),
     };
     let row = ConnectionRow {
         protocol: Protocol::Tcp,

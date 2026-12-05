@@ -193,3 +193,31 @@ fn an_unready_attachment_can_explain_evidence_without_accounting_traffic() {
         [] as [crate::process_monitor::ProcessTraffic; 0]
     );
 }
+
+#[test]
+fn fixture_evidence_rechecks_cached_identity_without_relabeling_accounted_traffic() {
+    let mut state = Shared::new(77, Instant::now(), None);
+    state.fixture = Some(fixture());
+    let timestamp = filetime_now();
+    let mut queries = 0;
+    let mut evidence = 0;
+    for birth in [100, 200] {
+        state.record_network(
+            timestamp,
+            event(42),
+            |pid, _| {
+                queries += 1;
+                identity(pid, Some(birth))
+            },
+            |_| evidence += 1,
+        );
+    }
+    // First cache miss + two independent diagnostic queries. The second process
+    // lifetime cannot produce pinned fixture evidence or replace the cached identity.
+    assert_eq!(queries, 3);
+    assert_eq!(evidence, 1);
+    let snapshot = state.sampler.sample(Duration::from_secs(1), 1000);
+    assert_eq!(snapshot.processes.len(), 1);
+    assert_eq!(snapshot.processes[0].identity.started_at_100ns, Some(100));
+    assert_eq!(snapshot.processes[0].upload_bytes, 8192);
+}

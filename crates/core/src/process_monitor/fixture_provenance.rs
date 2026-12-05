@@ -658,7 +658,7 @@ mod tests {
                 &ProcessIdentity {
                     pid: 42,
                     started_at_100ns: Some(123),
-                    name: String::new(),
+                    name: "".into(),
                 },
                 record(),
             );
@@ -785,7 +785,7 @@ mod tests {
             let identity = ProcessIdentity {
                 pid: 42,
                 started_at_100ns: Some(123),
-                name: String::new(),
+                name: "".into(),
             };
             handle.record(&identity, record());
             let mut next = record();
@@ -892,7 +892,7 @@ mod tests {
             &ProcessIdentity {
                 pid: 42,
                 started_at_100ns: Some(123),
-                name: String::new(),
+                name: "".into(),
             },
             event,
         );

@@ -1311,7 +1311,7 @@ fn appearance_reflows_long_labels_and_digits_without_reserving_runtime_process_n
         .unwrap();
         let before = display.status().unwrap().view;
         snapshot.sequence = 2;
-        snapshot.processes[0].identity.name = "long-runtime-name-without-spaces-".repeat(20);
+        snapshot.processes[0].identity.name = "long-runtime-name-without-spaces-".repeat(20).into();
         ranking.observe(Some(&snapshot));
         display
             .update(appearance.content(
@@ -2735,8 +2735,9 @@ fn process_rows_keep_width_for_long_names_and_post_the_clicked_direction() {
         .unwrap();
         let before = display.status().unwrap();
         snapshot.sequence = 2;
-        snapshot.processes[0].identity.name =
-            "非常长的进程名称-long-name-with-no-spaces-".repeat(15);
+        snapshot.processes[0].identity.name = "非常长的进程名称-long-name-with-no-spaces-"
+            .repeat(15)
+            .into();
         ranking.observe(Some(&snapshot));
         display
             .update(settings.content_with_processes(None, &ranking, true))

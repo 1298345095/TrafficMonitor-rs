@@ -57,7 +57,7 @@ pub(super) fn resolve(pid: u32, event_time: i64) -> ProcessIdentity {
     let mut result = ProcessIdentity {
         pid,
         started_at_100ns: None,
-        name: format!("PID {pid} (身份不可用)"),
+        name: smol_str::format_smolstr!("PID {pid} (身份不可用)"),
     };
     // SAFETY: read-only process query, uniquely-owned returned handle.
     let Ok(handle) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }) else {

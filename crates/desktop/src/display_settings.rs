@@ -6,5 +6,7 @@ mod model;
 mod store;
 
 pub use crate::display_content::{DisplayContent, DisplayValue};
-pub use model::{DisplaySettings, MemoryUnit, MonitorItem, NativeTaskbarPosition, NetworkUnit};
+pub use model::{
+    DisplaySettings, MemoryUnit, MonitorItem, MonitorItems, NativeTaskbarPosition, NetworkUnit,
+};
 pub use store::{LoadedSettings, SettingsError, SettingsStore};

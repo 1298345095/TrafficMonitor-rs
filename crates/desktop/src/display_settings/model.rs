@@ -1,5 +1,6 @@
 //! Validated display choices and their unit semantics.
 use crate::{localization::text, monitor::CpuUsageMethod};
+use smallvec::{SmallVec, smallvec};
 use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -84,6 +85,9 @@ impl MonitorItem {
     }
 }
 
+/// Ordered built-in monitor items, stored inline for the complete supported set.
+pub type MonitorItems = SmallVec<[MonitorItem; MonitorItem::ALL.len()]>;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NetworkUnit {
     AutomaticBytes,
@@ -144,7 +148,7 @@ impl MemoryUnit {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DisplaySettings {
-    items: Vec<MonitorItem>,
+    items: MonitorItems,
     network_unit: NetworkUnit,
     memory_unit: MemoryUnit,
     refresh_ms: u32,
@@ -158,7 +162,7 @@ pub struct DisplaySettings {
 impl Default for DisplaySettings {
     fn default() -> Self {
         Self {
-            items: vec![
+            items: smallvec![
                 MonitorItem::Upload,
                 MonitorItem::Download,
                 MonitorItem::Cpu,
@@ -199,7 +203,7 @@ impl DisplaySettings {
             return Err(text("ui.the_interval_must_be_an_integer_from_250_to_3000_ms").into());
         }
         Ok(Self {
-            items,
+            items: items.into_iter().collect(),
             network_unit,
             memory_unit,
             refresh_ms,

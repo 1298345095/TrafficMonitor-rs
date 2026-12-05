@@ -23,6 +23,64 @@ fn fixture() -> PathBuf {
 }
 
 #[test]
+fn floating_projection_preserves_all_item_order_and_allows_empty_compact_rows() {
+    use traffic_monitor_rs::{
+        display_settings::{
+            DisplaySettings, MemoryUnit, MonitorItem, NativeTaskbarPosition, NetworkUnit,
+        },
+        host_shortcuts::floating_content,
+        process_ranking::ProcessRanking,
+    };
+    let settings = DisplaySettings::new(
+        MonitorItem::ALL.to_vec(),
+        NetworkUnit::AutomaticBits,
+        MemoryUnit::Gibibytes,
+        500,
+    )
+    .unwrap()
+    .with_native_taskbar_position(NativeTaskbarPosition::BeforeNotificationArea);
+    let original = settings.clone();
+    let ranking = ProcessRanking::default();
+    let mut expected: Vec<_> = MonitorItem::ALL
+        .into_iter()
+        .filter(|item| !matches!(item, MonitorItem::Cpu | MonitorItem::Memory))
+        .collect();
+    for large in [false, true] {
+        if large {
+            expected.extend([MonitorItem::Cpu, MonitorItem::Memory]);
+        }
+        let content = floating_content(&settings, None, &ranking, true, large);
+        assert_eq!(
+            content
+                .items()
+                .iter()
+                .map(|row| row.item)
+                .collect::<Vec<_>>(),
+            expected
+        );
+        assert_eq!(
+            content.native_taskbar_position(),
+            settings.native_taskbar_position()
+        );
+        assert_eq!(content.lines().len(), expected.len());
+        assert_eq!(content.width_hints().len(), expected.len());
+    }
+    assert_eq!(settings, original);
+
+    let resource_only = settings
+        .with_items(vec![MonitorItem::Memory, MonitorItem::Cpu])
+        .unwrap();
+    let compact = floating_content(&resource_only, None, &ranking, true, false);
+    assert_eq!(compact.items(), []);
+    assert_eq!(compact.lines(), [] as [String; 0]);
+    assert_eq!(compact.width_hints(), [] as [String; 0]);
+    assert_eq!(
+        resource_only.items(),
+        &[MonitorItem::Memory, MonitorItem::Cpu]
+    );
+}
+
+#[test]
 fn pinned_host_choices_keep_the_distinct_none_ordinals() {
     assert_eq!(
         Host::Floating.choices(),
@@ -154,11 +212,11 @@ fn more_info_changes_cpu_memory_without_losing_process_rows_or_device_choices() 
         original
     );
     assert_eq!(
-        traffic_monitor_rs::host_shortcuts::floating_items(&original, false),
-        vec![MonitorItem::Upload, MonitorItem::ProcessUpload]
+        traffic_monitor_rs::host_shortcuts::floating_items(&original, false).as_slice(),
+        &[MonitorItem::Upload, MonitorItem::ProcessUpload]
     );
     assert_eq!(
-        traffic_monitor_rs::host_shortcuts::floating_items(&original, true),
+        traffic_monitor_rs::host_shortcuts::floating_items(&original, true).as_slice(),
         original.items()
     );
 }

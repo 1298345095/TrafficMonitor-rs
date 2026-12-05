@@ -17,6 +17,7 @@ self-contained = ["dep:windows-reactor-setup"]
 anyhow.workspace = true
 thiserror.workspace = true
 tempfile.workspace = true
+smallvec.workspace = true
 traffic-monitor-core.workspace = true
 traffic-monitor-taskbar-layout = { path = "../taskbar-layout" }
 arc-swap.workspace = true

@@ -1,6 +1,6 @@
 //! Ordinary-user host shortcuts. Loading preferences never dispatches or starts a process.
 use crate::{
-    display_settings::{DisplayContent, DisplaySettings, MonitorItem},
+    display_settings::{DisplayContent, DisplaySettings, MonitorItem, MonitorItems},
     monitor::BaseSnapshot,
     process_ranking::ProcessRanking,
 };
@@ -15,8 +15,8 @@ pub const FLOATING_SHORTCUT_MESSAGE: u32 = windows::Win32::UI::WindowsAndMessagi
 /// The builtin floating view follows the existing compact/large skin choice independently of
 /// taskbar CPU/memory visibility. A loaded skin supplies its own layout instead.
 #[must_use]
-pub fn floating_items(settings: &DisplaySettings, large: bool) -> Vec<MonitorItem> {
-    let mut items: Vec<_> = settings
+pub fn floating_items(settings: &DisplaySettings, large: bool) -> MonitorItems {
+    let mut items: MonitorItems = settings
         .items()
         .iter()
         .copied()
@@ -36,12 +36,7 @@ pub fn floating_content(
     large: bool,
 ) -> DisplayContent {
     let items = floating_items(settings, large);
-    match settings.with_items(items.clone()) {
-        Ok(view) => view.content_with_processes(snapshot, ranking, show_name),
-        // The taskbar requires a nonempty saved selection. A compact floating projection can
-        // temporarily have no rows when the taskbar contains only CPU/memory.
-        Err(_) => settings.content_for_items(snapshot, &items),
-    }
+    settings.content_for_items_with_processes(snapshot, &items, ranking, show_name)
 }
 /// # Errors
 /// Keeps the existing display invariant that at least one taskbar item remains selected.

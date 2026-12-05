@@ -509,7 +509,7 @@ fn attribution_diagnostics_bound_sensitive_rows_and_report_all_omissions() {
             ProcessIdentity {
                 pid: 42,
                 started_at_100ns: Some(123),
-                name: "界".repeat(300),
+                name: "界".repeat(300).into(),
             },
             NetworkEventBytes {
                 pid: 42,
