@@ -26,6 +26,10 @@ impl CaptureRetry {
             self.failures = 0;
         }
     }
+    /// Ends the stable-capture window without scheduling a new attempt.
+    pub fn interrupted(&mut self) {
+        self.healthy_since = None;
+    }
     #[must_use]
     pub fn attempt(&self) -> u32 {
         self.failures.saturating_add(1)
@@ -35,6 +39,24 @@ impl CaptureRetry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_interruption_restarts_only_the_health_window() {
+        let seconds = Duration::from_secs;
+        let mut retry = CaptureRetry::default();
+        retry.failed(seconds(0));
+        retry.failed(seconds(1));
+        retry.interrupted();
+        assert!(!retry.due(seconds(2)));
+        assert!(retry.due(seconds(3)));
+        retry.healthy(seconds(3));
+        retry.interrupted();
+        retry.healthy(seconds(70));
+        retry.healthy(seconds(129));
+        assert_eq!(retry.attempt(), 3);
+        retry.healthy(seconds(130));
+        assert_eq!(retry.attempt(), 1);
+    }
 
     #[test]
     fn capture_failures_back_off_and_only_stable_capture_resets_the_budget() {

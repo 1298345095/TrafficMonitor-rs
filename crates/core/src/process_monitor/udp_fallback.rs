@@ -101,6 +101,8 @@ impl UdpFallbackCollector {
                 } else if frame.coverage.state == CaptureState::Failed {
                     self.last_error.clone_from(&frame.coverage.error);
                     self.retry.failed(now);
+                } else {
+                    self.retry.interrupted();
                 }
                 frame
             }

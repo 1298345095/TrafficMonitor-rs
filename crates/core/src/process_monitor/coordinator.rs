@@ -172,12 +172,20 @@ impl CaptureCollector {
     }
 }
 fn observe_etw_health(retry: &mut CaptureRetry, snapshot: &ProcessSnapshot, now: Duration) -> bool {
-    if proven_etw(snapshot) {
-        retry.healthy(now);
-        true
-    } else {
-        false
+    if snapshot
+        .capture_source
+        .as_ref()
+        .is_some_and(|source| source.mode == CaptureMode::TcpEStats)
+    {
+        return false;
     }
+    let healthy = proven_etw(snapshot);
+    if healthy {
+        retry.healthy(now);
+    } else {
+        retry.interrupted();
+    }
+    healthy
 }
 fn recovered_boundary(snapshot: &mut ProcessSnapshot, epoch: u64) {
     snapshot.session_id = epoch;
@@ -402,6 +410,28 @@ mod tests {
             Decision::RenewEtwEpoch
         );
     }
+    #[test]
+    fn unverified_etw_breaks_its_health_window_and_tcp_observations_leave_it_alone() {
+        let seconds = Duration::from_secs;
+        let mut retry = CaptureRetry::default();
+        retry.failed(seconds(0));
+        let verified = etw(CaptureState::Available, None);
+        assert!(observe_etw_health(&mut retry, &verified, seconds(2)));
+        let unverified = etw(
+            CaptureState::Interrupted,
+            Some(AttachmentReason::HeartbeatUnverified),
+        );
+        assert!(!observe_etw_health(&mut retry, &unverified, seconds(61)));
+        assert!(observe_etw_health(&mut retry, &verified, seconds(65)));
+        assert_eq!(retry.attempt(), 2);
+
+        let mut tcp = verified.clone();
+        tcp.capture_source.as_mut().unwrap().mode = CaptureMode::TcpEStats;
+        assert!(!observe_etw_health(&mut retry, &tcp, seconds(100)));
+        assert!(observe_etw_health(&mut retry, &verified, seconds(125)));
+        assert_eq!(retry.attempt(), 1);
+    }
+
     #[test]
     fn tcp_success_never_resets_the_independent_etw_recovery_budget() {
         let mut retry = CaptureRetry::default();

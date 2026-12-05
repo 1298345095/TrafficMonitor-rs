@@ -338,6 +338,7 @@ pub(super) fn worker_with_service(
                                     batch.lost_intervals,
                                 );
                                 if batch.lost_intervals > 0 {
+                                    retry.interrupted();
                                     let mut gap = ProcessSnapshot::idle();
                                     gap.state = CaptureState::Interrupted;
                                     gap.error = Some(super::super::CaptureError {
@@ -456,6 +457,8 @@ pub(super) fn worker_with_service(
                                         if available && admitted.live {
                                             completed_selection_epoch = selection_epoch;
                                             retry.healthy(origin.elapsed());
+                                        } else {
+                                            retry.interrupted();
                                         }
                                         previous = admitted.text;
                                         latest_sequence = Some(sequence);
