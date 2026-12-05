@@ -14,6 +14,10 @@ use traffic_monitor_rs::{
     service::ServiceAction,
 };
 
+#[path = "ui_protocol/settings.rs"]
+mod settings;
+pub(super) use settings::{DisplayDraft, SettingsRequest};
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct DeviceChoice {
     pub key: Option<String>,
@@ -62,12 +66,7 @@ pub(super) enum Action {
     Hover(HoverAction),
     Dialog(Command, Reply),
     Close,
-    Save(
-        DisplaySettings,
-        Option<String>,
-        Option<LanguageSettings>,
-        Option<bool>,
-    ),
+    Save(Box<SettingsRequest>),
     Network(NetworkSelection),
     Floating(FloatingPreference, bool),
     Debug(bool),
@@ -109,6 +108,23 @@ pub(super) type SavedSettings = (
     Option<LanguageSettings>,
     Option<bool>,
 );
+
+/// A later preference store can fail after earlier changes have been applied.
+pub(super) struct SettingsSaveError {
+    pub message: String,
+    pub applied: Option<Box<SavedSettings>>,
+}
+
+impl From<String> for SettingsSaveError {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            applied: None,
+        }
+    }
+}
+
+pub(super) type SettingsSaveResult = Result<SavedSettings, SettingsSaveError>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Feature {

@@ -1,6 +1,6 @@
 //! Owns the settings STA thread and the value-only controller channels.
-use super::super::ui_protocol::Feature;
-use super::{Action, SavedSettings, Snapshot, hover, native, settings, shell::Shell};
+use super::super::ui_protocol::{Feature, SettingsSaveResult};
+use super::{Action, Snapshot, hover, native, settings, shell::Shell};
 use arc_swap::ArcSwap;
 use std::{
     sync::{Arc, Mutex, mpsc},
@@ -14,7 +14,7 @@ pub(super) enum Event {
     Open(Feature),
     Show,
     Hide,
-    Saved(Result<SavedSettings, String>),
+    Saved(SettingsSaveResult),
     DebugSaved(Result<(), String>),
     SnapshotChanged,
     Stop,
@@ -134,7 +134,7 @@ impl ModernUi {
         self.actions.try_iter().collect()
     }
 
-    pub fn saved(&self, result: Result<SavedSettings, String>) {
+    pub fn saved(&self, result: SettingsSaveResult) {
         self.send(Event::Saved(result));
     }
 

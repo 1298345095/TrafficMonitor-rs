@@ -133,7 +133,7 @@ impl SettingsWindow {
                 .column_spacing(16.0)
                 .children((
                     TextBlock::new()
-                        .text(tr(if self.saving {
+                        .text(tr(if self.saving.is_some() {
                             "ui.saving"
                         } else if self.draft.dirty() {
                             "ui.unsaved_settings"
@@ -149,13 +149,13 @@ impl SettingsWindow {
                         .children((
                             Button::new()
                                 .content(tr("ui.revert"))
-                                .is_enabled(self.draft.dirty() && !self.saving)
+                                .is_enabled(self.draft.dirty() && self.saving.is_none())
                                 .on_click(context.message(Message::Revert)),
                             Button::new()
                                 .content(tr("ui.apply_and_save"))
                                 .automation_id("apply-settings")
                                 .style(ButtonStyle::Accent)
-                                .is_enabled(self.draft.dirty() && !self.saving)
+                                .is_enabled(self.draft.dirty() && self.saving.is_none())
                                 .on_click(context.message(Message::Apply)),
                             Button::new()
                                 .content(tr("ui.close"))

@@ -319,14 +319,8 @@ impl WindowState {
                         ui.hide();
                     }
                 }),
-                Action::Save(candidate, gpu_session, language, silent_startup) => {
-                    let result = self.commit_modern_settings(
-                        hwnd,
-                        candidate,
-                        gpu_session,
-                        language,
-                        silent_startup,
-                    );
+                Action::Save(request) => {
+                    let result = self.commit_modern_settings(hwnd, *request);
                     self.publish_modern_snapshot();
                     if let Some(ui) = self.modern.ui.borrow().as_ref() {
                         ui.saved(result);

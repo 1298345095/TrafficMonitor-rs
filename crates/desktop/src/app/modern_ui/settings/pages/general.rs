@@ -34,7 +34,7 @@ impl SettingsWindow {
                                 .selected_index(
                                     CpuUsageMethod::ALL
                                         .iter()
-                                        .position(|method| *method == self.draft.cpu_usage_method),
+                                        .position(|method| *method == self.draft.display.cpu_usage_method),
                                 )
                                 .on_selection_changed(context.callback(Message::CpuUsageMethod))
                                 .into(),
@@ -48,7 +48,7 @@ impl SettingsWindow {
                                 .minimum(250.0)
                                 .maximum(3000.0)
                                 .small_change(250.0)
-                                .value(self.draft.refresh_ms)
+                                .value(self.draft.display.refresh_ms)
                                 .spin_button_placement_mode(
                                     NumberBoxSpinButtonPlacementMode::Inline,
                                 )
@@ -63,8 +63,8 @@ impl SettingsWindow {
                                 .items_source(gpus.iter().map(|choice| choice.label.as_str()))
                                 .automation_id("gpu-device")
                                 .selected_index(gpus.iter().position(|choice| {
-                                    choice.key == self.draft.gpu
-                                        && choice.session == self.draft.gpu_session
+                                    choice.key == self.draft.display.gpu
+                                        && choice.session == self.draft.display.gpu_session
                                 }))
                                 .on_selection_changed(context.callback(Message::Gpu))
                                 .into(),
@@ -79,7 +79,7 @@ impl SettingsWindow {
                                 .selected_index(
                                     disks
                                         .iter()
-                                        .position(|choice| choice.key == self.draft.disk),
+                                        .position(|choice| choice.key == self.draft.display.disk),
                                 )
                                 .on_selection_changed(context.callback(Message::Disk))
                                 .into(),

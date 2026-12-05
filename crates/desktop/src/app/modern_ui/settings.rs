@@ -1,7 +1,7 @@
 //! Owns the editable settings draft and reacts to controller acknowledgments.
 use super::{
-    Action, DesktopCommand, DeviceChoice, Feature, FloatingPreference, Input, ShellMessage,
-    Snapshot, dialogs, native, runtime::Event,
+    Action, DesktopCommand, DeviceChoice, DisplayDraft, Feature, FloatingPreference, Input,
+    ShellMessage, Snapshot, dialogs, native, runtime::Event,
 };
 use std::{
     sync::{Arc, mpsc},
@@ -72,7 +72,7 @@ pub(super) struct SettingsWindow {
     timer: Option<ComponentTimer>,
     status: String,
     error: bool,
-    saving: bool,
+    saving: Option<DisplayDraft>,
     hover_save: Option<mpsc::Receiver<Result<String, String>>>,
 }
 
@@ -104,7 +104,7 @@ impl Component for SettingsWindow {
             timer: None,
             status: String::new(),
             error: false,
-            saving: false,
+            saving: None,
             hover_save: None,
         }
     }
@@ -121,7 +121,7 @@ impl Component for SettingsWindow {
             | Message::Disk(None)
             | Message::Network(None) => {}
             Message::NativeTaskbarPosition(position) => {
-                self.draft.native_taskbar_position = position;
+                self.draft.display.native_taskbar_position = position;
             }
             Message::Poll => self.poll(context),
             Message::Events => self.events(context),
@@ -130,19 +130,19 @@ impl Component for SettingsWindow {
             Message::MoveItem(item, up) => self.draft.move_item(item, up),
             Message::NetworkUnit(Some(index)) => {
                 if let Some(unit) = NetworkUnit::ALL.get(index) {
-                    self.draft.network_unit = *unit;
+                    self.draft.display.network_unit = *unit;
                 }
             }
             Message::MemoryUnit(Some(index)) => {
                 if let Some(unit) = MemoryUnit::ALL.get(index) {
-                    self.draft.memory_unit = *unit;
+                    self.draft.display.memory_unit = *unit;
                 }
             }
-            Message::Interval(value) => self.draft.refresh_ms = value,
+            Message::Interval(value) => self.draft.display.refresh_ms = value,
             Message::SilentStartup(enabled) => self.draft.silent_startup = enabled,
             Message::CpuUsageMethod(Some(index)) => {
                 if let Some(method) = CpuUsageMethod::ALL.get(index) {
-                    self.draft.cpu_usage_method = *method;
+                    self.draft.display.cpu_usage_method = *method;
                 }
             }
             Message::Language(Some(index)) => {
@@ -152,18 +152,19 @@ impl Component for SettingsWindow {
             }
             Message::Gpu(Some(index)) => {
                 if let Some(choice) = self.gpu_choices().get(index) {
-                    self.draft.gpu.clone_from(&choice.key);
-                    self.draft.gpu_session.clone_from(&choice.session);
+                    self.draft.display.gpu.clone_from(&choice.key);
+                    self.draft.display.gpu_session.clone_from(&choice.session);
                 }
             }
             Message::Disk(Some(index)) => {
                 if let Some(choice) = self.disk_choices().get(index) {
-                    self.draft.disk.clone_from(&choice.key);
+                    self.draft.display.disk.clone_from(&choice.key);
                 }
             }
             Message::Taskbar(target, checked) => {
-                self.draft.taskbar = Some(
+                self.draft.display.taskbar = Some(
                     self.draft
+                        .display
                         .taskbar
                         .clone()
                         .unwrap_or_default()
@@ -183,13 +184,11 @@ impl Component for SettingsWindow {
             }
             Message::Debug(enabled) => self.send(context, Action::Debug(enabled)),
             Message::Command(command) => self.send(context, Action::Command(command)),
+            Message::Apply if self.saving.is_some() => {}
             Message::Apply => match self.draft.save_request() {
-                Ok((candidate, gpu_session, language, silent_startup)) => {
-                    self.saving = true;
-                    self.send(
-                        context,
-                        Action::Save(candidate, gpu_session, language, silent_startup),
-                    );
+                Ok(request) => {
+                    self.saving = Some(self.draft.display.clone());
+                    self.send(context, Action::Save(Box::new(request)));
                 }
                 Err(error) => {
                     self.status = error;
@@ -272,7 +271,7 @@ impl SettingsWindow {
             match event {
                 Event::Open(feature) => context.input().shell.call(ShellMessage::Open(feature)),
                 Event::Show => {
-                    if !self.draft.dirty() && !self.saving {
+                    if !self.draft.dirty() && self.saving.is_none() {
                         self.draft.reload_language(self.snapshot.root.as_deref());
                     }
                     let _ = context.run_window(|window| {
@@ -308,10 +307,12 @@ impl SettingsWindow {
                     );
                 }
                 Event::Saved(result) => {
-                    self.saving = false;
+                    let Some(submitted) = self.saving.take() else {
+                        continue;
+                    };
                     match result {
                         Ok(saved) => {
-                            let language_changed = self.draft.acknowledge_saved(saved);
+                            let language_changed = self.draft.acknowledge_saved(&submitted, saved);
                             self.status = tr("ui.settings_applied_and_saved").into();
                             if language_changed {
                                 self.status.push(' ');
@@ -320,10 +321,14 @@ impl SettingsWindow {
                             self.error = false;
                         }
                         Err(error) => {
-                            self.status = error;
+                            if let Some(applied) = error.applied {
+                                self.draft.acknowledge_saved(&submitted, *applied);
+                            }
+                            self.status = error.message;
                             self.error = true;
                         }
                     }
+                    self.refresh_snapshot(context);
                 }
             }
         }
@@ -331,7 +336,7 @@ impl SettingsWindow {
 
     fn refresh_snapshot(&mut self, context: &ComponentContext<Self>) {
         let snapshot = context.input().snapshot.load_full();
-        if !self.saving {
+        if self.saving.is_none() {
             self.draft.refresh(
                 &snapshot.display,
                 snapshot.silent_startup,
@@ -343,8 +348,11 @@ impl SettingsWindow {
     }
 
     fn send(&mut self, context: &ComponentContext<Self>, action: Action) {
+        let is_save = matches!(action, Action::Save(_));
         if !context.input().controller.send(action) {
-            self.saving = false;
+            if is_save {
+                self.saving = None;
+            }
             self.error = true;
             self.status = tr("ui.cannot_connect_to_the_desktop_controller").into();
         }
@@ -353,11 +361,15 @@ impl SettingsWindow {
     fn gpu_choices(&self) -> Vec<DeviceChoice> {
         retained_choices(
             &self.snapshot.gpus,
-            self.draft.gpu.as_deref(),
-            self.draft.gpu_session.as_deref(),
+            self.draft.display.gpu.as_deref(),
+            self.draft.display.gpu_session.as_deref(),
         )
     }
     fn disk_choices(&self) -> Vec<DeviceChoice> {
-        retained_choices(&self.snapshot.disks, self.draft.disk.as_deref(), None)
+        retained_choices(
+            &self.snapshot.disks,
+            self.draft.display.disk.as_deref(),
+            None,
+        )
     }
 }

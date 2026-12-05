@@ -21,7 +21,7 @@ impl SettingsWindow {
         for choice in traffic_monitor_rs::taskbar_target::choice_labels(
             &[],
             None,
-            &self.draft.taskbar.clone().unwrap_or_default(),
+            &self.draft.display.taskbar.clone().unwrap_or_default(),
         ) {
             if !choices
                 .iter()
@@ -44,7 +44,7 @@ impl SettingsWindow {
                     .min_width(0.0)
                     .horizontal_alignment(HorizontalAlignment::Left)
                     .content(item.label())
-                    .is_checked(self.draft.items.contains(&item))
+                    .is_checked(self.draft.display.items.contains(&item))
                     .grid_row(index as i32 / 2)
                     .grid_column(index as i32 % 2)
                     .on_is_checked_changed(
@@ -76,7 +76,9 @@ impl SettingsWindow {
                                     NativeTaskbarPosition::ALL.map(NativeTaskbarPosition::label),
                                 )
                                 .selected_index(NativeTaskbarPosition::ALL.iter().position(
-                                    |position| *position == self.draft.native_taskbar_position,
+                                    |position| {
+                                        *position == self.draft.display.native_taskbar_position
+                                    },
                                 ))
                                 .on_selection_changed(context.callback(|index: Option<usize>| {
                                     index
@@ -107,6 +109,7 @@ impl SettingsWindow {
                     .content(
                         StackPanel::new().spacing(8.0).children(
                             self.draft
+                                .display
                                 .items
                                 .iter()
                                 .enumerate()
@@ -141,7 +144,9 @@ impl SettingsWindow {
                                                         tr("ui.move_down"),
                                                         item.label()
                                                     ))
-                                                    .is_enabled(index + 1 < self.draft.items.len())
+                                                    .is_enabled(
+                                                        index + 1 < self.draft.display.items.len(),
+                                                    )
                                                     .on_click(
                                                         context.message(Message::MoveItem(
                                                             item, false,
@@ -170,6 +175,7 @@ impl SettingsWindow {
                                             let target = target.clone();
                                             let checked = self
                                                 .draft
+                                                .display
                                                 .taskbar
                                                 .clone()
                                                 .unwrap_or_default()
@@ -201,7 +207,7 @@ impl SettingsWindow {
                                 .selected_index(
                                     NetworkUnit::ALL
                                         .iter()
-                                        .position(|unit| *unit == self.draft.network_unit),
+                                        .position(|unit| *unit == self.draft.display.network_unit),
                                 )
                                 .on_selection_changed(context.callback(Message::NetworkUnit))
                                 .into(),
@@ -215,7 +221,7 @@ impl SettingsWindow {
                                 .selected_index(
                                     MemoryUnit::ALL
                                         .iter()
-                                        .position(|unit| *unit == self.draft.memory_unit),
+                                        .position(|unit| *unit == self.draft.display.memory_unit),
                                 )
                                 .on_selection_changed(context.callback(Message::MemoryUnit))
                                 .into(),

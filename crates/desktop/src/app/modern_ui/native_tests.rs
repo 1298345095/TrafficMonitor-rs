@@ -1248,8 +1248,11 @@ fn close_to_tray_reopen_and_shutdown() {
         let (candidate, session, language, silent_startup) = 'saved: loop {
             for action in ui.actions() {
                 match action {
-                    Action::Save(candidate, session, language, silent_startup) => {
-                        break 'saved (candidate, session, language, silent_startup);
+                    Action::Save(request) => {
+                        let current = snapshot();
+                        break 'saved request
+                            .resolve(&current.display, current.gpu_session.as_deref())
+                            .unwrap();
                     }
                     Action::Failed(error) => panic!("WinUI failed: {error}"),
                     _ => {}

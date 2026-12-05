@@ -4,14 +4,13 @@ use super::{
     modern_ui,
     native::wide,
     state::WindowState,
-    ui_protocol::{Command, Reply},
+    ui_protocol::{Command, Reply, SettingsRequest, SettingsSaveError, SettingsSaveResult},
 };
 use anyhow::{Context, bail};
 use traffic_monitor_rs::{
     diagnostics::{Event, Level},
-    display_settings::DisplaySettings,
     host_shortcuts::ShortcutStore,
-    localization::{self, LanguageSettings, LanguageStore},
+    localization::{self, LanguageStore},
     login::LoginStartup,
     process_import::{ImportReply, ProcessImportWorker},
     taskbar_appearance::{AppearanceStore, ThemeState},
@@ -69,46 +68,55 @@ impl WindowState {
     pub(super) fn commit_modern_settings(
         &self,
         hwnd: HWND,
-        candidate: DisplaySettings,
-        gpu_session: Option<String>,
-        language: Option<LanguageSettings>,
-        silent_startup: Option<bool>,
-    ) -> Result<modern_ui::SavedSettings, String> {
-        let display_changed = candidate != *self.preferences.display.borrow()
-            || gpu_session != self.sampling.worker.gpu_current_luid();
+        request: SettingsRequest,
+    ) -> SettingsSaveResult {
+        let current_session = self.sampling.worker.gpu_current_luid();
+        let (candidate, gpu_session, language, silent_startup) = request.resolve(
+            &self.preferences.display.borrow(),
+            current_session.as_deref(),
+        )?;
+        let display_changed =
+            candidate != *self.preferences.display.borrow() || gpu_session != current_session;
         if display_changed {
             self.commit_display_settings(hwnd, candidate.clone(), gpu_session.clone())?;
         }
-        if let Some(choice) = &language {
-            LanguageStore::new(&self.data_root)
-                .save(choice)
-                .map_err(|error| {
-                    if display_changed {
-                        localization::format(
-                            "ui.display_settings_saved_but_language_not_saved",
-                            &[&error.to_string()],
-                        )
-                    } else {
-                        error.to_string()
-                    }
-                })?;
-        }
-        if let Some(enabled) = silent_startup {
-            let settings = traffic_monitor_rs::login::LoginSettings::save_silent_startup(
-                &self.data_root,
-                enabled,
-            )
-            .map_err(|error| {
+        if let Some(choice) = &language
+            && let Err(error) = LanguageStore::new(&self.data_root).save(choice)
+        {
+            let message = if display_changed {
                 localization::format(
-                    if display_changed || language.is_some() {
-                        "ui.silent_startup_save_failed"
-                    } else {
-                        "ui.silent_startup_only_save_failed"
-                    },
+                    "ui.display_settings_saved_but_language_not_saved",
                     &[&error.to_string()],
                 )
-            })?;
-            self.preferences.login.set(settings);
+            } else {
+                error.to_string()
+            };
+            return Err(SettingsSaveError {
+                message,
+                applied: Some(Box::new((candidate, gpu_session, None, None))),
+            });
+        }
+        if let Some(enabled) = silent_startup {
+            match traffic_monitor_rs::login::LoginSettings::save_silent_startup(
+                &self.data_root,
+                enabled,
+            ) {
+                Ok(settings) => self.preferences.login.set(settings),
+                Err(error) => {
+                    let message = localization::format(
+                        if display_changed || language.is_some() {
+                            "ui.silent_startup_save_failed"
+                        } else {
+                            "ui.silent_startup_only_save_failed"
+                        },
+                        &[&error.to_string()],
+                    );
+                    return Err(SettingsSaveError {
+                        message,
+                        applied: Some(Box::new((candidate, gpu_session, language, None))),
+                    });
+                }
+            }
         }
         Ok((candidate, gpu_session, language, silent_startup))
     }

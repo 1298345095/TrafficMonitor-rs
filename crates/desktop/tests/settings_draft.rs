@@ -7,7 +7,7 @@
 #[path = "../src/app/ui_protocol.rs"]
 mod ui_protocol;
 
-use ui_protocol::{DeviceChoice, SavedSettings};
+use ui_protocol::{DeviceChoice, DisplayDraft, SavedSettings, SettingsRequest};
 
 #[path = "../src/app/modern_ui/settings"]
 mod settings {

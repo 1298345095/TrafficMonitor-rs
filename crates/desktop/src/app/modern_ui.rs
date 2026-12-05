@@ -5,8 +5,8 @@
 use traffic_monitor_rs::localization::text as tr;
 
 pub(super) use super::ui_protocol::{
-    Action, DesktopCommand, DeviceChoice, Feature, FloatingPreference, HoverAction, SavedSettings,
-    Snapshot,
+    Action, DesktopCommand, DeviceChoice, DisplayDraft, Feature, FloatingPreference, HoverAction,
+    SavedSettings, SettingsRequest, Snapshot,
 };
 use runtime::Controller;
 pub(super) use runtime::{Input, ModernUi};
