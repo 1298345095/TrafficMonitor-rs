@@ -130,8 +130,7 @@ impl WindowState {
         match result {
             Ok(candidate) => {
                 self.preferences.display.replace(candidate);
-                self.refresh_memory(hwnd);
-                self.reconcile_taskbar(hwnd);
+                self.refresh_display_preferences(hwnd);
             }
             Err(error) => show_error(&localization::format(
                 "ui.more_info_visibility_was_not_changed",

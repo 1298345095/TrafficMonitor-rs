@@ -54,6 +54,23 @@ fn base_snapshot_uses_elapsed_time_and_kernel_includes_idle() {
 }
 
 #[test]
+fn changing_network_selection_rebaselines_traffic_and_preserves_cpu_time() {
+    let mut monitor = BaseMonitor::new(NetworkSelection::Automatic);
+    let _ = monitor.observe(sample(10, 5000, 1000, 100, 200, 300));
+    monitor.select(NetworkSelection::Interface(7));
+    let changed = monitor.observe(sample(12, 13192, 3048, 400, 500, 400));
+    assert_eq!(changed.cpu_percent, Reading::Available(25.0));
+    assert_eq!(changed.network, Reading::Sampling);
+    assert!(changed.measured_traffic.is_none());
+    assert!(changed.interval.is_none());
+
+    let next = monitor.observe(sample(13, 13704, 3304, 410, 510, 410));
+    assert_eq!(next.cpu_percent, Reading::Available(50.0));
+    let traffic = next.measured_traffic.unwrap();
+    assert_eq!((traffic.download_bytes, traffic.upload_bytes), (512, 256));
+}
+
+#[test]
 fn reset_gap_disconnect_and_selection_changes_require_a_new_baseline() {
     let mut monitor = BaseMonitor::new(NetworkSelection::Automatic);
     let _ = monitor.observe(sample(1, 5000, 1000, 100, 200, 300));
@@ -70,12 +87,9 @@ fn reset_gap_disconnect_and_selection_changes_require_a_new_baseline() {
             upload_bytes_per_second: 0.0
         })
     );
-    assert_eq!(
-        monitor
-            .observe(sample(60, 1_000_000, 1_000_000, 100, 200, 300))
-            .network,
-        Reading::Sampling
-    );
+    let after_gap = monitor.observe(sample(60, 1_000_000, 1_000_000, 100, 200, 300));
+    assert_eq!(after_gap.network, Reading::Sampling);
+    assert_eq!(after_gap.cpu_percent, Reading::Sampling);
     let mut disconnected = sample(61, 1_000_000, 1_000_000, 100, 200, 300);
     disconnected.interfaces.as_mut().unwrap()[0].connected = false;
     assert!(matches!(
@@ -170,14 +184,12 @@ fn failed_and_non_forward_samples_never_look_like_zero_or_reuse_a_stale_baseline
     let failed = monitor.observe(failure);
     assert!(failed.network_text().contains("不可用"));
     assert!(failed.cpu_text().contains("不可用"));
-    assert_eq!(
-        monitor.observe(sample(3, 300, 400, 30, 60, 90)).network,
-        Reading::Sampling
-    );
-    assert_eq!(
-        monitor.observe(sample(3, 500, 600, 40, 80, 120)).network,
-        Reading::Sampling
-    );
+    let recovered = monitor.observe(sample(3, 300, 400, 30, 60, 90));
+    assert_eq!(recovered.network, Reading::Sampling);
+    assert_eq!(recovered.cpu_percent, Reading::Sampling);
+    let same_time = monitor.observe(sample(3, 500, 600, 40, 80, 120));
+    assert_eq!(same_time.network, Reading::Sampling);
+    assert_eq!(same_time.cpu_percent, Reading::Sampling);
     let mut route_change = sample(4, 600, 700, 50, 100, 150);
     route_change.automatic_interface = Some(8);
     route_change.interfaces.as_mut().unwrap()[0].id = 8;

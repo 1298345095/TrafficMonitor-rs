@@ -214,8 +214,7 @@ impl WindowState {
                             appearance.colors.items[0][0], appearance.colors.items[0][1]),
                     });
                     self.preferences.taskbar_appearance.replace(*appearance);
-                    self.refresh_memory(hwnd);
-                    self.reconcile_taskbar(hwnd);
+                    self.refresh_display_preferences(hwnd);
                 }
                 Command::Geo(settings, update) => {
                     let mut owner = self.geolocation.updates.borrow_mut();
@@ -300,8 +299,7 @@ impl WindowState {
                     if trigger_changed && let Some(ranking) = self.process.hover.borrow().as_ref() {
                         ranking.dismiss();
                     }
-                    self.refresh_memory(hwnd);
-                    self.reconcile_taskbar(hwnd);
+                    self.refresh_display_preferences(hwnd);
                 }
                 Command::HoverEnabled(target, enabled) => {
                     use traffic_monitor_rs::ranking_interactions::RankingTarget;
@@ -341,14 +339,15 @@ impl WindowState {
         let _ = reply.send(result);
     }
 
-    pub(super) fn poll_modern_import(&self, hwnd: HWND) {
+    /// Returns whether committed settings require taskbar reconciliation.
+    pub(super) fn poll_modern_import(&self) -> bool {
         let result = {
             let owner = self.modern.process_import.borrow();
             let Some(job) = owner.as_ref() else {
-                return;
+                return false;
             };
             if job.awaiting_history {
-                return;
+                return false;
             }
             job.worker.poll()
         };
@@ -360,10 +359,8 @@ impl WindowState {
                     self.process.ranking_preferences.replace(settings);
                 }
                 if let Some(settings) = result.details {
-                    self.modern.details_settings.replace(Some(settings.clone()));
+                    self.modern.details_settings.replace(Some(settings));
                 }
-                self.refresh_memory(hwnd);
-                self.reconcile_taskbar(hwnd);
                 match result.history {
                     Ok(history) => {
                         if let Some(job) = self.modern.process_import.borrow_mut().as_mut() {
@@ -380,6 +377,7 @@ impl WindowState {
                         }
                     }
                 }
+                return true;
             }
             Ok(Some(ImportReply::Failed(error))) => {
                 if let Some(job) = self.modern.process_import.borrow_mut().take() {
@@ -393,6 +391,7 @@ impl WindowState {
             }
             Ok(None | Some(ImportReply::Prepared(_))) => {}
         }
+        false
     }
     pub(super) fn complete_modern_process_import(&self, result: &Result<String, String>) {
         if !self

@@ -162,12 +162,18 @@ impl BaseSnapshot {
     }
 }
 
+struct NetworkBaseline {
+    elapsed: Duration,
+    selected: Vec<InterfaceCounters>,
+}
+
 pub struct BaseMonitor {
     interface_previous: Option<(Duration, Vec<InterfaceCounters>)>,
     interface_totals: BTreeMap<u64, InterfaceSessionTraffic>,
     sequence: u64,
     selection: NetworkSelection,
-    previous: Option<CounterSample>,
+    previous_network: Option<NetworkBaseline>,
+    cpu_time: cpu::CpuTime,
 }
 
 impl BaseMonitor {
@@ -178,21 +184,23 @@ impl BaseMonitor {
             interface_totals: BTreeMap::new(),
             sequence: 0,
             selection,
-            previous: None,
+            previous_network: None,
+            cpu_time: cpu::CpuTime::new(),
         }
     }
 
     pub fn select(&mut self, selection: NetworkSelection) {
         if self.selection != selection {
             self.selection = selection;
-            self.previous = None;
+            self.previous_network = None;
         }
     }
 
     /// Discard counters across suspend/resume or a known collection interruption.
     pub fn reset(&mut self) {
-        self.previous = None;
+        self.previous_network = None;
         self.interface_previous = None;
+        self.cpu_time = cpu::CpuTime::new();
     }
 
     fn observe_interface_traffic(
@@ -252,74 +260,46 @@ impl BaseMonitor {
         let interface_session_traffic = self.observe_interface_traffic(&current);
         self.sequence += 1;
         let mut measured_traffic = None;
-        let interfaces = current.interfaces.clone().unwrap_or_default();
+        let interfaces = current.interfaces.as_deref().unwrap_or_default();
         let selected: Vec<_> = interfaces
             .iter()
             .filter(|i| self.includes(i, current.automatic_interface))
             .collect();
         let interval = self
-            .previous
+            .previous_network
             .as_ref()
-            .and_then(|p| current.elapsed.checked_sub(p.elapsed));
+            .and_then(|previous| current.elapsed.checked_sub(previous.elapsed));
         let mut network = Reading::Sampling;
-        let mut cpu_percent = Reading::Sampling;
-        if let Some(previous) = &self.previous
+        if let Some(previous) = &self.previous_network
+            && previous.selected.len() == selected.len()
             && let Some(interval) =
                 interval.filter(|d| !d.is_zero() && *d <= Duration::from_secs(5))
         {
-            if let Ok(old) = &previous.interfaces {
-                let old_selected: Vec<_> = old
-                    .iter()
-                    .filter(|i| self.includes(i, previous.automatic_interface))
-                    .collect();
-                if old_selected.len() == selected.len() {
-                    let delta =
-                        selected
-                            .iter()
-                            .try_fold((0_u64, 0_u64), |(received, sent), interface| {
-                                let old = old_selected.iter().find(|i| i.id == interface.id)?;
-                                Some((
-                                    received.checked_add(
-                                        interface.download_bytes.checked_sub(old.download_bytes)?,
-                                    )?,
-                                    sent.checked_add(
-                                        interface.upload_bytes.checked_sub(old.upload_bytes)?,
-                                    )?,
-                                ))
-                            });
-                    #[allow(
-                        clippy::cast_precision_loss,
-                        reason = "rates are approximate floating point display values"
-                    )]
-                    if let Some((received, sent)) = delta {
-                        measured_traffic = Some(MeasuredTraffic {
-                            sequence: self.sequence,
-                            download_bytes: received,
-                            upload_bytes: sent,
-                        });
-                        network = Reading::Available(NetworkRate {
-                            download_bytes_per_second: received as f64 / interval.as_secs_f64(),
-                            upload_bytes_per_second: sent as f64 / interval.as_secs_f64(),
-                        });
-                    }
-                }
-            }
-            if let (Ok(old), Ok(new)) = (&previous.cpu, &current.cpu) {
-                let usage = (|| {
-                    let total = new
-                        .kernel
-                        .checked_sub(old.kernel)?
-                        .checked_add(new.user.checked_sub(old.user)?)?;
-                    let busy = total.checked_sub(new.idle.checked_sub(old.idle)?)?;
-                    #[allow(
-                        clippy::cast_precision_loss,
-                        reason = "percentage is an approximate display value"
-                    )]
-                    (total > 0).then_some(100.0 * busy as f64 / total as f64)
-                })();
-                if let Some(usage) = usage {
-                    cpu_percent = Reading::Available(usage);
-                }
+            let delta = selected
+                .iter()
+                .try_fold((0_u64, 0_u64), |(received, sent), interface| {
+                    let old = previous.selected.iter().find(|i| i.id == interface.id)?;
+                    Some((
+                        received.checked_add(
+                            interface.download_bytes.checked_sub(old.download_bytes)?,
+                        )?,
+                        sent.checked_add(interface.upload_bytes.checked_sub(old.upload_bytes)?)?,
+                    ))
+                });
+            #[allow(
+                clippy::cast_precision_loss,
+                reason = "rates are approximate floating point display values"
+            )]
+            if let Some((received, sent)) = delta {
+                measured_traffic = Some(MeasuredTraffic {
+                    sequence: self.sequence,
+                    download_bytes: received,
+                    upload_bytes: sent,
+                });
+                network = Reading::Available(NetworkRate {
+                    download_bytes_per_second: received as f64 / interval.as_secs_f64(),
+                    upload_bytes_per_second: sent as f64 / interval.as_secs_f64(),
+                });
             }
         }
         if selected.is_empty() {
@@ -329,25 +309,25 @@ impl BaseMonitor {
         if let Err(error) = &current.interfaces {
             network = Reading::Unavailable(error.clone());
         }
-        if let Err(error) = &current.cpu {
-            cpu_percent = Reading::Unavailable(error.clone());
-        }
-        let snapshot = BaseSnapshot {
+        let effective_interfaces = selected.iter().map(|i| i.id).collect();
+        self.previous_network = Some(NetworkBaseline {
+            elapsed: current.elapsed,
+            selected: selected.into_iter().cloned().collect(),
+        });
+        BaseSnapshot {
             interface_session_traffic,
             measured_traffic,
             network,
-            cpu_percent,
+            cpu_percent: self.cpu_time.observe(current.elapsed, current.cpu),
             gpu: GpuSnapshot::default(),
             disk: DiskSnapshot::default(),
-            cpu_frequency_ghz: current.cpu_frequency_ghz.clone(),
+            cpu_frequency_ghz: current.cpu_frequency_ghz,
             memory: current.memory,
             selection: self.selection,
-            effective_interfaces: selected.iter().map(|i| i.id).collect(),
-            interfaces,
+            effective_interfaces,
+            interfaces: current.interfaces.unwrap_or_default(),
             interval,
-        };
-        self.previous = Some(current);
-        snapshot
+        }
     }
 }
 

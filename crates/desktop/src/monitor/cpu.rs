@@ -1,5 +1,5 @@
 //! Whole-machine CPU usage choice; PDH stays on the base sampling thread.
-use super::{Reading, SamplingError};
+use super::{CpuCounters, Reading, SamplingError};
 use std::time::{Duration, Instant};
 use windows::Win32::System::Performance::{
     PDH_CSTATUS_NEW_DATA, PDH_CSTATUS_VALID_DATA, PDH_FMT_COUNTERVALUE, PDH_FMT_DOUBLE,
@@ -28,6 +28,49 @@ impl CpuUsageMethod {
             Self::CpuTime => "ui.cpu_time",
             Self::Pdh => "PDH",
         })
+    }
+}
+
+/// The system-time counters use consecutive base samples regardless of the selected interface.
+pub(super) struct CpuTime {
+    previous: Option<(Duration, CpuCounters)>,
+}
+
+impl CpuTime {
+    pub(super) const fn new() -> Self {
+        Self { previous: None }
+    }
+
+    pub(super) fn observe(
+        &mut self,
+        elapsed: Duration,
+        counters: Result<CpuCounters, SamplingError>,
+    ) -> Reading<f64> {
+        let current = match counters {
+            Ok(current) => current,
+            Err(error) => {
+                self.previous = None;
+                return Reading::Unavailable(error);
+            }
+        };
+        let previous = self.previous.replace((elapsed, current));
+        let usage = previous.and_then(|(at, old)| {
+            let interval = elapsed.checked_sub(at)?;
+            if interval.is_zero() || interval > MAX_SAMPLE_GAP {
+                return None;
+            }
+            let total = current
+                .kernel
+                .checked_sub(old.kernel)?
+                .checked_add(current.user.checked_sub(old.user)?)?;
+            let busy = total.checked_sub(current.idle.checked_sub(old.idle)?)?;
+            #[allow(
+                clippy::cast_precision_loss,
+                reason = "percentage is an approximate display value"
+            )]
+            (total > 0).then(|| 100.0 * busy as f64 / total as f64)
+        });
+        usage.map_or(Reading::Sampling, Reading::Available)
     }
 }
 

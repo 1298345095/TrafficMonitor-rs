@@ -1,3 +1,6 @@
+mod connections;
+
+use self::connections::SessionConnections;
 use super::watchdog::Watchdog;
 use std::{
     io,
@@ -9,8 +12,8 @@ use traffic_monitor_core::{
     crashes::{self, CrashConfig},
     diagnostics::{Event, Level, RunLog},
     process_monitor::{
-        CaptureCollector, CaptureError, CaptureSource, CaptureState, ConnectionMonitor,
-        NetworkTopology, ProcessSnapshot,
+        CaptureCollector, CaptureError, CaptureSource, CaptureState, NetworkTopology,
+        ProcessSnapshot,
     },
 };
 use windows::Win32::System::Services::{
@@ -131,8 +134,6 @@ fn run() {
         let watchdog = Watchdog::start(&location.diagnostics, log.run_id())?;
         let mut collector = None;
         let mut connections = None;
-        let mut connection_status = None;
-        let mut target_budget_reported = false;
         let mut active = false;
         let mut session_id = 0;
         let mut sampled = Instant::now();
@@ -159,8 +160,6 @@ fn run() {
                     // Keep the watchdog armed until native cleanup has completed.
                     collector = None;
                     connections = None;
-                    connection_status = None;
-                    target_budget_reported = false;
                     watchdog.tick(false);
                     pipe.publish_snapshot(ProcessSnapshot::idle());
                     capture_status = None;
@@ -203,7 +202,7 @@ fn run() {
                 value.set_fixture_provenance(pipe.fixture_provenance());
                 session_id = value.initial_epoch();
                 collector = Some(value);
-                connections = Some(ConnectionMonitor::start(session_id));
+                connections = Some(SessionConnections::start(session_id));
                 let mut snapshot = ProcessSnapshot::idle();
                 snapshot.session_id = session_id;
                 snapshot.state = CaptureState::Starting;
@@ -217,9 +216,7 @@ fn run() {
                     let mut snapshot = current_collector.snapshot(log, &topology)?;
                     if snapshot.session_id != session_id {
                         session_id = snapshot.session_id;
-                        connections = Some(ConnectionMonitor::start(session_id));
-                        connection_status = None;
-                        target_budget_reported = false;
+                        connections = Some(SessionConnections::start(session_id));
                     }
                     let diagnostic_source = snapshot
                         .capture_source
@@ -233,31 +230,8 @@ fn run() {
                         })?;
                         source_status = diagnostic_source;
                     }
-                    if snapshot.state == CaptureState::Available
-                        && let Some(connections) = connections.as_ref()
-                    {
-                        let identities: Vec<_> = snapshot
-                            .processes
-                            .iter()
-                            .map(|process| process.identity.clone())
-                            .collect();
-                        if connections.observe(&identities) && !target_budget_reported {
-                            log.record(Event {level: Level::Warning, module: "process_connections", operation: "target_budget", result: "degraded", windows_error: None, details: &format!("session_id={session_id}; at most 512 recently active lifetime targets; evicted members are unavailable, not zero; other verified targets remain exact")})?;
-                            target_budget_reported = true;
-                        }
-                        snapshot.connections = connections.snapshot();
-                        if let Some(tables) = snapshot.connections.as_ref() {
-                            let unavailable = tables
-                                .processes
-                                .iter()
-                                .filter(|process| process.identity.started_at_100ns.is_none())
-                                .count();
-                            let status = (tables.errors.clone(), tables.truncated, unavailable);
-                            if connection_status.as_ref() != Some(&status) {
-                                log.record(Event {level: if status.0.is_empty() && !status.1 && unavailable == 0 {Level::Info} else {Level::Warning}, module: "process_connections", operation: "table_state", result: if status.0.is_empty() && !status.1 && unavailable == 0 {"available"} else {"partial"}, windows_error: status.0.iter().find_map(|error| error.windows_error), details: &format!("session_id={session_id}; table_sequence={}; targets={}; unavailable_identities={unavailable}; truncated={}; errors={:?}; four all-interface tables; no endpoints or paths logged", tables.sequence, tables.processes.len(), tables.truncated, tables.errors)})?;
-                                connection_status = Some(status);
-                            }
-                        }
+                    if let Some(connections) = connections.as_mut() {
+                        connections.attach_table(&mut snapshot, log)?;
                     }
                     let events_lost = snapshot.events_lost;
                     let consumer_thread_id = snapshot.consumer_thread_id;

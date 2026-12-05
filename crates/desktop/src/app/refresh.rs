@@ -1,4 +1,4 @@
-//! Publishes fresh monitoring observations to the native presentations.
+//! Polls desktop workers on the sampling timer and presents the accepted observation.
 
 use super::state::WindowState;
 use traffic_monitor_rs::{
@@ -6,23 +6,36 @@ use traffic_monitor_rs::{
     localization,
     monitor::NetworkSelection,
 };
-use windows::Win32::{
-    Foundation::HWND,
-    UI::Shell::{NIM_MODIFY, Shell_NotifyIconW},
-};
+use windows::Win32::Foundation::HWND;
 
 impl WindowState {
-    #[allow(
-        clippy::too_many_lines,
-        reason = "keep one snapshot refresh and its native control updates together"
-    )]
-    pub(super) fn refresh_memory(&self, hwnd: HWND) {
-        self.poll_modern_import(hwnd);
+    pub(super) fn on_sample_timer(&self, hwnd: HWND) {
+        self.record_service_events();
+        let import_committed = self.poll_modern_import();
         self.refresh_geo_updates();
         self.record_process_history_events();
         self.refresh_history();
+        if self.accept_latest_sample() {
+            self.refresh_notifications(hwnd);
+            self.redraw_displays();
+            self.record_event(Event {
+                level: Level::Debug,
+                module: "desktop",
+                operation: "refresh",
+                result: "ok",
+                windows_error: None,
+                details: &self.sampling.memory.get().display_text(),
+            });
+            self.refresh_tray_tooltip(hwnd);
+        }
+        if import_committed {
+            self.reconcile_taskbar(hwnd);
+        }
+    }
+
+    pub(super) fn accept_latest_sample(&self) -> bool {
         let Some((publication, snapshot)) = self.sampling.worker.snapshot_observation() else {
-            return;
+            return false;
         };
         if self.sampling.publication.replace(Some(publication)) != Some(publication) {
             self.sampling
@@ -39,7 +52,6 @@ impl WindowState {
         }
         self.record_metric_changes(&snapshot);
         self.sampling.memory.set(snapshot.memory);
-        self.refresh_notifications(hwnd);
         let mut items = vec![
             (
                 NetworkSelection::Automatic,
@@ -77,6 +89,17 @@ impl WindowState {
         }
         self.sampling.connections.replace(items);
         self.sampling.snapshot.replace(Some(snapshot));
+        true
+    }
+
+    pub(super) fn refresh_display_preferences(&self, hwnd: HWND) {
+        if self.sampling.snapshot.borrow().is_some() {
+            self.redraw_displays();
+        }
+        self.reconcile_taskbar(hwnd);
+    }
+
+    fn redraw_displays(&self) {
         if let Some(view) = self.floating.window.borrow().as_ref()
             && let Err(error) = view.update(self.floating_content())
         {
@@ -100,30 +123,6 @@ impl WindowState {
                     });
                     self.taskbar.result.replace(details);
                 }
-            }
-        }
-        self.record_event(Event {
-            level: Level::Debug,
-            module: "desktop",
-            operation: "refresh",
-            result: "ok",
-            windows_error: None,
-            details: &self.sampling.memory.get().display_text(),
-        });
-        if self.tray.registration.get().present() {
-            let data = self.tray_data(hwnd);
-            // SAFETY: updates only this window's registered icon with an owned UTF-16 tooltip.
-            if !unsafe { Shell_NotifyIconW(NIM_MODIFY, &raw const data) }.as_bool() {
-                // Explorer can disappear before TaskbarCreated arrives. Keep the failed update
-                // in diagnostics, but do not turn a recoverable shell outage into an exit error.
-                self.record_event(Event {
-                    level: Level::Error,
-                    module: "desktop",
-                    operation: "tray_tooltip",
-                    result: "failed",
-                    windows_error: None,
-                    details: "Shell_NotifyIconW(NIM_MODIFY) returned false",
-                });
             }
         }
     }

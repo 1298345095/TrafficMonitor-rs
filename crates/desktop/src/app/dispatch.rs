@@ -128,25 +128,7 @@ pub(super) unsafe extern "system" fn window_proc(
             }
 
             WM_TIMER if wp.0 == SAMPLE_TIMER => {
-                for update in state.process.monitor.events() {
-                    state.record_event(Event {
-                        level: if update.windows_error.is_some() {
-                            Level::Error
-                        } else {
-                            Level::Info
-                        },
-                        module: "service",
-                        operation: update.operation,
-                        result: if update.windows_error.is_some() {
-                            "failed"
-                        } else {
-                            "observed"
-                        },
-                        windows_error: update.windows_error,
-                        details: &update.text,
-                    });
-                }
-                state.refresh_memory(hwnd);
+                state.on_sample_timer(hwnd);
                 return LRESULT(0);
             }
             WM_TIMER if wp.0 == TASKBAR_TIMER => {

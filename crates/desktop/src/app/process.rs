@@ -21,6 +21,27 @@ impl WindowState {
         self.record_event(Event {level:Level::Info,module:"process_monitor",operation:match reason {CollectionStopReason::UserExit=>"user_exit",CollectionStopReason::SessionEnding=>"session_ending"},result:"stop_requested",windows_error:None,details:"desktop lifecycle ending; collection request released; automatic recovery disabled"});
     }
 
+    pub(super) fn record_service_events(&self) {
+        for update in self.process.monitor.events() {
+            self.record_event(Event {
+                level: if update.windows_error.is_some() {
+                    Level::Error
+                } else {
+                    Level::Info
+                },
+                module: "service",
+                operation: update.operation,
+                result: if update.windows_error.is_some() {
+                    "failed"
+                } else {
+                    "observed"
+                },
+                windows_error: update.windows_error,
+                details: &update.text,
+            });
+        }
+    }
+
     pub(super) fn set_collection_preference(&self, enabled: bool) {
         if self.ending.get() {
             return;

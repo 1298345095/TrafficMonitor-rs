@@ -311,6 +311,25 @@ impl WindowState {
         });
     }
 
+    pub(super) fn refresh_tray_tooltip(&self, hwnd: HWND) {
+        if self.tray.registration.get().present() {
+            let data = self.tray_data(hwnd);
+            // SAFETY: updates only this window's registered icon with an owned UTF-16 tooltip.
+            if !unsafe { Shell_NotifyIconW(NIM_MODIFY, &raw const data) }.as_bool() {
+                // Explorer can disappear before TaskbarCreated arrives. Keep the failed update
+                // in diagnostics, but do not turn a recoverable shell outage into an exit error.
+                self.record_event(Event {
+                    level: Level::Error,
+                    module: "desktop",
+                    operation: "tray_tooltip",
+                    result: "failed",
+                    windows_error: None,
+                    details: "Shell_NotifyIconW(NIM_MODIFY) returned false",
+                });
+            }
+        }
+    }
+
     pub(super) fn tray_data(&self, hwnd: HWND) -> NOTIFYICONDATAW {
         let mut data = NOTIFYICONDATAW {
             cbSize: u32::try_from(size_of::<NOTIFYICONDATAW>())

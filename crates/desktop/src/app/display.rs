@@ -91,8 +91,9 @@ impl WindowState {
             windows_error: None,
             details: &self.preferences.display_store.path().display().to_string(),
         });
-        self.refresh_memory(hwnd);
-        self.reconcile_taskbar(hwnd);
+        // Project the newly selected GPU and disk before acknowledging the settings save.
+        self.accept_latest_sample();
+        self.refresh_display_preferences(hwnd);
         Ok(localization::format(
             "ui.applied_and_saved",
             &[&self.preferences.display_store.path().display().to_string()],

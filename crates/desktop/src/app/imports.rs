@@ -103,8 +103,7 @@ impl WindowState {
             self.process
                 .ranking_preferences
                 .replace(ProcessRankingSettings::load(&self.data_root)?);
-            self.refresh_memory(hwnd);
-            self.reconcile_taskbar(hwnd);
+            self.refresh_display_preferences(hwnd);
         }
         if imported.login_applied {
             let settings = LoginSettings::load(&self.data_root)?;
@@ -182,8 +181,8 @@ impl WindowState {
                 .worker
                 .select_disk(settings.disk_device().map(str::to_owned));
             self.preferences.display.replace(settings.clone());
-            self.refresh_memory(hwnd);
-            self.reconcile_taskbar(hwnd);
+            self.accept_latest_sample();
+            self.refresh_display_preferences(hwnd);
         }
         if imported.notifications_applied
             && let Err(error) = self.reload_notifications()
