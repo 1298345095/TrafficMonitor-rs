@@ -1,7 +1,7 @@
 # 原生任务栏左右位置选项
 
 Status: ready-for-agent
-Progress: implemented; native host candidate accepted, formal package verification pending
+Progress: implemented and verified on the recorded native single-display host
 
 实现设置保存、WinUI 选项、原生右边距预约及通知区前的窗口定位。保留左侧默认与经典布局。验证配置兼容、实时切换、多屏/DPI、透明背景、任务按钮空间及释放恢复。
 
@@ -13,7 +13,7 @@ Progress: implemented; native host candidate accepted, formal package verificati
 
 证据与冻结开发候选：`E:/RIIR/TrafficMonitor-rs-notes/taskbar-position-20261204/`，最终隔离记录 `isolation-03/acceptance.json`，候选清单 `candidate-01-receipt.json`，源码差异 `implementation.patch`。候选基于现有正式包运行时替换本次开发二进制，不是正式发布包。
 
-原生 VM 尚未启动，`ssh VM` 超时；未在宿主切换 StartAllBack。仍需验证真实通知区宽度查询、右侧按钮压力布局、设置左右即时切换、透明背景、重启持久化及布局释放。实测通过前不标记功能完成，暂未提交实现。
+最初的原生 VM 计划因 `ssh VM` 超时而未执行。用户随后选择当前实机；下面记录候选与正式包验收，没有由测试脚本切换宿主 StartAllBack 或重启 Explorer。
 
 ## 原生实机候选验收
 
@@ -26,3 +26,15 @@ Progress: implemented; native host candidate accepted, formal package verificati
 透明截图顶部空白带取样：监控区 370 点中 367 点相同、其余 3 点最大通道差 7；排行区 180 点、独立系统背景控制区 120 点均相同，不能把这一组表述为监控区域全部像素完全一致。截图及窗口边界没有显示背景桥被挪动或露出壁纸。通知区本轮保持 459px 宽，真实宽度变化仍由几何回归覆盖，未声称已在实机触发该变化。当前仅验收一块屏幕、144 DPI 和左对齐。
 
 `host-acceptance-01` 在只读探针端点前缀多写一个数字后退出，未改用户数据或 XAML 属性。修正脚本后使用全新证据及备份目录完成上述验收。
+
+## 正式包与透明排行区域
+
+源码提交 `93cccc82df8fca7e899cda0e5ca8bc439d76f7f2`，build id `0.1.0-93cccc82df8f-1796450975875`，ZIP SHA-256 `DBDE2F07AEFC644798F39B82F9DA08CDD5426EF12F57A0B77D4F03BCB187B499`。正式自包含包逐项核对 260 个文件，使用未替换文件的 `clean-extraction/` 复核，探针在包外运行。
+
+`host-formal-01/result.json` 成功，16 个阶段各三个稳定窗口样本；独立原始 UIA 复核覆盖 36 个显示样本。正式脚本同时修正了 PowerShell 数组展开，要求实际存在有效任务按钮样本。左右切换、36 窗口压力、排行点击、隐藏恢复、右侧选择重启和正常退出全部通过，三个产品进程退出码均为 0。
+
+用户观察到监控和通知区之间有空白。测试配置临时打开了 100 DIP 的独立透明排行入口，在 144 DPI 下对应 150px；这段区域有点击和悬停用途。补测关闭“显示透明排行区域”后，监控为 `[1799,1528,2101,1600]`，右边缘等于通知区左边缘 2101，且没有排行子窗口。最终三个稳定截图均有实际监控文字（每帧 141 个橙色字形像素），不将初始布局过渡截图作为已绘制监控的证据。
+
+正式透明模式的顶部非文字空白带取样：有排行入口时监控 222 点、排行区 108 点、系统控制区 72 点完全匹配原任务栏；关闭入口后监控 222 点及控制区 72 点也完全匹配。只声称记录样本相同，不声称整帧或文字边缘相同。
+
+正式包退出后 Margin/MaxWidth 的原值与 local 状态一致，用户 29 个原始文件数量、长度和 SHA-256 一致，压力窗口与测试产品均已关闭，游标恢复。StartAllBack 保持用户切换后的原生任务栏状态，Explorer PID 13800 没有更换。证据文件、脚本和冻结包的哈希汇总见外部 `acceptance.json`。
