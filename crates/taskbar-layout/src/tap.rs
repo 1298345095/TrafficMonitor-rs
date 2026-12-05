@@ -19,7 +19,8 @@ use windows::Win32::{
         Threading::GetCurrentProcessId,
     },
 };
-use windows_core::{GUID, HRESULT, IUnknown, Interface, Ref, Result, implement};
+use windows_core::{GUID, IUnknown, Interface, Ref, implement};
+use windows_result::{BOOL, HRESULT, Result};
 use windows_strings::PCWSTR;
 
 pub const TAP_CLASS: GUID = GUID::from_u128(0x398acc76_c26f_45dc_a4f8_7d686d8442e6);
@@ -47,7 +48,7 @@ impl IClassFactory_Impl for Factory_Impl {
         // SAFETY: the COM caller supplies writable output and a valid IID; query transfers a ref.
         unsafe { object.query(iid, result).ok() }
     }
-    fn LockServer(&self, _: windows_core::BOOL) -> Result<()> {
+    fn LockServer(&self, _: BOOL) -> Result<()> {
         Ok(())
     }
 }

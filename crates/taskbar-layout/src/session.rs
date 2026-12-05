@@ -29,7 +29,8 @@ use windows::Win32::{
     },
     UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE},
 };
-use windows_core::{AgileReference, HRESULT, IUnknown, Interface, Result, implement};
+use windows_core::{AgileReference, IUnknown, Interface, implement};
+use windows_result::{HRESULT, Result};
 use windows_strings::PCWSTR;
 
 pub(crate) struct Session {

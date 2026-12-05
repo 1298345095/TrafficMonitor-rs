@@ -26,7 +26,7 @@ use windows::Win32::{
         WINDOW_STYLE, WM_CLOSE, WM_COPYDATA, WM_NCCREATE, WM_NCDESTROY, WNDCLASSW,
     },
 };
-use windows_core::Result;
+use windows_result::Result;
 use windows_strings::{PCWSTR, w};
 
 const CLASS: PCWSTR = w!("TrafficMonitor.TaskbarXamlLayout.v5");
@@ -281,8 +281,8 @@ pub(crate) fn create(session: &Arc<Session>, thread: u32) -> Result<HWND> {
             ..Default::default()
         };
         if RegisterClassW(&raw const class) == 0 {
-            let error = windows_core::Error::from_thread();
-            let exists: windows_core::HRESULT = ERROR_CLASS_ALREADY_EXISTS.into();
+            let error = windows_result::Error::from_thread();
+            let exists: windows_result::HRESULT = ERROR_CLASS_ALREADY_EXISTS.into();
             if error.code() != exists {
                 return Err(error);
             }
@@ -369,7 +369,9 @@ unsafe extern "system" fn window_proc(
                 }
                 if result.as_ref().is_err_and(|error| {
                     error.code()
-                        == windows_core::HRESULT::from(windows::Win32::Foundation::ERROR_NOT_READY)
+                        == windows_result::HRESULT::from(
+                            windows::Win32::Foundation::ERROR_NOT_READY,
+                        )
                 }) {
                     return LRESULT(2);
                 }

@@ -9,7 +9,8 @@ use windows::Win32::{
     Foundation::{E_FAIL, E_INVALIDARG},
     System::Com::CoTaskMemFree,
 };
-use windows_core::{BSTR, IInspectable, Interface, Result};
+use windows_core::{BSTR, IInspectable, Interface};
+use windows_result::Result;
 
 const VALUE_READ_ONLY: i64 = 2;
 const VALUE_BINDING: i64 = 16;

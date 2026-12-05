@@ -27,7 +27,8 @@ use windows::Win32::{
         },
     },
 };
-use windows_core::{GUID, HRESULT};
+use windows_core::GUID;
+use windows_result::HRESULT;
 use windows_strings::{PCWSTR, s, w};
 
 type Initialize = unsafe extern "system" fn(PCWSTR, u32, PCWSTR, PCWSTR, GUID, PCWSTR) -> HRESULT;
@@ -59,7 +60,7 @@ fn attach(arguments: &[std::ffi::OsString]) -> Result<(), Box<dyn Error>> {
             LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
         )?;
         let address = GetProcAddress(module, s!("InitializeXamlDiagnosticsEx"))
-            .ok_or_else(|| windows_core::Error::from_hresult(E_FAIL))?;
+            .ok_or_else(|| windows_result::Error::from_hresult(E_FAIL))?;
         let initialize: Initialize = std::mem::transmute(address);
         let not_found: HRESULT = ERROR_NOT_FOUND.into();
         let mut result = not_found;
@@ -152,7 +153,7 @@ fn command(arguments: &[std::ffi::OsString]) -> Result<(), Box<dyn Error>> {
         )
         .0 == 0
         {
-            return Err(windows_core::Error::from_thread().into());
+            return Err(windows_result::Error::from_thread().into());
         }
     }
     println!("command={operation} result={result}");

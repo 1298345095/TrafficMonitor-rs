@@ -20,7 +20,8 @@ use windows::Win32::{
         PM_QS_SENDMESSAGE, PeekMessageW, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_COPYDATA,
     },
 };
-use windows_core::{GUID, HRESULT};
+use windows_core::GUID;
+use windows_result::HRESULT;
 use windows_strings::{PCWSTR, s, w};
 
 const CONNECTION_TIMEOUT: Duration = Duration::from_secs(4);
@@ -88,7 +89,7 @@ impl Connection {
         };
         let owner = attach.owner_process_id.to_string();
         if find_mailbox(process_id, None, &owner).is_none() {
-            std::thread::spawn(move || -> windows_core::Result<()> {
+            std::thread::spawn(move || -> windows_result::Result<()> {
                 // SAFETY: fresh worker owns its COM apartment and loads only the system XAML module.
                 unsafe {
                     CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
@@ -192,7 +193,7 @@ impl Connection {
         {
             return Err(format!(
                 "taskbar XAML message: {}",
-                windows_core::Error::from_thread()
+                windows_result::Error::from_thread()
             ));
         }
         Ok(result)
