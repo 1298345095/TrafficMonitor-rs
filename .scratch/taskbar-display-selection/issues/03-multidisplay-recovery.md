@@ -24,3 +24,5 @@ Progress: implemented and verified on the recorded VM
 - 最终 `hover-latest/` 复核真实点击和混合 DPI；`controlled-backdrop.json` 九组背景取样无差异。工作区 697 项通过、8 项忽略，Clippy/fmt 通过。
 
 VM 已还原单屏 2560×1600/144 DPI、原任务栏注册表设置、原 8 个用户文件（数量、长度和哈希一致），临时任务已注销，测试产品已退出，备份保留。四屏以上及 StartAllBack 实机多屏尚未实测。
+
+StartAllBack 3.9.28 的实机单屏回归随后通过，详见 [04：StartAllBack 实机单屏兼容验收](04-startallback-single-display-acceptance.md)。用户选择本次只做单屏，实机多屏与四屏 VM 仍待验收。
