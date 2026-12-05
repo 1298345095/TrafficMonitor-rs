@@ -77,12 +77,9 @@ pub(super) fn initialize(
         });
     }
     if !cfg!(test) {
-        let access = state.recovery_access();
         let visible = login_settings.show_settings_on_start(
             std::env::args_os().any(|arg| arg == "--login-startup"),
-            state.tray.registration.get().present()
-                || access.taskbar_operable
-                || access.floating_operable,
+            state.has_recovery_entry(),
         );
         let ui = modern_ui::ModernUi::start(state.modern_snapshot(), hwnd.0 as isize, visible)?;
         state.process.hover.replace(Some(RankingHover::new(

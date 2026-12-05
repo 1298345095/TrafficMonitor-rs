@@ -1,4 +1,6 @@
 use super::{
+    EXIT_COMMAND,
+    commands::post_command,
     modern_ui,
     native::wide,
     state::WindowState,
@@ -44,15 +46,7 @@ impl WindowState {
             &[error],
         )));
         // The application entry point reports this error once, after orderly teardown.
-        // SAFETY: exit follows the controller's normal pending-import and teardown path.
-        unsafe {
-            let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
-                Some(hwnd),
-                windows::Win32::UI::WindowsAndMessaging::WM_COMMAND,
-                windows::Win32::Foundation::WPARAM(usize::from(super::EXIT_COMMAND)),
-                windows::Win32::Foundation::LPARAM(0),
-            );
-        }
+        post_command(hwnd, EXIT_COMMAND);
     }
 
     pub(super) fn modern_hover_action(&self, action: modern_ui::HoverAction) {
@@ -124,7 +118,7 @@ impl WindowState {
         reason = "the controller dispatches concrete domain commands without UI control access"
     )]
     pub(super) fn modern_dialog_command(&self, hwnd: HWND, command: Command, reply: Reply) {
-        if self.modern.exit_after_import.get() {
+        if self.ending.get() || self.modern.exit_after_import.get() {
             let _ = reply.send(Err(
                 localization::text("ui.the_application_is_exiting").into()
             ));
@@ -409,44 +403,6 @@ impl WindowState {
                 .map(|value| format!("{}\n{value}", job.summary))
                 .map_err(|error| format!("{}\n{error}", job.summary));
             let _ = job.reply.send(result);
-        }
-    }
-
-    pub(super) fn defer_import_exit(&self) -> bool {
-        if self.modern.history_import.borrow().is_none()
-            && self.modern.process_import.borrow().is_none()
-        {
-            return false;
-        }
-        if !self.modern.exit_after_import.replace(true) {
-            // Release the lease promptly, keeping the history queue open for the confirmed import.
-            self.process.monitor.handle().request_collection(false);
-            self.record_event(Event {
-                level: Level::Info,
-                module: "settings",
-                operation: "exit_after_import",
-                result: "waiting",
-                windows_error: None,
-                details: "Finish the confirmed import before closing its history admission queue",
-            });
-        }
-        true
-    }
-    pub(super) fn finish_deferred_import_exit(&self, hwnd: HWND) {
-        if self.modern.exit_after_import.get()
-            && self.modern.history_import.borrow().is_none()
-            && self.modern.process_import.borrow().is_none()
-        {
-            self.modern.exit_after_import.set(false);
-            // SAFETY: the controller is live and the queued exit command contains only an integer.
-            unsafe {
-                let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
-                    Some(hwnd),
-                    windows::Win32::UI::WindowsAndMessaging::WM_COMMAND,
-                    windows::Win32::Foundation::WPARAM(usize::from(super::EXIT_COMMAND)),
-                    windows::Win32::Foundation::LPARAM(0),
-                );
-            }
         }
     }
 }

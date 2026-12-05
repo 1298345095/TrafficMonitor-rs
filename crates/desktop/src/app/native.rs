@@ -12,19 +12,19 @@ use windows::Win32::{
 };
 use windows_strings::PCWSTR;
 
-pub(super) struct DesktopWindow(pub(super) HWND);
-impl Drop for DesktopWindow {
+pub(super) struct DesktopWindow<'a> {
+    pub(super) hwnd: HWND,
+    pub(super) state: &'a WindowState,
+}
+
+impl Drop for DesktopWindow<'_> {
     fn drop(&mut self) {
-        // SAFETY: the boxed state outlives this wrapper. Join WinUI even on an early-return path,
-        // before the controller HWND that receives its value-only messages can be destroyed.
-        let pointer = unsafe { GetWindowLongPtrW(self.0, GWLP_USERDATA) } as *const WindowState;
-        if let Some(state) = unsafe { pointer.as_ref() } {
-            state.modern.ui.borrow_mut().take();
-        }
+        // Join WinUI before destroying its controller, including on startup failure.
+        self.state.modern.ui.borrow_mut().take();
         // SAFETY: the wrapper only holds this thread's created window; it is destroyed once.
         unsafe {
-            if IsWindow(Some(self.0)).as_bool() {
-                let _ = DestroyWindow(self.0);
+            if IsWindow(Some(self.hwnd)).as_bool() {
+                let _ = DestroyWindow(self.hwnd);
             }
         }
     }

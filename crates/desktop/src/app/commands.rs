@@ -14,17 +14,15 @@ use super::{
     ui_protocol,
 };
 use traffic_monitor_rs::{
-    diagnostics::{Event, Level},
     floating::{
         ALLOW_OUTSIDE_FLOATING, FULLSCREEN_FLOATING, LOCK_FLOATING, MOUSE_THROUGH_FLOATING,
         OPACITY_FLOATING, RECOVER_FLOATING, SHOW_FLOATING, SHOW_TASKBAR, TOPMOST_FLOATING,
     },
-    process_monitor::CollectionStopReason,
     skins::{CHOOSE_SKIN, LARGE_SKIN, RESET_SKIN},
 };
 use windows::Win32::{
-    Foundation::{HWND, LRESULT, WPARAM},
-    UI::WindowsAndMessaging::DestroyWindow,
+    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    UI::WindowsAndMessaging::{PostMessageW, WM_COMMAND},
 };
 const FEATURES: &[(u16, ui_protocol::Feature)] = &[
     (OPEN_NETWORK_DETAILS, ui_protocol::Feature::Network),
@@ -73,6 +71,18 @@ pub(super) fn desktop_command_id(command: ui_protocol::DesktopCommand) -> Option
     })
 }
 
+pub(super) fn post_command(hwnd: HWND, command: u16) {
+    // SAFETY: the queued command contains only an ID and targets its live controller.
+    unsafe {
+        let _ = PostMessageW(
+            Some(hwnd),
+            WM_COMMAND,
+            WPARAM(usize::from(command)),
+            LPARAM(0),
+        );
+    }
+}
+
 pub(super) fn dispatch_command(state: &WindowState, hwnd: HWND, wp: WPARAM) -> LRESULT {
     let command = u16::try_from(wp.0 & 0xffff).expect("command masked to 16 bits");
     if let Some(feature) = feature_for_command(command) {
@@ -107,24 +117,7 @@ pub(super) fn dispatch_command(state: &WindowState, hwnd: HWND, wp: WPARAM) -> L
             state.floating_command(hwnd, c);
         }
         LOGS_CONTROL => state.open_logs(hwnd),
-        EXIT_COMMAND => {
-            if state.defer_import_exit() {
-                return LRESULT(0);
-            }
-            state.stop_collection(CollectionStopReason::UserExit);
-            state.record_event(Event {
-                level: Level::Info,
-                module: "desktop",
-                operation: "exit_requested",
-                result: "ok",
-                windows_error: None,
-                details: "user command",
-            });
-            // SAFETY: this command destroys only its own top-level window.
-            if let Err(error) = unsafe { DestroyWindow(hwnd) } {
-                state.windows_failure("DestroyWindow", &error);
-            }
-        }
+        EXIT_COMMAND => state.request_user_exit(hwnd),
         _ => {}
     }
     LRESULT(0)

@@ -105,6 +105,103 @@ fn menu_exit_succeeds_after_notification_icon_recovers() {
 }
 
 #[test]
+fn native_close_without_a_recovery_entry_finishes_confirmed_history_import() {
+    use traffic_monitor_rs::{
+        history::{HistoryRecorder, LegacyHistoryImport, LocalDate},
+        user_data::RunLog,
+    };
+    if std::env::var_os("TM_EXIT_CHILD").is_none() {
+        run_hidden_fixture(thread::current().name().unwrap());
+        return;
+    }
+    // SAFETY: this fresh child thread owns no windows and joins its own invisible desktop.
+    // The child process exits after the fixture and releases the desktop handle.
+    unsafe {
+        let name: Vec<_> = format!("TrafficMonitor.Close.Test.{}", std::process::id())
+            .encode_utf16()
+            .chain(Some(0))
+            .collect();
+        let desktop = CreateDesktopW(
+            PCWSTR(name.as_ptr()),
+            None,
+            None,
+            DESKTOP_CONTROL_FLAGS(0),
+            0x01ff,
+            None,
+        )
+        .unwrap();
+        SetThreadDesktop(desktop).unwrap();
+    }
+    let root = tempfile::tempdir().unwrap();
+    let data = UserData::open_at(root.path()).unwrap();
+    traffic_monitor_rs::geolocation::GeoSettings { enabled: false }
+        .save(data.root())
+        .unwrap();
+    let log = std::rc::Rc::new(std::cell::RefCell::new(RunLog::start(&data).unwrap()));
+    let prepared = app::startup::prepare(&data, &log).unwrap();
+    // No presentation is initialized: this hidden controller has no recovery entry.
+    let controller = app::lifecycle::create_controller(&prepared).unwrap();
+    let state = prepared.state.as_ref();
+    let path = root.path().join("legacy-history.txt");
+    fs::write(&path, b"lines: \"1\"\n2000/01/01 2/3\n").unwrap();
+    let import = LegacyHistoryImport::read(&path).unwrap();
+    let (reply, result) = mpsc::channel();
+    state.modern_dialog_command(
+        controller.hwnd,
+        app::ui_protocol::Command::HistoryImport(import),
+        reply,
+    );
+
+    // SAFETY: send and dispatch only this thread's controller messages. Hold the same
+    // exclusive borrow native taskbar reconciliation has during a sent notification.
+    unsafe {
+        let layout = state.taskbar.display.borrow_mut();
+        SendMessageW(controller.hwnd, WM_CLOSE, None, None);
+        drop(layout);
+        for message_id in [WM_CLOSE, WM_COMMAND] {
+            let mut message = MSG::default();
+            assert!(
+                PeekMessageW(
+                    &raw mut message,
+                    Some(controller.hwnd),
+                    message_id,
+                    message_id,
+                    PM_REMOVE
+                )
+                .as_bool()
+            );
+            DispatchMessageW(&raw const message);
+        }
+        assert!(IsWindow(Some(controller.hwnd)).as_bool());
+    }
+    assert!(state.modern.exit_after_import.get());
+    state.finish_deferred_import_exit(controller.hwnd);
+    assert!(!state.ending.get());
+    wait_until(|| {
+        state.refresh_history();
+        state.modern.history_import.borrow().is_none()
+    });
+    result.try_recv().unwrap().unwrap();
+    // A command queued behind the completed import still sees the exit fence.
+    let (reply, rejected) = mpsc::channel();
+    state.modern_dialog_command(
+        controller.hwnd,
+        app::ui_protocol::Command::RefreshService,
+        reply,
+    );
+    assert!(rejected.try_recv().unwrap().is_err());
+    let day = LocalDate::new(2000, 1, 1).unwrap();
+    let rows = HistoryRecorder::open(data.root()).unwrap().rows();
+    assert!(
+        rows.iter()
+            .any(|row| row.date == day && row.total_bytes() == 5 * 1024)
+    );
+    state.finish_deferred_import_exit(controller.hwnd);
+    // SAFETY: query the lifetime of this fixture's handle immediately after teardown.
+    assert!(!unsafe { IsWindow(Some(controller.hwnd)) }.as_bool());
+}
+
+#[test]
 fn tray_submenu_attachment_failure_releases_its_native_menu_resource() {
     use windows::Win32::System::{
         StationsAndDesktops::{CloseDesktop, GetThreadDesktop},

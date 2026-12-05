@@ -245,17 +245,21 @@ pub(super) unsafe extern "system" fn window_proc(
                 return LRESULT(0);
             }
             WM_CLOSE => {
-                // SAFETY: hiding keeps the window and its tray callback alive; no ownership transfer.
-                unsafe {
-                    if state.tray.registration.get().present()
-                        || state.recovery_access().taskbar_operable
-                        || state.recovery_access().floating_operable
-                    {
-                        let _ = ShowWindow(hwnd, SW_HIDE);
-                    } else {
-                        let _ = DestroyWindow(hwnd);
-                    }
+                // A sent close can reenter native layout. Read recovery access after the
+                // presentation owner releases its mutable borrow.
+                if state.taskbar.display.try_borrow().is_err()
+                    || state.floating.window.try_borrow().is_err()
+                {
+                    // SAFETY: the retry carries no borrowed data and targets this controller.
+                    let _ = unsafe { PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+                    return LRESULT(0);
                 }
+                state.close_or_hide(hwnd, || {
+                    // SAFETY: hiding this controller preserves its tray callback.
+                    unsafe {
+                        let _ = ShowWindow(hwnd, SW_HIDE);
+                    }
+                });
                 return LRESULT(0);
             }
             TRAY_MESSAGE => {

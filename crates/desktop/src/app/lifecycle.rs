@@ -1,9 +1,11 @@
 //! Orders startup, the UI message loop and teardown of the desktop owners.
 
 use super::{
-    CLASS_NAME,
+    CLASS_NAME, EXIT_COMMAND,
+    commands::post_command,
     dispatch::window_proc,
     native::{DesktopWindow, wide},
+    startup::PreparedDesktop,
     state::WindowState,
 };
 use std::{cell::RefCell, rc::Rc};
@@ -11,10 +13,13 @@ use traffic_monitor_rs::{
     crashes::{self, CrashConfig},
     diagnostics::{Event, Level},
     localization,
+    process_monitor::CollectionStopReason,
     user_data::{RunLog, UserData},
 };
+use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CW_USEDEFAULT, CreateWindowExW, RegisterClassW, WINDOW_EX_STYLE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    CW_USEDEFAULT, CreateWindowExW, DestroyWindow, RegisterClassW, WINDOW_EX_STYLE, WNDCLASSW,
+    WS_OVERLAPPEDWINDOW,
 };
 use windows_strings::PCWSTR;
 
@@ -86,41 +91,9 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> anyhow::Result
     let prepared = super::startup::prepare(data, run_log)?;
     // `prepared` keeps the boxed state and popup menus alive until after DesktopWindow drops.
     let state = prepared.state.as_ref();
-    let instance = prepared.instance;
-    let icon = prepared.icon;
-    let cursor = prepared.cursor;
-
-    let class = WNDCLASSW {
-        lpfnWndProc: Some(window_proc),
-        hInstance: instance,
-        lpszClassName: CLASS_NAME,
-        hIcon: icon,
-        hCursor: cursor,
-        ..Default::default()
-    };
-    // SAFETY: class and callback have static identifiers and remain valid throughout the loop.
-    if unsafe { RegisterClassW(&raw const class) } == 0 {
-        return Err(windows_result::Error::from_thread().into());
-    }
-    // SAFETY: Box keeps state at a stable address until after window destruction; WM_NCDESTROY clears it.
-    let window = DesktopWindow(unsafe {
-        CreateWindowExW(
-            WINDOW_EX_STYLE::default(),
-            CLASS_NAME,
-            PCWSTR(wide(localization::text("ui.trafficmonitor_options")).as_ptr()),
-            WS_OVERLAPPEDWINDOW | windows::Win32::UI::WindowsAndMessaging::WS_CLIPCHILDREN,
-            CW_USEDEFAULT,
-            CW_USEDEFAULT,
-            760,
-            640,
-            None,
-            None,
-            Some(instance),
-            Some(std::ptr::from_ref::<WindowState>(state).cast()),
-        )?
-    });
-    super::views::initialize(state, window.0, &prepared)?;
-    super::message_loop::run(state, window.0)?;
+    let window = create_controller(&prepared)?;
+    super::views::initialize(state, window.hwnd, &prepared)?;
+    super::message_loop::run(state, window.hwnd)?;
     // Join WinUI before releasing the controller HWND and its collection/history owners.
     state.modern.ui.borrow_mut().take();
     if let Err(error) = state.process.monitor.finish_history() {
@@ -138,4 +111,105 @@ fn run_desktop(data: &UserData, run_log: &Rc<RefCell<RunLog>>) -> anyhow::Result
         anyhow::bail!(error);
     }
     Ok(())
+}
+
+pub(super) fn create_controller(
+    prepared: &PreparedDesktop,
+) -> windows_result::Result<DesktopWindow<'_>> {
+    let state = prepared.state.as_ref();
+    let class = WNDCLASSW {
+        lpfnWndProc: Some(window_proc),
+        hInstance: prepared.instance,
+        lpszClassName: CLASS_NAME,
+        hIcon: prepared.icon,
+        hCursor: prepared.cursor,
+        ..Default::default()
+    };
+    // SAFETY: class and callback have static identifiers and remain valid throughout the loop.
+    if unsafe { RegisterClassW(&raw const class) } == 0 {
+        return Err(windows_result::Error::from_thread());
+    }
+    // SAFETY: Box keeps state at a stable address until after window destruction; WM_NCDESTROY clears it.
+    let hwnd = unsafe {
+        CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            CLASS_NAME,
+            PCWSTR(wide(localization::text("ui.trafficmonitor_options")).as_ptr()),
+            WS_OVERLAPPEDWINDOW | windows::Win32::UI::WindowsAndMessaging::WS_CLIPCHILDREN,
+            CW_USEDEFAULT,
+            CW_USEDEFAULT,
+            760,
+            640,
+            None,
+            None,
+            Some(prepared.instance),
+            Some(std::ptr::from_ref::<WindowState>(state).cast()),
+        )?
+    };
+    Ok(DesktopWindow { hwnd, state })
+}
+
+impl WindowState {
+    pub(super) fn close_or_hide(&self, hwnd: HWND, hide: impl FnOnce()) {
+        if self.has_recovery_entry() {
+            hide();
+        } else {
+            post_command(hwnd, EXIT_COMMAND);
+        }
+    }
+
+    pub(super) fn has_recovery_entry(&self) -> bool {
+        if self.tray.registration.get().present() {
+            return true;
+        }
+        let access = self.recovery_access();
+        access.taskbar_operable || access.floating_operable
+    }
+
+    pub(super) fn request_user_exit(&self, hwnd: HWND) {
+        if self.defer_import_exit() {
+            return;
+        }
+        self.modern.exit_after_import.set(false);
+        self.stop_collection(CollectionStopReason::UserExit);
+        self.record_event(Event {
+            level: Level::Info,
+            module: "desktop",
+            operation: "exit_requested",
+            result: "ok",
+            windows_error: None,
+            details: "user command",
+        });
+        // SAFETY: this command destroys only its own top-level window.
+        if let Err(error) = unsafe { DestroyWindow(hwnd) } {
+            self.windows_failure("DestroyWindow", &error);
+        }
+    }
+
+    pub(super) fn finish_deferred_import_exit(&self, hwnd: HWND) {
+        if self.modern.exit_after_import.get() && !self.ending.get() {
+            self.request_user_exit(hwnd);
+        }
+    }
+
+    fn defer_import_exit(&self) -> bool {
+        if self.modern.history_import.borrow().is_none()
+            && self.modern.process_import.borrow().is_none()
+        {
+            return false;
+        }
+        if !self.modern.exit_after_import.replace(true) {
+            // Release the lease promptly, keeping the history queue open for the confirmed import.
+            self.process.monitor.handle().request_collection(false);
+            self.record_event(Event {
+                level: Level::Info,
+                module: "settings",
+                operation: "exit_after_import",
+                result: "waiting",
+                windows_error: None,
+                details: "Finish the confirmed import before closing its history admission queue",
+            });
+        }
+        true
+    }
 }

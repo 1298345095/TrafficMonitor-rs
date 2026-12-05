@@ -1,8 +1,7 @@
 //! Projects desktop state into the UI contract and applies UI actions.
 
 use super::{
-    EXIT_COMMAND,
-    commands::desktop_command_id,
+    commands::{desktop_command_id, post_command},
     modern_ui,
     state::WindowState,
     ui_protocol::{Action, DeviceChoice, FloatingPreference, Snapshot},
@@ -18,10 +17,7 @@ use traffic_monitor_rs::{
     localization,
     monitor::NetworkSelection,
 };
-use windows::Win32::{
-    Foundation::{HWND, LPARAM, WPARAM},
-    UI::WindowsAndMessaging::{PostMessageW, WM_COMMAND},
-};
+use windows::Win32::Foundation::HWND;
 
 /// Borrow current owner state first; allocate a UI projection only after it changes.
 #[allow(
@@ -318,28 +314,11 @@ impl WindowState {
                 Action::Dialog(command, reply) => {
                     self.modern_dialog_command(hwnd, command, reply);
                 }
-                Action::Close => {
-                    let access = self.recovery_access();
-                    if self.tray.registration.get().present()
-                        || access.taskbar_operable
-                        || access.floating_operable
-                    {
-                        if let Some(ui) = self.modern.ui.borrow().as_ref() {
-                            ui.hide();
-                        }
-                    } else {
-                        // SAFETY: the same recovery rule as the legacy close path; exit instead of
-                        // leaving a hidden application with no usable entry point.
-                        unsafe {
-                            let _ = PostMessageW(
-                                Some(hwnd),
-                                WM_COMMAND,
-                                WPARAM(usize::from(EXIT_COMMAND)),
-                                LPARAM(0),
-                            );
-                        }
+                Action::Close => self.close_or_hide(hwnd, || {
+                    if let Some(ui) = self.modern.ui.borrow().as_ref() {
+                        ui.hide();
                     }
-                }
+                }),
                 Action::Save(candidate, gpu_session, language, silent_startup) => {
                     let result = self.commit_modern_settings(
                         hwnd,
@@ -395,16 +374,7 @@ impl WindowState {
                     let Some(command) = desktop_command_id(command) else {
                         continue;
                     };
-                    // SAFETY: posting a value-only command to this live controller avoids retaining
-                    // a state borrow across dialogs, elevation prompts or other nested message loops.
-                    unsafe {
-                        let _ = PostMessageW(
-                            Some(hwnd),
-                            WM_COMMAND,
-                            WPARAM(usize::from(command)),
-                            LPARAM(0),
-                        );
-                    }
+                    post_command(hwnd, command);
                 }
                 Action::Failed(error) => self.modern_ui_failed(hwnd, &error),
             }
